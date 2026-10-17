@@ -104,15 +104,35 @@ async function rawCall(body) {
   }
   throw lastErr || new Error("Claude request failed");
 }
+// Newer Claude models reject a forced tool_choice ("tool"/"any"). Try forcing first; if the model refuses,
+// remember that and fall back to tool_choice "auto" with a firm instruction, nudging once more if needed.
+const noForced = new Set();
+async function toolCall({ model, system, messages, tool, maxTokens }) {
+  const find = b => (b.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
+  if (!noForced.has(model)) {
+    try { return await rawCall({ model, max_tokens: maxTokens, system, tools: [tool], tool_choice: { type: "tool", name: tool.name }, messages }); }
+    catch (e) { if (!/tool_choice/i.test(e.message)) throw e; noForced.add(model); }
+  }
+  const sys = system + "\n\nYou must answer by calling the " + tool.name + " tool exactly once. Do not reply with plain text.";
+  let body = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: [tool], tool_choice: { type: "auto" }, messages });
+  if (!find(body) && body.stop_reason !== "max_tokens") {
+    const said = (body.content || []).filter(c => c.type === "text" && c.text);
+    const nudged = messages.concat([{ role: "assistant", content: said.length ? said : [{ type: "text", text: "(no tool call)" }] }, { role: "user", content: "Call the " + tool.name + " tool now with your complete answer." }]);
+    const again = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: [tool], tool_choice: { type: "auto" }, messages: nudged });
+    again.usage = { input_tokens: ((body.usage || {}).input_tokens || 0) + ((again.usage || {}).input_tokens || 0), output_tokens: ((body.usage || {}).output_tokens || 0) + ((again.usage || {}).output_tokens || 0) };
+    body = again;
+  }
+  return body;
+}
 async function call({ model, system, messages, tool, maxTokens = 8000 }) {
-  const body = await rawCall({ model, max_tokens: maxTokens, system, tools: [tool], tool_choice: { type: "tool", name: tool.name }, messages });
+  const body = await toolCall({ model, system, messages, tool, maxTokens });
   const use = (body.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
   if (!use) throw new Error("Claude returned no " + tool.name + " result");
   return { input: use.input, usage: body.usage || {} };
 }
 // One turn of a multi-turn conversation where Claude must answer with the given tool. Returns the tool_use block so it can be replayed.
 async function converse({ system, messages, tool, maxTokens = 32000 }) {
-  const body = await rawCall({ model: process.env.SAILOR_OPEN_MODEL || MODEL, max_tokens: maxTokens, system, tools: [tool], tool_choice: { type: "tool", name: tool.name }, messages });
+  const body = await toolCall({ model: process.env.SAILOR_OPEN_MODEL || MODEL, system, messages, tool, maxTokens });
   const use = (body.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
   if (!use) throw new Error("Claude returned no " + tool.name + " result" + (body.stop_reason === "max_tokens" ? " (the game was too long to finish; make it smaller)" : ""));
   if (body.stop_reason === "max_tokens") throw new Error("the game code was cut off because it was too long; write a more compact game");
