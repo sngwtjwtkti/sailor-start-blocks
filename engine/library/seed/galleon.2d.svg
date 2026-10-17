@@ -1,0 +1,18 @@
+<defs><linearGradient id="hs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#000000" stop-opacity="0.26"/></linearGradient><linearGradient id="ss" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.1"/><stop offset="1" stop-color="#000000" stop-opacity="0.2"/></linearGradient></defs>
+<ellipse cx="33" cy="58.5" rx="25" ry="2.6" fill="var(--ink)" opacity="0.14"/>
+<path d="M20 34 V8 M33 34 V3 M46 34 V10" stroke="var(--ink)" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+<path d="M13 8 H27 Q29.5 15 27 22 Q20 25 13 22 Q10.5 15 13 8 Z" fill="var(--c3)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+<path d="M13 8 H27 Q29.5 15 27 22 Q20 25 13 22 Q10.5 15 13 8 Z" fill="url(#ss)"/>
+<path d="M24 5 H42 Q45 15 42 25 Q33 29 24 25 Q21 15 24 5 Z" fill="var(--c3)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+<path d="M24 5 H42 Q45 15 42 25 Q33 29 24 25 Q21 15 24 5 Z" fill="url(#ss)"/>
+<path d="M39.5 11 H52.5 Q54.5 17 52.5 23 Q46 25.5 39.5 23 Q37.5 17 39.5 11 Z" fill="var(--c3)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+<path d="M39.5 11 H52.5 Q54.5 17 52.5 23 Q46 25.5 39.5 23 Q37.5 17 39.5 11 Z" fill="url(#ss)"/>
+<path d="M33 3 L41 5.4 L33 8 Z" fill="var(--c1)" stroke="var(--ink)" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M54 35 L62 30" stroke="var(--ink)" stroke-width="2.2" stroke-linecap="round"/>
+<path d="M6 33 H12 V29 H18 V33 H50 L59 36 Q56 44 54 47 Q51 53 43 53 H18 Q10 53 8.5 45 Z" fill="var(--c2)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+<path d="M6 33 H12 V29 H18 V33 H50 L59 36 Q56 44 54 47 Q51 53 43 53 H18 Q10 53 8.5 45 Z" fill="url(#hs)"/>
+<path d="M9.5 41 H56.5" stroke="var(--c3)" stroke-width="2.2" stroke-linecap="round"/>
+<path d="M10 45.5 H54.5" stroke="var(--c1)" stroke-width="1.6" stroke-linecap="round"/>
+<circle cx="21" cy="49" r="1.7" fill="var(--ink)"/><circle cx="29" cy="49" r="1.7" fill="var(--ink)"/><circle cx="37" cy="49" r="1.7" fill="var(--ink)"/><circle cx="45" cy="49" r="1.7" fill="var(--ink)"/>
+<rect x="9" y="35.3" width="3.4" height="3.6" rx="0.8" fill="#FFE08A" stroke="var(--ink)" stroke-width="1"/>
+<circle cx="58.5" cy="36" r="2.2" fill="var(--c1)" stroke="var(--ink)" stroke-width="1.5"/>

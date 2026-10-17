@@ -1,0 +1,163 @@
+"use strict";
+// The Sailor build loop. A game is only shown to the person after it passes every playtest check
+// and the art-director review (and, for quizzes, a blind fact-check). Otherwise Sailor fixes it and tries again.
+const { GENRES } = require("./genres");
+const { assemble, COMMON_MODULES } = require("./assemble.js");
+const { prepareArt } = require("./assets");
+const { buildOpenGame } = require("./open/agent.js");
+
+const ENGINE_VERSION = "1.3.0";
+const MAX_ATTEMPTS = Number(process.env.SAILOR_MAX_ATTEMPTS || 3);
+const PASS_SCORE = 7, SHIP_FLOOR = 6, MIN_QUESTIONS = 20;
+// Must match STEPS in the app: progress = number of finished steps.
+// 0 Reading your idea · 1 Designing the game · 2 Balancing the economy · 3 Assembling from the library · 4 Playtesting on 3 screen sizes · 5 Reviewing the look · 6 Ready to play
+
+class UserFacingError extends Error { constructor(m) { super(m); this.userFacing = true; } }
+const qkey = q => JSON.stringify([q.q, q.options, q.answer]);
+
+async function runBuild(buildId, { db, claude, browser, workerId = "worker", log = console }) {
+  const build = await db.claim(buildId, workerId);
+  if (!build) return { skipped: true };
+  const t0 = Date.now();
+  const game = await db.one("games", "id=eq." + db.q(build.game_id));
+  const msg = "id=eq." + db.q(build.message_id);
+  let progress = 0;
+  const step = async (p, note) => { progress = p; await db.update("messages", msg, { progress: p, content: note || "", state: "running" }).catch(e => log.warn("progress update failed", e.message)); };
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  const track = r => { usage.input_tokens += r.usage.input_tokens || 0; usage.output_tokens += r.usage.output_tokens || 0; return r.input; };
+
+  try {
+    if (!game) throw new UserFacingError("This game was deleted.");
+    await step(1);
+    const prevRows = await db.list("game_versions", "game_id=eq." + db.q(game.id) + "&select=version,manifest&order=version.desc&limit=1");
+    const prev = prevRows[0] || null;
+    const prevSpec = prev && prev.manifest && prev.manifest.spec;
+
+    // 0. which kind of game? Existing games keep their type; new ones are routed by Claude.
+    let genre;
+    if (prevSpec) genre = GENRES[prevSpec.genre || "idle"] || GENRES.idle;
+    else {
+      const rt = track(await claude.route(game.prompt, build.request));
+      if (rt.genre === "decline") throw new UserFacingError(rt.note_for_user || "Sailor can't build this one. Try a different idea.");
+      genre = GENRES[rt.genre] || GENRES.idle;
+      log.info("build", buildId, "routed to", genre.id, "-", rt.reason);
+    }
+
+    let best = null;
+    if (genre.open) {
+      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, track });
+      best = { spec: out.spec, notes: out.notes, qa: out.qa, rev: out.rev, min: Math.min.apply(null, Object.values(out.rev.scores)), attempt: out.rounds, art: {}, artMeta: [] };
+    } else {
+      // 1. design
+      let raw = build.request && prevSpec
+        ? track(await claude.designEdit(genre.id, game.prompt, prevSpec, build.request))
+        : track(await claude.designNew(genre.id, build.request ? game.prompt + "\n\nAlso: " + build.request : game.prompt));
+      if (raw.fit === "decline") throw new UserFacingError(raw.fit_note || "Sailor can't build this one. Try a different idea.");
+      await step(2);
+
+      // 2. deterministic gate (schema, palette contrast, balance simulation) + blind fact-check for quizzes
+      const factCache = new Map();
+      async function rejected(spec) {
+        const qs = spec.game.questions, fresh = qs.filter(q => !factCache.has(qkey(q)));
+        if (fresh.length) {
+          const r = track(await claude.factCheck(spec.game.topic, fresh.map(q => ({ q: q.q, options: q.options }))));
+          const by = {}; (r.answers || []).forEach(a => { by[a.i] = a; });
+          fresh.forEach((q, i) => {
+            const a = by[i], good = !!a && a.confidence === "sure" && a.answer === q.answer;
+            factCache.set(qkey(q), { good, issue: a ? (a.issue || (a.answer !== q.answer ? "the fact-checker chose a different answer" : "")) : "no answer returned" });
+          });
+        }
+        return qs.filter(q => !factCache.get(qkey(q)).good).map(q => ({ k: qkey(q), q: q.q, issue: factCache.get(qkey(q)).issue }));
+      }
+      async function settle(rawSpec) {
+        let r = rawSpec;
+        for (let round = 0; round < 4; round++) {
+          const prep = genre.prepare(r, game.id);
+          if (!prep.ok || !genre.needsFactCheck) return { raw: r, prep };
+          const bad = await rejected(prep.spec);
+          if (!bad.length) return { raw: r, prep };
+          log.info("build", buildId, "fact-check rejected", bad.length, "of", prep.spec.game.questions.length);
+          await step(2, "Double-checking the facts");
+          const badSet = new Set(bad.map(b => b.k));
+          r = JSON.parse(JSON.stringify(r));
+          r.game.questions = r.game.questions.filter(q => !badSet.has(qkey(q)));
+          if (r.game.questions.length < MIN_QUESTIONS) {
+            const want = 30 - r.game.questions.length;
+            r = track(await claude.repair(genre.id, game.prompt, r, ["Our fact-check rejected " + bad.length + " questions, so only " + r.game.questions.length + " remain. Write " + want + " new questions you are completely sure about (well-established facts only, exactly one clearly correct answer, nothing that changes over time). Keep every remaining question exactly as it is. For reference, the rejected ones were: " + bad.slice(0, 8).map(b => '"' + b.q + '" (' + (b.issue || "unverified") + ")").join("; ")]));
+          }
+        }
+        return { raw: r, prep: { ok: false, errors: ["could not settle on enough verified questions"] } };
+      }
+      let cur = await settle(raw);
+      for (let i = 0; !cur.prep.ok && i < 2; i++) {
+        await step(2, "Tidying up the design");
+        raw = track(await claude.repair(genre.id, game.prompt, cur.raw, cur.prep.errors));
+        cur = await settle(raw);
+      }
+      if (!cur.prep.ok) throw new Error("spec invalid after repairs: " + cur.prep.errors.slice(0, 6).join("; "));
+      let spec = cur.prep.spec, notes = cur.prep.notes;
+      const artMemo = new Map(); let art = {}, artMeta = [];
+      async function withArt(sp) {
+        if (!(sp.customArt || []).length) { art = {}; artMeta = []; return; }
+        const r = await prepareArt({ spec: sp, claude: { drawSvg: claude.drawSvg, drawModel: claude.drawModel, reviewAsset: claude.reviewAsset }, browser, db, log, memo: artMemo,
+          onProgress: (d, n) => step(3, "Drawing custom art (" + d + " of " + n + ")") });
+        art = r.art; artMeta = r.meta; usage.input_tokens += r.usage.input_tokens; usage.output_tokens += r.usage.output_tokens;
+      }
+      await step(3, (spec.customArt || []).length ? "Drawing custom art" : ""); await withArt(spec);
+
+      // 3. assemble → playtest → review → repair
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        await db.update("builds", "id=eq." + db.q(buildId), { attempts: attempt });
+        await step(3, attempt > 1 ? "Rebuilding with fixes (try " + attempt + " of " + MAX_ATTEMPTS + ")" : "");
+        const { html } = assemble(spec, { qa: true, art });
+        await step(4, attempt > 1 ? "Playtesting again" : "");
+        const qa = await genre.qa(browser, html, spec);
+        log.info("build", buildId, genre.id, "attempt", attempt, "qa", qa.passed ? "passed" : qa.failures.length + " failures");
+        let problems = qa.failures.slice(0, 12);
+        if (qa.passed) {
+          await step(5);
+          const rev = track(await claude.review(game.prompt, spec, qa.screenshots));
+          const min = Math.min.apply(null, Object.values(rev.scores));
+          log.info("build", buildId, "review", JSON.stringify(rev.scores), rev.blocking_issues.length + " issues");
+          if (!best || min > best.min) best = { spec, notes, qa, rev, min, attempt, art, artMeta };
+          if (min >= PASS_SCORE && rev.blocking_issues.length === 0) break;
+          problems = rev.blocking_issues.map(i => i.problem + " Fix: " + i.fix);
+          Object.entries(rev.scores).forEach(([k, v]) => { if (v < PASS_SCORE) problems.push(k.replace("_", " ") + " scored " + v + "/10 and needs to be at least " + PASS_SCORE); });
+        }
+        if (attempt === MAX_ATTEMPTS) break;
+        await step(qa.passed ? 5 : 4, "Fixing " + problems.length + " issue" + (problems.length === 1 ? "" : "s") + " found in " + (qa.passed ? "review" : "playtest"));
+        const fixed = await settle(track(await claude.repair(genre.id, game.prompt, spec, problems)));
+        if (fixed.prep.ok) { spec = fixed.prep.spec; notes = fixed.prep.notes; await withArt(spec); }
+        else log.warn("repair produced invalid spec", fixed.prep.errors.slice(0, 4));
+      }
+      if (!best || best.min < SHIP_FLOOR) throw new UserFacingError("I couldn't get this game up to Sailor's quality bar. Try describing it a little differently, or tap rebuild.");
+
+    }
+
+    // 4. publish the final, non-QA build
+    const { html } = assemble(best.spec, { qa: false, art: best.art });
+    const version = (prev ? prev.version : 0) + 1;
+    const path = game.owner_id + "/" + game.id + "/v" + version + "/index.html";
+    await db.upload("game-builds", path, html, "text/html; charset=utf-8");
+    const report = { genre: genre.id, customArt: best.artMeta.map(m => ({ icon: m.icon, kind: m.kind, reused: m.fromLibrary, rounds: m.qa && m.qa.rounds, scores: m.qa && m.qa.scores })), checks: best.qa.checks, warnings: best.qa.warnings, scores: best.rev.scores, attempts: best.attempt, notes: best.notes, usage, seconds: Math.round((Date.now() - t0) / 1000) };
+    await db.insert("game_versions", { game_id: game.id, owner_id: game.owner_id, version, manifest: { spec: best.spec, genre: genre.id, art: best.artMeta, modules: genre.modules.concat(COMMON_MODULES), engine: ENGINE_VERSION }, bundle_path: path, qa_report: report });
+    const slim = JSON.parse(JSON.stringify(best.spec)); if (genre.open) slim.game.files = { js: "(stored with the version)", css: "", html: "" };
+    await db.update("games", "id=eq." + db.q(game.id), { title: best.spec.title, genre: genre.id, status: "ready", version, manifest: slim });
+    let summary = genre.open && best.spec.summary ? best.spec.summary : best.rev.summary_for_user;
+    if (best.spec.fit === "adapted" && best.spec.fit_note) summary = best.spec.fit_note + " " + summary;
+    await db.update("messages", msg, { progress: 7, content: summary, state: "done" });
+    await db.update("builds", "id=eq." + db.q(buildId), { status: "passed", finished_at: new Date().toISOString(), version, qa_report: report });
+    log.info("build", buildId, "passed", genre.id, "v" + version, report.seconds + "s", JSON.stringify(usage));
+    return { passed: true, version, genre: genre.id };
+  } catch (e) {
+    log.error("build", buildId, "failed", e.stack || e.message);
+    const text = e.userFacing ? e.message : "Something went wrong while building. Tap rebuild to try again.";
+    const hasPrev = await db.list("game_versions", "game_id=eq." + db.q(build.game_id) + "&select=version&limit=1").catch(() => []);
+    await db.update("messages", msg, { content: text, state: "failed", progress }).catch(() => {});
+    await db.update("games", "id=eq." + db.q(build.game_id), { status: hasPrev.length ? "ready" : "failed" }).catch(() => {});
+    await db.update("builds", "id=eq." + db.q(buildId), { status: "failed", finished_at: new Date().toISOString(), error: String(e.message).slice(0, 1000) }).catch(() => {});
+    return { passed: false, error: e.message };
+  }
+}
+
+module.exports = { runBuild, ENGINE_VERSION, UserFacingError };

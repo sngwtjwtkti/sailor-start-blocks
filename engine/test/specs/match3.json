@@ -1,0 +1,16 @@
+{
+ "fit":"direct","title":"Sugar Rush Bakery",
+ "theme":{"setting":"a cozy corner bakery","font":"Baloo 2","hero":"cake",
+  "palette":{"bg":"#FFF1E6","surface":"#FFFFFF","ink":"#3B2417","accent":"#E4572E","art1":"#E4572E","art2":"#8A4B2A","art3":"#FFD9B8","scene":"#F4B183"}},
+ "sound":{"enabled":true,"style":"soft"},
+ "monetization":{"rewardedAd":{"enabled":true},"iap":[{"id":"moves_pack","name":"Bonus Moves","description":"20 extra moves for tough levels","price":"$0.99","icon":"bolt","grant":{"type":"moves","amount":20}}]},
+ "game":{"cols":7,"rows":7,
+  "tiles":[{"icon":"cake","color":"#E4572E"},{"icon":"heart","color":"#C2185B"},{"icon":"star","color":"#F2A900"},{"icon":"leaf","color":"#2E9E5B"},{"icon":"drop","color":"#2F7FD1"},{"icon":"cookie","color":"#8A4B2A"}],
+  "levels":[
+   {"moves":22,"goal":{"type":"score","target":500}},{"moves":22,"goal":{"type":"score","target":800}},
+   {"moves":24,"goal":{"type":"collect","tile":1,"count":16}},{"moves":24,"goal":{"type":"score","target":1500}},
+   {"moves":26,"goal":{"type":"collect","tile":0,"count":22}},{"moves":26,"goal":{"type":"score","target":2200}},
+   {"moves":28,"goal":{"type":"collect","tile":4,"count":26}},{"moves":28,"goal":{"type":"score","target":3000}}],
+  "messages":{"win":"Fresh out of the oven","lose":"Burnt around the edges"},
+  "tutorial":["Swap two neighbors to line up 3 treats","Match 4 for a line blast, 5 for a color bomb"]}
+}

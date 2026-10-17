@@ -1,0 +1,12 @@
+{
+ "fit":"direct","title":"Pocket Rocket",
+ "theme":{"setting":"a small rocket dodging asteroid pillars in a pastel sky","font":"Chakra Petch","hero":"rocket",
+  "palette":{"bg":"#CFE8F7","surface":"#FFFFFF","ink":"#1B2A41","accent":"#FF6B4A","art1":"#6C5CE7","art2":"#3D348B","art3":"#E0DAFF","scene":"#7FB8D8"}},
+ "sound":{"enabled":true,"style":"retro"},
+ "monetization":{"rewardedAd":{"enabled":true},"iap":[{"id":"coin_pack","name":"Coin Pack","description":"300 coins for new skins","price":"$0.99","icon":"star","grant":{"type":"coins","amount":300}}]},
+ "game":{"mode":"flap","difficulty":"normal","obstacleStyle":"striped",
+  "coin":{"name":"Stars","icon":"star"},
+  "skins":[{"id":"rocket","name":"Rocket","icon":"rocket","cost":0},{"id":"planet","name":"Ringed Planet","icon":"planet","cost":30},{"id":"moon","name":"Moon","icon":"moon","cost":80},{"id":"fire","name":"Comet","icon":"fire","cost":160}],
+  "messages":{"tapHint":"Tap to blast off","gameOver":"Out of fuel"},
+  "milestones":[{"score":10,"message":"Ten asteroids passed"},{"score":25,"message":"Deep space!"}]}
+}

@@ -1,0 +1,125 @@
+[
+ {
+  "do": "wait",
+  "ms": 700
+ },
+ {
+  "do": "shot",
+  "name": "ready"
+ },
+ {
+  "do": "assert",
+  "expr": "state.mode==='ready' && state.lane===1",
+  "msg": "starts on the ready screen in the middle lane"
+ },
+ {
+  "do": "act",
+  "name": "ghost"
+ },
+ {
+  "do": "tap",
+  "x": 0.5,
+  "y": 0.45
+ },
+ {
+  "do": "assert",
+  "expr": "state.mode==='run'",
+  "msg": "tapping starts the run",
+  "within": 1500
+ },
+ {
+  "do": "assert",
+  "expr": "state.score>=8 && state.speed>=10",
+  "msg": "the horse covers distance",
+  "within": 8000
+ },
+ {
+  "do": "swipe",
+  "x": 0.5,
+  "y": 0.6,
+  "x2": 0.12,
+  "y2": 0.6,
+  "ms": 140
+ },
+ {
+  "do": "assert",
+  "expr": "state.lane===0",
+  "msg": "swiping left moves to the left lane",
+  "within": 1500
+ },
+ {
+  "do": "key",
+  "key": "ArrowRight"
+ },
+ {
+  "do": "key",
+  "key": "ArrowRight"
+ },
+ {
+  "do": "assert",
+  "expr": "state.lane===2",
+  "msg": "two right presses reach the right lane"
+ },
+ {
+  "do": "key",
+  "key": "Space"
+ },
+ {
+  "do": "assert",
+  "expr": "state.y>0.4",
+  "msg": "jumping lifts the horse",
+  "within": 600
+ },
+ {
+  "do": "shot",
+  "name": "mid-jump"
+ },
+ {
+  "do": "assert",
+  "expr": "state.y===0",
+  "msg": "the horse lands again",
+  "within": 2500
+ },
+ {
+  "do": "act",
+  "name": "coin"
+ },
+ {
+  "do": "assert",
+  "expr": "state.coins>=1",
+  "msg": "a coin in the horse's lane is collected",
+  "within": 8000
+ },
+ {
+  "do": "shot",
+  "name": "running"
+ },
+ {
+  "do": "act",
+  "name": "ghost",
+  "arg": false
+ },
+ {
+  "do": "act",
+  "name": "ram"
+ },
+ {
+  "do": "assert",
+  "expr": "state.mode==='over' && !!q('.modal')",
+  "msg": "hitting a wagon ends the run and shows the result",
+  "within": 8000
+ },
+ {
+  "do": "shot",
+  "name": "tumbled"
+ },
+ {
+  "do": "click",
+  "text": "Play again"
+ },
+ {
+  "do": "assert",
+  "expr": "state.mode==='ready' && state.score===0",
+  "msg": "play again resets the run"
+ }
+]
