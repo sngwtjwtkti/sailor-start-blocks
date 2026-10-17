@@ -317,7 +317,11 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
     <form id="emailForm">
       <label class="sr" for="email">Email</label>
       <input class="field" id="email" type="email" placeholder="you@example.com" autocomplete="email" required>
-      <button class="btn btn-quiet" type="submit">Continue with email</button>
+      <label class="sr" for="password">Password</label>
+      <input class="field" id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6" style="margin-top:8px">
+      <button class="btn btn-primary" type="submit" id="pwSignIn" style="margin-top:8px">Sign in</button>
+      <button class="btn btn-quiet" type="button" id="pwSignUp" style="margin-top:8px">Create account</button>
+      <button class="back-link" type="button" id="magicBtn">Email me a sign-in link instead</button>
     </form>
     <p class="fine" id="authMsg" role="status" hidden></p>
     <p class="fine">By continuing you agree to the Terms and Privacy Policy.</p>
@@ -531,13 +535,32 @@ $('#googleBtn').addEventListener('click',async function(){
   var r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:redirectURL()}});
   if(r.error)toast('Google sign-in is not available yet: '+r.error.message);
 });
-$('#emailForm').addEventListener('submit',async function(e){
-  e.preventDefault();var em=$('#email').value.trim();if(!em)return;
-  var btn=$('#emailForm button');btn.disabled=true;btn.textContent='Sending…';
-  var r=await sb.auth.signInWithOtp({email:em,options:{emailRedirectTo:redirectURL()}});
-  btn.disabled=false;btn.textContent='Continue with email';
-  if(r.error){toast('Could not send the link: '+r.error.message);return}
-  $('#emailForm').hidden=true;var m=$('#authMsg');m.hidden=false;m.textContent='We sent a sign-in link to '+em+'. Open it on this device to continue.';
+function authMsg(t){var m=$('#authMsg');m.hidden=false;m.textContent=t}
+async function busy(btn,label,fn){var old=btn.textContent;btn.disabled=true;btn.textContent=label;try{await fn()}finally{btn.disabled=false;btn.textContent=old}}
+$('#emailForm').addEventListener('submit',function(e){
+  e.preventDefault();var em=$('#email').value.trim(),pw=$('#password').value;
+  if(!em)return;if(pw.length<6){toast('Enter your password (6+ characters)');return}
+  busy($('#pwSignIn'),'Signing in…',async function(){
+    var r=await sb.auth.signInWithPassword({email:em,password:pw});
+    if(r.error){toast(/invalid/i.test(r.error.message)?'Wrong email or password. New here? Tap Create account.':'Could not sign in: '+r.error.message);return}
+  });
+});
+$('#pwSignUp').addEventListener('click',function(){
+  var em=$('#email').value.trim(),pw=$('#password').value;
+  if(!em){toast('Enter your email');return}if(pw.length<6){toast('Choose a password with 6+ characters');return}
+  busy($('#pwSignUp'),'Creating…',async function(){
+    var r=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:redirectURL()}});
+    if(r.error){toast('Could not create account: '+r.error.message);return}
+    if(!r.data.session){$('#emailForm').hidden=true;authMsg('Account created. Check '+em+' for a confirmation link, then sign in.')}
+  });
+});
+$('#magicBtn').addEventListener('click',function(){
+  var em=$('#email').value.trim();if(!em){toast('Enter your email first');return}
+  busy($('#magicBtn'),'Sending…',async function(){
+    var r=await sb.auth.signInWithOtp({email:em,options:{emailRedirectTo:redirectURL()}});
+    if(r.error){toast(/rate/i.test(r.error.message)?'Too many emails right now. Use a password instead.':'Could not send the link: '+r.error.message);return}
+    $('#emailForm').hidden=true;authMsg('We sent a sign-in link to '+em+'. Open it on this device to continue.');
+  });
 });
 async function loadProfile(){
   if(!user){profile=null;return}
