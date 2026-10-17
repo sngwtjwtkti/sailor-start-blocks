@@ -1,0 +1,41 @@
+/* Sailor match-3 styles v1.0 */
+.maphero{display:flex;flex-direction:column;align-items:center;padding:4px 16px 8px;text-align:center}
+.maphero svg{width:92px;height:92px}
+.maphero p{margin:6px 0 0;color:var(--muted);font-weight:700}
+.lvgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:6px 16px 24px;overflow-y:auto;flex:1;align-content:start}
+.lv{min-height:78px;border:0;border-radius:18px;background:var(--surface);font-weight:800;font-size:1.3rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer}
+.lv:disabled{opacity:.5;cursor:default}
+.lv .stars{display:flex;gap:1px}
+.lv .star{width:15px;height:15px}
+.lv .lock svg{width:20px;height:20px}
+.lv.current{outline:3px solid var(--accent);outline-offset:-3px}
+.hud{display:flex;gap:10px;align-items:stretch;padding:4px 14px}
+.stat{min-width:78px;background:var(--surface);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 10px}
+.stat b{font-size:1.75rem;line-height:1;font-variant-numeric:tabular-nums}
+.stat span{font-size:.72rem;font-weight:700;color:var(--muted)}
+.goal{flex:1;min-width:0;background:var(--surface);border-radius:16px;padding:8px 12px;display:flex;align-items:center;gap:10px}
+.gmain{flex:1;min-width:0}
+.glabel{display:flex;justify-content:space-between;gap:6px;font-weight:800;font-size:.86rem;margin-bottom:6px}
+.gico{width:38px;height:38px;border-radius:11px;background:var(--tbg);flex:none;display:grid;place-items:center}
+.gico svg{width:28px;height:28px}
+.tip{margin:6px 14px 0;padding:8px 12px;background:var(--ink);color:var(--surface);border-radius:12px;font-weight:700;font-size:.85rem;text-align:center;line-height:1.3}
+.boardwrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px}
+.board{position:relative;background:var(--surface);border-radius:16px;box-shadow:0 0 0 6px var(--surface);touch-action:none;flex:none}
+.tile{position:absolute;left:0;top:0;width:var(--cell);height:var(--cell);padding:0;border:0;background:none;cursor:pointer;transition:transform .18s ease;touch-action:none}
+.tile .face{position:absolute;inset:3px;border-radius:28%;background:var(--tbg);display:grid;place-items:center;box-shadow:inset 0 -3px 0 rgba(0,0,0,.12)}
+.tile .face svg{width:72%;height:72%;pointer-events:none}
+.tile.sel .face{outline:3px solid var(--ink);outline-offset:1px}
+.tile.pop .face{animation:m3pop .19s ease-in forwards}
+@keyframes m3pop{to{transform:scale(.15) rotate(25deg);opacity:0}}
+.tile.morph .face{animation:m3morph .3s ease-out}
+@keyframes m3morph{0%{transform:scale(1.3)}100%{transform:scale(1)}}
+.tile.hint .face{animation:m3hint 1s ease-in-out infinite}
+@keyframes m3hint{50%{transform:scale(1.16)}}
+.tile[data-s="1"] .face::after,.tile[data-s="2"] .face::after,.tile[data-s="3"] .face::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none}
+.tile[data-s="1"] .face::after{background:repeating-linear-gradient(0deg,transparent 0 5px,rgba(255,255,255,.85) 5px 8px)}
+.tile[data-s="2"] .face::after{background:repeating-linear-gradient(90deg,transparent 0 5px,rgba(255,255,255,.85) 5px 8px)}
+.tile[data-s="3"] .face{box-shadow:0 0 0 3px var(--ink),0 0 14px var(--c3);animation:m3glow 1.4s ease-in-out infinite}
+.tile[data-s="3"] .face::after{background:radial-gradient(circle,rgba(255,255,255,.9) 0 24%,transparent 27%)}
+@keyframes m3glow{50%{box-shadow:0 0 0 3px var(--ink),0 0 22px var(--c3)}}
+.foot{display:flex;justify-content:center;gap:10px;padding:4px 14px 12px}
+@media (prefers-reduced-motion:reduce){.tile.hint .face{outline:3px dashed var(--ink);outline-offset:1px}}

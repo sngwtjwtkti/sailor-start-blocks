@@ -1,0 +1,102 @@
+"use strict";
+// Assembles a prepared spec plus library modules into one self-contained HTML game.
+const fs = require("fs");
+const path = require("path");
+const { ART, VERSION: ART_VERSION } = require("../library/shared/art.js");
+const { FONTS, derivedColors } = require("./spec.js");
+
+const LIB = path.join(__dirname, "..", "library");
+const read = (...p) => fs.readFileSync(path.join(LIB, ...p), "utf8");
+const KIT_JS = read("shared", "kit.js"), KIT_CSS = read("shared", "kit.css");
+const cache = {};
+function genreFiles(g) {
+  if (cache[g]) return cache[g];
+  const dir = path.join(LIB, "genres", g);
+  const o = { css: fs.readFileSync(path.join(dir, "runtime.css"), "utf8"), js: fs.readFileSync(path.join(dir, "runtime.js"), "utf8"), logic: fs.existsSync(path.join(dir, "logic.js")) ? fs.readFileSync(path.join(dir, "logic.js"), "utf8") : "" };
+  return (cache[g] = o);
+}
+const COMMON_MODULES = ["ui/mobile-shell@1.0.0", "audio/synth@1.0.0", "bridge/native-revenuecat-analytics@1.0.0", "storage/save-system@1.0.0", "art/kit@" + ART_VERSION];
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function safeJSON(o) { return JSON.stringify(o).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"); }
+
+function usedIcons(spec, extra) {
+  const s = new Set(["star", "bolt", "chest", "gem", spec.theme.hero]);
+  (function walk(o) {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach(walk);
+    for (const k of Object.keys(o)) { if ((k === "icon" || k === "hero" || k === "faces") && typeof o[k] === "string") s.add(o[k]); else if (k === "icons" && Array.isArray(o[k])) o[k].forEach(x => typeof x === "string" && s.add(x)); else walk(o[k]); }
+  })(spec);
+  const art = {}; s.forEach(k => { if (ART[k]) art[k] = ART[k]; });
+  if (extra) Object.keys(extra).forEach(k => { art[k] = extra[k]; });
+  return art;
+}
+
+
+// Open games: the author's own files plus the kit and (when used) the 3D engine, inside a locked-down page.
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+let S3D = null;
+function assembleOpen(spec, opts = {}) {
+  const p = spec.theme.palette, d = derivedColors(p), font = spec.theme.font, f = spec.game.files;
+  S3D = S3D || read("shared", "sailor3d.js");
+  const uses3d = /Sailor3D/.test(f.js);
+  const vars = `:root{--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${d.muted};--line:${d.line};--accent:${p.accent};--accent-ink:${d.accentInk};--c1:${p.art1};--c2:${p.art2};--c3:${p.art3};--scene:${p.scene};--font:"${font}",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}`;
+  const body = (f.html && f.html.trim()) ? f.html : '<div id="app"></div>';
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="${p.bg}">
+<meta name="generator" content="Sailor engine (open builder)">
+<title>${esc(spec.title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=${FONTS[font]}&display=swap" rel="stylesheet">
+<style>${vars}</style>
+<style>${KIT_CSS}</style>
+<style>${f.css || ""}</style>
+</head>
+<body>
+${body}
+<script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};</script>
+<script>${KIT_JS}</script>
+${uses3d ? "<script>" + S3D + "</script>\n" : ""}<script>${f.js}</script>
+</body>
+</html>`;
+  return { html };
+}
+
+function assemble(spec, opts = {}) {
+  if (spec.genre === "open") return assembleOpen(spec, opts);
+  const genre = spec.genre || "idle";
+  const p = spec.theme.palette, d = derivedColors(p), font = spec.theme.font;
+  const g = genreFiles(genre);
+  const vars = `:root{--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${d.muted};--line:${d.line};--accent:${p.accent};--accent-ink:${d.accentInk};--c1:${p.art1};--c2:${p.art2};--c3:${p.art3};--scene:${p.scene};--font:"${font}",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}`;
+  const shared = genre === "idle" ? "" : `<style>${KIT_CSS}</style>`;
+  const kit = genre === "idle" ? "" : `<script>${KIT_JS}</script>\n`;
+  const logic = g.logic ? `<script>${g.logic}</script>\n` : "";
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="${p.bg}">
+<meta name="generator" content="Sailor engine">
+<title>${esc(spec.title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=${FONTS[font]}&display=swap" rel="stylesheet">
+<style>${vars}</style>
+${shared}<style>${g.css}</style>
+</head>
+<body>
+<div id="app"></div>
+<script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};</script>
+${kit}${logic}<script>${g.js}</script>
+</body>
+</html>`;
+  return { html };
+}
+module.exports = { assemble, COMMON_MODULES };

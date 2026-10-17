@@ -1,0 +1,31 @@
+{
+  "fit":"direct","title":"Pirate Cove Tycoon",
+  "theme":{"setting":"a sunny pirate cove","font":"Baloo 2","hero":"ship",
+    "currency":{"name":"Doubloons","icon":"coin"},
+    "palette":{"bg":"#BFE7F2","surface":"#FFF8EC","ink":"#1D2B3A","accent":"#E8572A","art1":"#E8572A","art2":"#6B3E26","art3":"#FFF3D6","scene":"#2E8FB5"}},
+  "labels":{"generators":"Fleet","upgrades":"Upgrades","store":"Store"},
+  "tap":{"label":"Tap the ship to plunder","base":1,"rateShare":0.02},
+  "generators":[
+    {"id":"rowboat","name":"Rowboat","icon":"boat","baseCost":15,"baseRate":0.5,"costGrowth":1.15},
+    {"id":"fishing_net","name":"Fishing Net","icon":"fish","baseCost":100,"baseRate":4,"costGrowth":1.15},
+    {"id":"chest_hunt","name":"Treasure Hunt","icon":"chest","baseCost":1100,"baseRate":30,"costGrowth":1.15},
+    {"id":"lighthouse","name":"Lighthouse","icon":"lighthouse","baseCost":12000,"baseRate":180,"costGrowth":1.15},
+    {"id":"galleon","name":"Galleon","icon":"ship","baseCost":130000,"baseRate":1000,"costGrowth":1.15},
+    {"id":"gem_mine","name":"Gem Cave","icon":"gem","baseCost":1400000,"baseRate":6000,"costGrowth":1.15}
+  ],
+  "upgrades":[
+    {"id":"sharp_hook","name":"Sharper Hooks","description":"Taps earn twice as much","target":"tap","multiplier":2,"cost":100},
+    {"id":"strong_oars","name":"Stronger Oars","description":"Rowboats earn 2× more","target":"rowboat","multiplier":2,"cost":150,"requires":{"generator":"rowboat","count":5}},
+    {"id":"wide_nets","name":"Wider Nets","description":"Fishing Nets earn 2× more","target":"fishing_net","multiplier":2,"cost":1000,"requires":{"generator":"fishing_net","count":5}},
+    {"id":"old_map","name":"Old Map","description":"Treasure Hunts earn 2× more","target":"chest_hunt","multiplier":2,"cost":11000,"requires":{"generator":"chest_hunt","count":5}},
+    {"id":"golden_hook","name":"Golden Hooks","description":"Taps earn twice as much","target":"tap","multiplier":2,"cost":2500},
+    {"id":"jolly_crew","name":"Jolly Crew","description":"Everything earns 2× more","target":"all","multiplier":2,"cost":150000}
+  ],
+  "milestones":[{"coins":1,"message":"First doubloons!"},{"coins":1,"message":"The cove is waking up"},{"coins":1,"message":"Pirates whisper your name"},{"coins":1,"message":"A legend of the seas"}],
+  "prestige":{"enabled":true,"name":"Set sail again","currencyName":"Legend","threshold":1000000,"bonusPerPoint":0.02},
+  "offline":{"enabled":true,"maxHours":8,"efficiency":0.5},
+  "daily":{"enabled":true,"reward":200},
+  "tutorial":["Tap the ship to plunder doubloons","Buy your first Rowboat","Rowboats earn for you, even while you rest","Check Upgrades for big boosts"],
+  "sound":{"enabled":true,"style":"soft"},
+  "monetization":{"rewardedAd":{"enabled":true},"iap":[{"id":"chest_small","name":"Small Chest","description":"10K doubloons right now","price":"$0.99","icon":"chest","grants":{"coins":10000}}]}
+}

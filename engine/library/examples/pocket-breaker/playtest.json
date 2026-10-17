@@ -1,0 +1,108 @@
+[
+ {
+  "do": "wait",
+  "ms": 500
+ },
+ {
+  "do": "shot",
+  "name": "ready"
+ },
+ {
+  "do": "assert",
+  "expr": "state.mode==='ready' && state.bricks>10 && state.lives===3 && state.stuck",
+  "msg": "a fresh level with the ball resting on the paddle"
+ },
+ {
+  "do": "tap",
+  "x": 0.5,
+  "y": 0.75
+ },
+ {
+  "do": "assert",
+  "expr": "state.mode==='play' && !state.stuck",
+  "msg": "tapping launches the ball"
+ },
+ {
+  "do": "assert",
+  "expr": "state.score>0",
+  "msg": "the ball breaks bricks",
+  "within": 6000
+ },
+ {
+  "do": "shot",
+  "name": "playing"
+ },
+ {
+  "do": "act",
+  "name": "drop"
+ },
+ {
+  "do": "assert",
+  "expr": "state.lives===2 && state.stuck",
+  "msg": "losing the ball costs a life and re-serves",
+  "within": 1000
+ },
+ {
+  "do": "act",
+  "name": "clear"
+ },
+ {
+  "do": "assert",
+  "expr": "state.mode==='over' && !!q('.modal')",
+  "msg": "clearing every brick wins the level",
+  "within": 1500
+ },
+ {
+  "do": "shot",
+  "name": "cleared"
+ },
+ {
+  "do": "click",
+  "text": "Next level"
+ },
+ {
+  "do": "assert",
+  "expr": "state.level===1 && state.bricks>0 && state.mode==='ready'",
+  "msg": "next level loads"
+ },
+ {
+  "do": "tap",
+  "x": 0.5,
+  "y": 0.75
+ },
+ {
+  "do": "act",
+  "name": "drop"
+ },
+ {
+  "do": "wait",
+  "ms": 150
+ },
+ {
+  "do": "act",
+  "name": "drop"
+ },
+ {
+  "do": "wait",
+  "ms": 150
+ },
+ {
+  "do": "act",
+  "name": "drop"
+ },
+ {
+  "do": "assert",
+  "expr": "state.mode==='over' && state.lives===0",
+  "msg": "running out of lives ends the game",
+  "within": 2000
+ },
+ {
+  "do": "click",
+  "text": "Try again"
+ },
+ {
+  "do": "assert",
+  "expr": "state.lives===3 && state.mode==='ready'",
+  "msg": "try again restarts"
+ }
+]

@@ -1,0 +1,326 @@
+{
+ "fit": "direct",
+ "title": "Cosmic Quiz",
+ "theme": {
+  "setting": "a friendly night sky observatory",
+  "font": "Lexend",
+  "hero": "planet",
+  "palette": {
+   "bg": "#E9E4FF",
+   "surface": "#FFFFFF",
+   "ink": "#1F1B4D",
+   "accent": "#5B3FD9",
+   "art1": "#7C5CFF",
+   "art2": "#3F2DA8",
+   "art3": "#FFD66B",
+   "scene": "#B7A9F2"
+  }
+ },
+ "sound": {
+  "enabled": true,
+  "style": "soft"
+ },
+ "monetization": {
+  "rewardedAd": {
+   "enabled": true
+  },
+  "iap": [
+   {
+    "id": "lifelines",
+    "name": "Lifeline Pack",
+    "description": "5 extra 50/50 lifelines",
+    "price": "$0.99",
+    "icon": "bolt",
+    "grant": {
+     "type": "lifelines",
+     "amount": 5
+    }
+   }
+  ]
+ },
+ "game": {
+  "topic": "Space and the solar system",
+  "questions": [
+   {
+    "q": "Which planet is closest to the Sun?",
+    "options": [
+     "Venus",
+     "Mercury",
+     "Mars",
+     "Earth"
+    ],
+    "answer": 1,
+    "fact": "Mercury circles the Sun in just 88 Earth days."
+   },
+   {
+    "q": "Which planet is known as the Red Planet?",
+    "options": [
+     "Jupiter",
+     "Venus",
+     "Mars",
+     "Saturn"
+    ],
+    "answer": 2,
+    "fact": "Iron oxide dust gives Mars its rusty color."
+   },
+   {
+    "q": "What is the largest planet in our solar system?",
+    "options": [
+     "Jupiter",
+     "Saturn",
+     "Neptune",
+     "Uranus"
+    ],
+    "answer": 0,
+    "fact": "Jupiter could fit more than 1,300 Earths inside."
+   },
+   {
+    "q": "Which planet is famous for its bright rings?",
+    "options": [
+     "Mars",
+     "Mercury",
+     "Neptune",
+     "Saturn"
+    ],
+    "answer": 3,
+    "fact": "Saturn's rings are mostly chunks of water ice."
+   },
+   {
+    "q": "What is Earth's only natural satellite called?",
+    "options": [
+     "Phobos",
+     "The Moon",
+     "Europa",
+     "Titan"
+    ],
+    "answer": 1,
+    "fact": "The Moon is slowly drifting away from Earth."
+   },
+   {
+    "q": "What galaxy is our solar system part of?",
+    "options": [
+     "Andromeda",
+     "Triangulum",
+     "The Milky Way",
+     "Whirlpool"
+    ],
+    "answer": 2,
+    "fact": "The Milky Way holds hundreds of billions of stars."
+   },
+   {
+    "q": "Who was the first human to travel into space?",
+    "options": [
+     "Yuri Gagarin",
+     "Alan Shepard",
+     "Buzz Aldrin",
+     "John Glenn"
+    ],
+    "answer": 0,
+    "fact": "Gagarin orbited Earth once on April 12, 1961."
+   },
+   {
+    "q": "Who was the first person to walk on the Moon?",
+    "options": [
+     "Michael Collins",
+     "Yuri Gagarin",
+     "Buzz Aldrin",
+     "Neil Armstrong"
+    ],
+    "answer": 3,
+    "fact": "Armstrong stepped onto the Moon on July 20, 1969."
+   },
+   {
+    "q": "Which planet spins on its side, tilted about 98 degrees?",
+    "options": [
+     "Neptune",
+     "Uranus",
+     "Saturn",
+     "Venus"
+    ],
+    "answer": 1,
+    "fact": "Uranus likely got knocked over by an ancient collision."
+   },
+   {
+    "q": "Which gas makes up most of the Sun?",
+    "options": [
+     "Oxygen",
+     "Helium",
+     "Hydrogen",
+     "Nitrogen"
+    ],
+    "answer": 2,
+    "fact": "The Sun turns hydrogen into helium in its core."
+   },
+   {
+    "q": "How many planets orbit our Sun?",
+    "options": [
+     "Eight",
+     "Nine",
+     "Seven",
+     "Ten"
+    ],
+    "answer": 0,
+    "fact": "Pluto was reclassified as a dwarf planet in 2006."
+   },
+   {
+    "q": "Which planet has the hottest surface?",
+    "options": [
+     "Mercury",
+     "Mars",
+     "Jupiter",
+     "Venus"
+    ],
+    "answer": 3,
+    "fact": "Thick clouds trap heat on Venus, over 460 degrees Celsius."
+   },
+   {
+    "q": "What is Jupiter's Great Red Spot?",
+    "options": [
+     "A volcano",
+     "A giant storm",
+     "An impact crater",
+     "A frozen lake"
+    ],
+    "answer": 1,
+    "fact": "The storm has been observed for well over 150 years."
+   },
+   {
+    "q": "In what year did Apollo 11 land on the Moon?",
+    "options": [
+     "1965",
+     "1972",
+     "1969",
+     "1961"
+    ],
+    "answer": 2
+   },
+   {
+    "q": "Which NASA rover landed on Mars in February 2021?",
+    "options": [
+     "Perseverance",
+     "Curiosity",
+     "Spirit",
+     "Opportunity"
+    ],
+    "answer": 0,
+    "fact": "It carried the Ingenuity helicopter to Mars."
+   },
+   {
+    "q": "What do we call the explosion of a massive dying star?",
+    "options": [
+     "Nebula",
+     "Pulsar",
+     "Quasar",
+     "Supernova"
+    ],
+    "answer": 3
+   },
+   {
+    "q": "Which dwarf planet was once the ninth planet?",
+    "options": [
+     "Ceres",
+     "Pluto",
+     "Eris",
+     "Haumea"
+    ],
+    "answer": 1,
+    "fact": "Astronomers reclassified it in 2006."
+   },
+   {
+    "q": "What force keeps the planets in orbit around the Sun?",
+    "options": [
+     "Magnetism",
+     "Friction",
+     "Gravity",
+     "Inertia alone"
+    ],
+    "answer": 2
+   },
+   {
+    "q": "Which planet is farthest from the Sun?",
+    "options": [
+     "Neptune",
+     "Uranus",
+     "Saturn",
+     "Pluto"
+    ],
+    "answer": 0,
+    "fact": "Neptune takes about 165 Earth years to orbit once."
+   },
+   {
+    "q": "What was the first artificial satellite, launched in 1957?",
+    "options": [
+     "Explorer 1",
+     "Vostok 1",
+     "Apollo 1",
+     "Sputnik 1"
+    ],
+    "answer": 3,
+    "fact": "It was launched by the Soviet Union on October 4, 1957."
+   },
+   {
+    "q": "About how long does Earth take to orbit the Sun?",
+    "options": [
+     "30 days",
+     "365 days",
+     "12 months and 3 days",
+     "24 hours"
+    ],
+    "answer": 1,
+    "fact": "Leap years add an extra day to keep our calendar aligned."
+   },
+   {
+    "q": "Which of Saturn's moons has a thick atmosphere?",
+    "options": [
+     "Enceladus",
+     "Mimas",
+     "Titan",
+     "Rhea"
+    ],
+    "answer": 2,
+    "fact": "Titan has lakes of liquid methane and ethane."
+   },
+   {
+    "q": "What is the name of the telescope launched in 1990 and still working today?",
+    "options": [
+     "Hubble",
+     "Kepler",
+     "Spitzer",
+     "Chandra"
+    ],
+    "answer": 0
+   },
+   {
+    "q": "Which planet has the shortest day, about ten hours?",
+    "options": [
+     "Earth",
+     "Mars",
+     "Venus",
+     "Jupiter"
+    ],
+    "answer": 3,
+    "fact": "Despite its size, Jupiter spins incredibly fast."
+   }
+  ],
+  "roundSize": 10,
+  "secondsPerQuestion": 15,
+  "ranks": [
+   {
+    "min": 0,
+    "title": "Space Cadet"
+   },
+   {
+    "min": 40,
+    "title": "Star Gazer"
+   },
+   {
+    "min": 70,
+    "title": "Rocket Scientist"
+   },
+   {
+    "min": 90,
+    "title": "Cosmic Legend"
+   }
+  ]
+ }
+}

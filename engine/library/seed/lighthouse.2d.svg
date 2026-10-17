@@ -1,0 +1,13 @@
+<defs><clipPath id="tw"><path d="M22.5 55 L27 19 H37 L41.5 55 Z"/></clipPath><linearGradient id="sh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.24"/></linearGradient><radialGradient id="gl" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFE08A" stop-opacity="0.55"/><stop offset="1" stop-color="#FFE08A" stop-opacity="0"/></radialGradient></defs>
+<circle cx="32" cy="13" r="12" fill="url(#gl)"/>
+<ellipse cx="32" cy="58.5" rx="23" ry="3.2" fill="var(--ink)" opacity="0.14"/>
+<path d="M8 58 Q9 50 19 49.5 L22 47 H42 L45 49.5 Q55 50 56 58 Z" fill="var(--c2)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+<path d="M14 56 Q16 52 21 52 M44 53 Q49 52 51 56" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-linecap="round" opacity="0.35"/>
+<g clip-path="url(#tw)"><rect x="20" y="17" width="24" height="40" fill="var(--c3)"/><rect x="20" y="26" width="24" height="7" fill="var(--c1)"/><rect x="20" y="39" width="24" height="7" fill="var(--c1)"/><rect x="20" y="17" width="24" height="40" fill="url(#sh)"/></g>
+<path d="M22.5 55 L27 19 H37 L41.5 55 Z" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+<rect x="29.5" y="46" width="5" height="9" rx="2.5" fill="var(--ink)"/>
+<rect x="30.5" y="30" width="3" height="4" rx="1" fill="#FFE08A" stroke="var(--ink)" stroke-width="1"/>
+<rect x="22" y="15.5" width="20" height="4.5" rx="1.8" fill="var(--c3)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+<rect x="27" y="8" width="10" height="8" rx="1" fill="#FFE08A" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
+<path d="M32 8 V16" stroke="var(--ink)" stroke-width="1.5"/>
+<path d="M24.5 8.8 L32 2 L39.5 8.8 Z" fill="var(--c1)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>
