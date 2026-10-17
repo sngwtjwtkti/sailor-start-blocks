@@ -108,9 +108,25 @@ async function readStream(res) {
   msg.content = msg.content.filter(b => b && !b._broken);
   return msg;
 }
+// Prompt caching: identical prefixes (instructions, tool schema, conversation so far) are billed at ~10% on reuse.
+// Same model, same prompt, same output — only the bill changes.
+const EPH = { type: "ephemeral" };
+function withCache(body) {
+  const b = Object.assign({}, body);
+  if (typeof b.system === "string" && b.system) b.system = [{ type: "text", text: b.system, cache_control: EPH }];
+  if (Array.isArray(b.tools) && b.tools.length) b.tools = b.tools.map((t, i) => i === b.tools.length - 1 ? Object.assign({}, t, { cache_control: EPH }) : t);
+  if (Array.isArray(b.messages) && b.messages.length) {
+    b.messages = b.messages.slice();
+    const i = b.messages.length - 1, m = b.messages[i];
+    const content = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content || []).slice();
+    if (content.length) { content[content.length - 1] = Object.assign({}, content[content.length - 1], { cache_control: EPH }); b.messages[i] = Object.assign({}, m, { content }); }
+  }
+  return b;
+}
 async function rawCall(body) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
+  body = withCache(body);
   let lastErr;
   for (let attempt = 0; attempt < 6; attempt++) {
     const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20 * 60 * 1000);
