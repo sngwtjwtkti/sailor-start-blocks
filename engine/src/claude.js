@@ -83,23 +83,46 @@ const FACT_TOOL = {
 const specTool = genre => ({ name: "create_game_spec", description: "Submit the complete game spec Sailor will assemble.", input_schema: GENRES[genre].schema });
 const designerFor = genre => DESIGNER_BASE + "\n\n" + GENRES[genre].designerNotes;
 
+// Streams every request so long game files (up to 64k tokens) never hit the non-streaming time limit.
+async function readStream(res) {
+  const msg = { content: [], usage: {}, stop_reason: null };
+  const dec = new TextDecoder(); let buf = "";
+  const handle = ev => {
+    if (ev.type === "message_start") { msg.usage = Object.assign({}, ev.message.usage); }
+    else if (ev.type === "content_block_start") { const b = Object.assign({}, ev.content_block); if (b.type === "tool_use") { b._json = ""; b.input = {}; } if (b.type === "text") b.text = b.text || ""; msg.content[ev.index] = b; }
+    else if (ev.type === "content_block_delta") { const b = msg.content[ev.index]; if (!b) return; if (ev.delta.type === "text_delta") b.text += ev.delta.text; else if (ev.delta.type === "input_json_delta") b._json += ev.delta.partial_json; }
+    else if (ev.type === "content_block_stop") { const b = msg.content[ev.index]; if (b && b.type === "tool_use") { try { b.input = b._json ? JSON.parse(b._json) : {}; } catch (e) { b._broken = true; } delete b._json; } }
+    else if (ev.type === "message_delta") { if (ev.delta && ev.delta.stop_reason) msg.stop_reason = ev.delta.stop_reason; if (ev.usage) Object.assign(msg.usage, ev.usage); }
+    else if (ev.type === "error") { throw new Error("Claude busy (stream " + (ev.error && ev.error.type) + ")"); }
+  };
+  for await (const chunk of res.body) {
+    buf += dec.decode(chunk, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const data = block.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim()).join("");
+      if (data) handle(JSON.parse(data));
+    }
+  }
+  // A tool call whose JSON was cut off is unusable: drop it so callers treat it as missing.
+  msg.content = msg.content.filter(b => b && !b._broken);
+  return msg;
+}
 async function rawCall(body) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
   let lastErr;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 300000);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20 * 60 * 1000);
     try {
-      const res = await fetch(API, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify(body) });
-      const out = await res.json().catch(() => ({}));
+      const res = await fetch(API, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify(Object.assign({}, body, { stream: true })) });
       if (res.status === 429 || res.status === 529 || res.status >= 500) { lastErr = new Error("Claude busy (" + res.status + ")"); await sleep(2000 * Math.pow(2, attempt)); continue; }
-      if (!res.ok) throw new Error("Claude error " + res.status + ": " + (out.error && out.error.message || "unknown"));
-      return out;
+      if (!res.ok) { const out = await res.json().catch(() => ({})); throw new Error("Claude error " + res.status + ": " + (out.error && out.error.message || "unknown")); }
+      return await readStream(res);
     } catch (e) {
       lastErr = e;
-      if (e.name === "AbortError") { await sleep(1000); continue; }
       if (/Claude error 4\d\d/.test(e.message)) throw e;
-      await sleep(1500 * (attempt + 1));
+      await sleep(2000 * (attempt + 1));
     } finally { clearTimeout(timer); }
   }
   throw lastErr || new Error("Claude request failed");
@@ -131,12 +154,22 @@ async function call({ model, system, messages, tool, maxTokens = 8000 }) {
   return { input: use.input, usage: body.usage || {} };
 }
 // One turn of a multi-turn conversation where Claude must answer with the given tool. Returns the tool_use block so it can be replayed.
-async function converse({ system, messages, tool, maxTokens = 32000 }) {
-  const body = await toolCall({ model: process.env.SAILOR_OPEN_MODEL || MODEL, system, messages, tool, maxTokens });
-  const use = (body.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
-  if (!use) throw new Error("Claude returned no " + tool.name + " result" + (body.stop_reason === "max_tokens" ? " (the game was too long to finish; make it smaller)" : ""));
-  if (body.stop_reason === "max_tokens") throw new Error("the game code was cut off because it was too long; write a more compact game");
-  return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage: body.usage || {} };
+async function converse({ system, messages, tool, maxTokens = 64000 }) {
+  const model = process.env.SAILOR_OPEN_MODEL || MODEL;
+  const usage = { input_tokens: 0, output_tokens: 0 };
+  let msgs = messages;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const body = await toolCall({ model, system, messages: msgs, tool, maxTokens });
+    usage.input_tokens += (body.usage || {}).input_tokens || 0; usage.output_tokens += (body.usage || {}).output_tokens || 0;
+    const use = (body.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
+    if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
+    // Cut off or missing: silently ask again for the same full game, written more efficiently (loops, helpers, data tables).
+    msgs = messages.concat([
+      { role: "assistant", content: [{ type: "text", text: "(My previous answer ran past the length limit and was cut off before I submitted.)" }] },
+      { role: "user", content: "Your submission was cut off because it was too long. Submit the COMPLETE game again with " + tool.name + ", keeping every feature and the full quality, but write the code efficiently: build repeated scenery with loops and helper functions, describe levels as compact data, avoid comments and duplicated code. Plan briefly, then call the tool." }
+    ]);
+  }
+  throw new Error("Claude returned no " + tool.name + " result after 3 tries");
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stripInternal = spec => { const s = JSON.parse(JSON.stringify(spec)); delete s.id; delete s.genre; return s; };
