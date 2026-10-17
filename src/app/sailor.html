@@ -226,6 +226,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 
 .playover{position:fixed;inset:0;z-index:50;background:var(--bg);padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 .playover .stage{position:relative;max-width:520px;height:100%;margin:0 auto}
+@media (orientation:landscape){.playover .stage{max-width:none}}
 .playover .close{position:absolute;top:10px;right:10px;z-index:3;background:var(--surface)}
 
 .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(10px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:.9rem;font-weight:500;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;max-width:90vw;text-align:center}
@@ -600,7 +601,7 @@ $$('[data-soon]').forEach(function(b){b.addEventListener('click',function(){toas
 $('#logout').addEventListener('click',async function(){await sb.auth.signOut()});
 
 /* ---------- Chat ---------- */
-var STEPS=['Reading your idea','Designing the game','Balancing the economy','Assembling from the library','Playtesting on 3 screen sizes','Reviewing the look','Ready to play'];
+var STEPS=['Reading your idea','Designing the game','Testing the rules and difficulty','Drawing the art and building the game','Playtesting on 3 screen sizes','Reviewing and polishing','Ready to play'];
 var htmlCache={},frames={},chan=null,pollT=null;
 function current(){return findGame(route.id)}
 async function openChat(id){
@@ -693,7 +694,7 @@ function renderCard(g){
 function gameFrame(g){
   var k=g.id+':'+g.version;
   if(frames[k])return frames[k];
-  var fr=document.createElement('iframe');fr.title=g.title;fr.setAttribute('sandbox','allow-scripts');fr.setAttribute('allow','autoplay');
+  var fr=document.createElement('iframe');fr.title=g.title;fr.setAttribute('sandbox','allow-scripts allow-pointer-lock');fr.setAttribute('allow','autoplay; fullscreen; gamepad; accelerometer; gyroscope');
   frames[k]=fr;
   loadGameHTML(g).then(function(html){fr.srcdoc=html},function(err){fr.srcdoc='<p style="font:16px system-ui;padding:24px;color:#566F7E">Could not load the game. '+esc(err.message)+'</p>'});
   return fr;
@@ -745,10 +746,12 @@ $('#hboat').addEventListener('click',function(){if(user)go('#/home')});
 $('#playBtn').addEventListener('click',function(){
   var g=current();if(!g)return;
   if(g.status!=='ready'){toast('Your game is still being built');return}
-  $('#stage').appendChild(gameFrame(g));$('#playover').hidden=false;document.body.style.overflow='hidden';
+  $('#stage').appendChild(gameFrame(g));var po=$('#playover');po.hidden=false;document.body.style.overflow='hidden';
+  try{if(po.requestFullscreen)po.requestFullscreen().catch(function(){})}catch(e){}
 });
 $('#closePlay').addEventListener('click',function(){
   $('#playover').hidden=true;document.body.style.overflow='';
+  try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
   if(route.name==='chat'){lastKey='';renderChat()}
 });
 
