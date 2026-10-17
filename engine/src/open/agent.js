@@ -51,7 +51,9 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
   let best = null, lastIssue = "";
   for (let r = 1; r <= maxRounds; r++) {
     await step(2, r === 1 ? "Writing your game from scratch" : "Round " + r + ": improving the game");
-    const turn = await claude.converse({ system: OPEN_BUILDER, messages, tool: SUBMIT_TOOL });
+    let turn;
+    try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool: SUBMIT_TOOL }); }
+    catch (e) { if (/Claude error 4\d\d/.test(e.message) && !/too long|max_tokens/i.test(e.message)) throw e; log.warn("open round", r, "claude failed, retrying round:", e.message); if (r === maxRounds) break; continue; }
     track({ input: null, usage: turn.usage });
     messages.push({ role: "assistant", content: [turn.use] });
     let text, images = [];
