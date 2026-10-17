@@ -1,14 +1,18 @@
-# Welcome to your Lovable project
+# Sailor Start Blocks
+
+PLEASE CONNECT AND DO WHAT YOU NEED TO DO, YOUVE GOT THE BUILDING BLOCKS FOR OUR PLATFORM - SAILOR. YOU HAVE EVERYTHING YOU NEED IN THE DOCS, AND THE DATABASE SAILOR IS CONNEVTED AS WELL.
+
+,
 
 This project was built with [Lovable](https://lovable.dev).
 
 ## Build with Lovable
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/6a04c915-adcf-4931-b814-a2ca39ea85b0).
 
 - **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
 
 ## Development
 
@@ -20,10 +24,3 @@ cd <repository-name>
 npm i
 npm run dev
 ```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
