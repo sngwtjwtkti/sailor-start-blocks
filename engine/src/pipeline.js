@@ -41,6 +41,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
   const usage = { input_tokens: 0, output_tokens: 0 };
   const track = r => { usage.input_tokens += r.usage.input_tokens || 0; usage.output_tokens += r.usage.output_tokens || 0; return r.input; };
 
+  let genre, resume = null;
   try {
     if (!game) throw new UserFacingError("This game was deleted.");
     await step(1);
@@ -49,10 +50,10 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     const prevSpec = prev && prev.manifest && prev.manifest.spec;
 
     // 0. which kind of game? Existing games keep their type; new ones are routed by Claude.
-    let genre, resume = null;
+    resume = null;
     if (build.checkpoint_path) {
       const cp = JSON.parse(await db.download("game-builds", build.checkpoint_path).catch(() => "null") || "null");
-      if (cp) { genre = GENRES[cp.genre] || GENRES.idle; resume = cp.open || null; log.info("build", buildId, "resuming from checkpoint round", resume && resume.round); }
+      if (cp && cp.genre) { genre = GENRES[cp.genre] || GENRES.idle; resume = cp.open || null; log.info("build", buildId, "resuming from checkpoint round", resume && resume.round); }
     }
     if (genre) {}
     else if (prevSpec) genre = GENRES[prevSpec.genre || "idle"] || GENRES.idle;
@@ -173,7 +174,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     if (e.code === "CREDITS") {
       // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
-      const g = typeof genre !== "undefined" && genre ? genre.id : null;
+      const g = genre ? genre.id : null;
       await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint || null }), "application/json");
       await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), checkpoint_path: path, error: null }).catch(() => {});
       await db.update("messages", msg, { content: "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped.", state: "paused", progress }).catch(() => {});
