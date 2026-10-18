@@ -54,3 +54,8 @@ button{font:inherit;color:inherit}
 .float{position:absolute;z-index:6;pointer-events:none;font-weight:800;font-size:1.2rem;color:var(--ink);text-shadow:0 2px 0 var(--surface);animation:floatup .85s ease-out forwards;white-space:nowrap}
 @keyframes floatup{to{transform:translateY(-56px);opacity:0}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}}
+.lb-list{list-style:none;margin:0;padding:0;counter-reset:r;text-align:left;max-height:50vh;overflow:auto}
+.lb-list li{counter-increment:r;display:flex;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
+.lb-list li::before{content:counter(r);width:22px;color:var(--muted);font-weight:700}
+.lb-list li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-list li.me{color:var(--accent);font-weight:700}
