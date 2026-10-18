@@ -293,6 +293,25 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .sheet .card h2{margin:10px 0 6px}
 .sheet .card p{color:var(--muted);margin:0 0 18px}
 .sheet .crown{width:44px;height:44px;margin:0 auto;color:var(--ink)}
+/* Live chat and suggestion rails */
+.suggestion-rail{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:8px 0 12px;max-width:100%}
+.suggestion-rail::-webkit-scrollbar{display:none}
+.suggestion-rail .chip{flex:none;white-space:nowrap;background:var(--surface-2);border-color:var(--wave);padding:7px 14px;font-family:var(--body);font-size:.85rem;letter-spacing:0}
+.home .suggestion-rail{margin-top:10px}
+.composer>.suggestion-rail{max-width:560px;margin:0 auto;padding-top:0}
+.view-chat .app{padding-bottom:170px}
+.live-status{font-size:1rem;line-height:1.65;overflow-wrap:anywhere;margin:4px 0 0}
+.shimmer{color:var(--muted);background:linear-gradient(100deg,var(--muted) 25%,var(--ink) 48%,var(--muted) 65%);background-size:240% 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;animation:status-shimmer 2s linear infinite}
+@keyframes status-shimmer{to{background-position:-240% 0}}
+@media(prefers-reduced-motion:reduce){.shimmer{background:none;-webkit-text-fill-color:var(--muted)}}
+.admin-tabs{display:flex;gap:4px;overflow:auto;border-bottom:1px solid var(--wave);margin-bottom:18px}
+.admin-tabs .chip{border:0;border-radius:0;font-family:var(--body);font-size:.9rem;letter-spacing:0;white-space:nowrap;background:transparent;padding:10px 12px;color:var(--muted)}
+.admin-tabs [aria-selected="true"]{color:var(--ink);border-bottom:2px solid var(--ink)}
+.admin-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;margin-bottom:24px}
+.admin-stat{padding:14px 8px;border-bottom:1px solid var(--wave)}
+.admin-stat b{display:block;font-size:1.8rem;font-variant-numeric:tabular-nums}.admin-stat span,.admin small{color:var(--muted)}
+.admin-row{padding:14px 0;border-bottom:1px solid var(--wave);overflow-wrap:anywhere}.admin-row p{margin:6px 0}.admin-row small{display:block}.admin-row summary{cursor:pointer}
+.admin .field{border-radius:8px}.admin textarea{min-height:200px;resize:vertical;font-family:ui-monospace,monospace;font-size:.85rem}.admin label{display:block;margin-bottom:6px}.admin-report{white-space:pre-wrap;overflow-wrap:anywhere}.admin-tools{display:flex;justify-content:space-between;align-items:center;gap:10px}
 </style>
 </head>
 <body>
@@ -393,11 +412,13 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
       <button class="send" type="submit" aria-label="Send to Sailor" disabled data-icon="up"></button>
     </div>
   </form>
-  <div class="ideas">
-    <h2>Need a starting point?</h2>
-    <button class="chip" data-fill="An idle tycoon where I grow a tiny fishing harbor into a shipping empire">An idle tycoon where I grow a tiny fishing harbor into a shipping empire</button>
-    <button class="chip" data-fill="A pirate clicker with ship upgrades and buried treasure">A pirate clicker with ship upgrades and buried treasure</button>
-    <button class="chip" data-fill="A cozy island tycoon my kid can play, with cute boats">A cozy island tycoon my kid can play, with cute boats</button>
+  <div class="suggestion-rail" aria-label="Game ideas">
+    <button class="chip" type="button" data-fill="Build a rooftop parkour game with wall-running, daring jumps and a neon city skyline">Rooftop parkour</button>
+    <button class="chip" type="button" data-fill="Build a drifting game with tight street circuits, upgradeable cars and satisfying tire smoke">Street drifting</button>
+    <button class="chip" type="button" data-fill="Build a survival adventure on an alien planet with crafting, strange creatures and exploration">Alien survival</button>
+    <button class="chip" type="button" data-fill="Build a dungeon roguelike with randomized rooms, powerful loot and epic boss battles">Dungeon roguelike</button>
+    <button class="chip" type="button" data-fill="Build a football penalty shootout with responsive controls and tournament progression">Penalty shootout</button>
+    <button class="chip" type="button" data-fill="Build a cozy café game with recipes, expressive customers and a café I can customize">My dream café</button>
   </div>
 </section>
 
@@ -422,12 +443,33 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <div class="plist">
     <button class="prow" onclick="location.hash='#/credits'" data-icon-l="card">Credits &amp; billing</button>
     <button class="prow" onclick="location.hash='#/history'" data-icon-l="clock">History</button>
+    <button class="prow" id="adminRow" hidden data-icon-l="crown">Sailor owner admin</button>
     <button class="prow" id="planRow" data-icon-l="star">Upgrade to Creator</button>
     <button class="prow" data-soon="Language" data-icon-l="globe">Language</button>
     <button class="prow" data-soon="Legal" data-icon-l="doc">Legal</button>
     <button class="prow" data-soon="Help" data-icon-l="help">Help</button>
     <button class="prow out" id="logout" data-icon-l="out">Log out</button>
   </div>
+</section>
+
+<!-- Owner console -->
+<section data-view="admin" class="app admin" hidden>
+  <div class="admin-tools"><h1 class="pagetitle">Sailor owners</h1><button class="ibtn" id="adminRefresh" type="button" aria-label="Refresh admin records" data-icon="redo"></button></div>
+  <div class="admin-tabs" role="tablist" aria-label="Admin sections">
+    <button class="chip" role="tab" data-admin-tab="overview" aria-selected="true">Overview</button>
+    <button class="chip" role="tab" data-admin-tab="builds" aria-selected="false">Builds</button>
+    <button class="chip" role="tab" data-admin-tab="accounts" aria-selected="false">Accounts</button>
+    <button class="chip" role="tab" data-admin-tab="billing" aria-selected="false">Billing</button>
+    <button class="chip" role="tab" data-admin-tab="diagnostics" aria-selected="false">Diagnostics</button>
+  </div>
+  <div id="adminContent" role="tabpanel"></div>
+  <form id="diagnosticForm" hidden>
+    <h2 class="ch2">Diagnose a failed build</h2>
+    <label for="diagnosticBuild">Build ID (optional)</label><input class="field" id="diagnosticBuild" placeholder="Build reference">
+    <label for="diagnosticLogs">Failed build logs</label><textarea class="field" id="diagnosticLogs" placeholder="Paste the error and relevant playtest logs…" maxlength="50000" required></textarea>
+    <button class="btn btn-primary" id="diagnosticSubmit" type="submit">Submit logs</button>
+    <p class="fine" id="diagnosticResult" role="status"></p>
+  </form>
 </section>
 
 <!-- History -->
@@ -473,6 +515,14 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <div class="thread" id="thread" aria-live="polite"></div>
 </section>
 <form class="composer" id="chatForm" hidden>
+  <div class="suggestion-rail" aria-label="Improve your game">
+    <button class="chip" type="button" data-improve="Add a challenging boss battle that fits this game, with clear attack patterns and rewarding loot">Add a boss battle</button>
+    <button class="chip" type="button" data-improve="Polish the visuals with a cohesive art style, smoother animation and satisfying effects">Polish the visuals</button>
+    <button class="chip" type="button" data-improve="Add more levels with new challenges and a satisfying difficulty curve">More levels</button>
+    <button class="chip" type="button" data-improve="Add immersive sound effects and music, with a mute toggle">Sound & music</button>
+    <button class="chip" type="button" data-improve="Improve mobile controls and touch feedback while keeping desktop controls working">Better controls</button>
+    <button class="chip" type="button" data-improve="Add a leaderboard so players can compete for the best score">Leaderboard</button>
+  </div>
   <div class="composer-in">
     <label class="sr" for="chatInput">Ask Sailor for a change</label>
     <textarea id="chatInput" rows="1" placeholder="Ask for a change…"></textarea>
@@ -561,7 +611,7 @@ var store={
   get:function(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
   set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 };
-var user=null,profile=null;
+var user=null,profile=null,isOwner=false;
 var games=[],msgs={},modes={};
 var pendingIdea='',route={name:'',id:null};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -588,13 +638,13 @@ function setBoat(pos){
 }
 
 /* ---------- Router ---------- */
-var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1,history:1};
+var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1,history:1,admin:1};
 function go(h){if(location.hash===h)onRoute();else location.hash=h}
 function onRoute(){
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
   var name=(parts[0]||'landing').split('?')[0],id=parts[1]||null;
   if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
-  if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1,credits:1,history:1}[name])name='landing';
+  if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
@@ -622,8 +672,9 @@ function onRoute(){
   if(name==='profile')renderProfile();
   if(name==='credits')renderCredits();
   if(name==='history')renderHistory();
+  if(name==='admin')renderAdmin();
   if(name==='chat')openChat(id);
-  if(name!=='chat')window.scrollTo(0,0);
+  if(name!=='chat'){window.scrollTo(0,0);if(chan){sb.removeChannel(chan);chan=null}clearInterval(pollT)}
   firstRoute=false;
 }
 window.addEventListener('hashchange',onRoute);
@@ -660,6 +711,8 @@ async function loadProfile(){
   if(!user){profile=null;return}
   var r=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
   profile=r.data||null;
+  var ownerResult=await sb.rpc('is_sailor_owner');isOwner=!ownerResult.error&&ownerResult.data===true;
+  $('#adminRow').hidden=!isOwner;
   try{if(window.posthog&&posthog.identify)posthog.identify(user.id,{email:user.email,plan:profile&&profile.plan})}catch(e){}
   loadWallet();watchWallet();
 }
@@ -760,12 +813,26 @@ function displayName(){return (profile&&profile.display_name)||(user&&user.email
 var homeInput=$('#homeInput'),homeSend=$('#homeForm .send'),creating=false;
 function syncHome(){homeSend.disabled=creating||!homeInput.value.trim()}
 homeInput.addEventListener('input',syncHome);
+var typeTimer=null,typeIndex=0,typeLength=0,typeDeleting=false;
+var typeExamples=['Build a rooftop parkour game in a neon city…','Build a drifting game with cars I can upgrade…','Build a survival adventure on an alien planet…','Build a dungeon crawler with epic boss battles…'];
+function animateHomeExample(){
+  clearTimeout(typeTimer);
+  if(route.name!=='home'||reduceMotion||homeInput.value||document.activeElement===homeInput){homeInput.placeholder='Describe the game you want to play…';return}
+  var example=typeExamples[typeIndex];
+  typeLength+=typeDeleting?-1:1;homeInput.placeholder=example.slice(0,typeLength);
+  var delay=typeDeleting?24:50;
+  if(typeLength===example.length){typeDeleting=true;delay=1800}
+  if(typeLength===0){typeDeleting=false;typeIndex=(typeIndex+1)%typeExamples.length;delay=450}
+  typeTimer=setTimeout(animateHomeExample,delay);
+}
+homeInput.addEventListener('focus',function(){clearTimeout(typeTimer);homeInput.placeholder='Describe the game you want to play…'});
+homeInput.addEventListener('blur',animateHomeExample);
 homeInput.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!homeSend.disabled)$('#homeForm').requestSubmit()}});
 $$('[data-fill]').forEach(function(b){b.addEventListener('click',function(){homeInput.value=b.getAttribute('data-fill');syncHome();homeInput.focus()})});
 function renderHome(){
   var p=pendingIdea||store.get('sailor.pendingIdea','');
   if(p){homeInput.value=p;pendingIdea='';store.set('sailor.pendingIdea','')}
-  syncHome();
+  syncHome();animateHomeExample();
 }
 $('#homeForm').addEventListener('submit',async function(e){
   e.preventDefault();var p=homeInput.value.trim();if(!p||creating)return;
@@ -821,7 +888,45 @@ async function renderProfile(){
   }
   $('#uGames').textContent=String(games.length||'0');
 }
+$('#adminRow').addEventListener('click',function(){go('#/admin')});
 $('#planRow').addEventListener('click',function(){openSheet('creator')});
+
+/* ---------- Owner administration ---------- */
+var adminData=null,adminTab='overview';
+async function adminFetch(options){
+  var session=await sb.auth.getSession(),token=session.data.session&&session.data.session.access_token;
+  if(!token)throw new Error('Please sign in.');
+  var response=await fetch('/api/sailor-admin',Object.assign({},options||{},{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}}));
+  var data=await response.json();if(!response.ok)throw new Error(data.error||'Admin request failed.');return data;
+}
+async function renderAdmin(){
+  var el=$('#adminContent');$('#diagnosticForm').hidden=true;
+  if(!isOwner){el.textContent='Sailor owner access required.';return}
+  el.textContent='Loading Sailor…';
+  try{adminData=await adminFetch();paintAdmin()}catch(e){el.textContent=e.message}
+}
+function paintAdmin(){
+  if(!adminData)return;var d=adminData,el=$('#adminContent');
+  $('#diagnosticForm').hidden=adminTab!=='diagnostics';
+  $$('[data-admin-tab]').forEach(function(b){b.setAttribute('aria-selected',String(b.dataset.adminTab===adminTab))});
+  if(adminTab==='overview'){
+    var labels={accounts:'Accounts',games:'Games',builds:'Total builds',running:'Running now',failed:'Failed builds',wallets:'Wallets'};
+    el.innerHTML='<div class="admin-stats">'+Object.keys(labels).map(function(k){return '<div class="admin-stat"><b>'+Number(d.counts[k]||0).toLocaleString()+'</b><span>'+labels[k]+'</span></div>'}).join('')+'</div><h2 class="ch2">Services</h2><div class="admin-row">AI diagnostics <b>Awaiting AI Gateway</b></div><div class="admin-row">Build worker <b>'+Number(d.counts.running||0)+' active builds</b></div><div class="admin-row">Economics <b>'+Number(d.economics.markup)+'× model-cost markup</b><small>$'+Number(d.economics.credit_usd).toFixed(2)+' per credit · $'+Number(d.economics.compute_usd_per_min).toFixed(2)+'/min compute cost</small></div>';return;
+  }
+  if(adminTab==='builds'){
+    el.innerHTML='<small>Latest 100 builds</small>'+d.builds.map(function(b){return '<div class="admin-row"><b>'+esc(b.status)+'</b> · '+ago(b.created_at)+'<small>'+esc(b.id)+'</small><p>'+fmtCred(b.credits_spent)+' credits · $'+Number(b.cost_usd).toFixed(4)+' cost · '+Number(b.attempts)+' attempts</p>'+(b.error?'<p>'+esc(b.error)+'</p>':'')+'<details><summary>Build details</summary><pre class="admin-report">'+esc(JSON.stringify({worker:b.worker,started:b.started_at,finished:b.finished_at,qa:b.qa_report},null,2))+'</pre></details><button class="chip" type="button" data-diagnose="'+esc(b.id)+'">Submit failure logs</button></div>'}).join('');
+    $$('[data-diagnose]',el).forEach(function(button){button.addEventListener('click',function(){var b=d.builds.find(function(x){return x.id===button.dataset.diagnose});adminTab='diagnostics';paintAdmin();$('#diagnosticBuild').value=b.id;$('#diagnosticLogs').value=JSON.stringify({status:b.status,error:b.error,qa:b.qa_report},null,2);$('#diagnosticLogs').focus()})});return;
+  }
+  if(adminTab==='accounts'){el.innerHTML='<small>Latest 100 accounts</small>'+d.accounts.map(function(a){return '<div class="admin-row"><b>'+esc(a.display_name||'Sailor user')+'</b> · '+esc(a.plan)+'<small>'+esc(a.id)+' · Joined '+ago(a.created_at)+'</small></div>'}).join('');return}
+  if(adminTab==='billing'){el.innerHTML='<small>Latest 100 ledger entries · Actual charges and provider costs</small>'+d.ledger.map(function(l){return '<div class="admin-row"><b>'+esc(l.kind)+'</b> · '+fmtCred(l.delta)+' credits<small>'+esc(l.user_id)+' · '+ago(l.created_at)+'</small><p>$'+Number(l.price_usd).toFixed(4)+' billed · $'+Number(l.cost_usd).toFixed(4)+' provider cost</p></div>'}).join('');return}
+  el.innerHTML='<p class="fine">AI Gateway is disabled for this workspace. Submitted logs are saved securely; diagnosis requires enabling it.</p>'+d.diagnostics.map(function(x){return '<div class="admin-row"><b>'+esc(x.status==='awaiting_gateway'?'Awaiting AI Gateway':x.status)+'</b><small>'+ago(x.created_at)+(x.build_id?' · '+esc(x.build_id):'')+'</small>'+(x.report?'<pre class="admin-report">'+esc(x.report)+'</pre>':'')+'</div>'}).join('');
+}
+$$('[data-admin-tab]').forEach(function(b){b.addEventListener('click',function(){adminTab=b.dataset.adminTab;paintAdmin()})});
+$('#adminRefresh').addEventListener('click',renderAdmin);
+$('#diagnosticForm').addEventListener('submit',async function(e){
+  e.preventDefault();var button=$('#diagnosticSubmit');button.disabled=true;$('#diagnosticResult').textContent='Saving logs…';
+  try{var r=await adminFetch({method:'POST',body:JSON.stringify({buildId:$('#diagnosticBuild').value.trim(),logs:$('#diagnosticLogs').value})});$('#diagnosticResult').textContent=r.message;await renderAdmin()}catch(error){$('#diagnosticResult').textContent=error.message}finally{button.disabled=false}
+});
 
 /* ---------- History ---------- */
 async function renderHistory(){
@@ -908,6 +1013,10 @@ function renderChat(){
   list.forEach(function(m){th.appendChild(renderMsg(g,m,m===lastBuild))});
   requestAnimationFrame(function(){window.scrollTo(0,document.body.scrollHeight)});
 }
+function streamStatus(el,text){
+  if(!el)return;if(reduceMotion){el.textContent=text;return}
+  var n=0;function tick(){if(n>0&&!el.isConnected)return;n=Math.min(n+4,text.length);el.textContent=text.slice(0,n);if(n<text.length)setTimeout(tick,18)}tick();
+}
 function who(){return '<div class="who">'+BOAT_SVG+'Sailor</div>'}
 function renderMsg(g,m,isLast){
   var el=document.createElement('div');
@@ -915,17 +1024,15 @@ function renderMsg(g,m,isLast){
   el.className='sailor';
   if(m.kind==='text'){el.innerHTML=who()+'<p class="stext">'+esc(m.content)+'</p>';return el}
   var paused=m.state==='paused',failed=m.state==='failed',done=m.state==='done'||m.progress>=STEPS.length;
-  var html=who()+'<ul class="log">';
-  var shown=Math.min(m.progress,STEPS.length);
-  for(var i=0;i<STEPS.length;i++){
-    if(i<shown)html+='<li><span class="dot">'+icon('check')+'</span>'+STEPS[i]+'</li>';
-    else if(i===shown&&!failed&&!paused&&!done&&isLast){html+='<li class="now"><span class="dot"></span><span>'+STEPS[i]+'…'+(m.content?'<span class="detail">'+esc(m.content)+'</span>':'')+'</span></li>';break}
-  }
-  html+='</ul>';
+  var active=!paused&&!failed&&!done&&isLast;
+  var html=who();
+  if(active)html+='<p class="live-status shimmer" data-status-id="'+esc(m.id)+'"></p>';
+
   if(failed)html+='<p class="stext err">'+esc(m.content||'Something went wrong while building.')+'</p>'+(isLast?'<button class="btn btn-primary retry" type="button">Try again</button>':'');
   if(paused)html+='<p class="stext">'+esc(m.content)+'</p>'+(isLast?'<div class="prow2"><button class="btn btn-primary resume" type="button">Continue</button><a class="btn btn-ghost" href="#/credits">Top up</a></div>':'');
   if(done&&m.content)html+='<p class="stext">'+esc(m.content)+'</p>';
   el.innerHTML=html;
+  if(active){var status=el.querySelector('[data-status-id]');streamStatus(status,m.content||'Your game is queued. Waiting for a builder.');}
   var cb=el.querySelector('.resume');if(cb)cb.addEventListener('click',function(){resumeBuild(g,m)});
   var rb=el.querySelector('.retry');if(rb)rb.addEventListener('click',function(){startBuild(g,null)});
   if(done&&isLast&&g.status==='ready')el.appendChild(renderCard(g));
@@ -1026,6 +1133,7 @@ async function startBuild(g,request){
 var chatInput=$('#chatInput'),chatSend=$('#chatForm .send'),sending=false;
 function syncChat(){chatSend.disabled=sending||!chatInput.value.trim();chatInput.style.height='auto';chatInput.style.height=Math.min(chatInput.scrollHeight,140)+'px'}
 chatInput.addEventListener('input',syncChat);
+$$('[data-improve]').forEach(function(b){b.addEventListener('click',function(){chatInput.value=b.getAttribute('data-improve');syncChat();chatInput.focus()})});
 chatInput.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!chatSend.disabled)$('#chatForm').requestSubmit()}});
 $('#chatForm').addEventListener('submit',async function(e){
   e.preventDefault();var g=current(),t=chatInput.value.trim();if(!g||!t||sending)return;
@@ -1084,7 +1192,7 @@ async function boot(){
     var had=!!user;user=session?session.user:null;
     setTimeout(function(){
       if(event==='SIGNED_IN'&&!had)loadProfile().then(function(){go('#/home')});
-      if(event==='SIGNED_OUT'){profile=null;games=[];msgs={};go('#/')}
+      if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};go('#/')}
     },0);
   });
 }
