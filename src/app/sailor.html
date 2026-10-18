@@ -599,6 +599,7 @@ function onRoute(){
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
   route={name:name,id:id};
+  track('$pageview',{view:name});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==name});
   var inApp=!!APP_VIEWS[name];
   $('#apphdr').hidden=!inApp;
@@ -741,7 +742,7 @@ async function loadLedger(){
 async function buyPack(id){
   var ss=await sb.auth.getSession();var tk=ss.data.session&&ss.data.session.access_token;
   if(!tk){go('#/auth');return}
-  toast('Opening secure checkout…');
+  toast('Opening secure checkout…');track('checkout_started',{pack:id});
   try{var r=await fetch('/api/credits/checkout',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({pack:id,origin:location.origin})});
   var j=await r.json();if(j.url){location.href=j.url;return}toast(j.error||'Could not open checkout')}catch(e){toast('Could not open checkout')}
 }
