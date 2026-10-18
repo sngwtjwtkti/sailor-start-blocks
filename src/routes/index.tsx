@@ -22,7 +22,13 @@ export const Route = createFileRoute("/")({
         const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
         const target = gameHost(host);
         if (target) return serveByHost(target.slug, target.domain);
-        return new Response(sailorHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
+        // Inject PostHog analytics config into the static page.
+        const phKey = process.env["POSTHOG_API_KEY"] ?? "";
+        const phHost = (process.env["POSTHOG_REGION"] ?? "us") === "us" ? "https://us.i.posthog.com" : "https://eu.i.posthog.com";
+        const html = sailorHtml
+          .replace("__POSTHOG_KEY__", phKey)
+          .replace("__POSTHOG_HOST__", phHost);
+        return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
       },
     },
   },

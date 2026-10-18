@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
+import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
 import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
@@ -36,6 +37,11 @@ const GSlugRoute = GSlugRouteImport.update({
 const PlayGameIdRoute = PlayGameIdRouteImport.update({
   id: '/play/$gameId',
   path: '/play/$gameId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCreditsAutoTopupRoute = ApiCreditsAutoTopupRouteImport.update({
+  id: '/api/credits/auto-topup',
+  path: '/api/credits/auto-topup',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCreditsCheckoutRoute = ApiCreditsCheckoutRouteImport.update({
@@ -64,6 +70,7 @@ export interface FileRoutesByFullPath {
   '/api/domains': typeof ApiDomainsRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
@@ -74,6 +81,7 @@ export interface FileRoutesByTo {
   '/api/domains': typeof ApiDomainsRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
@@ -85,6 +93,7 @@ export interface FileRoutesById {
   '/api/domains': typeof ApiDomainsRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
@@ -97,6 +106,7 @@ export interface FileRouteTypes {
     | '/api/domains'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/credits/auto-topup'
     | '/api/credits/checkout'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/api/domains'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/credits/auto-topup'
     | '/api/credits/checkout'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/api/domains'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/credits/auto-topup'
     | '/api/credits/checkout'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
@@ -128,6 +140,7 @@ export interface RootRouteChildren {
   ApiDomainsRoute: typeof ApiDomainsRoute
   GSlugRoute: typeof GSlugRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
+  ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
   ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
@@ -162,6 +175,13 @@ declare module '@tanstack/react-router' {
       path: '/play/$gameId'
       fullPath: '/play/$gameId'
       preLoaderRoute: typeof PlayGameIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/credits/auto-topup': {
+      id: '/api/credits/auto-topup'
+      path: '/api/credits/auto-topup'
+      fullPath: '/api/credits/auto-topup'
+      preLoaderRoute: typeof ApiCreditsAutoTopupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/credits/checkout': {
@@ -200,6 +220,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDomainsRoute: ApiDomainsRoute,
   GSlugRoute: GSlugRoute,
   PlayGameIdRoute: PlayGameIdRoute,
+  ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
   ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
