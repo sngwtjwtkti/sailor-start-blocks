@@ -97,10 +97,11 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
   let cur = resume ? (resume.cur || null) : (prevSpec ? clean(prevSpec) : null);
   let lastFails = resume ? (resume.lastFails || "") : "", retried = false;
   for (let r = resume ? resume.round : 1; r <= maxRounds; r++) {
-    const state = done => ({ messages: done ? messages.slice(0, -1) : messages, round: r, best, lastIssue, cur, lastFails, pending: done || null });
+    const curBefore = cur, failsBefore = lastFails;
+    const state = done => ({ messages: done ? messages.slice(0, -1) : messages, round: r, best, lastIssue, cur: done ? curBefore : cur, lastFails: done ? failsBefore : lastFails, pending: done || null });
     // Saved before every Claude call: a crash, redeploy or outage never costs a round that was already paid for.
     await save(state()).catch(e => log.warn("checkpoint save failed", e.message));
-    await step(2, r === 1 && !cur ? "Writing your game from scratch" : "Round " + r + ": fixing exactly what the tests found");
+    await step(2, r === 1 ? (cur ? "Applying your changes to the game" : "Writing your game from scratch") : "Round " + r + ": fixing exactly what the tests found");
     let turn;
     const pause = (e, done) => { e.checkpoint = state(done); return e; };
     const tool = cur ? EDIT_TOOL : SUBMIT_TOOL;
