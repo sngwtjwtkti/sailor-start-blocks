@@ -13,8 +13,10 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
+import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
+import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe.webhook'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -36,6 +38,11 @@ const PlayGameIdRoute = PlayGameIdRouteImport.update({
   path: '/play/$gameId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCreditsCheckoutRoute = ApiCreditsCheckoutRouteImport.update({
+  id: '/api/credits/checkout',
+  path: '/api/credits/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPushBroadcastRoute = ApiPushBroadcastRouteImport.update({
   id: '/api/push/broadcast',
   path: '/api/push/broadcast',
@@ -46,22 +53,31 @@ const ApiPublicPushSubscribeRoute = ApiPublicPushSubscribeRouteImport.update({
   path: '/api/public/push/subscribe',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicStripeWebhookRoute = ApiPublicStripeWebhookRouteImport.update({
+  id: '/api/public/stripe/webhook',
+  path: '/api/public/stripe/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/domains': typeof ApiDomainsRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
+  '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/domains': typeof ApiDomainsRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
+  '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -69,8 +85,10 @@ export interface FileRoutesById {
   '/api/domains': typeof ApiDomainsRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
+  '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -79,24 +97,30 @@ export interface FileRouteTypes {
     | '/api/domains'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/credits/checkout'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
+    | '/api/public/stripe/webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/api/domains'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/credits/checkout'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
+    | '/api/public/stripe/webhook'
   id:
     | '__root__'
     | '/'
     | '/api/domains'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/credits/checkout'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
+    | '/api/public/stripe/webhook'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -104,8 +128,10 @@ export interface RootRouteChildren {
   ApiDomainsRoute: typeof ApiDomainsRoute
   GSlugRoute: typeof GSlugRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
+  ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
+  ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -138,6 +164,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlayGameIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/credits/checkout': {
+      id: '/api/credits/checkout'
+      path: '/api/credits/checkout'
+      fullPath: '/api/credits/checkout'
+      preLoaderRoute: typeof ApiCreditsCheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/push/broadcast': {
       id: '/api/push/broadcast'
       path: '/api/push/broadcast'
@@ -152,6 +185,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPushSubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/stripe/webhook': {
+      id: '/api/public/stripe/webhook'
+      path: '/api/public/stripe/webhook'
+      fullPath: '/api/public/stripe/webhook'
+      preLoaderRoute: typeof ApiPublicStripeWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -160,8 +200,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDomainsRoute: ApiDomainsRoute,
   GSlugRoute: GSlugRoute,
   PlayGameIdRoute: PlayGameIdRoute,
+  ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
+  ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
