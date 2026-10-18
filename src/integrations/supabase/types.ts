@@ -598,6 +598,9 @@ export type Database = {
       }
       profiles: {
         Row: {
+          auto_topup: boolean
+          auto_topup_pack: string | null
+          auto_topup_threshold: number
           avatar_url: string | null
           created_at: string
           display_name: string | null
@@ -607,6 +610,9 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          auto_topup?: boolean
+          auto_topup_pack?: string | null
+          auto_topup_threshold?: number
           avatar_url?: string | null
           created_at?: string
           display_name?: string | null
@@ -616,6 +622,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          auto_topup?: boolean
+          auto_topup_pack?: string | null
+          auto_topup_threshold?: number
           avatar_url?: string | null
           created_at?: string
           display_name?: string | null
