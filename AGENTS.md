@@ -18,3 +18,5 @@
 - Admin diagnostics persist redacted submissions but do not call any provider while AI Gateway is disabled — why: the workspace explicitly disabled AI.
 - Live build sentences come from authoritative engine phase callbacks and elapsed time, not AI calls; serialize heartbeat writes and drain them before terminal states — why: truthful status must not add model costs or overwrite completion.
 - Preserve the vanilla HTML chat with scoped CSS shimmer and native controls; React AI Elements are incompatible with this independently served document — why: it has no React mount or bundled imports and replacing its transport is outside scope.
+- Open-builder fix rounds and edits to existing games use the edit_game find/replace tool; only a brand-new game's first version uses submit_game, and a cut-off answer is retried once — why: re-typing a whole game per round was the largest cost.
+- Open builds save a checkpoint before every Claude call, and Claude outages (empty Anthropic balance, rejected key, persistent overload) pause the build like out-of-credits instead of failing — why: paid-for rounds are never thrown away.
