@@ -1,4 +1,7 @@
 # Roadmap
+- [ ] Owner admin console: platform overview, builds, users, billing, AI failure diagnostics
+- [ ] Home animated examples and scrollable game suggestions; project improvement suggestions
+- [ ] Truthful live build sentences and chat shimmer without extra model calls
 - [x] Metered credits: wallets, ledger, exact Claude metering, pause/resume
 - [x] Sell credit packs with the user's own Stripe (checkout + webhook)
 - [x] Auto top-ups: saved card recharged when balance drops below threshold
