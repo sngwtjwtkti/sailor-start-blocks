@@ -1,4 +1,5 @@
 "use strict";
+const { playtestLine } = require("./narrate.js");
 // Open QA: plays an arbitrary game like a person would (taps, swipes, keys), runs the playtest script its author wrote,
 // and reports everything a developer would want to know: errors, freezes, blank screens, layout, performance.
 const vm = require("vm");
@@ -66,11 +67,12 @@ function checkPlaytest(steps) {
   return errs;
 }
 
-async function runPlaytest(page, steps, vp, shots, failures, checks) {
+async function runPlaytest(page, steps, vp, shots, failures, checks, say = () => {}) {
   const t0 = Date.now(); const px = (v, size) => v <= 1 ? v * size : v;
   const snap = async () => page.evaluate("(window.__sailor&&window.__sailor.state)?JSON.stringify(window.__sailor.state()):'(no state)'").catch(() => "(unreadable)");
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i], tag = "playtest step " + (i + 1) + (s.msg ? " (" + s.msg + ")" : "");
+    say(playtestLine(i, steps.length, s, "on a 390×844 phone"));
     if (Date.now() - t0 > TOTAL_MS) { failures.push("the playtest ran out of time at step " + (i + 1) + ". Use shorter waits"); return; }
     try {
       if (s.do === "wait") await page.waitForTimeout(Math.min(Math.max(s.ms || 300, 0), MAX_WAIT));
@@ -94,12 +96,13 @@ async function runPlaytest(page, steps, vp, shots, failures, checks) {
   }
 }
 
-async function runOpenQA(browser, html, spec) {
+async function runOpenQA(browser, html, spec, say = () => {}) {
   const failures = [], warnings = [], checks = [], screenshots = []; let perf = null, finalState = null;
   const ok = (name, cond, detail) => { checks.push({ name, ok: !!cond }); if (!cond) failures.push(name + (detail ? ": " + detail : "")); return !!cond; };
   const steps = (spec.game && spec.game.playtest) || [], planErrs = checkPlaytest(steps);
   planErrs.forEach(e => failures.push(e)); checks.push({ name: "playtest is well formed", ok: !planErrs.length });
   const mobile = { width: 390, height: 844 };
+  say("Launching the game in Chrome on a 390×844 phone screen");
   const { ctx, page, log } = await openPage(browser, html, mobile, true);
   try {
     try { await withTimeout(page.goto(ORIGIN, { waitUntil: "domcontentloaded", timeout: 15000 }), 17000, "the page did not finish loading"); } catch (e) { failures.push("the game failed to load: " + e.message); }
@@ -111,13 +114,15 @@ async function runOpenQA(browser, html, spec) {
     ok("the first screen is not blank", st.colors >= 8 && st.dominant < 0.992, "only " + st.colors + " distinct colors and " + Math.round(st.dominant * 100) + "% of the screen is one color. Is anything drawn? Check the canvas size, draw calls and colors");
     ok("exposes game state to the playtest", await page.evaluate("!!(window.__sailor&&typeof window.__sailor.state==='function')"), "call Kit.hooks({ state: () => ({...}), act: (name) => {...} }) so the playtest can read the score, level, mode and so on");
     const lay = await layoutAudit(page, "on a phone"); lay.forEach(m => failures.push(m)); checks.push({ name: "phone layout", ok: !lay.length });
+    say("Measuring the frame rate on the test phone");
     // performance: count animation frames for 2 seconds
     perf = await page.evaluate("new Promise(r=>{let n=0;const t0=performance.now();function f(){n++;if(performance.now()-t0<1200)requestAnimationFrame(f);else r({fps:Math.round(n/((performance.now()-t0)/1000))})}requestAnimationFrame(f)})").catch(() => ({ fps: 0 }));
     const st0 = await page.evaluate("(window.__sailor&&window.__sailor.state)?window.__sailor.state():null").catch(() => null); if (st0 && typeof st0.fps === "number" && st0.fps) perf.gameFps = st0.fps; if (st0 && st0.tris) perf.tris = st0.tris; if (st0 && st0.draws) perf.draws = st0.draws;
     if (perf.fps < 4) failures.push("performance: only " + perf.fps + " frames per second even on a test machine. Reduce work per frame (fewer objects, cached geometry, no per-frame allocations)");
     else if (perf.fps < 16) warnings.push("performance: " + perf.fps + " frames per second on the test machine (software rendering), phones will be faster, but keep an eye on per-frame cost");
     checks.push({ name: "runs at a playable frame rate", ok: perf.fps >= 4 });
-    await runPlaytest(page, steps, mobile, screenshots, failures, checks);
+    await runPlaytest(page, steps, mobile, screenshots, failures, checks, say);
+    say("Checking the layout, console errors and offline safety after playing");
     finalState = await page.evaluate("(window.__sailor&&window.__sailor.state)?window.__sailor.state():null").catch(() => null);
     if (screenshots.length < 3) screenshots.push({ name: "end-of-playtest", png: (await page.screenshot({ type: "png" })).toString("base64") });
     const lay2 = await layoutAudit(page, "after playing"); lay2.forEach(m => { if (!failures.includes(m)) failures.push(m); });
@@ -128,6 +133,7 @@ async function runOpenQA(browser, html, spec) {
   finally { await ctx.close().catch(() => {}); }
   // other screens: a small phone and a desktop window
   for (const [label, vp, mob] of [["on a small phone", { width: 360, height: 640 }, true], ["on a desktop window", { width: 1280, height: 800 }, false]]) {
+    say("Opening it " + label + " (" + vp.width + "×" + vp.height + ") to check nothing is cut off");
     const o = await openPage(browser, html, vp, mob);
     try {
       await o.page.goto(ORIGIN, { waitUntil: "domcontentloaded", timeout: 15000 }); await o.page.waitForTimeout(700);
