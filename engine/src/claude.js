@@ -169,18 +169,20 @@ async function rawCall(body) {
 // Newer Claude models reject a forced tool_choice ("tool"/"any"). Try forcing first; if the model refuses,
 // remember that and fall back to tool_choice "auto" with a firm instruction, nudging once more if needed.
 const noForced = new Set();
-async function toolCall({ model, system, messages, tool, maxTokens }) {
+// `tools` lists every tool offered (kept identical across turns so the cached prefix stays valid); `tool` is the one required.
+async function toolCall({ model, system, messages, tool, tools, maxTokens }) {
+  const list = tools && tools.length ? tools : [tool];
   const find = b => (b.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
   if (!noForced.has(model)) {
-    try { return await rawCall({ model, max_tokens: maxTokens, system, tools: [tool], tool_choice: { type: "tool", name: tool.name }, messages }); }
+    try { return await rawCall({ model, max_tokens: maxTokens, system, tools: list, tool_choice: { type: "tool", name: tool.name }, messages }); }
     catch (e) { if (!/tool_choice/i.test(e.message)) throw e; noForced.add(model); }
   }
   const sys = system + "\n\nYou must answer by calling the " + tool.name + " tool exactly once. Do not reply with plain text.";
-  let body = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: [tool], tool_choice: { type: "auto" }, messages });
+  let body = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: list, tool_choice: { type: "auto" }, messages });
   if (!find(body) && body.stop_reason !== "max_tokens") {
     const said = (body.content || []).filter(c => c.type === "text" && c.text);
     const nudged = messages.concat([{ role: "assistant", content: said.length ? said : [{ type: "text", text: "(no tool call)" }] }, { role: "user", content: "Call the " + tool.name + " tool now with your complete answer." }]);
-    const again = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: [tool], tool_choice: { type: "auto" }, messages: nudged });
+    const again = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: list, tool_choice: { type: "auto" }, messages: nudged });
     again.usage = { input_tokens: ((body.usage || {}).input_tokens || 0) + ((again.usage || {}).input_tokens || 0), output_tokens: ((body.usage || {}).output_tokens || 0) + ((again.usage || {}).output_tokens || 0) };
     body = again;
   }
@@ -193,22 +195,25 @@ async function call({ model, system, messages, tool, maxTokens = 8000 }) {
   return { input: use.input, usage: body.usage || {} };
 }
 // One turn of a multi-turn conversation where Claude must answer with the given tool. Returns the tool_use block so it can be replayed.
-async function converse({ system, messages, tool, maxTokens = 64000 }) {
+// A cut-off answer is retried once (not twice): each retry of a full game is the most expensive thing Sailor can do.
+async function converse({ system, messages, tool, tools, maxTokens = 64000 }) {
   const model = process.env.SAILOR_OPEN_MODEL || MODEL;
   const usage = { input_tokens: 0, output_tokens: 0 };
   let msgs = messages;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const body = await toolCall({ model, system, messages: msgs, tool, maxTokens });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const body = await toolCall({ model, system, messages: msgs, tool, tools, maxTokens });
     usage.input_tokens += (body.usage || {}).input_tokens || 0; usage.output_tokens += (body.usage || {}).output_tokens || 0;
     const use = (body.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
     if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
-    // Cut off or missing: silently ask again for the same full game, written more efficiently (loops, helpers, data tables).
+    const again = tool.name === "edit_game"
+      ? "Your answer was cut off because it was too long. Call edit_game again with small, targeted edits: change only the lines that need to change, and do not rewrite whole files."
+      : "Your submission was cut off because it was too long. Submit the COMPLETE game again with " + tool.name + ", keeping every feature and the full quality, but write the code efficiently: build repeated scenery with loops and helper functions, describe levels as compact data, avoid comments and duplicated code. Plan briefly, then call the tool.";
     msgs = messages.concat([
       { role: "assistant", content: [{ type: "text", text: "(My previous answer ran past the length limit and was cut off before I submitted.)" }] },
-      { role: "user", content: "Your submission was cut off because it was too long. Submit the COMPLETE game again with " + tool.name + ", keeping every feature and the full quality, but write the code efficiently: build repeated scenery with loops and helper functions, describe levels as compact data, avoid comments and duplicated code. Plan briefly, then call the tool." }
+      { role: "user", content: again }
     ]);
   }
-  throw new Error("Claude returned no " + tool.name + " result after 3 tries");
+  const err = new Error("Claude returned no " + tool.name + " result after 2 tries"); err.usage = usage; throw err;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stripInternal = spec => { const s = JSON.parse(JSON.stringify(spec)); delete s.id; delete s.genre; return s; };
