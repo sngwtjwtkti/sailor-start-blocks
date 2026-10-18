@@ -538,6 +538,11 @@ function onRoute(){
   document.body.className=document.body.className.replace(/\bview-\S+/g,'').trim();
   document.body.classList.add('view-'+name);
   if(inApp)setBoat(name==='chat'?'side':'center');
+  // Project screens: no home icon, no preview/code toggle — Publish takes their place.
+  var inChat=name==='chat';
+  $('#homeBtn').hidden=inChat;
+  $('#modeBtn').hidden=inChat;
+  $('#pubBtn').hidden=!inChat;
   $$('[data-nav]').forEach(function(a){if(a.getAttribute('data-nav')===name)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   closeMenu();
   if(name==='auth')resetAuth();
