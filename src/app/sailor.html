@@ -759,13 +759,61 @@ function renderGames(){
 }
 
 /* ---------- Profile ---------- */
-function renderProfile(){
+async function renderProfile(){
   if(!user)return;
   var n=displayName();
   $('#pname').textContent=n;$('#avatar').textContent=n.charAt(0).toUpperCase();
   var via=user.app_metadata&&user.app_metadata.provider==='google'?' with Google':'';
   $('#pmail').textContent=(user.email||'')+via;
+  var plan=(profile&&profile.plan)||'free';
+  var pb=$('#planBadge');
+  pb.textContent=plan==='free'?'Free plan':'Creator plan';
+  pb.classList.toggle('creator',plan!=='free');
+  $('#planRow').hidden=plan!=='free';
+  // Real usage numbers
+  var w=await sb.from('wallets').select('balance,held,lifetime_purchased,lifetime_spent').eq('user_id',user.id).maybeSingle();
+  if(w.data){
+    $('#uBal').textContent=fmtCred(Number(w.data.balance)-Number(w.data.held||0));
+    $('#uSpent').textContent=fmtCred(w.data.lifetime_spent);
+    $('#uBought').textContent=fmtCred(w.data.lifetime_purchased);
+  }
+  $('#uGames').textContent=String(games.length||'0');
 }
+$('#planRow').addEventListener('click',function(){openSheet('creator')});
+
+/* ---------- History ---------- */
+async function renderHistory(){
+  var ul=$('#historyList');
+  ul.innerHTML='<li class="empty">Loading…</li>';
+  var r=await sb.from('credit_ledger').select('delta,kind,note,created_at,game_id').order('created_at',{ascending:false}).limit(60);
+  var b=await sb.from('builds').select('id,game_id,status,created_at').order('created_at',{ascending:false}).limit(20);
+  var items=[];
+  (r.data||[]).forEach(function(x){items.push({ts:x.created_at,what:x.kind==='purchase'?'Credits bought':x.kind==='usage'?'Sailor worked on your game':x.kind==='compute'?'Playtesting time':x.note||'Credits',delta:x.delta})});
+  (b.data||[]).forEach(function(x){var g=findGame(x.game_id);items.push({ts:x.created_at,what:'Build '+(x.status==='passed'?'finished':x.status)+(g?' — '+g.title:''),delta:null})});
+  items.sort(function(a,c){return new Date(c.ts)-new Date(a.ts)});
+  ul.innerHTML=items.length?items.slice(0,60).map(function(x){
+    return '<li><span><b>'+esc(x.what)+'</b><small>'+ago(x.ts)+'</small></span>'+(x.delta!=null?'<span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span>':'')+'</li>';
+  }).join(''):'<li class="empty">Nothing yet. Your activity will show up here.</li>';
+}
+
+/* ---------- Bottom sheet (plan upsell, publish, domains) ---------- */
+function openSheet(kind,data){
+  closeSheet();
+  var s=document.createElement('div');s.className='sheet';s.id='sheet';
+  var inner='';
+  if(kind==='creator'){
+    inner='<div class="crown">'+icon('crown')+'</div><h2>Creator plan feature</h2><p>'+esc((data&&data.text)||'This is part of the Creator plan. Upgrade to unlock it for all your games.')+'</p>'+
+      '<button class="btn btn-primary" id="sheetGo" type="button">Upgrade</button> '+
+      '<button class="btn btn-quiet" id="sheetNo" type="button">Not now</button>';
+  }
+  s.innerHTML='<div class="scrim"></div><div class="card" role="dialog" aria-modal="true">'+inner+'</div>';
+  document.body.appendChild(s);
+  s.querySelector('.scrim').addEventListener('click',closeSheet);
+  var no=s.querySelector('#sheetNo');if(no)no.addEventListener('click',closeSheet);
+  var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){closeSheet();go('#/credits');toast('Creator plan checkout is coming with subscriptions — top up credits meanwhile')});
+  track('upsell_shown',{kind:kind});
+}
+function closeSheet(){var s=$('#sheet');if(s)s.parentNode.removeChild(s)}
 $$('[data-soon]').forEach(function(b){b.addEventListener('click',function(){toast(b.getAttribute('data-soon')+' settings are coming next')})});
 $('#logout').addEventListener('click',async function(){await sb.auth.signOut()});
 
