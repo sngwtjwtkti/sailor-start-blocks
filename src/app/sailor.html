@@ -270,6 +270,29 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .avatar{background:var(--bg);border:2px solid var(--ink);color:var(--ink)}
 .navbar a[aria-current="page"]{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:5px}
 .pfoot .ibtn.on svg{fill:currentColor}
+.boat.mini{width:18px;height:16px}
+.pill.pub{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.planbadge{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:999px;padding:4px 12px;font-size:.85rem;font-weight:600}
+.planbadge.creator{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.usage{margin:18px 0;border:1.5px solid var(--line);border-radius:16px;overflow:hidden}
+.urow{display:flex;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+.urow:last-child{border-bottom:0}
+.autotop{border:1.5px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:8px}
+.atrow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.atmain small{display:block;color:var(--muted);font-weight:400;margin-top:2px}
+.atopts{margin-top:12px;display:grid;gap:10px}
+.atopts label{display:grid;gap:4px;font-size:.9rem;font-weight:600}
+.atopts select{padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);font:inherit}
+.switch{width:46px;height:27px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface);position:relative;flex:none;cursor:pointer}
+.switch::after{content:"";position:absolute;top:2.5px;left:3px;width:19px;height:19px;border-radius:50%;background:var(--muted);transition:transform .2s,background .2s}
+.switch[aria-checked="true"]{background:var(--ink);border-color:var(--ink)}
+.switch[aria-checked="true"]::after{transform:translateX(18px);background:var(--bg)}
+.sheet{position:fixed;inset:0;z-index:70;display:flex;align-items:flex-end;justify-content:center}
+.sheet .scrim{position:absolute;inset:0;background:rgba(10,20,30,.45)}
+.sheet .card{position:relative;background:var(--bg);border-radius:22px 22px 0 0;padding:24px 20px calc(20px + env(safe-area-inset-bottom,0px));width:100%;max-width:480px;text-align:center}
+.sheet .card h2{margin:10px 0 6px}
+.sheet .card p{color:var(--muted);margin:0 0 18px}
+.sheet .crown{width:44px;height:44px;margin:0 auto;color:var(--ink)}
 </style>
 </head>
 <body>
