@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.public_game_bundle(uuid) FROM anon, authenticated;
