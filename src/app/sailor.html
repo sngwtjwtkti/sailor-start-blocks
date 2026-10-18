@@ -547,7 +547,10 @@ var ICONS={
   card:'<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/>',
   doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
   help:'<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.2-2.4 3.7"/><circle cx="12" cy="17.3" r=".7" fill="currentColor"/>',
-  out:'<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/>'
+  out:'<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  star:'<path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.8L12 17.6 6 21l1.3-6.8-5-4.7 6.8-.8z"/>',
+  crown:'<path d="M3 18h18M4 18l-1.5-9L9 13l3-8 3 8 6.5-4L20 18z"/>'
 };
 function icon(n){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICONS[n]+'</svg>'}
 $$('[data-icon]').forEach(function(el){el.innerHTML=icon(el.getAttribute('data-icon'))});
@@ -585,7 +588,7 @@ function setBoat(pos){
 }
 
 /* ---------- Router ---------- */
-var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1};
+var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1,history:1};
 function go(h){if(location.hash===h)onRoute();else location.hash=h}
 function onRoute(){
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
