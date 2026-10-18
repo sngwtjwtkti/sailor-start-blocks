@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
+import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
+import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +24,56 @@ const PlayGameIdRoute = PlayGameIdRouteImport.update({
   path: '/play/$gameId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPushBroadcastRoute = ApiPushBroadcastRouteImport.update({
+  id: '/api/push/broadcast',
+  path: '/api/push/broadcast',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicPushSubscribeRoute = ApiPublicPushSubscribeRouteImport.update({
+  id: '/api/public/push/subscribe',
+  path: '/api/public/push/subscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/push/broadcast': typeof ApiPushBroadcastRoute
+  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/push/broadcast': typeof ApiPushBroadcastRoute
+  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/push/broadcast': typeof ApiPushBroadcastRoute
+  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/play/$gameId'
+  fullPaths:
+    '/' | '/play/$gameId' | '/api/push/broadcast' | '/api/public/push/subscribe'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/play/$gameId'
-  id: '__root__' | '/' | '/play/$gameId'
+  to:
+    '/' | '/play/$gameId' | '/api/push/broadcast' | '/api/public/push/subscribe'
+  id:
+    | '__root__'
+    | '/'
+    | '/play/$gameId'
+    | '/api/push/broadcast'
+    | '/api/public/push/subscribe'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
+  ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
+  ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +92,28 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlayGameIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/push/broadcast': {
+      id: '/api/push/broadcast'
+      path: '/api/push/broadcast'
+      fullPath: '/api/push/broadcast'
+      preLoaderRoute: typeof ApiPushBroadcastRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/push/subscribe': {
+      id: '/api/public/push/subscribe'
+      path: '/api/public/push/subscribe'
+      fullPath: '/api/public/push/subscribe'
+      preLoaderRoute: typeof ApiPublicPushSubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   PlayGameIdRoute: PlayGameIdRoute,
+  ApiPushBroadcastRoute: ApiPushBroadcastRoute,
+  ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
