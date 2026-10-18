@@ -594,7 +594,7 @@ function onRoute(){
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
   var name=(parts[0]||'landing').split('?')[0],id=parts[1]||null;
   if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
-  if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1,credits:1}[name])name='landing';
+  if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1,credits:1,history:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
@@ -620,6 +620,7 @@ function onRoute(){
   if(name==='games')loadGames();
   if(name==='profile')renderProfile();
   if(name==='credits')renderCredits();
+  if(name==='history')renderHistory();
   if(name==='chat')openChat(id);
   if(name!=='chat')window.scrollTo(0,0);
   firstRoute=false;
