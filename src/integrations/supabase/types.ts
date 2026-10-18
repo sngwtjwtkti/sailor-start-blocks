@@ -122,6 +122,122 @@ export type Database = {
           },
         ]
       }
+      game_players: {
+        Row: {
+          created_at: string
+          game_id: string
+          id: string
+          last_seen: string
+          name: string
+          token_hash: string
+        }
+        Insert: {
+          created_at?: string
+          game_id: string
+          id?: string
+          last_seen?: string
+          name?: string
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          game_id?: string
+          id?: string
+          last_seen?: string
+          name?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_players_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      game_saves: {
+        Row: {
+          game_id: string
+          key: string
+          player_id: string
+          updated_at: string
+          value: Json
+        }
+        Insert: {
+          game_id: string
+          key: string
+          player_id: string
+          updated_at?: string
+          value: Json
+        }
+        Update: {
+          game_id?: string
+          key?: string
+          player_id?: string
+          updated_at?: string
+          value?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_saves_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "game_saves_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "game_players"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      game_scores: {
+        Row: {
+          board: string
+          created_at: string
+          game_id: string
+          id: string
+          player_id: string
+          score: number
+        }
+        Insert: {
+          board?: string
+          created_at?: string
+          game_id: string
+          id?: string
+          player_id: string
+          score: number
+        }
+        Update: {
+          board?: string
+          created_at?: string
+          game_id?: string
+          id?: string
+          player_id?: string
+          score?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_scores_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "game_scores_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "game_players"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       game_versions: {
         Row: {
           bundle_path: string | null
@@ -329,7 +445,47 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      kit_get: {
+        Args: { _game: string; _key: string; _player: string; _token: string }
+        Returns: Json
+      }
+      kit_join: { Args: { _game: string; _name?: string }; Returns: Json }
+      kit_leaderboard: {
+        Args: { _board?: string; _game: string; _limit?: number }
+        Returns: {
+          name: string
+          player: string
+          score: number
+        }[]
+      }
+      kit_player: {
+        Args: { _game: string; _player: string; _token: string }
+        Returns: boolean
+      }
+      kit_rename: {
+        Args: { _game: string; _name: string; _player: string; _token: string }
+        Returns: undefined
+      }
+      kit_score: {
+        Args: {
+          _board?: string
+          _game: string
+          _player: string
+          _score: number
+          _token: string
+        }
+        Returns: Json
+      }
+      kit_set: {
+        Args: {
+          _game: string
+          _key: string
+          _player: string
+          _token: string
+          _value: Json
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       build_status: "queued" | "running" | "passed" | "failed"
