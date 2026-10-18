@@ -714,6 +714,32 @@ export type Database = {
           },
         ]
       }
+      unlimited_accounts: {
+        Row: {
+          created_at: string
+          note: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          note?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          note?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "unlimited_accounts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       wallets: {
         Row: {
           balance: number
@@ -776,6 +802,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_unlimited: { Args: { _user: string }; Returns: boolean }
       kit_get: {
         Args: { _game: string; _key: string; _player: string; _token: string }
         Returns: Json
