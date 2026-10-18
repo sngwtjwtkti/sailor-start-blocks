@@ -688,6 +688,44 @@ async function renderCredits(){
     return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+Number(k.price_usd).toFixed(0)+'</em><small>'+per+'¢ each</small></button>';
   }).join('');
   $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){buyPack(b.getAttribute('data-pack'))})});
+  renderAutoTop(p.data||[]);
+}
+/* ---------- Auto top-up ---------- */
+function renderAutoTop(packs){
+  var on=!!(profile&&profile.auto_topup);
+  $('#autoSwitch').setAttribute('aria-checked',on?'true':'false');
+  $('#autoOpts').hidden=!on;
+  var sel=$('#autoPack');
+  sel.innerHTML=packs.map(function(k){return '<option value="'+esc(k.id)+'">'+fmtCred(k.credits)+' credits — $'+Number(k.price_usd).toFixed(0)+'</option>'}).join('');
+  if(profile&&profile.auto_topup_pack)sel.value=profile.auto_topup_pack;
+  if(profile&&profile.auto_topup_threshold)$('#autoThreshold').value=String(profile.auto_topup_threshold);
+  $('#autoNote').textContent=profile&&profile.stripe_customer_id?'Your saved card will be charged automatically.':'Your card is saved securely by Stripe after your first purchase.';
+}
+$('#autoSwitch').addEventListener('click',async function(){
+  var on=$('#autoSwitch').getAttribute('aria-checked')!=='true';
+  if(on&&!(profile&&profile.stripe_customer_id)){toast('Buy a pack once first — then auto top-up can use your saved card');return}
+  $('#autoSwitch').setAttribute('aria-checked',on?'true':'false');
+  $('#autoOpts').hidden=!on;
+  profile.auto_topup=on;
+  chk(await sb.from('profiles').update({auto_topup:on,auto_topup_threshold:Number($('#autoThreshold').value),auto_topup_pack:$('#autoPack').value}).eq('id',user.id));
+  track('auto_topup_toggled',{on:on});
+});
+$('#autoThreshold').addEventListener('change',async function(){profile.auto_topup_threshold=Number($('#autoThreshold').value);chk(await sb.from('profiles').update({auto_topup_threshold:profile.auto_topup_threshold}).eq('id',user.id))});
+$('#autoPack').addEventListener('change',async function(){profile.auto_topup_pack=$('#autoPack').value;chk(await sb.from('profiles').update({auto_topup_pack:profile.auto_topup_pack}).eq('id',user.id))});
+var autoTopTried=false;
+async function maybeAutoTop(){
+  if(autoTopTried||!profile||!profile.auto_topup||!wallet)return;
+  var avail=Number(wallet.balance)-Number(wallet.held||0);
+  if(avail>=Number(profile.auto_topup_threshold||20))return;
+  autoTopTried=true;
+  var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;
+  if(!tk)return;
+  try{
+    var r=await fetch('/api/credits/auto-topup',{method:'POST',headers:{authorization:'Bearer '+tk}});
+    var j=await r.json();
+    if(j.charged){toast('Auto top-up: credits are on their way');track('auto_topup_charged')}
+    else if(j.reason==='authentication_required'){toast('Auto top-up needs your card again — it was switched off');loadProfile()}
+  }catch(e){}
 }
 async function loadLedger(){
   var r=await sb.from('credit_ledger').select('delta,kind,model,tokens,note,created_at,game_id').order('created_at',{ascending:false}).limit(40);
