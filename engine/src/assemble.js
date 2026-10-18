@@ -36,17 +36,26 @@ function usedIcons(spec, extra) {
 // Open games: the author's own files plus the kit and (when used) the 3D engine, inside a locked-down page.
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 let S3D = null;
+// Published builds may talk to Sailor's game backend (players, saves, leaderboards) and nothing else.
+const PUBLIC_KEY_DEFAULT = "sb_publishable_bdBx6s5Np7XzhOwOS9ZwRA_xDs0sv2I";
+function backendFor(opts) {
+  if (opts.qa || !opts.gameId || !process.env.SUPABASE_URL) return null;
+  return { url: process.env.SUPABASE_URL.replace(/\/$/, ""), key: process.env.SAILOR_PUBLIC_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || PUBLIC_KEY_DEFAULT, game: opts.gameId };
+}
+function apiTag(api) { return api ? "window.__SAILOR_API__=" + safeJSON(api) + ";" : ""; }
 function assembleOpen(spec, opts = {}) {
   const p = spec.theme.palette, d = derivedColors(p), font = spec.theme.font, f = spec.game.files;
   S3D = S3D || read("shared", "sailor3d.js");
   const uses3d = /Sailor3D/.test(f.js);
   const vars = `:root{--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${d.muted};--line:${d.line};--accent:${p.accent};--accent-ink:${d.accentInk};--c1:${p.art1};--c2:${p.art2};--c3:${p.art3};--scene:${p.scene};--font:"${font}",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}`;
+  const api = backendFor(opts);
+  const csp = api ? CSP.replace("connect-src 'none'", "connect-src " + api.url) : CSP;
   const body = (f.html && f.html.trim()) ? f.html : '<div id="app"></div>';
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="${p.bg}">
 <meta name="generator" content="Sailor engine (open builder)">
@@ -60,7 +69,7 @@ function assembleOpen(spec, opts = {}) {
 </head>
 <body>
 ${body}
-<script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};</script>
+<script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};${apiTag(backendFor(opts))}</script>
 <script>${KIT_JS}</script>
 ${uses3d ? "<script>" + S3D + "</script>\n" : ""}<script>${f.js}</script>
 </body>
@@ -93,7 +102,7 @@ ${shared}<style>${g.css}</style>
 </head>
 <body>
 <div id="app"></div>
-<script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};</script>
+<script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};${apiTag(backendFor(opts))}</script>
 ${kit}${logic}<script>${g.js}</script>
 </body>
 </html>`;

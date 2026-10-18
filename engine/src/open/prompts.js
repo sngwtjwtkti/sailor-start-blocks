@@ -24,6 +24,10 @@ const KIT_API = `THE SAILOR KIT (global \`Kit\`, always loaded before your game.
   Kit.settings({ onSound, onReset })      standard settings dialog (sound switch, reset progress)
   Kit.storeModal(items, onGrant)          purchases dialog for Kit.SPEC.monetization.iap items
   Kit.watchAd(onReward, reason)           rewarded ad (works in the published app); Kit.bridge.purchase(id); Kit.bridge.track(event, props); Kit.bridge.haptic(); Kit.share(text)
+  Kit.db.saveScore(score, board?) -> Promise<{best, rank}>   submit to this game's global online leaderboard (keeps each player's best). Call it on game over
+  Kit.leaderboardModal({ title?, board? })  ready-made top-10 leaderboard dialog; add a "Leaderboard" button on the game-over screen
+  Kit.db.set(key, value) / Kit.db.get(key) -> Promise   cloud save synced across sessions (also cached locally); Kit.auth.player() -> Promise<{id,name}>, Kit.auth.setName(name)
+  These work offline in the playtest too; never block gameplay waiting for them
   Kit.hooks({ state, act })    REQUIRED for the playtest: state() returns a flat JSON object of what matters (mode, score, lives, level, positions...); act(name, arg) lets the test trigger things deterministically (make the player invulnerable, spawn an enemy, skip to the end)
 CSS you can use: .btn (.ghost, .big)  .chip  .iconbtn  .bar > i  .screen  .top  .toast  .modal  and variables --bg --surface --ink --muted --line --accent --accent-ink --c1 --c2 --c3 --scene --font.
 The page: <div id="app"> is a centered column (max 520px wide, full height, safe-area padding). Put a full-size stage inside it (position:relative; flex:1) and a canvas inside the stage (position:absolute; inset:0; width:100%; height:100%; touch-action:none). Size the canvas from clientWidth and clientHeight times min(devicePixelRatio, 2).`;

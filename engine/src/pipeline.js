@@ -135,7 +135,7 @@ async function runBuild(buildId, { db, claude, browser, workerId = "worker", log
     }
 
     // 4. publish the final, non-QA build
-    const { html } = assemble(best.spec, { qa: false, art: best.art });
+    const { html } = assemble(best.spec, { qa: false, art: best.art, gameId: game.id });
     const version = (prev ? prev.version : 0) + 1;
     const path = game.owner_id + "/" + game.id + "/v" + version + "/index.html";
     await db.upload("game-builds", path, html, "text/html; charset=utf-8");
