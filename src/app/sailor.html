@@ -964,7 +964,7 @@ function renderCard(g){
         if(name&&name.trim()&&name.trim().toLowerCase()!==d.slug){d=await call('slug',name.trim());g.is_public=true;
           var u2=d.root?'https://'+d.slug+'.'+d.root:location.origin+'/g/'+d.slug;
           if(navigator.clipboard)navigator.clipboard.writeText(u2).catch(function(){});toast('Your game is live at '+u2)}
-        if(!d.paid){if(!d.custom_domain)return;}
+        if(!d.paid){openSheet('creator',{text:'Connecting your own domain is a Creator plan feature. Upgrade to put "'+g.title+'" on a domain you own — HTTPS and setup are automatic.'});return}
         if(d.custom_domain){
           var v=await call('verify');
           if(v.domain_status==='active'){if(confirm(v.custom_domain+' is live. Disconnect it?')){await call('remove');toast('Domain disconnected')}else toast(v.custom_domain+' is live')}
