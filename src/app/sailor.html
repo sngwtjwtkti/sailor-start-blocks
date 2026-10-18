@@ -421,6 +421,26 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <p class="sub">You only pay for the work Sailor actually does on your game. Every step is measured exactly and shown below.</p>
   <h2 class="ch2">Top up</h2>
   <div class="packs" id="packs"></div>
+  <h2 class="ch2">Auto top-up</h2>
+  <div class="autotop" id="autoTop">
+    <div class="atrow">
+      <span class="atmain"><b>Never run out mid-build</b><small>When your balance drops low, Sailor recharges your saved card automatically.</small></span>
+      <button class="switch" id="autoSwitch" role="switch" aria-checked="false" aria-label="Auto top-up"></button>
+    </div>
+    <div class="atopts" id="autoOpts" hidden>
+      <label>When balance falls below
+        <select id="autoThreshold">
+          <option value="10">10 credits</option>
+          <option value="20" selected>20 credits</option>
+          <option value="50">50 credits</option>
+        </select>
+      </label>
+      <label>Buy pack
+        <select id="autoPack"></select>
+      </label>
+      <p class="fine" id="autoNote">Your card is saved securely by Stripe after your first purchase.</p>
+    </div>
+  </div>
   <h2 class="ch2">Recent activity</h2>
   <ul class="ledger" id="ledger"></ul>
 </section>
