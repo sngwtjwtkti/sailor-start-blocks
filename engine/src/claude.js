@@ -99,13 +99,14 @@ const specTool = genre => ({ name: "create_game_spec", description: "Submit the 
 const designerFor = genre => DESIGNER_BASE + "\n\n" + GENRES[genre].designerNotes;
 
 // Streams every request so long game files (up to 64k tokens) never hit the non-streaming time limit.
-async function readStream(res) {
+async function readStream(res, onDelta) {
+  let lastTick = 0;
   const msg = { content: [], usage: {}, stop_reason: null };
   const dec = new TextDecoder(); let buf = "";
   const handle = ev => {
     if (ev.type === "message_start") { msg.usage = Object.assign({}, ev.message.usage); }
     else if (ev.type === "content_block_start") { const b = Object.assign({}, ev.content_block); if (b.type === "tool_use") { b._json = ""; b.input = {}; } if (b.type === "text") b.text = b.text || ""; msg.content[ev.index] = b; }
-    else if (ev.type === "content_block_delta") { const b = msg.content[ev.index]; if (!b) return; if (ev.delta.type === "text_delta") b.text += ev.delta.text; else if (ev.delta.type === "input_json_delta") b._json += ev.delta.partial_json; }
+    else if (ev.type === "content_block_delta") { const b = msg.content[ev.index]; if (!b) return; if (ev.delta.type === "text_delta") b.text += ev.delta.text; else if (ev.delta.type === "input_json_delta") { b._json += ev.delta.partial_json; if (onDelta && Date.now() - lastTick > 1500) { lastTick = Date.now(); try { onDelta(b._json, b.name); } catch (e) {} } } }
     else if (ev.type === "content_block_stop") { const b = msg.content[ev.index]; if (b && b.type === "tool_use") { try { b.input = b._json ? JSON.parse(b._json) : {}; } catch (e) { b._broken = true; } delete b._json; } }
     else if (ev.type === "message_delta") { if (ev.delta && ev.delta.stop_reason) msg.stop_reason = ev.delta.stop_reason; if (ev.usage) Object.assign(msg.usage, ev.usage); }
     else if (ev.type === "error") { throw new Error("Claude busy (stream " + (ev.error && ev.error.type) + ")"); }
@@ -138,7 +139,7 @@ function withCache(body) {
   }
   return b;
 }
-async function rawCall(body) {
+async function rawCall(body, opts = {}) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
   body = withCache(body);
@@ -154,7 +155,7 @@ async function rawCall(body) {
       const res = await fetch(API, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify(Object.assign({}, body, { stream: true })) });
       if (res.status === 429 || res.status === 529 || res.status >= 500) { await charge({}); lastErr = new Error("Claude busy (" + res.status + ")"); await sleep(2000 * Math.pow(2, attempt)); continue; }
       if (!res.ok) { const out = await res.json().catch(() => ({})); const m = out.error && out.error.message || "unknown"; if (isProviderDown(res.status, m)) throw new ProviderError("Claude unavailable " + res.status + ": " + m); throw new Error("Claude error " + res.status + ": " + m); }
-      const msg = await readStream(res);
+      const msg = await readStream(res, opts.onDelta);
       await charge(msg.usage);
       return msg;
     } catch (e) {
@@ -170,19 +171,20 @@ async function rawCall(body) {
 // remember that and fall back to tool_choice "auto" with a firm instruction, nudging once more if needed.
 const noForced = new Set();
 // `tools` lists every tool offered (kept identical across turns so the cached prefix stays valid); `tool` is the one required.
-async function toolCall({ model, system, messages, tool, tools, maxTokens }) {
+async function toolCall({ model, system, messages, tool, tools, maxTokens, onDelta }) {
+  const o = { onDelta };
   const list = tools && tools.length ? tools : [tool];
   const find = b => (b.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
   if (!noForced.has(model)) {
-    try { return await rawCall({ model, max_tokens: maxTokens, system, tools: list, tool_choice: { type: "tool", name: tool.name }, messages }); }
+    try { return await rawCall({ model, max_tokens: maxTokens, system, tools: list, tool_choice: { type: "tool", name: tool.name }, messages }, o); }
     catch (e) { if (!/tool_choice/i.test(e.message)) throw e; noForced.add(model); }
   }
   const sys = system + "\n\nYou must answer by calling the " + tool.name + " tool exactly once. Do not reply with plain text.";
-  let body = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: list, tool_choice: { type: "auto" }, messages });
+  let body = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: list, tool_choice: { type: "auto" }, messages }, o);
   if (!find(body) && body.stop_reason !== "max_tokens") {
     const said = (body.content || []).filter(c => c.type === "text" && c.text);
     const nudged = messages.concat([{ role: "assistant", content: said.length ? said : [{ type: "text", text: "(no tool call)" }] }, { role: "user", content: "Call the " + tool.name + " tool now with your complete answer." }]);
-    const again = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: list, tool_choice: { type: "auto" }, messages: nudged });
+    const again = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: list, tool_choice: { type: "auto" }, messages: nudged }, o);
     again.usage = { input_tokens: ((body.usage || {}).input_tokens || 0) + ((again.usage || {}).input_tokens || 0), output_tokens: ((body.usage || {}).output_tokens || 0) + ((again.usage || {}).output_tokens || 0) };
     body = again;
   }
@@ -196,18 +198,18 @@ async function call({ model, system, messages, tool, maxTokens = 8000 }) {
 }
 // One turn of a multi-turn conversation where Claude must answer with the given tool. Returns the tool_use block so it can be replayed.
 // A cut-off answer is retried once (not twice): each retry of a full game is the most expensive thing Sailor can do.
-async function converse({ system, messages, tool, tools, maxTokens = 64000 }) {
+async function converse({ system, messages, tool, tools, maxTokens = 64000, onDelta }) {
   const model = process.env.SAILOR_OPEN_MODEL || MODEL;
   const usage = { input_tokens: 0, output_tokens: 0 };
   let msgs = messages;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const body = await toolCall({ model, system, messages: msgs, tool, tools, maxTokens });
+    const body = await toolCall({ model, system, messages: msgs, tool, tools, maxTokens, onDelta });
     usage.input_tokens += (body.usage || {}).input_tokens || 0; usage.output_tokens += (body.usage || {}).output_tokens || 0;
     const use = (body.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
     if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
     const again = tool.name === "edit_game"
       ? "Your answer was cut off because it was too long. Call edit_game again with small, targeted edits: change only the lines that need to change, and do not rewrite whole files."
-      : "Your submission was cut off because it was too long. Submit the COMPLETE game again with " + tool.name + ", keeping every feature and the full quality, but write the code efficiently: build repeated scenery with loops and helper functions, describe levels as compact data, avoid comments and duplicated code. Plan briefly, then call the tool.";
+      : "Your answer was cut off because it was too long. Nothing is lost: there is no length limit on the game, only on one answer. Call " + tool.name + " again with a SMALLER part (about 800 lines of code) and more: true, then continue in the next answers with add_code until the whole game is written. Keep every feature and the full quality.";
     msgs = messages.concat([
       { role: "assistant", content: [{ type: "text", text: "(My previous answer ran past the length limit and was cut off before I submitted.)" }] },
       { role: "user", content: again }

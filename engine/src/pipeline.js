@@ -45,6 +45,8 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     return writes;
   };
   const step = async (p, note) => { progress = p; phaseNote = note || ""; phaseAt = Date.now(); await emit(); };
+  // Live detail inside a step (streamed code sections, playtest actions). Shown on the next heartbeat; no extra writes, no AI calls.
+  const say = note => { if (note) phaseNote = String(note).slice(0, 220); };
   const heartbeat = setInterval(() => { if (!stopped) emit(); }, 3000);
   const stopStatus = async () => { stopped = true; clearInterval(heartbeat); await writes; };
   const usage = { input_tokens: 0, output_tokens: 0 };
@@ -81,7 +83,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
         await db.upload("game-builds", cpPath, JSON.stringify({ genre: genre.id, open: st }), "application/json");
         if (!cpLinked) { cpLinked = true; await db.update("builds", "id=eq." + db.q(buildId), { checkpoint_path: cpPath }); }
       };
-      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, track, resume, save });
+      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, say, track, resume, save });
       best = { spec: out.spec, notes: out.notes, qa: out.qa, rev: out.rev, min: Math.min.apply(null, Object.values(out.rev.scores)), attempt: out.rounds, art: {}, artMeta: [] };
     } else {
       // 1. design
