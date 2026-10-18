@@ -699,7 +699,12 @@ function renderCard(g){
   f.addEventListener('click',async function(e){
     var b=e.target.closest('[data-act]');if(!b)return;var a=b.getAttribute('data-act');
     if(a==='like'){g.liked=!g.liked;b.classList.toggle('on',g.liked);b.setAttribute('aria-pressed',g.liked);toast(g.liked?'Liked':'Like removed');chk(await sb.from('games').update({liked:g.liked}).eq('id',g.id))}
-    if(a==='link'){var u=location.href;if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){toast('Link copied')},function(){toast('Copy failed, use the address bar')});else toast('Copy failed, use the address bar')}
+    if(a==='link'){
+      if(g.status!=='ready'){toast('Share once your game is built');return}
+      var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not share: '+pr.error.message);return}
+      var u=location.origin+'/play/'+g.id;
+      if(navigator.share){navigator.share({title:g.title,text:'Play my game on Sailor',url:u}).catch(function(){})}
+      else if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){toast('Play link copied. Anyone can play it now.')},function(){toast(u)});else toast(u)}
     if(a==='rebuild')startBuild(g,null);
   });
   return c;
