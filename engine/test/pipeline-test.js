@@ -72,7 +72,7 @@ async function build(browser, db, claude, id) { return runBuild(id, { db, claude
       const db = mkDb(), cl = mkClaude({ route: g }); const id = db.add(g, 'an idea for ' + g); const r = await build(browser, db, cl, id);
       ok(g + ' build passed', r.passed && r.genre === g, JSON.stringify(r));
       ok(g + ' stored with its genre', db.T.games[0].genre === g && db.T.game_versions[0].manifest.genre === g);
-      ok(g + ' html is that game', Object.values(db.uploads)[0].includes('"genre":"' + g + '"'));
+      ok(g + ' html is that game', Object.entries(db.uploads).find(([k]) => /index\.html$/.test(k))[1].includes('"genre":"' + g + '"'));
       ok(g + ' module list recorded', db.T.game_versions[0].manifest.modules.length >= 8);
       ok(g + ' summary shown to the user', /^I built/.test(db.T.messages[0].content) && db.T.messages[0].state === 'done'); }
 
@@ -99,7 +99,7 @@ async function build(browser, db, claude, id) { return runBuild(id, { db, claude
       const db = mkDb(), withArt = g => { const sp = JSON.parse(JSON.stringify(FIX.match3)); sp.customArt = [{ icon: sp.theme.hero, kind: '2d', brief: 'a pirate galleon with cream sails, side view, chunky and friendly' }, { icon: 'gem', kind: '3d', brief: 'a tall striped lighthouse on a rock, three-quarter view' }]; return sp; };
       const cl = mkClaude({ route: 'match3', design: withArt }); const id = db.add('a', 'a pirate puzzle'); const r = await build(browser, db, cl, id);
       ok('build passed with custom art', r.passed, JSON.stringify(r));
-      const html = Object.values(db.uploads)[0];
+      const html = Object.entries(db.uploads).find(([k]) => /index\.html$/.test(k))[1];
       ok('2D art is embedded with namespaced ids', /id=\\"k[0-9a-f]{8}_/.test(html) || /k[0-9a-f]{8}_hs/.test(html));
       ok('3D art is embedded as a PNG sprite', html.includes('data:image/png;base64,'));
       ok('artist, checks and reviewer all ran', cl.calls.includes('drawSvg') && cl.calls.includes('drawModel') && cl.calls.filter(x => x === 'reviewAsset').length === 2, cl.calls.join(','));
@@ -116,7 +116,7 @@ async function build(browser, db, claude, id) { return runBuild(id, { db, claude
       ok('open build passed', r.passed && r.genre === 'open', JSON.stringify(r));
       ok('routed, then the agent wrote the game (no template design call)', cl.calls[0] === 'route' && cl.calls.includes('converse') && !cl.calls.some(x => x.startsWith('designNew')), cl.calls.join(','));
       ok('the art director reviewed real screenshots', cl.calls.some(x => /^review:\d+/.test(x) && +x.split(':')[1] >= 3), cl.calls.join(','));
-      const html = Object.values(db.uploads)[0]; ok('published page is the game inside the locked-down page', html.includes('Content-Security-Policy') && html.includes('Pocket Breaker') && html.includes('__SAILOR_QA__=false'));
+      const html = Object.entries(db.uploads).find(([k]) => /index\.html$/.test(k))[1]; ok('published page is the game inside the locked-down page', html.includes('Content-Security-Policy') && html.includes('Pocket Breaker') && html.includes('__SAILOR_QA__=false'));
       ok('the version stores the full code and the playtest', db.T.game_versions[0].manifest.spec.game.files.js.length > 5000 && db.T.game_versions[0].manifest.spec.game.playtest.length > 8 && db.T.game_versions[0].manifest.genre === 'open');
       ok('the games row stores a slim manifest', db.T.games[0].manifest.game.files.js.length < 100 && db.T.games[0].genre === 'open');
       ok('the player sees the builder\'s own summary', /^I built Pocket Breaker/.test(db.T.messages[0].content) && db.T.messages[0].state === 'done'); }
