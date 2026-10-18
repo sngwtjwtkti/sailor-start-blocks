@@ -56,13 +56,17 @@ export type Database = {
       builds: {
         Row: {
           attempts: number
+          checkpoint_path: string | null
+          cost_usd: number
           created_at: string
+          credits_spent: number
           error: string | null
           finished_at: string | null
           game_id: string
           id: string
           message_id: string | null
           owner_id: string
+          paused_at: string | null
           qa_report: Json | null
           request: string | null
           requeues: number
@@ -73,13 +77,17 @@ export type Database = {
         }
         Insert: {
           attempts?: number
+          checkpoint_path?: string | null
+          cost_usd?: number
           created_at?: string
+          credits_spent?: number
           error?: string | null
           finished_at?: string | null
           game_id: string
           id?: string
           message_id?: string | null
           owner_id: string
+          paused_at?: string | null
           qa_report?: Json | null
           request?: string | null
           requeues?: number
@@ -90,13 +98,17 @@ export type Database = {
         }
         Update: {
           attempts?: number
+          checkpoint_path?: string | null
+          cost_usd?: number
           created_at?: string
+          credits_spent?: number
           error?: string | null
           finished_at?: string | null
           game_id?: string
           id?: string
           message_id?: string | null
           owner_id?: string
+          paused_at?: string | null
           qa_report?: Json | null
           request?: string | null
           requeues?: number
@@ -121,6 +133,114 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      credit_ledger: {
+        Row: {
+          build_id: string | null
+          cost_usd: number
+          created_at: string
+          delta: number
+          game_id: string | null
+          id: string
+          kind: string
+          model: string | null
+          note: string | null
+          price_usd: number
+          ref: string | null
+          tokens: Json | null
+          user_id: string
+        }
+        Insert: {
+          build_id?: string | null
+          cost_usd?: number
+          created_at?: string
+          delta: number
+          game_id?: string | null
+          id?: string
+          kind: string
+          model?: string | null
+          note?: string | null
+          price_usd?: number
+          ref?: string | null
+          tokens?: Json | null
+          user_id: string
+        }
+        Update: {
+          build_id?: string | null
+          cost_usd?: number
+          created_at?: string
+          delta?: number
+          game_id?: string | null
+          id?: string
+          kind?: string
+          model?: string | null
+          note?: string | null
+          price_usd?: number
+          ref?: string | null
+          tokens?: Json | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      credit_packs: {
+        Row: {
+          active: boolean
+          credits: number
+          id: string
+          name: string
+          price_id: string | null
+          price_usd: number
+          sort: number
+        }
+        Insert: {
+          active?: boolean
+          credits: number
+          id: string
+          name: string
+          price_id?: string | null
+          price_usd: number
+          sort?: number
+        }
+        Update: {
+          active?: boolean
+          credits?: number
+          id?: string
+          name?: string
+          price_id?: string | null
+          price_usd?: number
+          sort?: number
+        }
+        Relationships: []
+      }
+      economics: {
+        Row: {
+          compute_usd_per_min: number
+          credit_usd: number
+          fallback_model: string
+          id: boolean
+          markup: number
+          signup_credits: number
+          updated_at: string
+        }
+        Insert: {
+          compute_usd_per_min?: number
+          credit_usd?: number
+          fallback_model?: string
+          id?: boolean
+          markup?: number
+          signup_credits?: number
+          updated_at?: string
+        }
+        Update: {
+          compute_usd_per_min?: number
+          credit_usd?: number
+          fallback_model?: string
+          id?: boolean
+          markup?: number
+          signup_credits?: number
+          updated_at?: string
+        }
+        Relationships: []
       }
       game_players: {
         Row: {
@@ -386,6 +506,57 @@ export type Database = {
           },
         ]
       }
+      meter_holds: {
+        Row: {
+          amount: number
+          build_id: string
+          created_at: string
+          id: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          build_id: string
+          created_at?: string
+          id?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          build_id?: string
+          created_at?: string
+          id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      model_rates: {
+        Row: {
+          cache_read_usd_mtok: number
+          cache_write_usd_mtok: number
+          input_usd_mtok: number
+          output_usd_mtok: number
+          prefix: string
+          updated_at: string
+        }
+        Insert: {
+          cache_read_usd_mtok: number
+          cache_write_usd_mtok: number
+          input_usd_mtok: number
+          output_usd_mtok: number
+          prefix: string
+          updated_at?: string
+        }
+        Update: {
+          cache_read_usd_mtok?: number
+          cache_write_usd_mtok?: number
+          input_usd_mtok?: number
+          output_usd_mtok?: number
+          prefix?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       modules: {
         Row: {
           category: string
@@ -531,11 +702,68 @@ export type Database = {
           },
         ]
       }
+      wallets: {
+        Row: {
+          balance: number
+          held: number
+          lifetime_purchased: number
+          lifetime_spent: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          balance?: number
+          held?: number
+          lifetime_purchased?: number
+          lifetime_spent?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          balance?: number
+          held?: number
+          lifetime_purchased?: number
+          lifetime_spent?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wallets_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      claude_cost: {
+        Args: {
+          _cr: number
+          _cw: number
+          _in: number
+          _model: string
+          _out: number
+        }
+        Returns: number
+      }
+      ensure_wallet: { Args: { _user: string }; Returns: undefined }
+      grant_credits: {
+        Args: {
+          _credits: number
+          _kind: string
+          _note?: string
+          _price_usd?: number
+          _ref: string
+          _user: string
+        }
+        Returns: boolean
+      }
       kit_get: {
         Args: { _game: string; _key: string; _player: string; _token: string }
         Returns: Json
@@ -577,6 +805,32 @@ export type Database = {
         }
         Returns: undefined
       }
+      meter_begin: {
+        Args: {
+          _build: string
+          _in_est: number
+          _max_out: number
+          _model: string
+        }
+        Returns: Json
+      }
+      meter_compute: {
+        Args: { _build: string; _seconds: number }
+        Returns: undefined
+      }
+      meter_end: {
+        Args: {
+          _build: string
+          _cr: number
+          _cw: number
+          _hold: string
+          _in: number
+          _model: string
+          _out: number
+        }
+        Returns: Json
+      }
+      meter_release: { Args: { _build: string }; Returns: undefined }
       public_game_bundle: {
         Args: { _game: string }
         Returns: {
@@ -593,9 +847,10 @@ export type Database = {
           watermark: boolean
         }[]
       }
+      resume_build: { Args: { _build: string }; Returns: Json }
     }
     Enums: {
-      build_status: "queued" | "running" | "passed" | "failed"
+      build_status: "queued" | "running" | "passed" | "failed" | "paused"
       game_status: "building" | "ready" | "failed"
       message_kind: "text" | "build"
       message_role: "user" | "sailor"
@@ -726,7 +981,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      build_status: ["queued", "running", "passed", "failed"],
+      build_status: ["queued", "running", "passed", "failed", "paused"],
       game_status: ["building", "ready", "failed"],
       message_kind: ["text", "build"],
       message_role: ["user", "sailor"],
