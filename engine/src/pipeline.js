@@ -15,9 +15,24 @@ const PASS_SCORE = 7, SHIP_FLOOR = 6, MIN_QUESTIONS = 20;
 class UserFacingError extends Error { constructor(m) { super(m); this.userFacing = true; } }
 const qkey = q => JSON.stringify([q.q, q.options, q.answer]);
 
-async function runBuild(buildId, { db, claude, browser, workerId = "worker", log = console }) {
-  const build = await db.claim(buildId, workerId);
+async function runBuild(buildId, ctx) {
+  const { db, claude } = ctx;
+  const build = await ctx.db.claim(buildId, ctx.workerId || "worker");
   if (!build) return { skipped: true };
+  // Every Claude call in this build is metered against the creator's wallet.
+  const meter = {
+    begin: (model, est, maxOut) => db.rpc("meter_begin", { _build: buildId, _model: model, _in_est: est, _max_out: maxOut }),
+    end: (hold, model, u) => db.rpc("meter_end", { _build: buildId, _hold: hold, _model: model, _in: u.input_tokens || 0, _out: u.output_tokens || 0, _cw: u.cache_creation_input_tokens || 0, _cr: u.cache_read_input_tokens || 0 })
+  };
+  const t0 = Date.now();
+  try { return await claude.withMeter(meter, () => runMetered(build, buildId, ctx)); }
+  finally {
+    await db.rpc("meter_compute", { _build: buildId, _seconds: Math.round((Date.now() - t0) / 1000) }).catch(e => (ctx.log || console).warn("compute charge failed", e.message));
+    await db.rpc("meter_release", { _build: buildId }).catch(() => {});
+  }
+}
+
+async function runMetered(build, buildId, { db, claude, browser, log = console }) {
   const t0 = Date.now();
   const game = await db.one("games", "id=eq." + db.q(build.game_id));
   const msg = "id=eq." + db.q(build.message_id);
@@ -34,8 +49,13 @@ async function runBuild(buildId, { db, claude, browser, workerId = "worker", log
     const prevSpec = prev && prev.manifest && prev.manifest.spec;
 
     // 0. which kind of game? Existing games keep their type; new ones are routed by Claude.
-    let genre;
-    if (prevSpec) genre = GENRES[prevSpec.genre || "idle"] || GENRES.idle;
+    let genre, resume = null;
+    if (build.checkpoint_path) {
+      const cp = JSON.parse(await db.download("game-builds", build.checkpoint_path).catch(() => "null") || "null");
+      if (cp) { genre = GENRES[cp.genre] || GENRES.idle; resume = cp.open || null; log.info("build", buildId, "resuming from checkpoint round", resume && resume.round); }
+    }
+    if (genre) {}
+    else if (prevSpec) genre = GENRES[prevSpec.genre || "idle"] || GENRES.idle;
     else {
       const rt = track(await claude.route(game.prompt, build.request));
       if (rt.genre === "decline") throw new UserFacingError(rt.note_for_user || "Sailor can't build this one. Try a different idea.");
@@ -45,7 +65,7 @@ async function runBuild(buildId, { db, claude, browser, workerId = "worker", log
 
     let best = null;
     if (genre.open) {
-      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, track });
+      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, track, resume });
       best = { spec: out.spec, notes: out.notes, qa: out.qa, rev: out.rev, min: Math.min.apply(null, Object.values(out.rev.scores)), attempt: out.rounds, art: {}, artMeta: [] };
     } else {
       // 1. design
@@ -150,6 +170,16 @@ async function runBuild(buildId, { db, claude, browser, workerId = "worker", log
     log.info("build", buildId, "passed", genre.id, "v" + version, report.seconds + "s", JSON.stringify(usage));
     return { passed: true, version, genre: genre.id };
   } catch (e) {
+    if (e.code === "CREDITS") {
+      // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
+      const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
+      const g = typeof genre !== "undefined" && genre ? genre.id : null;
+      await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint || null }), "application/json");
+      await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), checkpoint_path: path, error: null }).catch(() => {});
+      await db.update("messages", msg, { content: "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped.", state: "paused", progress }).catch(() => {});
+      log.info("build", buildId, "paused for credits", JSON.stringify(e.info || {}));
+      return { paused: true };
+    }
     log.error("build", buildId, "failed", e.stack || e.message);
     const text = e.userFacing ? e.message : "Something went wrong while building. Tap rebuild to try again.";
     const hasPrev = await db.list("game_versions", "game_id=eq." + db.q(build.game_id) + "&select=version&limit=1").catch(() => []);

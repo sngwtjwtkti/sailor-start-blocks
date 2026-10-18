@@ -25,6 +25,12 @@ function createDb(url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SER
       const rows = await rest("builds?id=eq." + q(buildId) + "&status=eq.queued", { method: "PATCH", body: { status: "running", started_at: new Date().toISOString(), worker: workerId }, prefer: "return=representation" });
       return rows[0] || null;
     },
+    rpc: (fn, args) => rest("rpc/" + fn, { method: "POST", body: args }),
+    download: async (bucket, path) => {
+      const res = await fetch(base + "/storage/v1/object/" + bucket + "/" + path.split("/").map(q).join("/"), { headers: H });
+      if (!res.ok) throw new Error("Download failed (" + res.status + ")");
+      return res.text();
+    },
     upload: async (bucket, path, content, type) => {
       const res = await fetch(base + "/storage/v1/object/" + bucket + "/" + path.split("/").map(q).join("/"), {
         method: "POST", headers: Object.assign({ "content-type": type, "x-upsert": "true", "cache-control": "3600" }, H), body: content
