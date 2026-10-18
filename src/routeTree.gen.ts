@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiDomainsRouteImport } from './routes/api/domains'
+import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
@@ -17,6 +19,16 @@ import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDomainsRoute = ApiDomainsRouteImport.update({
+  id: '/api/domains',
+  path: '/api/domains',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GSlugRoute = GSlugRouteImport.update({
+  id: '/g/$slug',
+  path: '/g/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlayGameIdRoute = PlayGameIdRouteImport.update({
@@ -37,12 +49,16 @@ const ApiPublicPushSubscribeRoute = ApiPublicPushSubscribeRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/domains': typeof ApiDomainsRoute
+  '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/domains': typeof ApiDomainsRoute
+  '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
@@ -50,6 +66,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/domains': typeof ApiDomainsRoute
+  '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
@@ -57,13 +75,25 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/play/$gameId' | '/api/push/broadcast' | '/api/public/push/subscribe'
+    | '/'
+    | '/api/domains'
+    | '/g/$slug'
+    | '/play/$gameId'
+    | '/api/push/broadcast'
+    | '/api/public/push/subscribe'
   fileRoutesByTo: FileRoutesByTo
   to:
-    '/' | '/play/$gameId' | '/api/push/broadcast' | '/api/public/push/subscribe'
+    | '/'
+    | '/api/domains'
+    | '/g/$slug'
+    | '/play/$gameId'
+    | '/api/push/broadcast'
+    | '/api/public/push/subscribe'
   id:
     | '__root__'
     | '/'
+    | '/api/domains'
+    | '/g/$slug'
     | '/play/$gameId'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
@@ -71,6 +101,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiDomainsRoute: typeof ApiDomainsRoute
+  GSlugRoute: typeof GSlugRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
@@ -83,6 +115,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/domains': {
+      id: '/api/domains'
+      path: '/api/domains'
+      fullPath: '/api/domains'
+      preLoaderRoute: typeof ApiDomainsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/g/$slug': {
+      id: '/g/$slug'
+      path: '/g/$slug'
+      fullPath: '/g/$slug'
+      preLoaderRoute: typeof GSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/play/$gameId': {
@@ -111,6 +157,8 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiDomainsRoute: ApiDomainsRoute,
+  GSlugRoute: GSlugRoute,
   PlayGameIdRoute: PlayGameIdRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,

@@ -2,7 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import sailorHtml from "@/app/sailor.html?raw";
 
 // The Sailor app is a self-contained page (its own styles, hash routing and
-// Supabase client), served as-is at "/".
+// Supabase client), served as-is at "/". Requests arriving on a game's own
+// address (slug.<root domain> or a connected custom domain) get that game instead.
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
@@ -16,10 +17,13 @@ export const Route = createFileRoute("/")({
   }),
   server: {
     handlers: {
-      GET: () =>
-        new Response(sailorHtml, {
-          headers: { "content-type": "text/html; charset=utf-8" },
-        }),
+      GET: async ({ request }) => {
+        const { gameHost, serveByHost } = await import("@/lib/serve-game.server");
+        const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
+        const target = gameHost(host);
+        if (target) return serveByHost(target.slug, target.domain);
+        return new Response(sailorHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
+      },
     },
   },
   component: Index,
