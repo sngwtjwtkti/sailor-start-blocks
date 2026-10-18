@@ -14,6 +14,54 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_diagnostics: {
+        Row: {
+          build_id: string | null
+          created_at: string
+          id: string
+          logs: string
+          owner_id: string
+          report: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          build_id?: string | null
+          created_at?: string
+          id?: string
+          logs: string
+          owner_id: string
+          report?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          build_id?: string | null
+          created_at?: string
+          id?: string
+          logs?: string
+          owner_id?: string
+          report?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "admin_diagnostics_build_id_fkey"
+            columns: ["build_id"]
+            isOneToOne: false
+            referencedRelation: "builds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "admin_diagnostics_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       assets: {
         Row: {
           brief: string
@@ -740,6 +788,27 @@ export type Database = {
           },
         ]
       }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       wallets: {
         Row: {
           balance: number
@@ -802,6 +871,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_sailor_owner: { Args: never; Returns: boolean }
       is_unlimited: { Args: { _user: string }; Returns: boolean }
       kit_get: {
         Args: { _game: string; _key: string; _player: string; _token: string }

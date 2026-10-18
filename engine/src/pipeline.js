@@ -5,6 +5,7 @@ const { GENRES } = require("./genres");
 const { assemble, COMMON_MODULES } = require("./assemble.js");
 const { prepareArt } = require("./assets");
 const { buildOpenGame } = require("./open/agent.js");
+const { statusSentence } = require("./status.js");
 
 const ENGINE_VERSION = "1.3.0";
 const MAX_ATTEMPTS = Number(process.env.SAILOR_MAX_ATTEMPTS || 3);
@@ -37,7 +38,15 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
   const game = await db.one("games", "id=eq." + db.q(build.game_id));
   const msg = "id=eq." + db.q(build.message_id);
   let progress = 0;
-  const step = async (p, note) => { progress = p; await db.update("messages", msg, { progress: p, content: note || "", state: "running" }).catch(e => log.warn("progress update failed", e.message)); };
+  let phaseNote = "", phaseAt = Date.now(), stopped = false, writes = Promise.resolve();
+  const emit = () => {
+    const row = { progress, content: statusSentence(progress, phaseNote, Math.floor((Date.now() - phaseAt) / 1000)), state: "running" };
+    writes = writes.then(() => db.update("messages", msg, row)).catch(e => log.warn("progress update failed", e.message));
+    return writes;
+  };
+  const step = async (p, note) => { progress = p; phaseNote = note || ""; phaseAt = Date.now(); await emit(); };
+  const heartbeat = setInterval(() => { if (!stopped) emit(); }, 3000);
+  const stopStatus = async () => { stopped = true; clearInterval(heartbeat); await writes; };
   const usage = { input_tokens: 0, output_tokens: 0 };
   const track = r => { usage.input_tokens += r.usage.input_tokens || 0; usage.output_tokens += r.usage.output_tokens || 0; return r.input; };
 
@@ -166,11 +175,13 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     await db.update("games", "id=eq." + db.q(game.id), { title: best.spec.title, genre: genre.id, status: "ready", version, manifest: slim });
     let summary = genre.open && best.spec.summary ? best.spec.summary : best.rev.summary_for_user;
     if (best.spec.fit === "adapted" && best.spec.fit_note) summary = best.spec.fit_note + " " + summary;
+    await stopStatus();
     await db.update("messages", msg, { progress: 7, content: summary, state: "done" });
     await db.update("builds", "id=eq." + db.q(buildId), { status: "passed", finished_at: new Date().toISOString(), version, qa_report: report });
     log.info("build", buildId, "passed", genre.id, "v" + version, report.seconds + "s", JSON.stringify(usage));
     return { passed: true, version, genre: genre.id };
   } catch (e) {
+    await stopStatus();
     if (e.code === "CREDITS") {
       // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
@@ -188,7 +199,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     await db.update("games", "id=eq." + db.q(build.game_id), { status: hasPrev.length ? "ready" : "failed" }).catch(() => {});
     await db.update("builds", "id=eq." + db.q(buildId), { status: "failed", finished_at: new Date().toISOString(), error: String(e.message).slice(0, 1000) }).catch(() => {});
     return { passed: false, error: e.message };
-  }
+  } finally { await stopStatus(); }
 }
 
 module.exports = { runBuild, ENGINE_VERSION, UserFacingError };

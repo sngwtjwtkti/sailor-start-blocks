@@ -1,4 +1,10 @@
 # Roadmap
+- [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
+- [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
+- [x] Home animated examples and scrollable game suggestions; project improvement suggestions
+- [x] Truthful live build sentences and chat shimmer without extra model calls (engine tests passed)
+- [ ] Activate new engine heartbeat: requires separate Railway worker redeploy
+- [ ] Authenticated owner console and log submission end-to-end verification: external unmanaged Supabase session unavailable
 - [x] Metered credits: wallets, ledger, exact Claude metering, pause/resume
 - [x] Sell credit packs with the user's own Stripe (checkout + webhook)
 - [x] Auto top-ups: saved card recharged when balance drops below threshold

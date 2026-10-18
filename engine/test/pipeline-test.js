@@ -16,6 +16,7 @@ function mkDb() {
   const T = { games: [], messages: [], builds: [], game_versions: [], assets: [] }, uploads = {};
   const match = f => { const o = {}; f.split('&').forEach(p => { const m = p.match(/^(\w+)=eq\.(.*)$/); if (m) o[m[1]] = decodeURIComponent(m[2]); }); return r => Object.keys(o).every(k => String(r[k]) === o[k]); };
   const db = { T, uploads, q: encodeURIComponent,
+    rpc: async () => ({ ok: true }),
     claim: async id => { const b = T.builds.find(x => x.id === id && x.status === 'queued'); if (!b) return null; b.status = 'running'; return { ...b }; },
     one: async (t, f) => T[t].filter(match(f))[0] || null,
     list: async (t, f) => T[t].filter(match(f)).sort((a, b) => (b.version || 0) - (a.version || 0)),
@@ -30,6 +31,7 @@ function truth(spec) { const m = {}; spec.game.questions.forEach(q => { m[q.q] =
 function mkClaude(opts = {}) {
   const calls = [], keyOf = truth(FIX.quiz);
   const c = { calls,
+    withMeter: async (_meter, work) => work(),
     route: async (p) => { calls.push('route'); const g = opts.route || 'idle'; return { input: g === 'decline' ? { genre: 'decline', reason: 'x', note_for_user: "Sailor can't make games about that. Try another idea." } : { genre: g, reason: 'test' }, usage: { input_tokens: 10, output_tokens: 5 } }; },
     designNew: async (genre) => { calls.push('designNew:' + genre); return { input: JSON.parse(JSON.stringify(opts.design ? opts.design(genre) : FIX[genre])), usage: { input_tokens: 1000, output_tokens: 2000 } }; },
     designEdit: async (genre, p, spec, req) => { calls.push('designEdit:' + genre + ':' + req); const s = JSON.parse(JSON.stringify(spec)); delete s.id; s.title = 'Edited ' + s.title.slice(0, 14); return { input: s, usage: {} }; },

@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
+import { Route as ApiSailorAdminRouteImport } from './routes/api/sailor-admin'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
@@ -27,6 +28,11 @@ const IndexRoute = IndexRouteImport.update({
 const ApiDomainsRoute = ApiDomainsRouteImport.update({
   id: '/api/domains',
   path: '/api/domains',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSailorAdminRoute = ApiSailorAdminRouteImport.update({
+  id: '/api/sailor-admin',
+  path: '/api/sailor-admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GSlugRoute = GSlugRouteImport.update({
@@ -68,6 +74,7 @@ const ApiPublicStripeWebhookRoute = ApiPublicStripeWebhookRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/domains': typeof ApiDomainsRoute
+  '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
@@ -79,6 +86,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/domains': typeof ApiDomainsRoute
+  '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
@@ -91,6 +99,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/api/domains': typeof ApiDomainsRoute
+  '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
@@ -104,6 +113,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/api/domains'
+    | '/api/sailor-admin'
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/credits/auto-topup'
@@ -115,6 +125,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/api/domains'
+    | '/api/sailor-admin'
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/credits/auto-topup'
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/api/domains'
+    | '/api/sailor-admin'
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/credits/auto-topup'
@@ -138,6 +150,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
+  ApiSailorAdminRoute: typeof ApiSailorAdminRoute
   GSlugRoute: typeof GSlugRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
@@ -161,6 +174,13 @@ declare module '@tanstack/react-router' {
       path: '/api/domains'
       fullPath: '/api/domains'
       preLoaderRoute: typeof ApiDomainsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/sailor-admin': {
+      id: '/api/sailor-admin'
+      path: '/api/sailor-admin'
+      fullPath: '/api/sailor-admin'
+      preLoaderRoute: typeof ApiSailorAdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/g/$slug': {
@@ -218,6 +238,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiDomainsRoute: ApiDomainsRoute,
+  ApiSailorAdminRoute: ApiSailorAdminRoute,
   GSlugRoute: GSlugRoute,
   PlayGameIdRoute: PlayGameIdRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
