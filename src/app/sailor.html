@@ -708,6 +708,17 @@ function renderCard(g){
       if(navigator.share){navigator.share({title:g.title,text:'Play my game on Sailor',url:u}).catch(function(){})}
       else if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){toast('Play link copied. Anyone can play it now.')},function(){toast(u)});else toast(u)}
     if(a==='rebuild')startBuild(g,null);
+    if(a==='notify'){
+      if(!g.is_public){toast('Share your game first, then players can turn on notifications');return}
+      var body=prompt('Message to everyone who turned on notifications for "'+g.title+'":','New level is live! Come play.');
+      if(!body||!body.trim())return;
+      var ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
+      try{
+        var res=await fetch('/api/push/broadcast',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({game:g.id,body:body.trim().slice(0,180)})});
+        var out=await res.json();
+        toast(res.ok?(out.sent?'Sent to '+out.sent+' player'+(out.sent===1?'':'s'):'No players have turned on notifications yet'):(out.error||'Could not send'));
+      }catch(err){toast('Could not send')}
+    }
   });
   return c;
 }
