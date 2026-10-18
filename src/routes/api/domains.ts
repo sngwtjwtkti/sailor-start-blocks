@@ -66,7 +66,7 @@ export const Route = createFileRoute("/api/domains")({
           const res = await cf("/custom_hostnames", { method: "POST", body: JSON.stringify({ hostname: value, ssl: { method: "http", type: "dv" } }) });
           if (!res) return Response.json({ error: "Custom domains aren't switched on yet (Cloudflare not connected)" }, { status: 503 });
           if (!res.success) return Response.json({ error: res.errors?.[0]?.message ?? "Could not add domain" }, { status: 400 });
-          const r = await update({ custom_domain: value, domain_status: "pending", cf_hostname_id: String(res.result?.id ?? ""), is_public: true });
+          const r = await update({ custom_domain: value, domain_status: "pending", cf_hostname_id: String(res.result?.["id"] ?? ""), is_public: true });
           if (r.error) return Response.json({ error: /duplicate|unique/i.test(r.error.message) ? "That domain is already used by another game" : r.error.message }, { status: 400 });
           row.custom_domain = value; row.domain_status = "pending";
           return info();
