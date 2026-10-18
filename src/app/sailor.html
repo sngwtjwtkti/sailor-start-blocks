@@ -438,6 +438,15 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/posthog-js@1.207.0/dist/array.no-external.js"></script>
+<script>
+// Sailor platform analytics (PostHog). Key is injected by the server at serve time.
+window.__PH_KEY__='__POSTHOG_KEY__';window.__PH_HOST__='__POSTHOG_HOST__';
+if(window.posthog&&window.__PH_KEY__&&window.__PH_KEY__.indexOf('__')!==0){
+  posthog.init(window.__PH_KEY__,{api_host:window.__PH_HOST__,person_profiles:'identified_only',capture_pageview:false});
+}
+function track(ev,props){try{if(window.posthog&&posthog.capture)posthog.capture(ev,props||{})}catch(e){}}
+</script>
 <script>
 (function(){
 "use strict";
