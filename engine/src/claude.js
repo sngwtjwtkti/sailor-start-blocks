@@ -6,6 +6,17 @@ const { GENRES, IDS } = require("./genres");
 const { SVG_ARTIST, MODEL_ARTIST, ASSET_REVIEWER, VIEWS_LIST } = require("./assets/prompts.js");
 
 const API = "https://api.anthropic.com/v1/messages";
+// Credit metering: every Claude response is charged exactly. Before a call starts we reserve its worst-case price,
+// so a call is never started that the wallet can't pay and is never cut off midway.
+const { AsyncLocalStorage } = require("async_hooks");
+const meterCtx = new AsyncLocalStorage();
+class CreditsError extends Error { constructor(info) { super("OUT_OF_CREDITS"); this.code = "CREDITS"; this.info = info; } }
+function withMeter(meter, fn) { return meterCtx.run(meter, fn); }
+function estimateInput(body) {
+  let images = 0;
+  const txt = JSON.stringify([body.system, body.messages, body.tools], (k, v) => (k === "data" && typeof v === "string" && v.length > 500) ? (images++, "") : v);
+  return Math.ceil(txt.length / 3) + images * 1800;
+}
 const MODEL = process.env.SAILOR_MODEL || "claude-sonnet-5-5";
 const REVIEW_MODEL = process.env.SAILOR_REVIEW_MODEL || MODEL;
 const FACT_MODEL = process.env.SAILOR_FACTCHECK_MODEL || MODEL;
@@ -128,15 +139,23 @@ async function rawCall(body) {
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
   body = withCache(body);
   let lastErr;
+  const meter = meterCtx.getStore();
   for (let attempt = 0; attempt < 6; attempt++) {
+    let hold = null;
+    if (meter) { hold = await meter.begin(body.model, estimateInput(body), body.max_tokens || 8000); if (!hold.ok) throw new CreditsError(hold); }
+    let charged = false;
+    const charge = async u => { if (!meter || charged) return; charged = true; await meter.end(hold.hold, body.model, u || {}); };
     const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20 * 60 * 1000);
     try {
       const res = await fetch(API, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify(Object.assign({}, body, { stream: true })) });
-      if (res.status === 429 || res.status === 529 || res.status >= 500) { lastErr = new Error("Claude busy (" + res.status + ")"); await sleep(2000 * Math.pow(2, attempt)); continue; }
+      if (res.status === 429 || res.status === 529 || res.status >= 500) { await charge({}); lastErr = new Error("Claude busy (" + res.status + ")"); await sleep(2000 * Math.pow(2, attempt)); continue; }
       if (!res.ok) { const out = await res.json().catch(() => ({})); throw new Error("Claude error " + res.status + ": " + (out.error && out.error.message || "unknown")); }
-      return await readStream(res);
+      const msg = await readStream(res);
+      await charge(msg.usage);
+      return msg;
     } catch (e) {
       lastErr = e;
+      await charge({}).catch(() => {});
       if (/Claude error 4\d\d/.test(e.message)) throw e;
       await sleep(2000 * (attempt + 1));
     } finally { clearTimeout(timer); }
@@ -253,4 +272,4 @@ function reviewAsset({ kind, brief, images, metrics }) {
   return call({ model: REVIEW_MODEL, system: ASSET_REVIEWER, tool: ASSET_REVIEW_TOOL, maxTokens: 1500, messages: [{ role: "user", content }] });
 }
 
-module.exports = { route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };
+module.exports = { withMeter, CreditsError, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };
