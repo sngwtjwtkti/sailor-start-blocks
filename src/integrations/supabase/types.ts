@@ -284,6 +284,7 @@ export type Database = {
           created_at: string
           genre: string | null
           id: string
+          is_public: boolean
           liked: boolean
           manifest: Json
           owner_id: string
@@ -297,6 +298,7 @@ export type Database = {
           created_at?: string
           genre?: string | null
           id?: string
+          is_public?: boolean
           liked?: boolean
           manifest?: Json
           owner_id?: string
@@ -310,6 +312,7 @@ export type Database = {
           created_at?: string
           genre?: string | null
           id?: string
+          is_public?: boolean
           liked?: boolean
           manifest?: Json
           owner_id?: string
@@ -485,6 +488,13 @@ export type Database = {
           _value: Json
         }
         Returns: undefined
+      }
+      public_game_bundle: {
+        Args: { _game: string }
+        Returns: {
+          bundle_path: string
+          title: string
+        }[]
       }
     }
     Enums: {
