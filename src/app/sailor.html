@@ -389,14 +389,29 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <div class="avatar" id="avatar">D</div>
   <h1 id="pname">Dave</h1>
   <p class="sub" id="pmail"></p>
+  <p><span class="planbadge" id="planBadge">Free plan</span></p>
+  <div class="usage" id="usageBox">
+    <div class="urow"><span>Credits left</span><b id="uBal">…</b></div>
+    <div class="urow"><span>Used all time</span><b id="uSpent">…</b></div>
+    <div class="urow"><span>Bought all time</span><b id="uBought">…</b></div>
+    <div class="urow"><span>Games created</span><b id="uGames">…</b></div>
+  </div>
   <div class="plist">
-    <button class="prow" data-soon="Account" data-icon-l="user">Account</button>
+    <button class="prow" onclick="location.hash='#/credits'" data-icon-l="card">Credits &amp; billing</button>
+    <button class="prow" onclick="location.hash='#/history'" data-icon-l="clock">History</button>
+    <button class="prow" id="planRow" data-icon-l="star">Upgrade to Creator</button>
     <button class="prow" data-soon="Language" data-icon-l="globe">Language</button>
-    <button class="prow" onclick="location.hash='#/credits'" data-icon-l="card">Credits</button>
     <button class="prow" data-soon="Legal" data-icon-l="doc">Legal</button>
     <button class="prow" data-soon="Help" data-icon-l="help">Help</button>
     <button class="prow out" id="logout" data-icon-l="out">Log out</button>
   </div>
+</section>
+
+<!-- History -->
+<section data-view="history" class="app" hidden>
+  <h1 class="pagetitle">History</h1>
+  <p class="sub">Everything Sailor has done for you, newest first.</p>
+  <ul class="ledger" id="historyList"></ul>
 </section>
 
 <!-- Credits -->
