@@ -11,6 +11,10 @@ const API = "https://api.anthropic.com/v1/messages";
 const { AsyncLocalStorage } = require("async_hooks");
 const meterCtx = new AsyncLocalStorage();
 class CreditsError extends Error { constructor(info) { super("OUT_OF_CREDITS"); this.code = "CREDITS"; this.info = info; } }
+// Claude itself is unavailable (Sailor's Anthropic balance is empty, the key is rejected, or it stays overloaded).
+// Builds pause with their state saved instead of failing, so nothing already paid for is thrown away.
+class ProviderError extends Error { constructor(m) { super(m); this.code = "PROVIDER"; } }
+const isProviderDown = (status, text) => status === 401 || status === 403 || (status === 400 && /credit balance|billing|purchase credits/i.test(text || ""));
 function withMeter(meter, fn) { return meterCtx.run(meter, fn); }
 function estimateInput(body) {
   let images = 0;
@@ -149,18 +153,18 @@ async function rawCall(body) {
     try {
       const res = await fetch(API, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify(Object.assign({}, body, { stream: true })) });
       if (res.status === 429 || res.status === 529 || res.status >= 500) { await charge({}); lastErr = new Error("Claude busy (" + res.status + ")"); await sleep(2000 * Math.pow(2, attempt)); continue; }
-      if (!res.ok) { const out = await res.json().catch(() => ({})); throw new Error("Claude error " + res.status + ": " + (out.error && out.error.message || "unknown")); }
+      if (!res.ok) { const out = await res.json().catch(() => ({})); const m = out.error && out.error.message || "unknown"; if (isProviderDown(res.status, m)) throw new ProviderError("Claude unavailable " + res.status + ": " + m); throw new Error("Claude error " + res.status + ": " + m); }
       const msg = await readStream(res);
       await charge(msg.usage);
       return msg;
     } catch (e) {
       lastErr = e;
       await charge({}).catch(() => {});
-      if (/Claude error 4\d\d/.test(e.message)) throw e;
+      if (e.code === "PROVIDER" || e.code === "CREDITS" || /Claude error 4\d\d/.test(e.message)) throw e;
       await sleep(2000 * (attempt + 1));
     } finally { clearTimeout(timer); }
   }
-  throw lastErr || new Error("Claude request failed");
+  throw new ProviderError("Claude stayed unavailable: " + (lastErr ? lastErr.message : "request failed"));
 }
 // Newer Claude models reject a forced tool_choice ("tool"/"any"). Try forcing first; if the model refuses,
 // remember that and fall back to tool_choice "auto" with a firm instruction, nudging once more if needed.
