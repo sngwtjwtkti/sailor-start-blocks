@@ -75,7 +75,13 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
 
     let best = null;
     if (genre.open) {
-      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, track, resume });
+      const cpPath = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
+      let cpLinked = !!build.checkpoint_path;
+      const save = async st => {
+        await db.upload("game-builds", cpPath, JSON.stringify({ genre: genre.id, open: st }), "application/json");
+        if (!cpLinked) { cpLinked = true; await db.update("builds", "id=eq." + db.q(buildId), { checkpoint_path: cpPath }); }
+      };
+      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, track, resume, save });
       best = { spec: out.spec, notes: out.notes, qa: out.qa, rev: out.rev, min: Math.min.apply(null, Object.values(out.rev.scores)), attempt: out.rounds, art: {}, artMeta: [] };
     } else {
       // 1. design
@@ -182,14 +188,16 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     return { passed: true, version, genre: genre.id };
   } catch (e) {
     await stopStatus();
-    if (e.code === "CREDITS") {
+    if (e.code === "CREDITS" || e.code === "PROVIDER") {
       // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
       const g = genre ? genre.id : null;
       await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint || null }), "application/json");
       await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), checkpoint_path: path, error: null }).catch(() => {});
-      await db.update("messages", msg, { content: "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped.", state: "paused", progress }).catch(() => {});
-      log.info("build", buildId, "paused for credits", JSON.stringify(e.info || {}));
+      const why = e.code === "CREDITS" ? "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped."
+        : "Sailor's game builder is briefly unavailable. Your progress is saved and you won't be charged twice. Tap Continue in a few minutes and I'll pick up exactly where I stopped.";
+      await db.update("messages", msg, { content: why, state: "paused", progress }).catch(() => {});
+      log[e.code === "CREDITS" ? "info" : "error"]("build", buildId, e.code === "CREDITS" ? "paused for credits" : "paused: Claude unavailable", e.code === "CREDITS" ? JSON.stringify(e.info || {}) : e.message);
       return { paused: true };
     }
     log.error("build", buildId, "failed", e.stack || e.message);

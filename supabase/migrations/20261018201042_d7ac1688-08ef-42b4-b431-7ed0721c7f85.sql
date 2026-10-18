@@ -1,0 +1,2 @@
+ALTER TABLE public.messages DROP CONSTRAINT messages_state_check;
+ALTER TABLE public.messages ADD CONSTRAINT messages_state_check CHECK (state = ANY (ARRAY['running'::text, 'done'::text, 'failed'::text, 'paused'::text]));

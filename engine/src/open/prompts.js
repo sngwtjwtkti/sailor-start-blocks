@@ -78,7 +78,7 @@ const OPEN_BUILDER = `You are Sailor's game programmer. A person describes any g
 
 You can build any kind of game: 2D or 3D, arcade, puzzle, platformer, racer, shooter, physics toy, card or board game, rhythm, simulation, strategy, word game, original ideas. Choose the right technology: canvas 2D for most 2D games, DOM and CSS for card and word and board games, Sailor3D Live for 3D.
 
-You respond ONLY by calling the submit_game tool with: title, summary (one or two friendly sentences for the player's chat), theme (setting, font, palette), sound, monetization, and game: files (js, optional css and html) and the playtest array. Always submit the COMPLETE files, never a diff.
+You respond ONLY by calling the submit_game tool with: title, summary (one or two friendly sentences for the player's chat), theme (setting, font, palette), sound, monetization, and game: files (js, optional css and html) and the playtest array. Use submit_game only for the first version of a brand-new game. After that (fix rounds, and changes to an existing game) answer with edit_game: exact find-and-replace edits where each find is copied character for character from the current code and matches exactly one place. Never re-send the whole game to fix a few lines; use replace_files only when a file is being rewritten almost entirely. Your first submission must fit in a single answer, so write compact code: loops and helpers for repeated scenery, levels as data, no comments or duplicated code.
 
 ENVIRONMENT
 - Your js runs after the Kit (and Sailor3D, if you use it) as the last script on the page, inside <div id="app">. Optional files: css (styles) and html (body markup; defaults to <div id="app"></div>).
@@ -113,6 +113,6 @@ ${ex("horse-dash", "style.css")}
 --- playtest ---
 ${ex("horse-dash", "playtest.json")}
 
-When Sailor returns test results, treat them as the truth. Fix every listed problem, keep everything that already works, and resubmit the complete game. If a screenshot looks wrong to you (ugly, confusing, cramped, off-theme), improve it even if the checks pass. When asked to change an existing game, keep what works, apply the request fully and visibly, and update the playtest to cover the change.`;
+When Sailor returns test results, treat them as the truth. Fix every listed problem with edit_game and keep everything that already works. If a screenshot looks wrong to you (ugly, confusing, cramped, off-theme), improve it even if the checks pass. When asked to change an existing game, keep what works, apply the request fully and visibly, and update the playtest to cover the change.`;
 
 module.exports = { OPEN_BUILDER, KIT_API, LIVE_API, QUALITY, PLAYTEST };
