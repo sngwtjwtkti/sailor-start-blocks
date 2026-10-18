@@ -1,63 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { VAPID_PUBLIC_KEY } from "@/lib/push";
-
-// After 45s of play, offer notifications once per game (remembered on the device).
-function pushScript(game: string) {
-  return `<div id="sl-push" hidden style="position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top,0px));z-index:2147483647;max-width:420px;margin:0 auto;display:flex;gap:8px;align-items:center;padding:10px 12px;border-radius:14px;background:rgba(15,32,44,.92);color:#fff;font:500 14px/1.3 system-ui,-apple-system,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.3)"><span style="flex:1">Get notified about new levels and events?</span><button id="sl-yes" style="border:0;border-radius:10px;padding:8px 12px;font:600 13px system-ui;background:#fff;color:#0f202c">Yes</button><button id="sl-no" aria-label="No thanks" style="border:0;background:none;color:#fff;font:600 18px system-ui;padding:4px 6px">&times;</button></div>
-<script>(function(){var G=${JSON.stringify(game)},K="sl-push:"+G;
-if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))return;
-try{if(localStorage.getItem(K)||Notification.permission==="denied")return}catch(e){}
-function b64(s){s=s.replace(/-/g,"+").replace(/_/g,"/");s+="===".slice((s.length+3)%4);var r=atob(s),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
-var box=document.getElementById("sl-push");function done(v){try{localStorage.setItem(K,v)}catch(e){}box.hidden=true}
-setTimeout(function(){box.hidden=false},45000);
-document.getElementById("sl-no").onclick=function(){done("no")};
-document.getElementById("sl-yes").onclick=function(){done("yes");
-  Notification.requestPermission().then(function(p){if(p!=="granted")return;
-    return navigator.serviceWorker.register("/sw.js").then(function(){return navigator.serviceWorker.ready}).then(function(reg){
-      return reg.pushManager.getSubscription().then(function(s){return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(${JSON.stringify(VAPID_PUBLIC_KEY)})})});
-    }).then(function(sub){return fetch("/api/public/push/subscribe",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({game:G,sub:sub.toJSON()})})});
-  }).catch(function(){});
-};})();</script>`;
-}
 
 // Public play page: anyone with the link plays a shared game, no Sailor login.
-// Served from Sailor's own address so each game keeps its players' saves on this device.
-const BADGE =
-  '<a href="/" target="_top" style="position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:2147483647;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:rgba(15,32,44,.82);color:#fff;font:600 12px/1 system-ui,-apple-system,sans-serif;text-decoration:none;backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,.25)">&#9973; Built on Sailor &middot; Make your own</a>';
-
-function notFound() {
-  return new Response(
-    '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Game not found · Sailor</title><body style="font:16px system-ui;padding:32px;text-align:center"><h1>This game isn\'t shared</h1><p>The creator may have made it private.</p><p><a href="/">Make your own game on Sailor</a></p>',
-    { status: 404, headers: { "content-type": "text/html; charset=utf-8" } },
-  );
-}
-
 export const Route = createFileRoute("/play/$gameId")({
   server: {
     handlers: {
       GET: async ({ params }) => {
+        const { notFound, serveGame } = await import("@/lib/serve-game.server");
         const id = params.gameId;
         if (!/^[0-9a-f-]{36}$/i.test(id)) return notFound();
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { data } = await supabaseAdmin.rpc("public_game_bundle" as never, { _game: id } as never);
         const row = (data as unknown as { title: string; bundle_path: string }[] | null)?.[0];
         if (!row) return notFound();
-        const file = await supabaseAdmin.storage.from("game-builds").download(row.bundle_path);
-        if (file.error || !file.data) return notFound();
-        let html = await file.data.text();
-        // The play page may also talk to Sailor itself (push opt-in) and register the push worker.
-        html = html.replace(/connect-src ([^;"]*)/, "connect-src 'self' $1").replace(/(http-equiv="Content-Security-Policy" content="[^"]*)/, "$1; worker-src 'self'");
-        html = html.replace("connect-src 'self' 'none'", "connect-src 'self'");
-        // Free plan: Sailor badge on every shared game, plus the notifications opt-in.
-        const extra = BADGE + pushScript(id);
-        html = html.includes("</body>") ? html.replace("</body>", extra + "</body>") : html + extra;
-        return new Response(html, {
-          headers: {
-            "content-type": "text/html; charset=utf-8",
-            "cache-control": "public, max-age=60",
-            "x-frame-options": "SAMEORIGIN",
-          },
-        });
+        return serveGame(id, row.bundle_path, true);
       },
     },
   },
