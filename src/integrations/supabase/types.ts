@@ -598,30 +598,42 @@ export type Database = {
       }
       profiles: {
         Row: {
+          auto_topup: boolean
+          auto_topup_pack: string | null
+          auto_topup_threshold: number
           avatar_url: string | null
           created_at: string
           display_name: string | null
           id: string
           language: string
           plan: string
+          stripe_customer_id: string | null
           updated_at: string
         }
         Insert: {
+          auto_topup?: boolean
+          auto_topup_pack?: string | null
+          auto_topup_threshold?: number
           avatar_url?: string | null
           created_at?: string
           display_name?: string | null
           id: string
           language?: string
           plan?: string
+          stripe_customer_id?: string | null
           updated_at?: string
         }
         Update: {
+          auto_topup?: boolean
+          auto_topup_pack?: string | null
+          auto_topup_threshold?: number
           avatar_url?: string | null
           created_at?: string
           display_name?: string | null
           id?: string
           language?: string
           plan?: string
+          stripe_customer_id?: string | null
           updated_at?: string
         }
         Relationships: []

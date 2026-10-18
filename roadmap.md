@@ -1,3 +1,11 @@
 # Roadmap
 - [x] Metered credits: wallets, ledger, exact Claude metering, pause/resume
-- [ ] Sell credit packs with the user's own Stripe (checkout + webhook)
+- [x] Sell credit packs with the user's own Stripe (checkout + webhook)
+- [x] Auto top-ups: saved card recharged when balance drops below threshold
+- [x] Profile screen: real usage stats, plan badge, billing entry
+- [x] Header: boat-icon credits pill; project screens get Publish instead of home/preview-code
+- [x] History screen: builds + credit activity
+- [x] Domain upsell: Creator plan bottom sheet for free users
+- [x] PostHog analytics connected and wired (pageviews, signups, builds, checkout, upsells)
+- [ ] Creator plan subscription checkout (Stripe subscription, sets profiles.plan)
+- [ ] End-to-end test: real purchase → credits granted → auto top-up fires

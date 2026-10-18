@@ -27,9 +27,23 @@ export const Route = createFileRoute("/api/public/stripe/webhook")({
           const userId = s.metadata?.user_id, credits = Number(s.metadata?.credits);
           if (!userId || !(credits > 0)) return new Response("ok");
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          // Remember the Stripe customer so auto top-up can reuse their saved card.
+          if (s.customer) await (supabaseAdmin as any).from("profiles").update({ stripe_customer_id: String(s.customer) }).eq("id", userId);
           const { error } = await (supabaseAdmin as any).rpc("grant_credits", {
             _user: userId, _credits: credits, _kind: "purchase", _ref: "stripe:" + s.id,
             _price_usd: Number(s.amount_total || 0) / 100, _note: "Credits bought",
+          });
+          if (error) return new Response("retry", { status: 500 });
+        }
+        // Auto top-up charges come in as bare PaymentIntents (no checkout session).
+        if (ev.type === "payment_intent.succeeded") {
+          const pi = ev.data.object;
+          const userId = pi.metadata?.user_id, credits = Number(pi.metadata?.credits);
+          if (!userId || !(credits > 0) || pi.metadata?.auto !== "1") return new Response("ok");
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { error } = await (supabaseAdmin as any).rpc("grant_credits", {
+            _user: userId, _credits: credits, _kind: "purchase", _ref: "stripe:" + pi.id,
+            _price_usd: Number(pi.amount || 0) / 100, _note: "Auto top-up",
           });
           if (error) return new Response("retry", { status: 500 });
         }

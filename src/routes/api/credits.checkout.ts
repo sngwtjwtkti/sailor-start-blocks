@@ -22,6 +22,7 @@ export const Route = createFileRoute("/api/credits/checkout")({
         if (!p) return Response.json({ error: "That pack is not available" }, { status: 404 });
 
         const origin = new URL(parsed.data.origin).origin;
+        const { data: prof } = await (supabaseAdmin as any).from("profiles").select("stripe_customer_id").eq("id", u.user.id).maybeSingle();
         const f = new URLSearchParams({
           mode: "payment",
           success_url: `${origin}/#/credits?paid=1`,
@@ -34,8 +35,14 @@ export const Route = createFileRoute("/api/credits/checkout")({
           "line_items[0][price_data][currency]": "usd",
           "line_items[0][price_data][unit_amount]": String(Math.round(Number(p.price_usd) * 100)),
           "line_items[0][price_data][product_data][name]": `Sailor ${p.name}: ${p.credits} credits`,
+          // Save the card so auto top-up can charge it later without the user present.
+          "payment_intent_data[setup_future_usage]": "off_session",
+          "payment_intent_data[metadata][user_id]": u.user.id,
+          "payment_intent_data[metadata][pack]": p.id,
+          "payment_intent_data[metadata][credits]": String(p.credits),
         });
-        if (u.user.email) f.set("customer_email", u.user.email);
+        if (prof?.stripe_customer_id) f.set("customer", prof.stripe_customer_id);
+        else if (u.user.email) f.set("customer_email", u.user.email);
         const r = await fetch("https://api.stripe.com/v1/checkout/sessions", {
           method: "POST",
           headers: { authorization: `Bearer ${key}`, "content-type": "application/x-www-form-urlencoded" },
