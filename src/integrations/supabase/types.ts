@@ -443,6 +443,82 @@ export type Database = {
         }
         Relationships: []
       }
+      push_broadcasts: {
+        Row: {
+          body: string
+          created_at: string
+          failed: number
+          game_id: string
+          id: string
+          owner_id: string
+          sent: number
+          title: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          failed?: number
+          game_id: string
+          id?: string
+          owner_id: string
+          sent?: number
+          title: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          failed?: number
+          game_id?: string
+          id?: string
+          owner_id?: string
+          sent?: number
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_broadcasts_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      push_subscriptions: {
+        Row: {
+          auth: string
+          created_at: string
+          endpoint: string
+          game_id: string
+          id: string
+          p256dh: string
+        }
+        Insert: {
+          auth: string
+          created_at?: string
+          endpoint: string
+          game_id: string
+          id?: string
+          p256dh: string
+        }
+        Update: {
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          game_id?: string
+          id?: string
+          p256dh?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_subscriptions_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
