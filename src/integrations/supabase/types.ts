@@ -281,7 +281,10 @@ export type Database = {
       }
       games: {
         Row: {
+          cf_hostname_id: string | null
           created_at: string
+          custom_domain: string | null
+          domain_status: string
           genre: string | null
           id: string
           is_public: boolean
@@ -289,13 +292,17 @@ export type Database = {
           manifest: Json
           owner_id: string
           prompt: string
+          slug: string | null
           status: Database["public"]["Enums"]["game_status"]
           title: string
           updated_at: string
           version: number
         }
         Insert: {
+          cf_hostname_id?: string | null
           created_at?: string
+          custom_domain?: string | null
+          domain_status?: string
           genre?: string | null
           id?: string
           is_public?: boolean
@@ -303,13 +310,17 @@ export type Database = {
           manifest?: Json
           owner_id?: string
           prompt: string
+          slug?: string | null
           status?: Database["public"]["Enums"]["game_status"]
           title?: string
           updated_at?: string
           version?: number
         }
         Update: {
+          cf_hostname_id?: string | null
           created_at?: string
+          custom_domain?: string | null
+          domain_status?: string
           genre?: string | null
           id?: string
           is_public?: boolean
@@ -317,6 +328,7 @@ export type Database = {
           manifest?: Json
           owner_id?: string
           prompt?: string
+          slug?: string | null
           status?: Database["public"]["Enums"]["game_status"]
           title?: string
           updated_at?: string
@@ -570,6 +582,15 @@ export type Database = {
         Returns: {
           bundle_path: string
           title: string
+        }[]
+      }
+      public_game_by_host: {
+        Args: { _domain: string; _slug: string }
+        Returns: {
+          bundle_path: string
+          id: string
+          title: string
+          watermark: boolean
         }[]
       }
     }
