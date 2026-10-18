@@ -139,6 +139,44 @@ K.storeModal=function(items,onGrant){
   K.modal({title:SPEC.labelStore||"Store",body:body,buttons:[{label:"Close",ghost:true}]});
 };
 
+/* ---------- cloud: per-game players, saves and leaderboards ---------- */
+// Every game has its own isolated player accounts. Offline/QA builds use an in-memory stand-in with the same API.
+var API=window.__SAILOR_API__||null,online=!!(API&&API.url&&API.key&&API.game&&!QA);
+var cred=K.store("sailor:player:"+(API&&API.game||SPEC.id)),me=cred.get(),joining=null;
+var localSaves=K.store("sailor:cloud:"+(SPEC.id||"game")),localBoard={};
+function rpc(fn,args){
+  return fetch(API.url.replace(/\/$/,"")+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"content-type":"application/json",apikey:API.key},body:JSON.stringify(args)})
+    .then(function(r){return r.text().then(function(t){if(!r.ok)throw new Error(t||("HTTP "+r.status));return t?JSON.parse(t):null})});
+}
+function join(){
+  if(me)return Promise.resolve(me);
+  if(!joining)joining=rpc("kit_join",{_game:API.game,_name:null}).then(function(o){me={id:o.player,token:o.token,name:"Player"};cred.set(me);return me}).catch(function(e){joining=null;throw e});
+  return joining;
+}
+function authed(fn,args){return join().then(function(p){var a={_game:API.game,_player:p.id,_token:p.token};for(var k in args)a[k]=args[k];return rpc(fn,a).catch(function(e){if(/bad player/.test(String(e))){me=null;cred.del();joining=null}throw e})})}
+function memAll(){return localSaves.get()||{}}
+K.auth={
+  player:function(){if(!online)return Promise.resolve({id:"local",name:(me&&me.name)||"Player",guest:true});return join().then(function(p){return {id:p.id,name:p.name,guest:true}})},
+  setName:function(name){name=String(name||"").slice(0,24);if(!online){me=me||{};me.name=name;return Promise.resolve()}return authed("kit_rename",{_name:name}).then(function(){me.name=name;cred.set(me)})}
+};
+K.db={
+  get:function(key){if(!online)return Promise.resolve(memAll()[key]==null?null:memAll()[key]);return authed("kit_get",{_key:String(key)}).catch(function(){return memAll()[key]==null?null:memAll()[key]})},
+  set:function(key,value){var all=memAll();all[key]=value;localSaves.set(all);if(!online)return Promise.resolve();return authed("kit_set",{_key:String(key),_value:value}).catch(function(){})},
+  saveScore:function(score,board){board=board||"main";score=Number(score)||0;
+    if(!online){var b=localBoard[board]=localBoard[board]||{best:0};b.best=Math.max(b.best,score);return Promise.resolve({best:b.best,rank:1})}
+    return authed("kit_score",{_score:score,_board:board}).catch(function(){return {best:score,rank:null}})},
+  leaderboard:function(o){o=o||{};var board=o.board||"main";
+    if(!online){var b=localBoard[board];return Promise.resolve(b?[{name:(me&&me.name)||"You",score:b.best,me:true}]:[])}
+    return rpc("kit_leaderboard",{_game:API.game,_board:board,_limit:o.limit||10}).then(function(rows){return (rows||[]).map(function(r){return {name:r.name,score:r.score,me:!!(me&&r.player===me.id)}})}).catch(function(){return []})}
+};
+K.db.getLeaderboard=K.db.leaderboard;
+K.leaderboardModal=function(o){
+  o=o||{};var body=el("div","lb");body.appendChild(el("p",null,"Loading…"));
+  K.modal({title:o.title||"Leaderboard",body:body,buttons:[{label:"Close",ghost:true}]});
+  K.db.leaderboard(o).then(function(rows){body.innerHTML="";if(!rows.length){body.appendChild(el("p",null,"No scores yet. Be the first!"));return}
+    var ol=el("ol","lb-list");rows.forEach(function(r){var li=el("li",r.me?"me":null);li.appendChild(el("span",null,r.name));li.appendChild(el("b",null,K.fmt(r.score)));ol.appendChild(li)});body.appendChild(ol)});
+};
+
 /* ---------- QA hooks ---------- */
 K.hooks=function(o){if(QA)window.__sailor=o};
 })();
