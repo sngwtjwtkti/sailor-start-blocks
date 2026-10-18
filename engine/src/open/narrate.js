@@ -16,7 +16,7 @@ function codeLine(partial, partNo, baseLines) {
   const tail = s.slice(-6000);
   const h = last(HEADER, s), d = last(DEF, tail);
   const where = partNo > 1 ? "part " + partNo + ", " : "";
-  const count = " (" + where + fmt(lines) + " lines so far)";
+  const count = " (" + where + fmt(lines) + (lines === 1 ? " line" : " lines") + " so far)";
   if (h && d) return "Writing " + clip(h[1], 90) + ": now on " + human(d[1] || d[2] || d[3]) + count;
   if (h) return "Writing " + clip(h[1], 110) + count;
   if (d) return "Writing " + human(d[1] || d[2] || d[3]) + count;

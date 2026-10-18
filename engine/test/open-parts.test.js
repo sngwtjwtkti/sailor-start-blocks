@@ -20,7 +20,7 @@ assert.strictEqual(cur.game.files.js, "let a=1;", "original untouched");
 
 // Narration reads the section headers Claude writes.
 const partial = '{"title":"Spider","game":{"files":{"js":"// == Web-swing physics: ropes anchored to rooftops ==\\nfunction swingRope(dt){\\n';
-assert.strictEqual(N.codeLine(partial, 1, 0), "Writing Web-swing physics: ropes anchored to rooftops: now on swing rope (3 lines so far)");
+assert.strictEqual(N.codeLine(partial, 1, 0), "Writing Web-swing physics: ropes anchored to rooftops: now on swing rope (2 lines so far)");
 assert.strictEqual(N.codeLine('{"js":"x\\ny', 3, 1200), "Planning the code structure (part 3, 1,201 lines so far)");
 assert.strictEqual(N.editLine('{"edits":[{"file":"js","find":"a","replace":"b"},{"file":"js","find":"function spawnRobbery('), "Writing fix 2: spawn robbery");
 assert.strictEqual(N.playtestLine(6, 24, { do: "swipe", x: 0.5, y: 0.8, x2: 0.5, y2: 0.2 }, "on a 390×844 phone"), "Playtest step 7 of 24 on a 390×844 phone: swiping up");
@@ -47,7 +47,7 @@ assert.strictEqual(N.fixLine(2, ["player falls through rooftops", "x", "y"]), 'R
   assert.deepStrictEqual(tools, ["submit_game", "add_code", "add_code"], "the game continues with add_code until more is false");
   assert.strictEqual(out.spec.game.files.js.replace(/\n/g, ""), js.replace(/\n/g, ""), "the three parts join into the full game");
   assert.strictEqual(out.rounds, 1, "parts never use up a test round, even with a 1-round limit");
-  assert.ok(said.includes("Writing Paddle and ball (1 lines so far)"), said.join(" | "));
+  assert.ok(said.includes("Writing Paddle and ball (1 line so far)"), said.join(" | "));
   assert.ok(said.some(s => /^Part 2 written: [\d,]+ lines of game code so far$/.test(s)), said.join(" | "));
   assert.ok(said.includes("Playtest step 1 of 2: tapping"));
   assert.ok(steps.some(s => /^Writing part 3 of your game/.test(s)), steps.join(" | "));
