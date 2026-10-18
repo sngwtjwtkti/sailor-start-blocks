@@ -521,7 +521,8 @@ var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1};
 function go(h){if(location.hash===h)onRoute();else location.hash=h}
 function onRoute(){
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
-  var name=parts[0]||'landing',id=parts[1]||null;
+  var name=(parts[0]||'landing').split('?')[0],id=parts[1]||null;
+  if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
   if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1,credits:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
@@ -621,8 +622,11 @@ async function loadLedger(){
   }).join(''):'<li class="empty">No activity yet.</li>';
 }
 async function buyPack(id){
-  if(typeof window.sailorCheckout==='function')return window.sailorCheckout(id);
-  toast('Buying credits opens very soon');
+  var ss=await sb.auth.getSession();var tk=ss.data.session&&ss.data.session.access_token;
+  if(!tk){go('#/auth');return}
+  toast('Opening secure checkout…');
+  try{var r=await fetch('/api/credits/checkout',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({pack:id,origin:location.origin})});
+  var j=await r.json();if(j.url){location.href=j.url;return}toast(j.error||'Could not open checkout')}catch(e){toast('Could not open checkout')}
 }
 async function resumeBuild(g,m){
   var b=await sb.from('builds').select('id').eq('message_id',m.id).order('created_at',{ascending:false}).limit(1).maybeSingle();

@@ -1,0 +1,40 @@
+import { createFileRoute } from "@tanstack/react-router";
+
+// Stripe tells us a payment succeeded; we verify Stripe's signature, then add the credits exactly once.
+async function verify(body: string, header: string, secret: string) {
+  const parts = Object.fromEntries(header.split(",").map((kv) => kv.split("=") as [string, string]));
+  const t = parts["t"];
+  const sigs = header.split(",").filter((x) => x.startsWith("v1=")).map((x) => x.slice(3));
+  if (!t || !sigs.length || Math.abs(Date.now() / 1000 - Number(t)) > 600) return false;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${t}.${body}`)));
+  const hex = Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+  return sigs.some((s) => s.length === hex.length && [...s].reduce((d, c, i) => d | (c.charCodeAt(0) ^ hex.charCodeAt(i)), 0) === 0);
+}
+
+export const Route = createFileRoute("/api/public/stripe/webhook")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        const secret = process.env["STRIPE_WEBHOOK_SECRET"];
+        if (!secret) return new Response("not configured", { status: 503 });
+        const body = await request.text();
+        if (!(await verify(body, request.headers.get("stripe-signature") ?? "", secret))) return new Response("bad signature", { status: 400 });
+        const ev = JSON.parse(body) as { type: string; data: { object: any } };
+        if (ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") {
+          const s = ev.data.object;
+          if (s.payment_status !== "paid") return new Response("ok");
+          const userId = s.metadata?.user_id, credits = Number(s.metadata?.credits);
+          if (!userId || !(credits > 0)) return new Response("ok");
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { error } = await (supabaseAdmin as any).rpc("grant_credits", {
+            _user: userId, _credits: credits, _kind: "purchase", _ref: "stripe:" + s.id,
+            _price_usd: Number(s.amount_total || 0) / 100, _note: "Credits bought",
+          });
+          if (error) return new Response("retry", { status: 500 });
+        }
+        return new Response("ok");
+      },
+    },
+  },
+});
