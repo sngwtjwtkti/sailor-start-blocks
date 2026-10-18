@@ -154,9 +154,9 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       log.info("open round", r, "part", parts, "received,", lines, "lines");
       say("Part " + parts + " written: " + lines.toLocaleString("en-US") + " lines of game code so far");
       messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: [{ type: "text", text: "Part " + parts + " received. game.js is now " + lines + " lines and ends with:\n" + js.slice(-600) + "\n\nContinue with add_code: the next part, starting exactly where this ends (never repeat code)." + (last ? " This must be the LAST part: finish the game completely and set more: false." : " Set more: false on the last part.") }] }] });
-      if (parts >= MAX_PARTS) draft = false; else { r--; continue; }
+      if (parts < MAX_PARTS) { r--; continue; }
+      draft = false; messages.pop(); // forced finish: the acknowledgement is replaced by the test results below
     }
-    if (parts >= MAX_PARTS && name === "add_code") messages.pop(); // forced finish: the acknowledgement is replaced by the test results below
     const prep = editErrors.length || !candidate ? { ok: false, errors: editErrors.length ? editErrors : ["Nothing was submitted."] } : open.prepare(candidate, gameId);
     if (!prep.ok) {
       lastIssue = prep.errors[0]; lastIssues = prep.errors;
