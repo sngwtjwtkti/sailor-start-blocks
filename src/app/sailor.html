@@ -659,6 +659,7 @@ async function loadProfile(){
   if(!user){profile=null;return}
   var r=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
   profile=r.data||null;
+  try{if(window.posthog&&posthog.identify)posthog.identify(user.id,{email:user.email,plan:profile&&profile.plan})}catch(e){}
   loadWallet();watchWallet();
 }
 
@@ -776,6 +777,7 @@ $('#homeForm').addEventListener('submit',async function(e){
   msgs[g.id]=[mi.data];
   homeInput.value='';creating=false;syncHome();
   go('#/chat/'+g.id);
+  track('game_created',{game:g.id});
   startBuild(g,null);
 });
 /* ---------- My games ---------- */
