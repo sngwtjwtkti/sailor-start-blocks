@@ -176,6 +176,15 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .status{font-size:.75rem;font-weight:600;border-radius:999px;padding:3px 9px;flex:none;background:var(--surface-2)}
 .status.ready{color:var(--foam)}
 .status.building{color:var(--buoy)}
+.cred{font-variant-numeric:tabular-nums;margin-right:4px}.cred.low{border-style:dashed}
+.credits h1{margin-bottom:12px}.cbal{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:6px 0 10px}.cbal strong{font-family:var(--display);font-size:3.2rem;line-height:1}.cbal span{color:var(--muted)}.cbal small{width:100%;color:var(--muted)}
+.ch2{font-family:var(--display);font-size:1.5rem;margin:26px 0 10px}
+.packs{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.pack{border:1.5px solid var(--line);border-radius:18px;background:var(--surface);color:var(--ink);padding:16px 12px;display:grid;gap:2px;text-align:left}
+.pack strong{font-family:var(--display);font-size:2rem;line-height:1}.pack span,.pack small{color:var(--muted);font-size:.85rem}.pack em{font-style:normal;font-weight:700;font-size:1.1rem;margin-top:6px}
+.ledger{list-style:none;padding:0;margin:0;display:grid;gap:0}.ledger li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--wave)}
+.ledger li span:first-child{display:grid;gap:2px}.ledger small{color:var(--muted);font-size:.8rem}.ledger .neg{color:var(--muted);font-variant-numeric:tabular-nums}.ledger .pos{font-weight:700}
+.prow2{display:flex;gap:8px;margin-top:10px}
 .empty{text-align:center;color:var(--muted);padding:40px 10px}
 .empty .btn{margin-top:14px}
 
@@ -342,6 +351,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
       </div>
     </div>
     <div class="hdr-right">
+      <button class="pill cred" id="credBtn" type="button" aria-label="Your credits"><span id="credVal">…</span></button>
       <button class="ibtn" id="homeBtn" type="button" aria-label="Back to home" data-icon="home"></button>
       <button class="ibtn solid" id="playBtn" type="button" aria-label="Play full screen" data-icon="play"></button>
     </div>
@@ -381,11 +391,22 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <div class="plist">
     <button class="prow" data-soon="Account" data-icon-l="user">Account</button>
     <button class="prow" data-soon="Language" data-icon-l="globe">Language</button>
-    <button class="prow" data-soon="Billing" data-icon-l="card">Billing</button>
+    <button class="prow" onclick="location.hash='#/credits'" data-icon-l="card">Credits</button>
     <button class="prow" data-soon="Legal" data-icon-l="doc">Legal</button>
     <button class="prow" data-soon="Help" data-icon-l="help">Help</button>
     <button class="prow out" id="logout" data-icon-l="out">Log out</button>
   </div>
+</section>
+
+<!-- Credits -->
+<section data-view="credits" class="app credits" hidden>
+  <h1>Credits</h1>
+  <div class="cbal"><strong id="cbalNum">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
+  <p class="sub">You only pay for the work Sailor actually does on your game. Every step is measured exactly and shown below.</p>
+  <h2 class="ch2">Top up</h2>
+  <div class="packs" id="packs"></div>
+  <h2 class="ch2">Recent activity</h2>
+  <ul class="ledger" id="ledger"></ul>
 </section>
 
 <!-- Chat -->
@@ -496,12 +517,12 @@ function setBoat(pos){
 }
 
 /* ---------- Router ---------- */
-var APP_VIEWS={home:1,games:1,profile:1,chat:1};
+var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1};
 function go(h){if(location.hash===h)onRoute();else location.hash=h}
 function onRoute(){
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
   var name=parts[0]||'landing',id=parts[1]||null;
-  if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1}[name])name='landing';
+  if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1,credits:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
@@ -521,6 +542,7 @@ function onRoute(){
   if(name==='home')renderHome();
   if(name==='games')loadGames();
   if(name==='profile')renderProfile();
+  if(name==='credits')renderCredits();
   if(name==='chat')openChat(id);
   if(name!=='chat')window.scrollTo(0,0);
   firstRoute=false;
@@ -559,6 +581,56 @@ async function loadProfile(){
   if(!user){profile=null;return}
   var r=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
   profile=r.data||null;
+  loadWallet();watchWallet();
+}
+
+/* ---------- Credits ---------- */
+var wallet=null,walletChan=null;
+function fmtCred(n){n=Number(n||0);return Math.abs(n)>=100?Math.round(n).toLocaleString():n.toFixed(Math.abs(n)>=10?1:2)}
+async function loadWallet(){
+  if(!user)return;
+  var r=await sb.from('wallets').select('*').eq('user_id',user.id).maybeSingle();
+  wallet=r.data||null;paintWallet();
+}
+function paintWallet(){
+  var avail=wallet?Number(wallet.balance)-Number(wallet.held||0):0;
+  $('#credVal').textContent=wallet?fmtCred(avail):'…';
+  $('#credBtn').classList.toggle('low',!!wallet&&avail<10);
+  if(route&&route.name==='credits'){$('#cbalNum').textContent=wallet?fmtCred(avail):'…';$('#cbalHeld').textContent=wallet&&Number(wallet.held)>0?fmtCred(wallet.held)+' reserved for a step in progress':''}
+}
+function watchWallet(){
+  if(walletChan||!user)return;
+  walletChan=sb.channel('wallet-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'wallets',filter:'user_id=eq.'+user.id},function(p){if(p.new){wallet=p.new;paintWallet();if(route.name==='credits')loadLedger()}}).subscribe();
+}
+async function renderCredits(){
+  paintWallet();loadWallet();loadLedger();
+  var p=await sb.from('credit_packs').select('*').order('sort');
+  $('#packs').innerHTML=(p.data||[]).map(function(k){
+    var per=(k.price_usd/k.credits*100).toFixed(1);
+    return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+Number(k.price_usd).toFixed(0)+'</em><small>'+per+'¢ each</small></button>';
+  }).join('');
+  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){buyPack(b.getAttribute('data-pack'))})});
+}
+async function loadLedger(){
+  var r=await sb.from('credit_ledger').select('delta,kind,model,tokens,note,created_at,game_id').order('created_at',{ascending:false}).limit(40);
+  var L=r.data||[];
+  $('#ledger').innerHTML=L.length?L.map(function(x){
+    var t=x.tokens||{},what=x.kind==='usage'?'Sailor writing and checking your game':x.kind==='compute'?'Playtesting time ('+(t.seconds||0)+'s)':x.kind==='purchase'?'Credits bought':x.note||'Credits added';
+    var det=x.kind==='usage'?((t.input||0)+(t.cache_read||0)+(t.cache_write||0)).toLocaleString()+' read · '+(t.output||0).toLocaleString()+' written':'';
+    return '<li><span><b>'+esc(what)+'</b>'+(det?'<small>'+det+'</small>':'')+'<small>'+ago(x.created_at)+'</small></span><span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span></li>';
+  }).join(''):'<li class="empty">No activity yet.</li>';
+}
+async function buyPack(id){
+  if(typeof window.sailorCheckout==='function')return window.sailorCheckout(id);
+  toast('Buying credits opens very soon');
+}
+async function resumeBuild(g,m){
+  var b=await sb.from('builds').select('id').eq('message_id',m.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
+  if(!b.data){toast('Could not find this build');return}
+  var r=await sb.rpc('resume_build',{_build:b.data.id});
+  if(r.error){toast(r.error.message);return}
+  if(!r.data.ok){if(r.data.reason==='OUT_OF_CREDITS'){toast('Top up first, then tap Continue');go('#/credits')}else toast('This build is not paused');return}
+  g.status='building';lastKey='';await refresh(g.id);rerender(g);toast('Continuing where Sailor stopped');
 }
 function displayName(){return (profile&&profile.display_name)||(user&&user.email?user.email.split('@')[0]:'Sailor')}
 
@@ -671,17 +743,19 @@ function renderMsg(g,m,isLast){
   if(m.role==='user'){el.className='bubble';el.textContent=m.content;return el}
   el.className='sailor';
   if(m.kind==='text'){el.innerHTML=who()+'<p class="stext">'+esc(m.content)+'</p>';return el}
-  var failed=m.state==='failed',done=m.state==='done'||m.progress>=STEPS.length;
+  var paused=m.state==='paused',failed=m.state==='failed',done=m.state==='done'||m.progress>=STEPS.length;
   var html=who()+'<ul class="log">';
   var shown=Math.min(m.progress,STEPS.length);
   for(var i=0;i<STEPS.length;i++){
     if(i<shown)html+='<li><span class="dot">'+icon('check')+'</span>'+STEPS[i]+'</li>';
-    else if(i===shown&&!failed&&!done&&isLast){html+='<li class="now"><span class="dot"></span><span>'+STEPS[i]+'…'+(m.content?'<span class="detail">'+esc(m.content)+'</span>':'')+'</span></li>';break}
+    else if(i===shown&&!failed&&!paused&&!done&&isLast){html+='<li class="now"><span class="dot"></span><span>'+STEPS[i]+'…'+(m.content?'<span class="detail">'+esc(m.content)+'</span>':'')+'</span></li>';break}
   }
   html+='</ul>';
   if(failed)html+='<p class="stext err">'+esc(m.content||'Something went wrong while building.')+'</p>'+(isLast?'<button class="btn btn-primary retry" type="button">Try again</button>':'');
+  if(paused)html+='<p class="stext">'+esc(m.content)+'</p>'+(isLast?'<div class="prow2"><button class="btn btn-primary resume" type="button">Continue</button><a class="btn btn-ghost" href="#/credits">Top up</a></div>':'');
   if(done&&m.content)html+='<p class="stext">'+esc(m.content)+'</p>';
   el.innerHTML=html;
+  var cb=el.querySelector('.resume');if(cb)cb.addEventListener('click',function(){resumeBuild(g,m)});
   var rb=el.querySelector('.retry');if(rb)rb.addEventListener('click',function(){startBuild(g,null)});
   if(done&&isLast&&g.status==='ready')el.appendChild(renderCard(g));
   return el;
@@ -771,6 +845,7 @@ async function startBuild(g,request){
   if(r.error){
     var msg='Could not start the build.';
     try{var b=await r.error.context.json();if(b&&b.error)msg=b.error}catch(e){}
+    if(/OUT_OF_CREDITS|credit/i.test(msg)){toast('You are out of credits. Top up to keep building.');go('#/credits');await refresh(g.id);return false}
     toast(msg);await refresh(g.id);rerender(g);return false;
   }
   await refresh(g.id);rerender(g);return true;
@@ -799,6 +874,7 @@ function closeMenu(){modeMenu.hidden=true;modeBtn.setAttribute('aria-expanded','
 modeBtn.addEventListener('click',function(e){e.stopPropagation();var open=modeMenu.hidden;modeMenu.hidden=!open;modeBtn.setAttribute('aria-expanded',open)});
 document.addEventListener('click',function(e){if(!e.target.closest('#modeMenu'))closeMenu()});
 $$('[data-mode]',modeMenu).forEach(function(b){b.addEventListener('click',function(){var g=current();if(g){modes[g.id]=b.getAttribute('data-mode');lastKey='';renderChat()}closeMenu()})});
+$('#credBtn').addEventListener('click',function(){go('#/credits')});
 $('#homeBtn').addEventListener('click',function(){go('#/home')});
 $('#hboat').addEventListener('click',function(){if(user)go('#/home')});
 $('#playBtn').addEventListener('click',function(){

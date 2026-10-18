@@ -45,16 +45,19 @@ function compact(messages) {
   });
 }
 
-async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browser, log = console, step = async () => {}, track = r => r.input, rounds }) {
+async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browser, log = console, step = async () => {}, track = r => r.input, rounds, resume }) {
   const maxRounds = rounds || Number(process.env.SAILOR_OPEN_ROUNDS || 5);
-  const messages = [{ role: "user", content: [{ type: "text", text: opening(prompt, request, prevSpec) }] }];
-  let best = null, lastIssue = "";
-  for (let r = 1; r <= maxRounds; r++) {
+  // A resumed build continues with Claude's exact conversation, round and best game so far, as if never interrupted.
+  const messages = resume ? resume.messages : [{ role: "user", content: [{ type: "text", text: opening(prompt, request, prevSpec) }] }];
+  let best = resume ? resume.best : null, lastIssue = resume ? resume.lastIssue : "";
+  let pending = resume ? resume.pending : null;
+  for (let r = resume ? resume.round : 1; r <= maxRounds; r++) {
     await step(2, r === 1 ? "Writing your game from scratch" : "Round " + r + ": improving the game");
     let turn;
-    try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool: SUBMIT_TOOL }); }
-    catch (e) { if (/Claude error 4\d\d/.test(e.message) && !/too long|max_tokens/i.test(e.message)) throw e; log.warn("open round", r, "claude failed, retrying round:", e.message); if (r === maxRounds) break; continue; }
-    track({ input: null, usage: turn.usage });
+    const pause = (e, done) => { e.checkpoint = { messages: done ? messages.slice(0, -1) : messages, round: r, best, lastIssue, pending: done || null }; return e; };
+    if (pending) { turn = pending; pending = null; }
+    else try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool: SUBMIT_TOOL }); track({ input: null, usage: turn.usage }); }
+    catch (e) { if (e.code === "CREDITS") throw pause(e); if (/Claude error 4\d\d/.test(e.message) && !/too long|max_tokens/i.test(e.message)) throw e; log.warn("open round", r, "claude failed, retrying round:", e.message); if (r === maxRounds) break; continue; }
     messages.push({ role: "assistant", content: [turn.use] });
     let text, images = [];
     const prep = open.prepare(turn.use.input, gameId);
@@ -68,7 +71,9 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       if (!qa.passed) { lastIssue = qa.failures[0]; text = qaReport(qa, r); images = pickShots(qa); }
       else {
         await step(5, "Round " + r + ": art director review");
-        const rev = track(await claude.review(prompt, prep.spec, qa.screenshots));
+        let rev;
+        try { rev = track(await claude.review(prompt, prep.spec, qa.screenshots)); }
+        catch (e) { if (e.code === "CREDITS") throw pause(e, turn); throw e; }
         const min = Math.min.apply(null, Object.values(rev.scores));
         log.info("open round", r, "review", JSON.stringify(rev.scores), rev.blocking_issues.length + " issues");
         if (!best || min > best.min) best = { spec: prep.spec, notes: prep.notes, qa, rev, min, rounds: r };
