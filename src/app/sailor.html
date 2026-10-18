@@ -312,6 +312,8 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .admin-stat b{display:block;font-size:1.8rem;font-variant-numeric:tabular-nums}.admin-stat span,.admin small{color:var(--muted)}
 .admin-row{padding:14px 0;border-bottom:1px solid var(--wave);overflow-wrap:anywhere}.admin-row p{margin:6px 0}.admin-row small{display:block}.admin-row summary{cursor:pointer}
 .admin .field{border-radius:8px}.admin textarea{min-height:200px;resize:vertical;font-family:ui-monospace,monospace;font-size:.85rem}.admin label{display:block;margin-bottom:6px}.admin-report{white-space:pre-wrap;overflow-wrap:anywhere}.admin-tools{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.view-home .hdr-right{opacity:1;pointer-events:auto}.view-home #homeBtn,.view-home #playBtn{display:none}
+.live-status{min-height:3.3em}
 </style>
 </head>
 <body>
@@ -1002,12 +1004,18 @@ function watch(id){
 }
 function rerender(g){if(route.name==='chat'&&route.id===g.id)renderChat()}
 var lastKey='';
+var lastStructure='';
 function renderChat(){
   var g=current(),th=$('#thread');if(!g)return;
   var list=msgs[g.id]||[];
   setModeUI(modes[g.id]||'preview');
   var key=JSON.stringify([g.status,g.version,g.liked,modes[g.id],list.map(function(m){return [m.id,m.progress,m.state,m.content,m.pending]})]);
   if(key===lastKey&&th.children.length)return;lastKey=key;
+  var structure=JSON.stringify([g.id,g.status,g.version,g.liked,modes[g.id],list.map(function(m){return [m.id,m.progress,m.state,m.pending,m.role==='user'||m.state!=='running'?m.content:null]})]);
+  if(structure===lastStructure&&th.children.length){
+    list.forEach(function(m){var status=th.querySelector('[data-status-id="'+m.id+'"]');if(status)streamStatus(status,m.content||'Your game is queued. Waiting for a builder.')});return;
+  }
+  lastStructure=structure;
   var lastBuild=list.filter(function(x){return x.kind==='build'}).pop();
   th.innerHTML='';
   list.forEach(function(m){th.appendChild(renderMsg(g,m,m===lastBuild))});
