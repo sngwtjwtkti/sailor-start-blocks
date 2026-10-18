@@ -452,6 +452,7 @@ var ICONS={
   redo:'<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
   thumb:'<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 2.5 2.3L13 10h5.5a2 2 0 0 1 2 2.4l-1.4 6A2 2 0 0 1 17.1 20H7"/>',
   link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
   globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.6 5.7 3.6 9s-1.1 6.3-3.6 9c-2.5-2.7-3.6-5.7-3.6-9S9.5 5.7 12 3z"/>',
   card:'<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/>',
   doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
@@ -694,6 +695,7 @@ function renderCard(g){
   f.innerHTML='<button class="ibtn" data-act="rebuild" aria-label="Rebuild game">'+icon('redo')+'</button>'+
     '<button class="ibtn'+(g.liked?' on':'')+'" data-act="like" aria-label="Like this build" aria-pressed="'+g.liked+'">'+icon('thumb')+'</button>'+
     '<button class="ibtn" data-act="link" aria-label="Copy link">'+icon('link')+'</button>'+
+    '<button class="ibtn" data-act="notify" aria-label="Send a notification to players">'+icon('bell')+'</button>'+
     '<span class="note">Version '+g.version+'</span>';
   c.appendChild(f);
   f.addEventListener('click',async function(e){
@@ -701,11 +703,22 @@ function renderCard(g){
     if(a==='like'){g.liked=!g.liked;b.classList.toggle('on',g.liked);b.setAttribute('aria-pressed',g.liked);toast(g.liked?'Liked':'Like removed');chk(await sb.from('games').update({liked:g.liked}).eq('id',g.id))}
     if(a==='link'){
       if(g.status!=='ready'){toast('Share once your game is built');return}
-      var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not share: '+pr.error.message);return}
+      var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not share: '+pr.error.message);return}g.is_public=true;
       var u=location.origin+'/play/'+g.id;
       if(navigator.share){navigator.share({title:g.title,text:'Play my game on Sailor',url:u}).catch(function(){})}
       else if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){toast('Play link copied. Anyone can play it now.')},function(){toast(u)});else toast(u)}
     if(a==='rebuild')startBuild(g,null);
+    if(a==='notify'){
+      if(!g.is_public){toast('Share your game first, then players can turn on notifications');return}
+      var body=prompt('Message to everyone who turned on notifications for "'+g.title+'":','New level is live! Come play.');
+      if(!body||!body.trim())return;
+      var ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
+      try{
+        var res=await fetch('/api/push/broadcast',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({game:g.id,body:body.trim().slice(0,180)})});
+        var out=await res.json();
+        toast(res.ok?(out.sent?'Sent to '+out.sent+' player'+(out.sent===1?'':'s'):'No players have turned on notifications yet'):(out.error||'Could not send'));
+      }catch(err){toast('Could not send')}
+    }
   });
   return c;
 }
