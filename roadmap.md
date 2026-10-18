@@ -15,5 +15,8 @@
 - [x] History screen: builds + credit activity
 - [x] Domain upsell: Creator plan bottom sheet for free users
 - [x] PostHog analytics connected and wired (pageviews, signups, builds, checkout, upsells)
+- [x] Unlimited game size: games written in parts (submit_game + add_code)
+- [x] Ultra-specific live status from streamed code sections and playtest steps (no AI cost)
+- [ ] Redeploy engine on Railway + top up Anthropic balance (user)
 - [ ] Creator plan subscription checkout (Stripe subscription, sets profiles.plan)
 - [ ] End-to-end test: real purchase → credits granted → auto top-up fires
