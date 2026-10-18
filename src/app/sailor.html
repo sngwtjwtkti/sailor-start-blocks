@@ -675,6 +675,7 @@ function paintWallet(){
   $('#credVal').textContent=wallet?fmtCred(avail):'…';
   $('#credBtn').classList.toggle('low',!!wallet&&avail<10);
   if(route&&route.name==='credits'){$('#cbalNum').textContent=wallet?fmtCred(avail):'…';$('#cbalHeld').textContent=wallet&&Number(wallet.held)>0?fmtCred(wallet.held)+' reserved for a step in progress':''}
+  maybeAutoTop();
 }
 function watchWallet(){
   if(walletChan||!user)return;
@@ -1042,6 +1043,15 @@ modeBtn.addEventListener('click',function(e){e.stopPropagation();var open=modeMe
 document.addEventListener('click',function(e){if(!e.target.closest('#modeMenu'))closeMenu()});
 $$('[data-mode]',modeMenu).forEach(function(b){b.addEventListener('click',function(){var g=current();if(g){modes[g.id]=b.getAttribute('data-mode');lastKey='';renderChat()}closeMenu()})});
 $('#credBtn').addEventListener('click',function(){go('#/credits')});
+$('#pubBtn').addEventListener('click',async function(){
+  var g=current();if(!g)return;
+  if(g.status!=='ready'){toast('Publish once your game is built');return}
+  if(!g.is_public){var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not publish: '+pr.error.message);return}g.is_public=true}
+  var u=g.slug?location.origin+'/g/'+g.slug:location.origin+'/play/'+g.id;
+  if(navigator.clipboard)navigator.clipboard.writeText(u).catch(function(){});
+  toast('Published! Link copied: '+u);
+  track('game_published',{game:g.id});
+});
 $('#homeBtn').addEventListener('click',function(){go('#/home')});
 $('#hboat').addEventListener('click',function(){if(user)go('#/home')});
 $('#playBtn').addEventListener('click',function(){
