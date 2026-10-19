@@ -25,9 +25,11 @@ async function runBuild(buildId, ctx) {
     begin: (model, est, maxOut) => db.rpc("meter_begin", { _build: buildId, _model: model, _in_est: est, _max_out: maxOut }),
     end: (hold, model, u) => db.rpc("meter_end", { _build: buildId, _hold: hold, _model: model, _in: u.input_tokens || 0, _out: u.output_tokens || 0, _cw: u.cache_creation_input_tokens || 0, _cr: u.cache_read_input_tokens || 0 })
   };
+  // The owner can tap Stop: checked every 3s, Sailor stops before its next Claude call and saves everything.
+  const stopPoll = setInterval(() => { db.list("builds", "id=eq." + db.q(buildId) + "&select=stop_requested").then(r => { if (r[0] && r[0].stop_requested) meter.stopped = true; }).catch(() => {}); }, 3000);
   const t0 = Date.now();
   try { return await claude.withMeter(meter, () => runMetered(build, buildId, ctx)); }
-  finally {
+  finally { clearInterval(stopPoll);
     await db.rpc("meter_compute", { _build: buildId, _seconds: Math.round((Date.now() - t0) / 1000) }).catch(e => (ctx.log || console).warn("compute charge failed", e.message));
     await db.rpc("meter_release", { _build: buildId }).catch(() => {});
   }
@@ -190,13 +192,14 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     return { passed: true, version, genre: genre.id };
   } catch (e) {
     await stopStatus();
-    if (e.code === "CREDITS" || e.code === "PROVIDER") {
+    if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED") {
       // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
       const g = genre ? genre.id : null;
       await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint || null }), "application/json");
       await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), checkpoint_path: path, error: null }).catch(() => {});
-      const why = e.code === "CREDITS" ? "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped."
+      const why = e.code === "STOPPED" ? "Stopped. Everything Sailor made so far is saved. Tap Continue to carry on from exactly here."
+        : e.code === "CREDITS" ? "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped."
         : "Sailor's game builder is briefly unavailable. Your progress is saved and you won't be charged twice. Tap Continue in a few minutes and I'll pick up exactly where I stopped.";
       await db.update("messages", msg, { content: why, state: "paused", progress }).catch(() => {});
       log[e.code === "CREDITS" ? "info" : "error"]("build", buildId, e.code === "CREDITS" ? "paused for credits" : "paused: Claude unavailable", e.code === "CREDITS" ? JSON.stringify(e.info || {}) : e.message);
