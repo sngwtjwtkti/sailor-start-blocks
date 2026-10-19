@@ -18,7 +18,7 @@ function completeItems(json, key) {
     else if (c === "]" && depth === 0) return { items, cut: "" };
   }
   const tail = start >= 0 ? text.slice(start) : "";
-  const m = tail.match(/"path"\s*:\s*"([^"]{1,120})"/);
+  const m = tail.match(/"(?:path|file)"\s*:\s*"([^"]{1,120})"/);
   return { items, cut: m ? m[1] : "" };
 }
 
@@ -34,12 +34,10 @@ function salvageWrite(partial) {
 // A cut-off edit_game answer keeps its finished edits; the cut edit's file is named so only it is redone.
 function salvageEdits(partial) {
   if (!partial || partial.name !== "edit_game") return null;
-  const { items } = completeItems(partial.json, "edits");
+  const { items, cut } = completeItems(partial.json, "edits");
   const edits = items.filter(e => e && typeof e.file === "string" && typeof e.find === "string" && e.find && typeof e.replace === "string");
   if (!edits.length) return null;
-  const tail = String(partial.json || "").slice(String(partial.json || "").lastIndexOf('"file"'));
-  const m = tail.match(/"file"\s*:\s*"([^"]{1,120})"/);
-  return { use: { type: "tool_use", id: partial.id, name: "edit_game", input: { edits } }, cut: m && !edits.some(e => tail.startsWith('"file"') && false) ? m[1] : "" };
+  return { use: { type: "tool_use", id: partial.id, name: "edit_game", input: { edits } }, cut };
 }
 
 // Any cut-off answer that still holds finished, usable work.
