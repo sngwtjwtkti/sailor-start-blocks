@@ -111,6 +111,7 @@ export type Database = {
           error: string | null
           finished_at: string | null
           game_id: string
+          heartbeat_at: string | null
           id: string
           message_id: string | null
           owner_id: string
@@ -133,6 +134,7 @@ export type Database = {
           error?: string | null
           finished_at?: string | null
           game_id: string
+          heartbeat_at?: string | null
           id?: string
           message_id?: string | null
           owner_id: string
@@ -155,6 +157,7 @@ export type Database = {
           error?: string | null
           finished_at?: string | null
           game_id?: string
+          heartbeat_at?: string | null
           id?: string
           message_id?: string | null
           owner_id?: string
