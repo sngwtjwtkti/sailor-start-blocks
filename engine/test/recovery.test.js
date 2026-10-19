@@ -22,6 +22,11 @@ assert.strictEqual(isStale({ started_at: "2026-10-19T12:56:00Z" }, now), false, 
   const turn = { type: "tool_use", id: "paid", name: "submit_game", input: { more: true, game: { files: { js: "paid code" } } } };
   await assert.rejects(buildOpenGame({ prompt: "x", rounds: 1, claude: { converse: async () => ({ use: turn, usage: {} }) }, save: async st => { if (st.pending) { saved = JSON.parse(JSON.stringify(st)); throw Error("simulate crash after persisted answer"); } } }), /simulate crash/);
   assert.strictEqual(saved.pending.use.input.game.files.js, "paid code", "paid tool survives crash before lint and QA");
+  let replayCalls = 0;
+  let resumedState;
+  await assert.rejects(buildOpenGame({ prompt: "x", rounds: 1, resume: saved, log: { info() {}, warn() {} }, claude: { converse: async () => { replayCalls++; throw new claude.ProviderError("pause after replay"); } }, save: async st => { resumedState = JSON.parse(JSON.stringify(st)); } }), /pause after replay/);
+  assert.strictEqual(replayCalls, 1, "pending paid answer replays without another generation call; only next part is requested");
+  assert.strictEqual(resumedState.cur.game.files.js, "paid code", "replayed paid code is saved exactly once");
   const fs = require("fs"), path = require("path");
   const prev = { title: "Test", summary: "s", game: { files: { js: "let saved = 1;", css: "" }, playtest: [] } };
   let tool;
