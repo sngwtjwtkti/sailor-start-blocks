@@ -48,7 +48,7 @@ const EDIT_TOOL = {
   }
 };
 const TOOLS = [SUBMIT_TOOL, WRITE_TOOL, ADD_TOOL, EDIT_TOOL, READ_TOOL];
-const PASS = 7, FLOOR = 6;
+const PASS = 7;
 const MAX_PARTS = Number(process.env.SAILOR_MAX_PARTS || 200); // a runaway guard on answers per build, not a size limit
 const MAX_READS = 6;     // read_files answers per round before Claude must act
 const SMALL = 60000;     // games up to this size are shown in full; bigger ones as an index plus the files that matter
@@ -243,9 +243,11 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
   if (cur && !draft) cur = asFiles(cur);
   if (resume) dropGuidance(messages);
   let roundStart = messages.length, reads = 0, touched = [];
-  for (let r = resume ? resume.round : 1; r <= maxRounds; r++) {
+  // Round limit travels with the checkpoint, so a Continue after "needs more rounds" really gets more rounds.
+  let limit = Math.max(maxRounds, (resume && resume.limit) || 0), extended = !!(resume && resume.limit);
+  for (let r = resume ? resume.round : 1; r <= limit; r++) {
     const curBefore = cur, failsBefore = lastFails, draftBefore = draft, partsBefore = parts;
-    const state = done => ({ messages: done ? messages.slice(0, -1) : messages, round: r, best, lastIssue, lastIssues, cur: done ? curBefore : cur, lastFails: done ? failsBefore : lastFails, draft: done ? draftBefore : draft, parts: done ? partsBefore : parts, cuts, pending: done || pending || null });
+    const state = done => ({ messages: done ? messages.slice(0, -1) : messages, round: r, limit, best, lastIssue, lastIssues, cur: done ? curBefore : cur, lastFails: done ? failsBefore : lastFails, draft: done ? draftBefore : draft, parts: done ? partsBefore : parts, cuts, pending: done || pending || null });
     // Saved before every Claude call: a crash, redeploy or outage never costs a round that was already paid for.
     await save(state());
     const lines = cur ? F.total(cur.game.files.js) : 0;
@@ -281,7 +283,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       if (/Claude error 4\d\d/.test(e.message) && !/too long|max_tokens/i.test(e.message)) throw e;
       log.warn("open round", r, "claude failed:", e.message);
       // One retry of the round at most per build; repeating the same request again just repeats the same bill.
-      if (retried || r === maxRounds) break;
+      if (retried || r >= limit) break;
       retried = true; r--; continue;
     }
     // A brand-new-game answer for a game that already exists is still real work: its files are written into the game.
@@ -391,11 +393,16 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     if (cur && (isEdit || parts > 1 || name === "edit_game")) blocks.push({ type: "text", text: snapshot(cur, Array.from(new Set(touched))) });
     messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: blocks.concat(imageBlocks(images)) }] });
     roundStart = messages.length; reads = 0; touched = [];
-    await save({ ...state(), round: Math.min(r + 1, maxRounds) });
-    if (r === maxRounds) break;
+    await save({ ...state(), round: r + 1 });
+    if (r >= limit && !best && !extended) { extended = true; limit += maxRounds; log.info("open round", r, "nothing playable yet; continuing automatically up to round", limit); continue; }
+    if (r >= limit) break;
   }
-  if (best && best.min >= FLOOR) return { spec: best.spec, notes: best.notes, qa: best.qa, rev: best.rev, rounds: best.rounds, note: "accepted at the quality floor" };
-  throw new OpenBuildError("I couldn't get this game up to Sailor's quality bar after " + maxRounds + " rounds (" + String(lastIssue).slice(0, 120) + "). Tap rebuild, or describe it a little differently.");
+  // Paid work is never thrown away: the best version that passed every playtest is shipped, with what is still open.
+  if (best) return { spec: best.spec, notes: best.notes, qa: best.qa, rev: best.rev, rounds: best.rounds, note: best.min >= PASS ? "" : "shipped the best playable version", remaining: best.min >= PASS ? [] : (best.rev.blocking_issues || []).map(i => i.problem).slice(0, 3) };
+  // Nothing has passed a playtest yet: pause with everything saved; Continue grants more rounds from exactly here.
+  const e = new Error("Needs more rounds: " + String(lastIssue).slice(0, 160)); e.code = "ROUNDS";
+  e.checkpoint = { messages, round: limit + 1, limit: limit + maxRounds, best, lastIssue, lastIssues, cur, lastFails, draft, parts, cuts: 0, pending: null };
+  throw e;
 }
 
 module.exports = { buildOpenGame, SUBMIT_TOOL, WRITE_TOOL, READ_TOOL, ADD_TOOL, EDIT_TOOL, appendPart, writeFiles, readFiles, asFiles, fromSubmit, OpenBuildError, qaReport, compact, applyEdits };

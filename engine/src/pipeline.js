@@ -27,32 +27,36 @@ async function runBuild(buildId, ctx) {
     end: (hold, model, u) => db.rpc("meter_end", { _build: buildId, _hold: hold, _model: model, _in: u.input_tokens || 0, _out: u.output_tokens || 0, _cw: u.cache_creation_input_tokens || 0, _cr: u.cache_read_input_tokens || 0 })
   };
   // The owner can tap Stop: checked every 3s, Sailor stops before its next Claude call and saves everything.
+  // A worker shutting down (redeploy) hands the build to the next worker the same way, invisibly to the person.
   let polling = false;
   const stopPoll = setInterval(async () => {
     if (polling) return;
     polling = true;
     try {
+      if (ctx.draining && ctx.draining()) { meter.handoff = true; meter.stopped = true; }
       const rows = await db.update("builds", "id=eq." + db.q(buildId) + "&status=eq.running&worker=eq." + db.q(build.worker), { heartbeat_at: new Date().toISOString() });
-      if (!rows.length || rows[0].stop_requested) meter.stopped = true;
-    } catch (e) { meter.stopped = true; (ctx.log || console).warn("Worker lease unavailable; stopping before next paid call", e.message); }
+      if (!rows.length) { meter.leaseLost = true; meter.stopped = true; }
+      else if (rows[0].stop_requested) meter.stopped = true;
+    } catch (e) { (ctx.log || console).warn("Worker lease check failed; retrying in 3s", e.message); }
     finally { polling = false; }
   }, 3000);
   meter.stopped = !!build.stop_requested;
   const t0 = Date.now();
-  try { return await claude.withMeter(meter, () => runMetered(build, buildId, ctx)); }
+  try { return await claude.withMeter(meter, () => runMetered(build, buildId, { ...ctx, meter })); }
   finally { clearInterval(stopPoll);
     await db.rpc("meter_compute", { _build: buildId, _seconds: Math.round((Date.now() - t0) / 1000) }).catch(e => (ctx.log || console).warn("compute charge failed", e.message));
     await db.rpc("meter_release", { _build: buildId }).catch(() => {});
   }
 }
 
-async function runMetered(build, buildId, { db, claude, browser, log = console }) {
+async function runMetered(build, buildId, { db, claude, browser, log = console, meter = {} }) {
   const t0 = Date.now();
   const game = await db.one("games", "id=eq." + db.q(build.game_id));
   const msg = "id=eq." + db.q(build.message_id);
   let progress = 0;
   let phaseNote = "", phaseAt = Date.now(), stopped = false, writes = Promise.resolve();
   const emit = () => {
+    if (meter.leaseLost) return writes; // another worker owns this build now; never overwrite its status
     const row = { progress, content: statusSentence(progress, phaseNote, Math.floor((Date.now() - phaseAt) / 1000)), state: "running" };
     writes = writes.then(() => db.update("messages", msg, row)).catch(e => log.warn("progress update failed", e.message));
     return writes;
@@ -97,7 +101,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
         if (!cpLinked) { await db.update("builds", "id=eq." + db.q(buildId), { checkpoint_path: cpPath }); cpLinked = true; }
       };
       const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, say, track, resume, save });
-      best = { spec: out.spec, notes: out.notes, qa: out.qa, rev: out.rev, min: Math.min.apply(null, Object.values(out.rev.scores)), attempt: out.rounds, art: {}, artMeta: [] };
+      best = { spec: out.spec, notes: out.notes, qa: out.qa, rev: out.rev, min: Math.min.apply(null, Object.values(out.rev.scores)), attempt: out.rounds, art: {}, artMeta: [], remaining: out.remaining || [] };
     } else {
       // 1. design
       let raw = build.request && prevSpec
@@ -196,6 +200,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     await db.update("games", "id=eq." + db.q(game.id), { title: best.spec.title, genre: genre.id, status: "ready", version, manifest: slim });
     let summary = genre.open && best.spec.summary ? best.spec.summary : best.rev.summary_for_user;
     if (best.spec.fit === "adapted" && best.spec.fit_note) summary = best.spec.fit_note + " " + summary;
+    if ((best.remaining || []).length) summary += "\n\nIt plays and passed every test. What I'd still improve next: " + best.remaining.join(" ") + " Ask me and I'll keep going from this version.";
     await stopStatus();
     await db.update("messages", msg, { progress: 7, content: summary, state: "done" });
     await db.update("builds", "id=eq." + db.q(buildId), { status: "passed", finished_at: new Date().toISOString(), version, qa_report: report });
@@ -203,14 +208,25 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     return { passed: true, version, genre: genre.id };
   } catch (e) {
     await stopStatus();
-    if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED" || e.code === "OUTPUT_LIMIT" || e.code === "STUCK") {
+    // Another worker took this build over (stale lease): it owns every status write from here on.
+    if (meter.leaseLost) { log.warn("build", buildId, "lease moved to another worker; leaving it untouched"); return { handedOff: true }; }
+    if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED" || e.code === "OUTPUT_LIMIT" || e.code === "STUCK" || e.code === "ROUNDS") {
       // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
       const g = genre ? genre.id : null;
       if (e.checkpoint) await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint }), "application/json");
+      // This worker is shutting down (redeploy): put the build straight back in line for the next worker. The person
+      // keeps seeing a running build; the next worker resumes from the checkpoint saved before this paid call.
+      if (e.code === "STOPPED" && meter.handoff && !(await db.one("builds", "id=eq." + db.q(buildId)).catch(() => null) || {}).stop_requested) {
+        await db.update("builds", "id=eq." + db.q(buildId) + "&status=eq.running&worker=eq." + db.q(build.worker), { status: "queued", started_at: null, heartbeat_at: null, ...(e.checkpoint ? { checkpoint_path: path } : {}) });
+        await db.update("messages", msg, { content: "Still working: picking up exactly where it left off", state: "running", progress }).catch(() => {});
+        log.info("build", buildId, "handed off to the next worker");
+        return { handedOff: true };
+      }
       await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), ...(e.checkpoint ? { checkpoint_path: path } : {}), error: String(e.code + ": " + e.message).slice(0, 1000) });
       const why = e.code === "STOPPED" ? "Stopped. Everything Sailor made so far is saved. Tap Continue to carry on from exactly here."
         : e.code === "CREDITS" ? "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped."
+        : e.code === "ROUNDS" ? "This one needs more work before it plays well. Everything Sailor made is saved. Tap Continue and it keeps going from exactly here."
         : e.code === "OUTPUT_LIMIT" || e.code === "STUCK" ? "Sailor paused this step so it doesn't spend more on answers it couldn't use. Everything it made is saved. Tap Continue and it picks up from exactly here."
         : "Sailor's game builder is briefly unavailable. Your progress is saved and you won't be charged twice. Tap Continue in a few minutes and I'll pick up exactly where I stopped.";
       await db.update("messages", msg, { content: why, state: "paused", progress }).catch(() => {});

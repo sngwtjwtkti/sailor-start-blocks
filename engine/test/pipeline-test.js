@@ -145,11 +145,11 @@ async function build(browser, db, claude, id) { return runBuild(id, { db, claude
       const text = cl.seen[1][cl.seen[1].length - 1].content[0].content.map(c => c.text || '').join('\n');
       ok('the builder received the review scores and the fix', /ART DIRECTOR REVIEW/.test(text) && /Accent clashes/.test(text) && /darken accent/.test(text) && /visual polish scored 6/.test(text), text.slice(0, 600)); }
 
-    if (run('openfail')) { console.log('open builder: a game that never gets there fails honestly');
+    if (run('openfail')) { console.log('open builder: a game that never plays yet pauses with everything saved, never "failed"');
       const bad = openSub('pocket-breaker', 'Pocket Breaker', "fetch('x');"), db = mkDb(), cl = mkClaude({ route: 'open', converse: [bad] }); process.env.SAILOR_OPEN_ROUNDS = '3'; const id = db.add('x', 'a brick breaker'); const r = await build(browser, db, cl, id); delete process.env.SAILOR_OPEN_ROUNDS;
-      ok('failed cleanly after the allowed rounds', !r.passed && cl.seen.length === 3, JSON.stringify(r) + ' rounds ' + cl.seen.length);
-      ok('the player gets a kind, specific message', db.T.messages[0].state === 'failed' && /couldn't get this game up to Sailor's quality bar after 3 rounds/.test(db.T.messages[0].content), db.T.messages[0].content);
-      ok('the game is marked failed and nothing was published', db.T.games[0].status === 'failed' && !Object.keys(db.uploads).filter(k => !/checkpoints/.test(k)).length);
+      ok('kept going automatically, then paused (not failed)', r.paused && cl.seen.length === 6, JSON.stringify(r) + ' rounds ' + cl.seen.length);
+      ok('the player is told it keeps going on Continue', db.T.messages[0].state === 'paused' && /Tap Continue and it keeps going/.test(db.T.messages[0].content), db.T.messages[0].content);
+      ok('nothing broken was published and the game is not marked failed', db.T.games[0].status !== 'failed' && !Object.keys(db.uploads).filter(k => !/checkpoints/.test(k)).length);
       const m3 = cl.seen[2]; ok('older drafts were compacted out of the conversation', JSON.stringify(m3).includes('omitted to save space') && JSON.stringify(m3).length < 200000, JSON.stringify(m3).length); }
 
     if (run('openedit')) { console.log('open builder: edits continue from the stored code');
