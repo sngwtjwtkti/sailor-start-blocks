@@ -25,7 +25,7 @@ function estimateInput(body) {
   return Math.ceil(txt.length / 3) + images * 1800;
 }
 const MODEL = process.env.SAILOR_MODEL || "claude-sonnet-5-5";
-const { salvageWrite } = require("./salvage.js");
+const { salvage } = require("./salvage.js");
 // Reviewers only grade (art screenshots, quiz facts) and never write game code, so they run on Haiku.
 const REVIEW_MODEL = process.env.SAILOR_REVIEW_MODEL || "claude-haiku-4-5";
 const FACT_MODEL = process.env.SAILOR_FACTCHECK_MODEL || "claude-haiku-4-5";
@@ -221,8 +221,8 @@ async function converse({ system, messages, tool, tools, accept, maxTokens, onDe
   const usage = { input_tokens: (body.usage || {}).input_tokens || 0, output_tokens: (body.usage || {}).output_tokens || 0 };
   const use = (body.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
   if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
-  const saved = names.includes("write_files") ? salvageWrite(body.partial) : null;
-  if (saved) return { use: saved.use, usage, salvaged: { files: saved.use.input.files.map(f => f.path), cut: saved.cut } };
+  const saved = body.partial && names.includes(body.partial.name) ? salvage(body.partial) : null;
+  if (saved) return { use: saved.use, usage, salvaged: { files: saved.use.name === "write_files" ? saved.use.input.files.map(f => f.path) : Array.from(new Set(saved.use.input.edits.map(e => e.file))), cut: saved.cut, kind: saved.use.name } };
   const err = new OutputLimitError("Claude's answer did not fit or contain a usable tool; continue with smaller files, not the same oversized answer"); err.usage = usage; throw err;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
