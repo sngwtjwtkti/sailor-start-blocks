@@ -21,7 +21,7 @@ const fs = require("fs");
     global.fetch = fetchBefore;
     if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
   }
-  const prev = { title: "Test", summary: "Saved game", theme: { setting: "city", font: "Baloo 2", palette: { bg: "#F6E7C8", surface: "#FFF8EC", ink: "#2A1B14", accent: "#D9482B", art1: "#B5693B", art2: "#33211A", art3: "#F2E4CC", scene: "#8BCB5E" } }, sound: { enabled: true, style: "soft" }, game: { files: { js: "// @file main.js\nconst saved = 1;", css: "", html: "" }, playtest: JSON.parse(fs.readFileSync(__dirname + "/../library/examples/pocket-breaker/playtest.json", "utf8")) } };
+  const prev = { title: "Test", summary: "Saved game", theme: { setting: "city", font: "Baloo 2", palette: { bg: "#F6E7C8", surface: "#FFF8EC", ink: "#2A1B14", accent: "#D9482B", art1: "#B5693B", art2: "#33211A", art3: "#F2E4CC", scene: "#8BCB5E" } }, sound: { enabled: true, style: "soft" }, game: { files: { js: "// @file main.js\n// == Saved world and progression for revision preservation ==\nconst saved = 1;\nKit.hooks({ state: () => ({ mode: 'play' }), act: () => {} });", css: "", html: "" }, playtest: JSON.parse(fs.readFileSync(__dirname + "/../library/examples/pocket-breaker/playtest.json", "utf8")) } };
   let checkpoint;
   await assert.rejects(buildOpenGame({ prompt: "Spider-Man", request: "actual 3d open world and fully 3d", prevSpec: prev, claude: { converse: async () => { throw new claude.OutputLimitError("too large"); } } }), e => {
     checkpoint = e.checkpoint;
