@@ -115,7 +115,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
   let draft = resume ? !!resume.draft : false, parts = resume ? (resume.parts || 0) : 0, lastIssues = resume ? (resume.lastIssues || []) : [];
   for (let r = resume ? resume.round : 1; r <= maxRounds; r++) {
     const curBefore = cur, failsBefore = lastFails, draftBefore = draft, partsBefore = parts;
-    const state = done => ({ messages: done ? messages.slice(0, -1) : messages, round: r, best, lastIssue, lastIssues, cur: done ? curBefore : cur, lastFails: done ? failsBefore : lastFails, draft: done ? draftBefore : draft, parts: done ? partsBefore : parts, pending: done || null });
+    const state = done => ({ messages: done ? messages.slice(0, -1) : messages, round: r, best, lastIssue, lastIssues, cur: done ? curBefore : cur, lastFails: done ? failsBefore : lastFails, draft: done ? draftBefore : draft, parts: done ? partsBefore : parts, pending: done || pending || null });
     // Saved before every Claude call: a crash, redeploy or outage never costs a round that was already paid for.
     await save(state());
     if (draft) await step(2, "Writing part " + (parts + 1) + " of your game (" + lineCount(cur.game.files.js).toLocaleString("en-US") + " lines written)");

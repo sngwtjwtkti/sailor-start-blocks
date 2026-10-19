@@ -7,7 +7,7 @@ function isStale(build, now = Date.now()) {
 }
 function codeSize(cp) {
   const st = cp && cp.open;
-  const files = st && (st.cur?.game?.files || st.best?.spec?.game?.files || st.pending?.input?.game?.files);
+  const files = st && (st.cur?.game?.files || st.best?.spec?.game?.files || st.pending?.use?.input?.game?.files);
   return files ? Object.values(files).reduce((n, s) => n + (typeof s === "string" ? s.length : 0), 0) : 0;
 }
 async function loadCheckpoint(db, build) {

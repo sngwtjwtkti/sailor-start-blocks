@@ -21,7 +21,7 @@ assert.strictEqual(isStale({ started_at: "2026-10-19T12:56:00Z" }, now), false, 
   let saved;
   const turn = { type: "tool_use", id: "paid", name: "submit_game", input: { more: true, game: { files: { js: "paid code" } } } };
   await assert.rejects(buildOpenGame({ prompt: "x", rounds: 1, claude: { converse: async () => ({ use: turn, usage: {} }) }, save: async st => { if (st.pending) { saved = JSON.parse(JSON.stringify(st)); throw Error("simulate crash after persisted answer"); } } }), /simulate crash/);
-  assert.strictEqual(saved.pending.input.game.files.js, "paid code", "paid tool survives crash before lint and QA");
+  assert.strictEqual(saved.pending.use.input.game.files.js, "paid code", "paid tool survives crash before lint and QA");
   const fs = require("fs"), path = require("path");
   const prev = { title: "Test", summary: "s", game: { files: { js: "let saved = 1;", css: "" }, playtest: [] } };
   let tool;
