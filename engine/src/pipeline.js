@@ -203,14 +203,15 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     return { passed: true, version, genre: genre.id };
   } catch (e) {
     await stopStatus();
-    if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED") {
+    if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED" || e.code === "OUTPUT_LIMIT") {
       // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
       const g = genre ? genre.id : null;
       if (e.checkpoint) await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint }), "application/json");
-      await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), ...(e.checkpoint ? { checkpoint_path: path } : {}), error: null });
+      await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), ...(e.checkpoint ? { checkpoint_path: path } : {}), error: String(e.code + ": " + e.message).slice(0, 1000) });
       const why = e.code === "STOPPED" ? "Stopped. Everything Sailor made so far is saved. Tap Continue to carry on from exactly here."
         : e.code === "CREDITS" ? "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped."
+        : e.code === "OUTPUT_LIMIT" ? "That answer was too large to save. Your earlier files are safe. Tap Continue to carry on in smaller files instead of repeating it."
         : "Sailor's game builder is briefly unavailable. Your progress is saved and you won't be charged twice. Tap Continue in a few minutes and I'll pick up exactly where I stopped.";
       await db.update("messages", msg, { content: why, state: "paused", progress }).catch(() => {});
       log[e.code === "CREDITS" ? "info" : "error"]("build", buildId, e.code === "CREDITS" ? "paused for credits" : "paused: Claude unavailable", e.code === "CREDITS" ? JSON.stringify(e.info || {}) : e.message);
