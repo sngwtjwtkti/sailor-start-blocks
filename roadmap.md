@@ -1,5 +1,5 @@
 # Roadmap
-- [ ] Safely stop Spider-Man and enforce source-verified worker deployment; verify database guards and recovery tests
+- [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [ ] Activate rebuild-loop fixes: Railway must deploy the updated engine; publish the updated retry button before resuming Spider-Man
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
@@ -20,6 +20,6 @@
 - [x] PostHog analytics connected and wired (pageviews, signups, builds, checkout, upsells)
 - [x] Unlimited game size: games written in parts (submit_game + add_code)
 - [x] Ultra-specific live status from streamed code sections and playtest steps (no AI cost)
-- [ ] Verify Railway is running the latest recovery engine before continuing Spider-Man (external deployment access unavailable)
+- [ ] Verify Railway latest-commit deployment: approved engine 1.5.0 source hash enforced; actual Railway deployment remains blocked on external Railway/Git sync access
 - [ ] Creator plan subscription checkout (Stripe subscription, sets profiles.plan)
 - [ ] End-to-end test: real purchase → credits granted → auto top-up fires
