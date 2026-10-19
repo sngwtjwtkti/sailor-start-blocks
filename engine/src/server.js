@@ -7,6 +7,7 @@ const { chromium } = require("playwright");
 const { createDb } = require("./db.js");
 const claude = require("./claude.js");
 const { runBuild } = require("./pipeline.js");
+const { isStale } = require("./recovery.js");
 
 const PORT = Number(process.env.PORT || 8080);
 const SECRET = process.env.WORKER_SECRET || "";
@@ -46,12 +47,12 @@ async function poll() {
   try {
     const rows = await db.list("builds", "status=eq.queued&select=id&order=created_at.asc&limit=10");
     rows.forEach(r => enqueue(r.id));
-    // Builds stuck in "running" (worker crashed mid-build) go back to the queue once, then fail.
-    const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-    const stuck = await db.list("builds", "status=eq.running&started_at=lt." + cutoff + "&select=id,requeues");
+    // Elapsed build duration is not a crash signal. Never restart paid work automatically.
+    const stuck = await db.list("builds", "status=eq.running&select=id,heartbeat_at,started_at,worker");
     for (const s of stuck) {
-      if ((s.requeues || 0) < 1) await db.update("builds", "id=eq." + s.id, { status: "queued", requeues: (s.requeues || 0) + 1 });
-      else await db.update("builds", "id=eq." + s.id, { status: "failed", error: "timed out", finished_at: new Date().toISOString() });
+      if (active.has(s.id) || !isStale(s)) continue;
+      const stamp = s.heartbeat_at ? "heartbeat_at=eq." + db.q(s.heartbeat_at) : "heartbeat_at=is.null&started_at=eq." + db.q(s.started_at);
+      await db.update("builds", "id=eq." + db.q(s.id) + "&status=eq.running&" + stamp, { status: "paused", paused_at: new Date().toISOString(), error: "Worker disconnected. Saved progress can be continued." });
     }
   } catch (e) { log.warn("poll failed", e.message); }
 }

@@ -115,9 +115,9 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
   let draft = resume ? !!resume.draft : false, parts = resume ? (resume.parts || 0) : 0, lastIssues = resume ? (resume.lastIssues || []) : [];
   for (let r = resume ? resume.round : 1; r <= maxRounds; r++) {
     const curBefore = cur, failsBefore = lastFails, draftBefore = draft, partsBefore = parts;
-    const state = done => ({ messages: done ? messages.slice(0, -1) : messages, round: r, best, lastIssue, lastIssues, cur: done ? curBefore : cur, lastFails: done ? failsBefore : lastFails, draft: done ? draftBefore : draft, parts: done ? partsBefore : parts, pending: done || null });
+    const state = done => ({ messages: done ? messages.slice(0, -1) : messages, round: r, best, lastIssue, lastIssues, cur: done ? curBefore : cur, lastFails: done ? failsBefore : lastFails, draft: done ? draftBefore : draft, parts: done ? partsBefore : parts, pending: done || pending || null });
     // Saved before every Claude call: a crash, redeploy or outage never costs a round that was already paid for.
-    await save(state()).catch(e => log.warn("checkpoint save failed", e.message));
+    await save(state());
     if (draft) await step(2, "Writing part " + (parts + 1) + " of your game (" + lineCount(cur.game.files.js).toLocaleString("en-US") + " lines written)");
     else await step(2, r === 1 ? (cur ? "Applying your changes: " + String(request || "").slice(0, 120) : "Planning your game from scratch") : N.fixLine(r, lastIssues));
     let turn;
@@ -137,6 +137,8 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       retried = true; r--; continue;
     }
     messages.push({ role: "assistant", content: [turn.use] });
+    // Persist the paid answer BEFORE lint/browser QA, including its replayable pending tool.
+    await save(state(turn));
     let text, images = [], isEdit = turn.use.name === "edit_game", name = turn.use.name;
     let candidate = null, editErrors = [];
     if (name === "submit_game") { cur = stripMore(turn.use.input); parts = 1; draft = turn.use.input.more === true; candidate = cur; }
@@ -169,7 +171,9 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       await step(3, "Round " + r + ": assembling");
       const { html } = assemble(prep.spec, { qa: true });
       await step(4, "Round " + r + ": playing it on 3 screen sizes");
-      const qa = await open.qa(browser, html, prep.spec, say);
+      let qa;
+      try { qa = await open.qa(browser, html, prep.spec, say); }
+      catch (e) { throw pause(e, turn); }
       log.info("open round", r, qa.passed ? "qa passed" : qa.failures.length + " failures", JSON.stringify(qa.perf || {}));
       if (!qa.passed) {
         lastIssue = qa.failures[0]; lastIssues = qa.failures; text = qaReport(qa, r); images = pickShots(qa);
@@ -191,11 +195,12 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
         text = qaReport(qa, r) + "\n\n" + reviewReport(rev, r); images = pickShots(qa);
       }
     }
-    if (r === maxRounds) break;
     compact(messages);
     const blocks = [{ type: "text", text }];
     if (cur && (isEdit || parts > 1)) blocks.push({ type: "text", text: snapshot(cur) });
     messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: blocks.concat(imageBlocks(images)) }] });
+    await save({ ...state(), round: Math.min(r + 1, maxRounds) });
+    if (r === maxRounds) break;
   }
   if (best && best.min >= FLOOR) return { spec: best.spec, notes: best.notes, qa: best.qa, rev: best.rev, rounds: best.rounds, note: "accepted at the quality floor" };
   throw new OpenBuildError("I couldn't get this game up to Sailor's quality bar after " + maxRounds + " rounds (" + String(lastIssue).slice(0, 120) + "). Tap rebuild, or describe it a little differently.");

@@ -114,7 +114,7 @@ async function readStream(res, onDelta) {
     else if (ev.type === "message_delta") { if (ev.delta && ev.delta.stop_reason) msg.stop_reason = ev.delta.stop_reason; if (ev.usage) Object.assign(msg.usage, ev.usage); }
     else if (ev.type === "error") { throw new Error("Claude busy (stream " + (ev.error && ev.error.type) + ")"); }
   };
-  for await (const chunk of res.body) {
+  try { for await (const chunk of res.body) {
     buf += dec.decode(chunk, { stream: true });
     let i;
     while ((i = buf.indexOf("\n\n")) >= 0) {
@@ -122,7 +122,7 @@ async function readStream(res, onDelta) {
       const data = block.split("\n").filter(l => l.startsWith("data:")).map(l => l.slice(5).trim()).join("");
       if (data) handle(JSON.parse(data));
     }
-  }
+  } } catch (e) { e.usage = msg.usage; throw e; }
   // A tool call whose JSON was cut off is unusable: drop it so callers treat it as missing.
   msg.content = msg.content.filter(b => b && !b._broken);
   return msg;
@@ -152,19 +152,22 @@ async function rawCall(body, opts = {}) {
     if (meter && meter.stopped) throw new StopError();
     let hold = null;
     if (meter) { hold = await meter.begin(body.model, estimateInput(body), body.max_tokens || 8000); if (!hold.ok) throw new CreditsError(hold); }
-    let charged = false;
+    let charged = false, streamStarted = false;
     const charge = async u => { if (!meter || charged) return; charged = true; await meter.end(hold.hold, body.model, u || {}); };
     const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20 * 60 * 1000);
     try {
       const res = await fetch(API, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify(Object.assign({}, body, { stream: true })) });
       if (res.status === 429 || res.status === 529 || res.status >= 500) { await charge({}); lastErr = new Error("Claude busy (" + res.status + ")"); await sleep(2000 * Math.pow(2, attempt)); continue; }
       if (!res.ok) { const out = await res.json().catch(() => ({})); const m = out.error && out.error.message || "unknown"; if (isProviderDown(res.status, m)) throw new ProviderError("Claude unavailable " + res.status + ": " + m); throw new Error("Claude error " + res.status + ": " + m); }
+      streamStarted = true;
       const msg = await readStream(res, opts.onDelta);
       await charge(msg.usage);
       return msg;
     } catch (e) {
       lastErr = e;
-      await charge({}).catch(() => {});
+      await charge(e.usage || {}).catch(() => {});
+      // A stream may already have incurred cost. Never automatically replay that paid request.
+      if (streamStarted) throw new ProviderError("Claude stream interrupted; saved progress needs continuation: " + e.message);
       if (e.code === "PROVIDER" || e.code === "CREDITS" || /Claude error 4\d\d/.test(e.message)) throw e;
       await sleep(2000 * (attempt + 1));
     } finally { clearTimeout(timer); }
@@ -202,7 +205,7 @@ async function call({ model, system, messages, tool, maxTokens = 8000 }) {
 }
 // One turn of a multi-turn conversation where Claude must answer with the given tool. Returns the tool_use block so it can be replayed.
 // A cut-off answer is retried once (not twice): each retry of a full game is the most expensive thing Sailor can do.
-async function converse({ system, messages, tool, tools, maxTokens = 64000, onDelta }) {
+async function converse({ system, messages, tool, tools, maxTokens = tool.name === "edit_game" ? 10000 : 16000, onDelta }) {
   const model = process.env.SAILOR_OPEN_MODEL || MODEL;
   const usage = { input_tokens: 0, output_tokens: 0 };
   let msgs = messages;
@@ -219,7 +222,7 @@ async function converse({ system, messages, tool, tools, maxTokens = 64000, onDe
       { role: "user", content: again }
     ]);
   }
-  const err = new Error("Claude returned no " + tool.name + " result after 2 tries"); err.usage = usage; throw err;
+  const err = new ProviderError("Claude returned no " + tool.name + " result after 2 tries; saved work needs continuation"); err.usage = usage; throw err;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stripInternal = spec => { const s = JSON.parse(JSON.stringify(spec)); delete s.id; delete s.genre; return s; };

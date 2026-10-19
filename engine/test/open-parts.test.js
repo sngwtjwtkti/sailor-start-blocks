@@ -51,7 +51,7 @@ assert.strictEqual(N.fixLine(2, ["player falls through rooftops", "x", "y"]), 'R
   assert.ok(said.some(s => /^Part 2 written: [\d,]+ lines of game code so far$/.test(s)), said.join(" | "));
   assert.ok(said.includes("Playtest step 1 of 2: tapping"));
   assert.ok(steps.some(s => /^Writing part 3 of your game/.test(s)), steps.join(" | "));
-  assert.deepStrictEqual(saves.map(s => s.parts), [0, 1, 2], "a checkpoint is saved before every part");
-  assert.ok(saves[2].draft, "a paused build resumes mid-game with add_code");
+  assert.deepStrictEqual(saves.map(s => s.parts), [0, 0, 1, 1, 2, 2], "checkpoint before each call and immediately after each paid answer");
+  assert.ok(saves[4].draft, "a paused build resumes mid-game with add_code");
   console.log("open parts: all checks passed");
 })().catch(e => { console.error(e); process.exit(1); });
