@@ -6,7 +6,7 @@ const { MODEL_API } = require("../assets/prompts.js");
 const { FONT_IDS } = require("../spec.js");
 const ex = (d, f) => fs.readFileSync(path.join(__dirname, "..", "..", "library", "examples", d, f), "utf8").trim();
 
-const KIT_API = `THE SAILOR KIT (global \`Kit\`, always loaded before your game.js)
+const KIT_API = `THE SAILOR KIT (global \`Kit\`, always loaded before your game files)
   Kit.SPEC                     the game spec (title, theme.palette, sound, monetization...)
   Kit.QA                       true while the automated playtest runs (use it to skip delays)
   Kit.mount(appEl)             call once with document.getElementById("app"); creates the toast host
