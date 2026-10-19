@@ -30,11 +30,10 @@ async function main() {
 
   if (process.argv.includes("--live")) {
     const db = createDb();
-    const id = "f5e3c0c6-97b9-48f2-8d78-4b4f3cbad5f7";
-    const before = await db.one("builds", "id=eq."+id);
-    assert.equal(before.status,"paused");
-    assert.equal(before.stop_requested,true);
-    assert.ok(before.checkpoint_path);
+    // Any finished (never queued) build: guards must refuse to flip it to running or charge for it.
+    const before = await db.one("builds", "status=in.(paused,passed,failed)&order=created_at.desc");
+    assert.ok(before, "needs one finished build in the database");
+    const id = before.id;
     const worker="deployment-probe-"+Date.now();
     try {
       assert.equal(await db.rpc("register_engine_worker",{_worker:worker,_release:"old-source",_version:"old"}),false);
@@ -42,9 +41,9 @@ async function main() {
       await assert.rejects(db.update("builds","id=eq."+id,{status:"running",worker:"legacy"}),/ENGINE_DEPLOYMENT_BLOCKED/);
       await assert.rejects(db.rpc("meter_begin",{_build:id,_model:"claude-haiku-4-5",_in_est:1,_max_out:1}),/ENGINE_PAID_CALL_BLOCKED/);
       assert.equal(await db.rpc("register_engine_worker",{_worker:worker,_release:sourceRelease(),_version:ENGINE_VERSION}),true);
-      assert.deepEqual(await db.rpc("claim_engine_build",{_build:id,_worker:worker,_release:sourceRelease()}),[],"A valid deployment must not restart paused work");
+      assert.deepEqual(await db.rpc("claim_engine_build",{_build:id,_worker:worker,_release:sourceRelease()}),[],"A valid deployment must not restart finished or paused work");
       const after=await db.one("builds","id=eq."+id);
-      assert.equal(after.status,"paused");
+      assert.equal(after.status,before.status);
       assert.equal(after.checkpoint_path,before.checkpoint_path);
     } finally { await db.rest("engine_workers?worker=eq."+db.q(worker),{method:"DELETE"}); }
   }
