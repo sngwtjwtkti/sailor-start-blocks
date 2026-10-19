@@ -177,20 +177,23 @@ async function rawCall(body, opts = {}) {
 // Newer Claude models reject a forced tool_choice ("tool"/"any"). Try forcing first; if the model refuses,
 // remember that and fall back to tool_choice "auto" with a firm instruction, nudging once more if needed.
 const noForced = new Set();
-// `tools` lists every tool offered (kept identical across turns so the cached prefix stays valid); `tool` is the one required.
-async function toolCall({ model, system, messages, tool, tools, maxTokens, onDelta }) {
+// `tools` lists every tool offered (kept identical across turns so the cached prefix stays valid); `tool` is the one required,
+// or `accept` lists every tool name that is a valid answer (Claude chooses, e.g. reading files before editing them).
+async function toolCall({ model, system, messages, tool, tools, accept, maxTokens, onDelta }) {
   const o = { onDelta };
   const list = tools && tools.length ? tools : [tool];
-  const find = b => (b.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
+  const names = accept && accept.length ? accept : [tool.name];
+  const find = b => (b.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
   if (!noForced.has(model)) {
-    try { return await rawCall({ model, max_tokens: maxTokens, system, tools: list, tool_choice: { type: "tool", name: tool.name }, messages }, o); }
+    try { return await rawCall({ model, max_tokens: maxTokens, system, tools: list, tool_choice: names.length > 1 ? { type: "any" } : { type: "tool", name: tool.name }, messages }, o); }
     catch (e) { if (!/tool_choice/i.test(e.message)) throw e; noForced.add(model); }
   }
-  const sys = system + "\n\nYou must answer by calling the " + tool.name + " tool exactly once. Do not reply with plain text.";
+  const which = names.length > 1 ? "one of these tools: " + names.join(", ") + "," : "the " + tool.name + " tool";
+  const sys = system + "\n\nYou must answer by calling " + which + " exactly once. Do not reply with plain text.";
   let body = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: list, tool_choice: { type: "auto" }, messages }, o);
   if (!find(body) && body.stop_reason !== "max_tokens") {
     const said = (body.content || []).filter(c => c.type === "text" && c.text);
-    const nudged = messages.concat([{ role: "assistant", content: said.length ? said : [{ type: "text", text: "(no tool call)" }] }, { role: "user", content: "Call the " + tool.name + " tool now with your complete answer." }]);
+    const nudged = messages.concat([{ role: "assistant", content: said.length ? said : [{ type: "text", text: "(no tool call)" }] }, { role: "user", content: "Call " + which + " now with your complete answer." }]);
     const again = await rawCall({ model, max_tokens: maxTokens, system: sys, tools: list, tool_choice: { type: "auto" }, messages: nudged }, o);
     again.usage = { input_tokens: ((body.usage || {}).input_tokens || 0) + ((again.usage || {}).input_tokens || 0), output_tokens: ((body.usage || {}).output_tokens || 0) + ((again.usage || {}).output_tokens || 0) };
     body = again;
