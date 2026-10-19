@@ -2,7 +2,7 @@
 // Static checks on code written by Claude for an open game. The content-security policy is the real wall
 // (games cannot reach the network at all); this catches mistakes early with messages Claude can act on.
 const vm = require("vm");
-const LIMITS = { js: 700000, css: 120000, html: 40000 }; // games are written in parts, so size is bounded only by what Claude can read back
+const LIMITS = { js: 50000000, css: 120000, html: 40000 }; // games are written in parts, so size is bounded only by what Claude can read back
 const FONT_HOSTS = /^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)/;
 const RULES = [
   [/\bfetch\s*\(/, "network calls are blocked: games run fully offline"],
