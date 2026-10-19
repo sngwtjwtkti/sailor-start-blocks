@@ -152,6 +152,9 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .send:disabled{opacity:.35;cursor:not-allowed}
 .send:not(:disabled):active{transform:scale(.92)}
 .send svg{width:20px;height:20px}
+*{-webkit-tap-highlight-color:transparent}
+:focus,:focus-visible{outline:none}
+::selection{background:color-mix(in srgb,currentColor 18%,transparent);color:inherit}
 .ideas{margin-top:26px}
 .ideas h2{font-size:.95rem;font-weight:600;color:var(--muted);margin:0 0 10px}
 .ideas .chip{display:block;width:100%;margin-bottom:8px;border-radius:14px;padding:12px 14px}
@@ -607,6 +610,7 @@ var ICONS={
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   play:'<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>',
   up:'<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>',
+  stop:'<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
   x:'<path d="M6 6l12 12M18 6 6 18"/>',
   check:'<path d="M5 12.5 10 17 19 7"/>',
   redo:'<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
@@ -1029,12 +1033,12 @@ function renderChat(){
   var list=msgs[g.id]||[];
   setModeUI(modes[g.id]||'preview');
   var key=JSON.stringify([g.status,g.version,g.liked,modes[g.id],list.map(function(m){return [m.id,m.progress,m.state,m.content,m.pending]})]);
-  if(key===lastKey&&th.children.length)return;lastKey=key;
+  syncChat();if(key===lastKey&&th.children.length)return;lastKey=key;
   var structure=JSON.stringify([g.id,g.status,g.version,g.liked,modes[g.id],list.map(function(m){return [m.id,m.progress,m.state,m.pending,m.role==='user'||m.state!=='running'?m.content:null]})]);
   if(structure===lastStructure&&th.children.length){
     list.forEach(function(m){var status=th.querySelector('[data-status-id="'+m.id+'"]');if(status)streamStatus(status,m.content||'Your game is queued. Waiting for a builder.')});return;
   }
-  lastStructure=structure;
+  lastStructure=structure;syncChat();
   var lastBuild=list.filter(function(x){return x.kind==='build'}).pop();
   th.innerHTML='';
   list.forEach(function(m){th.appendChild(renderMsg(g,m,m===lastBuild))});
@@ -1158,10 +1162,21 @@ async function startBuild(g,request){
 
 /* chat composer */
 var chatInput=$('#chatInput'),chatSend=$('#chatForm .send'),sending=false;
-function syncChat(){chatSend.disabled=sending||!chatInput.value.trim();chatInput.style.height='auto';chatInput.style.height=Math.min(chatInput.scrollHeight,140)+'px'}
+var stopMode=false,stopping=false;
+function syncChat(){var g=current();var on=!!(g&&g.status==='building'&&(msgs[g.id]||[]).some(function(m){return m.kind==='build'&&m.state==='running'}));
+  if(on!==stopMode){stopMode=on;chatSend.innerHTML=icon(on?'stop':'up');chatSend.setAttribute('aria-label',on?'Stop Sailor':'Send');chatSend.type=on?'button':'submit';if(!on)stopping=false}
+  if(stopMode){chatSend.disabled=stopping;}else chatSend.disabled=sending||!chatInput.value.trim();chatInput.style.height='auto';chatInput.style.height=Math.min(chatInput.scrollHeight,140)+'px'}
 chatInput.addEventListener('input',syncChat);
 $$('[data-improve]').forEach(function(b){b.addEventListener('click',function(){chatInput.value=b.getAttribute('data-improve');syncChat();chatInput.focus()})});
 chatInput.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!chatSend.disabled)$('#chatForm').requestSubmit()}});
+chatSend.addEventListener('click',async function(e){
+  if(!stopMode)return;e.preventDefault();var g=current();if(!g||stopping)return;
+  stopping=true;syncChat();
+  var b=await sb.from('builds').select('id').eq('game_id',g.id).in('status',['queued','running']).order('created_at',{ascending:false}).limit(1).maybeSingle();
+  var r=b.data?await sb.rpc('stop_build',{_build:b.data.id}):{error:{message:'Nothing is running'}};
+  if(r.error||!r.data||!r.data.ok){stopping=false;syncChat();toast('Could not stop: '+(r.error?r.error.message:'nothing is running'));return}
+  toast('Stopping. Everything so far is saved');track('build_stopped',{game:g.id});
+});
 $('#chatForm').addEventListener('submit',async function(e){
   e.preventDefault();var g=current(),t=chatInput.value.trim();if(!g||!t||sending)return;
   if(g.status==='building'){toast('Sailor is still building, one moment');return}
