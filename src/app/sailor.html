@@ -675,7 +675,10 @@ function onRoute(){
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
+  // Remember the game the person opened Credits from, so a back chevron can return them there (survives the Stripe round-trip).
+  try{if(name==='credits'){if(route&&route.name==='chat'&&route.id)sessionStorage.setItem('sailor.credFrom',route.id)}else sessionStorage.removeItem('sailor.credFrom')}catch(e){}
   route={name:name,id:id};
+  if(name==='credits'){var cf=null;try{cf=sessionStorage.getItem('sailor.credFrom')}catch(e){}$('#credBack').hidden=!cf;$('#credBack').dataset.to=cf?'#/chat/'+cf:''}
   track('$pageview',{view:name});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==name});
   var inApp=!!APP_VIEWS[name];
@@ -1210,6 +1213,7 @@ modeBtn.addEventListener('click',function(e){e.stopPropagation();var open=modeMe
 document.addEventListener('click',function(e){if(!e.target.closest('#modeMenu'))closeMenu()});
 $$('[data-mode]',modeMenu).forEach(function(b){b.addEventListener('click',function(){var g=current();if(g){modes[g.id]=b.getAttribute('data-mode');lastKey='';renderChat()}closeMenu()})});
 $('#credBtn').addEventListener('click',function(){go('#/credits')});
+$('#credBack').addEventListener('click',function(){var to=this.dataset.to;if(to)go(to)});
 $('#pubBtn').addEventListener('click',async function(){
   var g=current();if(!g)return;
   if(g.status!=='ready'){toast('Publish once your game is built');return}
