@@ -11,7 +11,7 @@ const legacy = "// == City streets ==\nconst city = 1;\n" + "x();\n".repeat(200)
 const mods = F.split(legacy);
 assert.ok(mods.length >= 2, "split at section headers");
 assert.deepStrictEqual(mods.map(m => m.path).slice(0, 2), ["city-streets.js", "web-swing.js"]);
-assert.strictEqual(mods.map(m => m.code).join("\n"), legacy.replace(/\n$/, ""), "code unchanged");
+assert.strictEqual(mods.map(m => m.code).join("\n"), legacy, "code unchanged");
 const joined = F.join(mods);
 assert.deepStrictEqual(F.split(joined).map(m => m.code), mods.map(m => m.code), "join/split round-trips");
 
