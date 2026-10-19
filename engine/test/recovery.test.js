@@ -26,7 +26,7 @@ assert.strictEqual(isStale({ started_at: "2026-10-19T12:56:00Z" }, now), false, 
   let resumedState;
   await assert.rejects(buildOpenGame({ prompt: "x", rounds: 1, resume: saved, log: { info() {}, warn() {} }, claude: { converse: async () => { replayCalls++; throw new claude.ProviderError("pause after replay"); } }, save: async st => { resumedState = JSON.parse(JSON.stringify(st)); } }), /pause after replay/);
   assert.strictEqual(replayCalls, 1, "pending paid answer replays without another generation call; only next part is requested");
-  assert.strictEqual(resumedState.cur.game.files.js, "paid code", "replayed paid code is saved exactly once");
+  assert.strictEqual(resumedState.cur.game.files.js.replace("// @file main.js\n", "").trim(), "paid code", "replayed paid code is saved exactly once");
   const fs = require("fs"), path = require("path");
   const prev = { title: "Test", summary: "s", game: { files: { js: "let saved = 1;", css: "" }, playtest: [] } };
   let tool;

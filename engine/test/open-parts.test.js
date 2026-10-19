@@ -29,9 +29,9 @@ assert.strictEqual(N.fixLine(2, ["player falls through rooftops", "x", "y"]), 'R
 
 (async () => {
   const answers = [
-    { name: "submit_game", input: { title: "Pocket Parts", summary: "A breaker written in three parts.", theme: { setting: "x", font: "Baloo 2", palette: PAL }, sound: { enabled: true, style: "soft" }, monetization: { iap: [] }, game: { files: { js: a, css: "" }, playtest }, more: true } },
-    { name: "add_code", input: { js: b, more: true } },
-    { name: "add_code", input: { js: c, more: false } }
+    { name: "submit_game", input: { title: "Pocket Parts", summary: "A breaker written in three parts.", theme: { setting: "x", font: "Baloo 2", palette: PAL }, sound: { enabled: true, style: "soft" }, monetization: { iap: [] }, game: { files: { css: "" }, playtest }, files: [{ path: "core.js", code: a }], more: true } },
+    { name: "write_files", input: { files: [{ path: "play.js", code: b }], more: true } },
+    { name: "write_files", input: { files: [{ path: "main.js", code: c }], more: false } }
   ];
   const tools = [], said = [], steps = [];
   let calls = 0;
@@ -44,13 +44,14 @@ assert.strictEqual(N.fixLine(2, ["player falls through rooftops", "x", "y"]), 'R
   const saves = [];
   const out = await buildOpenGame({ prompt: "breaker", gameId: "g1", claude, browser: null, log: { info() {}, warn() {} }, step: async (p, n) => steps.push(n), say: s => said.push(s), track: r => r.input, rounds: 1, save: async st => saves.push(JSON.parse(JSON.stringify({ draft: st.draft, parts: st.parts }))) });
   open.qa = realQa;
-  assert.deepStrictEqual(tools, ["submit_game", "add_code", "add_code"], "the game continues with add_code until more is false");
-  assert.strictEqual(out.spec.game.files.js.replace(/\n/g, ""), js.replace(/\n/g, ""), "the three parts join into the full game");
+  assert.deepStrictEqual(tools, ["submit_game", "write_files", "write_files"], "the game continues file by file until more is false");
+  assert.strictEqual(out.spec.game.files.js.split("\n").filter(l => !/^\/\/ @file /.test(l)).join("").replace(/\n/g, ""), js.replace(/\n/g, ""), "the three files join into the full game");
+  assert.ok(/\/\/ @file core\.js[\s\S]*\/\/ @file play\.js[\s\S]*\/\/ @file main\.js/.test(out.spec.game.files.js), "files load in order");
   assert.strictEqual(out.rounds, 1, "parts never use up a test round, even with a 1-round limit");
   assert.ok(said.includes("Writing Paddle and ball (1 line so far)"), said.join(" | "));
-  assert.ok(said.some(s => /^Part 2 written: [\d,]+ lines of game code so far$/.test(s)), said.join(" | "));
+  assert.ok(said.some(s => /^Part 2 written: [\d,]+ lines of game code so far in 2 files$/.test(s)), said.join(" | "));
   assert.ok(said.includes("Playtest step 1 of 2: tapping"));
-  assert.ok(steps.some(s => /^Writing part 3 of your game/.test(s)), steps.join(" | "));
+  assert.ok(steps.some(s => /^Writing file 3 of your game/.test(s)), steps.join(" | "));
   assert.deepStrictEqual(saves.map(s => s.parts), [0, 0, 1, 1, 2, 2], "checkpoint before each call and immediately after each paid answer");
   assert.ok(saves[4].draft, "a paused build resumes mid-game with add_code");
   console.log("open parts: all checks passed");
