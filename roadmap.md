@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Diagnose stopped Spider-Man 3D open-world revision; preserve saved work, resume safely and verify the delivered revision against its request
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [ ] Activate rebuild-loop fixes: Railway must deploy the updated engine; publish the updated retry button before resuming Spider-Man
