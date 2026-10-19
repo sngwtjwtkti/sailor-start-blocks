@@ -37,7 +37,7 @@ assert.strictEqual(F.locate(g.game.files.js, "game.js line " + line + ": bad"), 
   const files = Array.from({ length: 300 }, (_, i) => ({ path: "sys/s" + i + ".js", code: "// == System " + i + " ==\n" + ("var s" + i + "x = " + i + ";\n").repeat(600) }));
   files.push({ path: "main.js", code: "// == Start ==\nKit.hooks({ state: () => ({ mode: 'play' }), act: () => {} });\nvar BUG = 1;" });
   const PAL = { bg: "#F6E7C8", surface: "#FFF8EC", ink: "#2A1B14", accent: "#D9482B", art1: "#B5693B", art2: "#33211A", art3: "#F2E4CC", scene: "#8BCB5E" };
-  const prev = { title: "Huge", summary: "A huge game.", theme: { setting: "x", font: "Baloo 2", palette: PAL }, sound: { enabled: true, style: "soft" }, monetization: { iap: [] }, game: { files: { js: F.join(files), css: "", html: "" }, playtest: Array.from({ length: 6 }, () => ({ do: "wait", ms: 1 })) } };
+  const prev = { title: "Huge", summary: "A huge game.", theme: { setting: "x", font: "Baloo 2", palette: PAL }, sound: { enabled: true, style: "soft" }, monetization: { iap: [] }, game: { files: { js: F.join(files), css: "", html: "" }, playtest: JSON.parse(require("fs").readFileSync(__dirname + "/../library/examples/pocket-breaker/playtest.json", "utf8")) } };
   assert.ok(prev.game.files.js.length > 2000000, "the game is really big");
   const answers = [
     { name: "read_files", input: { paths: ["main.js"] } },
