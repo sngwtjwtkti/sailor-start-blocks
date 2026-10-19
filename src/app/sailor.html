@@ -298,6 +298,42 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .sheet .card p{color:var(--muted);margin:0 0 18px}
 .sheet .crown{width:44px;height:44px;margin:0 auto;color:var(--ink)}
 /* Live chat and suggestion rails */
+.coin{width:1.15em;height:1em;flex:none;vertical-align:-.1em}
+.pack strong{display:flex;align-items:center;gap:6px}.pack strong .coin{width:30px;height:26px}
+.cbal .coin{width:46px;height:40px;align-self:center}
+.composer textarea{scrollbar-width:none;-ms-overflow-style:none}.composer textarea::-webkit-scrollbar{display:none}
+.composer .send{width:44px;height:44px}.composer .send svg{width:24px;height:24px}
+.pill.pub{display:inline-flex;align-items:center;gap:6px}.pill.pub svg{width:18px;height:18px}
+.sheet .card{max-height:88vh;overflow:auto}
+.sheet .card.left{text-align:left}
+.sheet .grab{display:block;width:40px;height:4px;border-radius:4px;background:var(--line);margin:-10px auto 12px}
+.sheet .sicon{width:56px;height:56px;margin:4px auto 4px;display:grid;place-items:center;border:2px solid var(--ink);border-radius:50%}
+.sheet .sicon svg{width:28px;height:28px}
+.sheet .btn{width:100%;margin-top:8px}
+.srow{display:flex;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid var(--line);text-align:left}
+.srow:last-of-type{border-bottom:0}.srow svg{width:20px;height:20px;flex:none}.srow b{margin-left:auto;font-variant-numeric:tabular-nums}
+.linkbox{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:.9rem;overflow-wrap:anywhere;margin:0 0 6px;text-align:left}
+.mmore{margin-top:8px;width:36px;height:30px;border:1.5px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);display:grid;place-items:center}
+.mmore svg{width:18px;height:18px}
+.lmeta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:.85rem;margin-top:8px;font-variant-numeric:tabular-nums}
+.lbar{height:4px;border-radius:4px;background:var(--surface-2);overflow:hidden;margin-top:8px}.lbar i{display:block;height:100%;background:var(--ink);transition:width .6s ease}
+.dview{position:fixed;inset:0;z-index:65;background:var(--bg);overflow:auto;padding:0 18px calc(30px + env(safe-area-inset-bottom,0px))}
+.dview .dh{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line);z-index:1}
+.dview .dh h2{margin:0;font-family:var(--display);font-weight:400;font-size:1.5rem}
+.dmeta{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:.9rem;padding:12px 0;border-bottom:1px solid var(--line)}
+.dmeta span{display:inline-flex;align-items:center;gap:6px}.dmeta svg{width:16px;height:16px}
+.tl{list-style:none;margin:0 auto;padding:10px 0;max-width:640px}
+.tl li{position:relative;padding:10px 0 10px 34px}
+.tl li::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:1.5px;background:var(--line)}
+.tl li .ti{position:absolute;left:0;top:10px;width:22px;height:22px;border-radius:50%;background:var(--bg);border:1.5px solid var(--line);display:grid;place-items:center}
+.tl li .ti svg{width:12px;height:12px}
+.tl li small{display:block;color:var(--muted);font-size:.82rem;margin-top:2px}
+.tl details summary{cursor:pointer}.tl details ul{margin:6px 0 0;padding-left:18px;color:var(--muted);font-size:.85rem}
+.cbar{display:flex;gap:8px;align-items:center;padding:8px;border-bottom:1.5px solid var(--line)}
+.cbar select{flex:1;min-width:0;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);font:inherit;font-size:.85rem}
+.cbar .btn{font-size:.95rem;padding:8px 14px;min-height:0}
+.pframe .pcode{height:calc(100% - 56px);max-height:none;min-height:0}
+
 .suggestion-rail{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:8px 0 12px;max-width:100%}
 .suggestion-rail::-webkit-scrollbar{display:none}
 .suggestion-rail .chip{flex:none;white-space:nowrap;background:var(--surface-2);border-color:var(--wave);padding:7px 14px;font-family:var(--body);font-size:.85rem;letter-spacing:0}
@@ -400,7 +436,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
     </div>
     <div class="hdr-right">
       <button class="pill cred" id="credBtn" type="button" aria-label="Your credits"><svg class="boat mini" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><span id="credVal">…</span></button>
-      <button class="pill pub" id="pubBtn" type="button" hidden>Publish</button>
+      <button class="pill pub" id="pubBtn" type="button" hidden data-icon-l="rocket">Publish</button>
       <button class="ibtn" id="homeBtn" type="button" aria-label="Back to home" data-icon="home"></button>
       <button class="ibtn solid" id="playBtn" type="button" aria-label="Play full screen" data-icon="play"></button>
     </div>
@@ -409,12 +445,12 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 
 <!-- Home -->
 <section data-view="home" class="app home" hidden>
-  <h1>What's the play today?</h1>
+  <h1 id="homeTitle">What's the play?</h1>
   <form class="prompt" id="homeForm">
     <label class="sr" for="homeInput">Describe your game</label>
     <textarea id="homeInput" placeholder="Describe the game you want to play…" rows="4"></textarea>
     <div class="prompt-row">
-      <span class="prompt-hint">Idle, tycoon, puzzle, arcade and more</span>
+      <span class="prompt-hint"></span>
       <button class="send" type="submit" aria-label="Send to Sailor" disabled data-icon="up"></button>
     </div>
   </form>
@@ -440,20 +476,15 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <h1 id="pname">Dave</h1>
   <p class="sub" id="pmail"></p>
   <p><span class="planbadge" id="planBadge">Free plan</span></p>
-  <div class="usage" id="usageBox">
-    <div class="urow"><span>Credits left</span><b id="uBal">…</b></div>
-    <div class="urow"><span>Used all time</span><b id="uSpent">…</b></div>
-    <div class="urow"><span>Bought all time</span><b id="uBought">…</b></div>
-    <div class="urow"><span>Games created</span><b id="uGames">…</b></div>
-  </div>
   <div class="plist">
-    <button class="prow" onclick="location.hash='#/credits'" data-icon-l="card">Credits &amp; billing</button>
-    <button class="prow" onclick="location.hash='#/history'" data-icon-l="clock">History</button>
+    <button class="prow" data-psheet="usage" data-icon-l="chart">Usage</button>
+    <button class="prow" data-psheet="credits" data-icon-l="card">Credits &amp; billing</button>
+    <button class="prow" data-psheet="history" data-icon-l="clock">History</button>
     <button class="prow" id="adminRow" hidden data-icon-l="crown">Sailor owner admin</button>
     <button class="prow" id="planRow" data-icon-l="star">Upgrade to Creator</button>
-    <button class="prow" data-soon="Language" data-icon-l="globe">Language</button>
-    <button class="prow" data-soon="Legal" data-icon-l="doc">Legal</button>
-    <button class="prow" data-soon="Help" data-icon-l="help">Help</button>
+    <button class="prow" data-psheet="language" data-icon-l="globe">Language</button>
+    <button class="prow" data-psheet="legal" data-icon-l="doc">Legal</button>
+    <button class="prow" data-psheet="help" data-icon-l="help">Help</button>
     <button class="prow out" id="logout" data-icon-l="out">Log out</button>
   </div>
 </section>
@@ -489,7 +520,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 <section data-view="credits" class="app credits" hidden>
   <button class="cback" id="credBack" type="button" aria-label="Back to your game" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back to game</span></button>
   <h1>Credits</h1>
-  <div class="cbal"><strong id="cbalNum">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
+  <div class="cbal"><svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><strong id="cbalNum">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
   <p class="sub">You only pay for the work Sailor actually does on your game. Every step is measured exactly and shown below.</p>
   <h2 class="ch2">Top up</h2>
   <div class="packs" id="packs"></div>
@@ -601,6 +632,7 @@ var BOATG='<path class="mast" d="M33 4.5 C33.4 16 32.6 30 33 42"/>'+
   '<path class="hatch" d="M27.8 18.5 C24.6 23.5 21.4 28 18 33.5 M27.6 28 C25.2 30.5 23.2 33 21.5 35.2"/>'+
   '<path class="hull" d="M5.6 41.6 C20 40.8 44 41.2 58.4 41.4 L51.4 50.4 C50.6 51.6 49.2 51.8 47.8 51.7 L16.4 51.4 C14.6 51.4 13.7 51 13 50 Z"/>'+
   '<path class="hl" d="M14.5 45.8 C24 45.3 40 45.9 49 45.6"/>';
+var COIN='<svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true">'+BOATG+'</svg>';
 var BOAT_SVG='<svg class="boat" viewBox="0 0 64 56" aria-hidden="true"><g class="bob">'+BOATG+'</g></svg>';
 $$('[data-boatg]').forEach(function(g){g.innerHTML=BOATG;g.classList.add('boat')});
 $$('[data-boat]').forEach(function(el){el.innerHTML='<svg class="boat" viewBox="0 0 64 56" aria-hidden="true">'+BOATG+'</svg>'});
@@ -612,7 +644,13 @@ var ICONS={
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   play:'<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>',
   up:'<path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>',
-  stop:'<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
+  stop:'<rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" stroke="none"/>',
+  rocket:'<path d="M5 15c-1.5 1.3-2 4-2 6 2 0 4.7-.5 6-2"/><path d="M9 15l-3-3c1.5-4.5 5.5-8.5 15-9-.5 9.5-4.5 13.5-9 15z"/><circle cx="15" cy="9" r="1.6"/>',
+  more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  code:'<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>',
+  down:'<path d="M12 4v12M6.5 11 12 16.5 17.5 11M5 20h14"/>',
+  back:'<path d="M15 5l-7 7 7 7"/>',
   x:'<path d="M6 6l12 12M18 6 6 18"/>',
   check:'<path d="M5 12.5 10 17 19 7"/>',
   redo:'<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
@@ -771,7 +809,7 @@ async function renderCredits(){
   var p=await sb.from('credit_packs').select('*').order('sort');
   $('#packs').innerHTML=(p.data||[]).map(function(k){
     var per=(k.price_usd/k.credits*100).toFixed(1);
-    return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+Number(k.price_usd).toFixed(0)+'</em><small>'+per+'¢ each</small></button>';
+    return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+Number(k.price_usd).toFixed(0)+'</em><small>'+per+'¢ each</small></button>';
   }).join('');
   $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){buyPack(b.getAttribute('data-pack'))})});
   renderAutoTop(p.data||[]);
