@@ -1,7 +1,10 @@
 # Roadmap
 - [x] Diagnose stopped Spider-Man revision: two 10,000-token truncated answers were misreported as an outage; verified new multi-file worker, preserved 80,893 JavaScript characters, tested no automatic paid replay and revision-aware final review
 - [x] Automatic continuation for too-long answers: finished files are salvaged, the build carries on by itself; tests passed; release fa263eb4f58987767e4961ead1bb2cb86bcaad7b637482be3efd4cec4de7efd0 approved
-- [ ] Spider-Man 3D revision re-queued; runs automatically once Railway deploys the new engine, then needs a visual check of the result
+- [x] Root cause of repeated Spider-Man pauses: paid answers discarded when Claude chose read_files/edit_game/submit_game mid-writing; now every answer is used or explained, cut edits salvaged, stacked guidance cleared (new test; release c6012cf3 approved)
+- [ ] Spider-Man 3D revision re-queued; runs once Railway deploys release c6012cf3, then needs a visual check of the result
+- [x] Back chevron on Credits when opened from a game's chat
+- [ ] Pre-existing: runner-genre pipeline test fails in the sandbox (unrelated to open builder)
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [ ] Activate rebuild-loop fixes: Railway must deploy the updated engine; publish the updated retry button before resuming Spider-Man
