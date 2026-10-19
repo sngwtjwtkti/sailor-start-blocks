@@ -214,7 +214,10 @@ function addGuidance(messages, text) {
 function submitAsWrite(input) {
   const g = (input && input.game) || {}, f = g.files || {}, meta = {};
   ["title", "summary", "theme", "sound", "monetization"].forEach(k => { if (input[k] !== undefined) meta[k] = input[k]; });
-  const out = { files: input.files || [], more: input.more === true, meta };
+  // A whole-game js in the submit is written file by file (same paths replace, other files stay), never dropped.
+  let files = Array.isArray(input.files) ? input.files.slice() : [];
+  if (!files.length && typeof f.js === "string" && f.js.trim()) files = marked(f.js) ? F.split(f.js).map(m => ({ path: m.path, code: m.code })) : [{ path: "main.js", code: f.js }];
+  const out = { files, more: input.more === true, meta };
   if (typeof f.css === "string" && f.css) out.css = f.css;
   if (typeof f.html === "string" && f.html) out.html = f.html;
   if (Array.isArray(g.playtest) && g.playtest.length) out.playtest = g.playtest;
