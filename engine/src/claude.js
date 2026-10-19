@@ -14,6 +14,8 @@ class CreditsError extends Error { constructor(info) { super("OUT_OF_CREDITS"); 
 // Claude itself is unavailable (Sailor's Anthropic balance is empty, the key is rejected, or it stays overloaded).
 // Builds pause with their state saved instead of failing, so nothing already paid for is thrown away.
 class ProviderError extends Error { constructor(m) { super(m); this.code = "PROVIDER"; } }
+class StopError extends Error { constructor() { super("STOPPED_BY_USER"); this.code = "STOPPED"; } }
+const isStopped = () => { const m = meterCtx.getStore(); return !!(m && m.stopped); };
 const isProviderDown = (status, text) => status === 401 || status === 403 || (status === 400 && /credit balance|billing|purchase credits/i.test(text || ""));
 function withMeter(meter, fn) { return meterCtx.run(meter, fn); }
 function estimateInput(body) {
@@ -147,6 +149,7 @@ async function rawCall(body, opts = {}) {
   let lastErr;
   const meter = meterCtx.getStore();
   for (let attempt = 0; attempt < 6; attempt++) {
+    if (meter && meter.stopped) throw new StopError();
     let hold = null;
     if (meter) { hold = await meter.begin(body.model, estimateInput(body), body.max_tokens || 8000); if (!hold.ok) throw new CreditsError(hold); }
     let charged = false;
@@ -284,4 +287,4 @@ function reviewAsset({ kind, brief, images, metrics }) {
   return call({ model: REVIEW_MODEL, system: ASSET_REVIEWER, tool: ASSET_REVIEW_TOOL, maxTokens: 1500, messages: [{ role: "user", content }] });
 }
 
-module.exports = { withMeter, CreditsError, ProviderError, isProviderDown, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };
+module.exports = { withMeter, StopError, isStopped, CreditsError, ProviderError, isProviderDown, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };

@@ -17,7 +17,7 @@ const schema = {
       iap: { type: "array", maxItems: 3, items: { type: "object", required: ["id", "name", "description", "price", "grant"], properties: { id: S.schemaParts.id, name: str(20, 2), description: str(40), price: str(8), icon: S.schemaParts.icon, grant: { type: "object", required: ["type", "amount"], properties: { type: str(20, 2), amount: { type: "integer", minimum: 1, maximum: 100000 } } } } } } } },
     game: { type: "object", required: ["files", "playtest"], properties: {
       files: { type: "object", required: ["js"], properties: { js: { type: "string", minLength: 80 }, css: { type: "string" }, html: { type: "string" } } },
-      playtest: { type: "array", minItems: 6, maxItems: 45, items: step },
+      playtest: { type: "array", minItems: 6, items: step },
       controls: str(200) } }
   }
 };
@@ -27,6 +27,7 @@ function prepare(raw, gameId) {
   if (errors.length) return { ok: false, errors };
   spec.game.files.css = spec.game.files.css || ""; spec.game.files.html = spec.game.files.html || "";
   lint(spec.game.files).forEach(e => errors.push(e));
+  if (spec.game.playtest.length > 80) spec.game.playtest = spec.game.playtest.slice(0, 80); // too many steps is trimmed, never a rejected round
   checkPlaytest(spec.game.playtest).forEach(e => errors.push(e));
   const m = spec.monetization = spec.monetization || {}; m.iap = m.iap || [];
   const fixes = fixPalette(spec.theme.palette);

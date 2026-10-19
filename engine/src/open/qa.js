@@ -5,7 +5,8 @@ const { playtestLine } = require("./narrate.js");
 const vm = require("vm");
 const ORIGIN = "https://play.sailor.test/";
 const FONT = /fonts\.(googleapis|gstatic)\.com/;
-const MAX_STEPS = 45, MAX_WAIT = 3000, TOTAL_MS = 60000;
+const MAX_STEPS = 80, MAX_WAIT = 3000, TOTAL_MS = 120000;
+const isStopped = () => require("../claude.js").isStopped();
 
 async function openPage(browser, html, viewport, mobile) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: mobile, isMobile: mobile });
@@ -52,7 +53,6 @@ async function layoutAudit(page, label) {
 function checkPlaytest(steps) {
   const errs = [];
   if (!Array.isArray(steps) || !steps.length) return ["the playtest is missing. Include a playtest array (steps with do: wait, tap, swipe, key, click, act, shot or assert)"];
-  if (steps.length > MAX_STEPS) errs.push("the playtest has " + steps.length + " steps; the limit is " + MAX_STEPS);
   const asserts = steps.filter(s => s.do === "assert"), inputs = steps.filter(s => ["tap", "swipe", "key", "hold", "click"].includes(s.do));
   if (asserts.length < 3) errs.push("the playtest needs at least 3 assert steps that check real game state (score, level, mode, lives, positions...)");
   if (!inputs.length) errs.push("the playtest needs at least one input step (tap, swipe, key, hold or click)");
@@ -73,6 +73,7 @@ async function runPlaytest(page, steps, vp, shots, failures, checks, say = () =>
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i], tag = "playtest step " + (i + 1) + (s.msg ? " (" + s.msg + ")" : "");
     say(playtestLine(i, steps.length, s, "on a 390×844 phone"));
+    if (isStopped()) return;
     if (Date.now() - t0 > TOTAL_MS) { failures.push("the playtest ran out of time at step " + (i + 1) + ". Use shorter waits"); return; }
     try {
       if (s.do === "wait") await page.waitForTimeout(Math.min(Math.max(s.ms || 300, 0), MAX_WAIT));
@@ -82,7 +83,7 @@ async function runPlaytest(page, steps, vp, shots, failures, checks, say = () =>
       else if (s.do === "hold") { await page.keyboard.down(s.key); await page.waitForTimeout(Math.min(s.ms || 400, MAX_WAIT)); await page.keyboard.up(s.key); }
       else if (s.do === "click") { const loc = page.locator("button, [role=button], a").filter({ hasText: s.text }).filter({ visible: true }).first(); if (!(await loc.count())) { failures.push(tag + ": there is no visible button with the text '" + s.text + "'. State: " + await snap()); checks.push({ name: tag, ok: false }); continue; } await loc.click({ timeout: 2500 }); }
       else if (s.do === "act") await page.evaluate("window.__sailor&&window.__sailor.act&&window.__sailor.act(" + JSON.stringify(s.name || "") + "," + JSON.stringify(s.arg == null ? null : s.arg) + ")");
-      else if (s.do === "shot") { if (shots.length < 8) shots.push({ name: String(s.name || "step-" + (i + 1)).replace(/[^\w-]+/g, "-").slice(0, 30), png: (await page.screenshot({ type: "png" })).toString("base64") }); }
+      else if (s.do === "shot") { if (shots.length < 8) shots.push({ name: String(s.name || "step-" + (i + 1)).replace(/[^\w-]+/g, "-").slice(0, 30), png: (await page.screenshot({ type: "png", timeout: 8000, animations: "disabled" }).catch(() => null) || Buffer.alloc(0)).toString("base64") }); }
       else if (s.do === "assert") {
         const within = Math.min(Math.max(s.within || 1500, 100), 8000), until = Date.now() + within; let res = false, last = "";
         const expr = "(() => { const state = (window.__sailor && window.__sailor.state) ? window.__sailor.state() : {}; const q = s => document.querySelector(s), qa = s => Array.from(document.querySelectorAll(s)); try { return !!(" + s.expr + "); } catch (e) { return 'ERR:' + e.message; } })()";

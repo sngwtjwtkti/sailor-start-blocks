@@ -129,7 +129,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     else try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool, tools: TOOLS, onDelta }); track({ input: null, usage: turn.usage }); }
     catch (e) {
       if (e.usage) track({ input: null, usage: e.usage });
-      if (e.code === "CREDITS" || e.code === "PROVIDER") throw pause(e);
+      if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED") throw pause(e);
       if (/Claude error 4\d\d/.test(e.message) && !/too long|max_tokens/i.test(e.message)) throw e;
       log.warn("open round", r, "claude failed:", e.message);
       // One retry of the round at most per build; repeating the same request again just repeats the same bill.
@@ -181,7 +181,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
         await step(5, "Round " + r + ": art director review");
         let rev;
         try { rev = track(await claude.review(prompt, prep.spec, qa.screenshots)); }
-        catch (e) { if (e.code === "CREDITS" || e.code === "PROVIDER") throw pause(e, turn); throw e; }
+        catch (e) { if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED") throw pause(e, turn); throw e; }
         const min = Math.min.apply(null, Object.values(rev.scores));
         log.info("open round", r, "review", JSON.stringify(rev.scores), rev.blocking_issues.length + " issues");
         if (!best || min > best.min) best = { spec: prep.spec, notes: prep.notes, qa, rev, min, rounds: r };
