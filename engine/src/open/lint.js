@@ -2,7 +2,7 @@
 // Static checks on code written by Claude for an open game. The content-security policy is the real wall
 // (games cannot reach the network at all); this catches mistakes early with messages Claude can act on.
 const vm = require("vm");
-const LIMITS = { js: 50000000, css: 120000, html: 40000 }; // games are written in parts, so size is bounded only by what Claude can read back
+const LIMITS = { js: 50000000, css: 120000, html: 40000 }; // games are many files and Claude reads only the ones it changes, so this is just a sanity bound
 const FONT_HOSTS = /^https?:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)/;
 const RULES = [
   [/\bfetch\s*\(/, "network calls are blocked: games run fully offline"],
@@ -20,7 +20,7 @@ function lint(files) {
   if (!js.trim()) return ["game.js is empty"];
   Object.keys(LIMITS).forEach(k => { const v = files[k] || ""; if (v.length > LIMITS[k]) errors.push(k + " is " + v.length + " characters; the limit is " + LIMITS[k] + ". Simplify or generate repeated content with loops"); });
   try { new vm.Script(js, { filename: "game.js" }); }
-  catch (e) { const m = String(e.stack || "").match(/game\.js:(\d+)/); errors.push("JavaScript syntax error" + (m ? " on line " + m[1] : "") + ": " + e.message); return errors; }
+  catch (e) { const m = String(e.stack || "").match(/game\.js:(\d+)/); errors.push("JavaScript syntax error" + (m ? " in game.js line " + m[1] : "") + ": " + e.message); return errors; }
   js.split("\n").forEach((line, i) => {
     const code = line.replace(/(^|[^:"'`\\])\/\/.*$/, "$1");
     RULES.forEach(([re, msg]) => { if (re.test(code) && errors.length < 12) errors.push("game.js line " + (i + 1) + ": " + msg); });
