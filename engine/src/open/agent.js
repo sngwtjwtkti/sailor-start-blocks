@@ -219,6 +219,15 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     else try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool, tools: TOOLS, accept, onDelta }); track({ input: null, usage: turn.usage }); }
     catch (e) {
       if (e.usage) track({ input: null, usage: e.usage });
+      if (e.code === "OUTPUT_LIMIT") {
+        const guidance = { type: "text", text: "Your last answer exceeded its budget or did not submit a usable tool. It was not applied. Do NOT repeat it. Continue from the saved files: write_files with ONE small file (at most 80 lines) and more:true until finished, or a few small edit_game replacements. Preserve the requested features; only the answer size is bounded." };
+        const last = messages[messages.length - 1];
+        if (last && last.role === "user") {
+          if (Array.isArray(last.content)) last.content.push(guidance);
+          else last.content = [{ type: "text", text: String(last.content || "") }, guidance];
+        }
+        throw pause(e);
+      }
       if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED") throw pause(e);
       if (/Claude error 4\d\d/.test(e.message) && !/too long|max_tokens/i.test(e.message)) throw e;
       log.warn("open round", r, "claude failed:", e.message);
@@ -292,7 +301,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
         lastFails = "";
         await step(5, "Round " + r + ": art director review");
         let rev;
-        try { rev = track(await claude.review(prompt, prep.spec, qa.screenshots)); }
+        try { rev = track(await claude.review(prompt + (request ? "\n\nREQUIRED CURRENT REVISION (judge whether this was fully implemented, not just the original idea): " + request : ""), prep.spec, qa.screenshots)); }
         catch (e) { if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED") throw pause(e, turn); throw e; }
         const min = Math.min.apply(null, Object.values(rev.scores));
         log.info("open round", r, "review", JSON.stringify(rev.scores), rev.blocking_issues.length + " issues");

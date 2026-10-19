@@ -1,4 +1,6 @@
 # Roadmap
+- [x] Diagnose stopped Spider-Man revision: two 10,000-token truncated answers were misreported as an outage; verified new multi-file worker, preserved 80,893 JavaScript characters, tested no automatic paid replay and revision-aware final review
+- [ ] Complete and visually verify Spider-Man's real 3D open-world revision: blocked on Railway deployment of tested source 4532a8a36f5c378bd7bf54ce875c1245871a42d91775e572c6a10f93227d71cb and access to the exact provider error if it recurs; one supervised continuation produced no code and was paused, not blindly retried
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [ ] Activate rebuild-loop fixes: Railway must deploy the updated engine; publish the updated retry button before resuming Spider-Man
@@ -20,6 +22,6 @@
 - [x] PostHog analytics connected and wired (pageviews, signups, builds, checkout, upsells)
 - [x] Unlimited game size: games written in parts (submit_game + add_code)
 - [x] Ultra-specific live status from streamed code sections and playtest steps (no AI cost)
-- [ ] Verify Railway latest-commit deployment: approved engine 1.5.0 source hash enforced; actual Railway deployment remains blocked on external Railway/Git sync access
+- [x] Verify previous Railway multi-file deployment: live worker registered d7b99efaa7f397f2e615de12a5c40b649a5dd35fb93b16e2b9309b33b53df6ec and claimed the revision
 - [ ] Creator plan subscription checkout (Stripe subscription, sets profiles.plan)
 - [ ] End-to-end test: real purchase → credits granted → auto top-up fires

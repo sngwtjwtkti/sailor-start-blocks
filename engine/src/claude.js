@@ -14,6 +14,7 @@ class CreditsError extends Error { constructor(info) { super("OUT_OF_CREDITS"); 
 // Claude itself is unavailable (Sailor's Anthropic balance is empty, the key is rejected, or it stays overloaded).
 // Builds pause with their state saved instead of failing, so nothing already paid for is thrown away.
 class ProviderError extends Error { constructor(m) { super(m); this.code = "PROVIDER"; } }
+class OutputLimitError extends Error { constructor(m) { super(m); this.code = "OUTPUT_LIMIT"; } }
 class StopError extends Error { constructor() { super("STOPPED_BY_USER"); this.code = "STOPPED"; } }
 const isStopped = () => { const m = meterCtx.getStore(); return !!(m && m.stopped); };
 const isProviderDown = (status, text) => status === 401 || status === 403 || (status === 400 && /credit balance|billing|purchase credits/i.test(text || ""));
@@ -213,7 +214,7 @@ async function converse({ system, messages, tool, tools, accept, maxTokens = too
   const usage = { input_tokens: 0, output_tokens: 0 };
   const names = accept && accept.length ? accept : [tool.name];
   let msgs = messages;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 1; attempt++) {
     const body = await toolCall({ model, system, messages: msgs, tool, tools, accept, maxTokens, onDelta });
     usage.input_tokens += (body.usage || {}).input_tokens || 0; usage.output_tokens += (body.usage || {}).output_tokens || 0;
     const use = (body.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
@@ -226,7 +227,7 @@ async function converse({ system, messages, tool, tools, accept, maxTokens = too
       { role: "user", content: again }
     ]);
   }
-  const err = new ProviderError("Claude returned no " + tool.name + " result after 2 tries; saved work needs continuation"); err.usage = usage; throw err;
+  const err = new OutputLimitError("Claude's answer did not fit or contain a usable tool; continue with smaller files, not the same oversized answer"); err.usage = usage; throw err;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stripInternal = spec => { const s = JSON.parse(JSON.stringify(spec)); delete s.id; delete s.genre; return s; };
@@ -294,4 +295,4 @@ function reviewAsset({ kind, brief, images, metrics }) {
   return call({ model: REVIEW_MODEL, system: ASSET_REVIEWER, tool: ASSET_REVIEW_TOOL, maxTokens: 1500, messages: [{ role: "user", content }] });
 }
 
-module.exports = { withMeter, StopError, isStopped, CreditsError, ProviderError, isProviderDown, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };
+module.exports = { withMeter, StopError, isStopped, CreditsError, ProviderError, OutputLimitError, isProviderDown, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };
