@@ -1,8 +1,15 @@
 # Roadmap
+- [x] Boat coin next to credit pack amounts and balance
+- [x] Quiet auto-continue for non-credit pauses (bounded), plain-language live status with step bar and working timer
+- [x] Home: greeting with name, removed genre hint
+- [x] Profile: usage table removed; every option opens a bottom sheet (admin excluded)
+- [x] Message "more" sheet (worked for, credits used) and full details timeline
+- [x] Chat input scrollbar hidden; bigger stop square; publish icon + publish/not-built sheet + connect domain
+- [x] Creator plan: view every game file and download the code as a zip
+- [ ] Spider-Man 3D revision: running on release c6012cf3 (part 26 at 17:15 UTC); needs a visual check when it ships
 - [x] Diagnose stopped Spider-Man revision: two 10,000-token truncated answers were misreported as an outage; verified new multi-file worker, preserved 80,893 JavaScript characters, tested no automatic paid replay and revision-aware final review
 - [x] Automatic continuation for too-long answers: finished files are salvaged, the build carries on by itself; tests passed; release fa263eb4f58987767e4961ead1bb2cb86bcaad7b637482be3efd4cec4de7efd0 approved
 - [x] Root cause of repeated Spider-Man pauses: paid answers discarded when Claude chose read_files/edit_game/submit_game mid-writing; now every answer is used or explained, cut edits salvaged, stacked guidance cleared (new test; release c6012cf3 approved)
-- [ ] Spider-Man 3D revision re-queued; runs once Railway deploys release c6012cf3, then needs a visual check of the result
 - [x] Back chevron on Credits when opened from a game's chat
 - [ ] Pre-existing: runner-genre pipeline test fails in the sandbox (unrelated to open builder)
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
