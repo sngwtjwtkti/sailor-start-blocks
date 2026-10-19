@@ -91,7 +91,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
     let best = null;
     if (genre.open) {
       const cpPath = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
-      let cpLinked = !!build.checkpoint_path;
+      let cpLinked = build.checkpoint_path === cpPath;
       const save = async st => {
         await db.upload("game-builds", cpPath, JSON.stringify({ genre: genre.id, open: st }), "application/json");
         if (!cpLinked) { await db.update("builds", "id=eq." + db.q(buildId), { checkpoint_path: cpPath }); cpLinked = true; }
