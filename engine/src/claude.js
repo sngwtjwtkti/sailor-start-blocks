@@ -111,7 +111,7 @@ async function readStream(res, onDelta) {
     if (ev.type === "message_start") { msg.usage = Object.assign({}, ev.message.usage); }
     else if (ev.type === "content_block_start") { const b = Object.assign({}, ev.content_block); if (b.type === "tool_use") { b._json = ""; b.input = {}; } if (b.type === "text") b.text = b.text || ""; msg.content[ev.index] = b; }
     else if (ev.type === "content_block_delta") { const b = msg.content[ev.index]; if (!b) return; if (ev.delta.type === "text_delta") b.text += ev.delta.text; else if (ev.delta.type === "input_json_delta") { b._json += ev.delta.partial_json; if (onDelta && Date.now() - lastTick > 1500) { lastTick = Date.now(); try { onDelta(b._json, b.name); } catch (e) {} } } }
-    else if (ev.type === "content_block_stop") { const b = msg.content[ev.index]; if (b && b.type === "tool_use") { try { b.input = b._json ? JSON.parse(b._json) : {}; } catch (e) { b._broken = true; } delete b._json; } }
+    else if (ev.type === "content_block_stop") { const b = msg.content[ev.index]; if (b && b.type === "tool_use") { try { b.input = b._json ? JSON.parse(b._json) : {}; delete b._json; } catch (e) { b._broken = true; } } }
     else if (ev.type === "message_delta") { if (ev.delta && ev.delta.stop_reason) msg.stop_reason = ev.delta.stop_reason; if (ev.usage) Object.assign(msg.usage, ev.usage); }
     else if (ev.type === "error") { throw new Error("Claude busy (stream " + (ev.error && ev.error.type) + ")"); }
   };
@@ -124,8 +124,10 @@ async function readStream(res, onDelta) {
       if (data) handle(JSON.parse(data));
     }
   } } catch (e) { e.usage = msg.usage; throw e; }
-  // A tool call whose JSON was cut off is unusable: drop it so callers treat it as missing.
-  msg.content = msg.content.filter(b => b && !b._broken);
+  // A tool call whose JSON was cut off is not submitted, but its raw text is kept so completed files can be salvaged.
+  const cut = msg.content.find(b => b && b.type === "tool_use" && (b._broken || typeof b._json === "string"));
+  if (cut) msg.partial = { id: cut.id, name: cut.name, json: cut._json || "" };
+  msg.content = msg.content.filter(b => b && !b._broken && typeof b._json !== "string");
   return msg;
 }
 // Prompt caching: identical prefixes (instructions, tool schema, conversation so far) are billed at ~10% on reuse.
