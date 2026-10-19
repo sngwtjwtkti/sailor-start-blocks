@@ -20,10 +20,10 @@ function mkDb() {
     claim: async id => { const b = T.builds.find(x => x.id === id && x.status === 'queued'); if (!b) return null; b.status = 'running'; return { ...b }; },
     one: async (t, f) => T[t].filter(match(f))[0] || null,
     list: async (t, f) => T[t].filter(match(f)).sort((a, b) => (b.version || 0) - (a.version || 0)),
-    update: async (t, f, p) => { T[t].filter(match(f)).forEach(r => Object.assign(r, p)); },
+    update: async (t, f, p) => { const rows = T[t].filter(match(f)); rows.forEach(r => Object.assign(r, p)); return rows; },
     insert: async (t, row) => { T[t].push(row); return row; },
     upload: async (b, p, c) => { uploads[p] = c; return p; } };
-  db.add = (id, prompt, request) => { T.games.push({ id: 'g-' + id, owner_id: 'u1', prompt, status: 'building', version: 1 }); T.messages.push({ id: 'm-' + id, progress: 0 }); T.builds.push({ id: 'b-' + id, game_id: 'g-' + id, status: 'queued', message_id: 'm-' + id, request: request || null }); return 'b-' + id; };
+  db.add = (id, prompt, request) => { T.games.push({ id: 'g-' + id, owner_id: 'u1', prompt, status: 'building', version: 1 }); T.messages.push({ id: 'm-' + id, progress: 0 }); T.builds.push({ id: 'b-' + id, game_id: 'g-' + id, owner_id: 'u1', worker: 'worker', status: 'queued', message_id: 'm-' + id, request: request || null }); return 'b-' + id; };
   return db;
 }
 // A correct answer key the mock fact-checker "knows" (it never sees the designer's key, only the question text).

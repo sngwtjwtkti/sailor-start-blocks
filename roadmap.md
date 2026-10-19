@@ -1,12 +1,13 @@
 # Roadmap
-- [ ] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; run regression tests
+- [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
+- [ ] Activate rebuild-loop fixes: Railway must deploy the updated engine; publish the updated retry button before resuming Spider-Man
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
 - [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
 - [x] Home animated examples and scrollable game suggestions; project improvement suggestions
 - [x] Truthful live build sentences and chat shimmer without extra model calls (engine tests passed)
 - [x] Cheaper fix rounds (small edits), checkpoint every round, pause on Claude outage, paused chat state allowed
 - [ ] Activate engine changes (heartbeat + cheaper fix rounds): requires separate Railway worker redeploy
-- [ ] Top up Sailor's Anthropic account (balance is $0; every build stops until then)
+- [x] Anthropic top-up completed per user; no new balance check made
 - [ ] Authenticated owner console and log submission end-to-end verification: external unmanaged Supabase session unavailable
 - [x] Metered credits: wallets, ledger, exact Claude metering, pause/resume
 - [x] Sell credit packs with the user's own Stripe (checkout + webhook)
@@ -18,6 +19,6 @@
 - [x] PostHog analytics connected and wired (pageviews, signups, builds, checkout, upsells)
 - [x] Unlimited game size: games written in parts (submit_game + add_code)
 - [x] Ultra-specific live status from streamed code sections and playtest steps (no AI cost)
-- [ ] Redeploy engine on Railway + top up Anthropic balance (user)
+- [ ] Verify Railway is running the latest recovery engine before continuing Spider-Man (external deployment access unavailable)
 - [ ] Creator plan subscription checkout (Stripe subscription, sets profiles.plan)
 - [ ] End-to-end test: real purchase → credits granted → auto top-up fires
