@@ -867,13 +867,50 @@ async function buyPack(id){
   try{var r=await fetch('/api/credits/checkout',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({pack:id,origin:location.origin})});
   var j=await r.json();if(j.url){location.href=j.url;return}toast(j.error||'Could not open checkout')}catch(e){toast('Could not open checkout')}
 }
-async function resumeBuild(g,m){
+async function resumeBuild(g,m,silent){
   var b=await sb.from('builds').select('id').eq('message_id',m.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
-  if(!b.data){toast('Could not find this build');return}
+  if(!b.data){if(!silent)toast('Could not find this build');return false}
   var r=await sb.rpc('resume_build',{_build:b.data.id});
-  if(r.error){toast(r.error.message);return}
-  if(!r.data.ok){if(r.data.reason==='OUT_OF_CREDITS'){toast('Top up first, then tap Continue');go('#/credits')}else toast('This build is not paused');return}
-  g.status='building';lastKey='';await refresh(g.id);rerender(g);toast('Continuing where Sailor stopped');
+  if(r.error){if(!silent)toast(r.error.message);return false}
+  if(!r.data.ok){if(silent)return r.data.reason!=='OUT_OF_CREDITS'&&r.data.reason!=='NOT_PAUSED'?false:r.data.reason==='NOT_PAUSED';if(r.data.reason==='OUT_OF_CREDITS'){toast('Top up first, then tap Continue');go('#/credits')}else toast('This build is not paused');return false}
+  g.status='building';lastKey='';await refresh(g.id);rerender(g);if(!silent)toast('Continuing where Sailor stopped');return true;
+}
+/* ---------- Message details (worked for, credits used, full timeline) ---------- */
+function workedSec(b){var q=b&&b.qa_report;if(q&&q.seconds)return q.seconds;var a=Date.parse(b&&(b.started_at||b.created_at)),z=Date.parse(b&&(b.finished_at||b.paused_at));return a&&z?(z-a)/1000:0}
+async function msgSheet(g,m){
+  var s=sheet('<h2>This message</h2><div id="mInfo">'+srow(icon('clock'),'Worked for','…')+srow(COIN,'Credits used','…')+'</div><button class="btn btn-primary" id="mDet" type="button">See everything Sailor did</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#mDet').addEventListener('click',function(){closeSheet();openDetails(g,m)})},true);
+  var b=await getBuild(m);var el=s.querySelector('#mInfo');
+  if(el)el.innerHTML=b?srow(icon('clock'),'Worked for',dur(workedSec(b)))+srow(COIN,'Credits used',fmtCred(b.credits_spent||0)):'<p>No build details for this message.</p>';
+}
+function checkName(n){n=String(n||'');var m=n.match(/\(([^)]+)\)/);if(m)return m[1];return /^playtest step \d+$/i.test(n)?'':n}
+async function openDetails(g,m){
+  var d=document.createElement('div');d.className='dview';d.id='dview';
+  d.innerHTML='<div class="dh"><button class="ibtn" type="button" aria-label="Back to chat" id="dBack">'+icon('back')+'</button><h2>What Sailor did</h2></div><div class="dmeta" id="dMeta">Loading…</div><ul class="tl" id="dTl"></ul>';
+  document.body.appendChild(d);document.body.style.overflow='hidden';
+  d.querySelector('#dBack').addEventListener('click',function(){d.remove();document.body.style.overflow=''});
+  var b=await getBuild(m);
+  if(!b){d.querySelector('#dMeta').textContent='No details saved for this message.';return}
+  d.querySelector('#dMeta').innerHTML='<span>'+icon('clock')+'Worked for '+dur(workedSec(b))+'</span><span>'+COIN+fmtCred(b.credits_spent||0)+' credits used</span>';
+  var from=new Date(Date.parse(b.created_at)-60000).toISOString(),to=new Date(Date.parse(b.finished_at||b.paused_at||new Date().toISOString())+60000).toISOString();
+  var L=(await sb.from('credit_ledger').select('kind,tokens,created_at').eq('game_id',g.id).gte('created_at',from).lte('created_at',to).order('created_at',{ascending:true}).limit(500)).data||[];
+  var items=[],q=b.qa_report||{};
+  var at=function(ts){return new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})};
+  items.push({ic:'doc',t:'Read your request',s:b.request||g.prompt});
+  var parts=0,checks=0;
+  L.forEach(function(x){
+    var out=(x.tokens&&x.tokens.output)||0;
+    if(x.kind==='compute'){items.push({ic:'play',t:'Played your game in a real browser',s:dur((x.tokens&&x.tokens.seconds)||0)+' of test play · '+at(x.created_at)});return}
+    if(x.kind!=='usage')return;
+    if(out>2000){parts++;checks=0;items.push({ic:'code',t:'Wrote part '+parts+' of your game',s:'About '+Math.round(out/11).toLocaleString()+' lines · '+at(x.created_at)})}
+    else{var last=items[items.length-1];if(last&&last.k==='chk'){last.n++;last.t='Checked its work ('+last.n+' times)'}else items.push({k:'chk',n:1,ic:'check',t:'Checked its work',s:at(x.created_at)})}
+  });
+  if(Array.isArray(q.checks)&&q.checks.length){var ok=q.checks.filter(function(c){return c.ok}).length,names=q.checks.map(function(c){return (c.ok?'✓ ':'✗ ')+checkName(c.name)}).filter(function(n){return n.length>2});
+    items.push({ic:'check',t:'Passed '+ok+' of '+q.checks.length+' tests',list:names})}
+  if(q.scores){items.push({ic:'star',t:'Checked the look and feel',s:Object.keys(q.scores).map(function(k){return k.replace(/_/g,' ')+' '+q.scores[k]+'/10'}).join(' · ')})}
+  if(b.status==='passed')items.push({ic:'rocket',t:'Shipped version '+(b.version||g.version),s:b.finished_at?at(b.finished_at):''});
+  else if(b.status==='paused')items.push({ic:'clock',t:'Paused, everything is saved',s:b.paused_at?at(b.paused_at):''});
+  else if(b.status==='running'||b.status==='queued')items.push({ic:'redo',t:'Still working…',s:''});
+  d.querySelector('#dTl').innerHTML=items.map(function(x){return '<li><span class="ti">'+icon(x.ic)+'</span><b>'+esc(x.t)+'</b>'+(x.s?'<small>'+esc(x.s)+'</small>':'')+(x.list?'<details><summary><small>Show every test</small></summary><ul>'+x.list.map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul></details>':'')+'</li>'}).join('');
 }
 function displayName(){return (profile&&profile.display_name)||(user&&user.email?user.email.split('@')[0]:'Sailor')}
 
@@ -1098,7 +1135,7 @@ function renderChat(){
   syncChat();if(key===lastKey&&th.children.length)return;lastKey=key;
   var structure=JSON.stringify([g.id,g.status,g.version,g.liked,modes[g.id],list.map(function(m){return [m.id,m.progress,m.state,m.pending,m.role==='user'||m.state!=='running'?m.content:null]})]);
   if(structure===lastStructure&&th.children.length){
-    list.forEach(function(m){var status=th.querySelector('[data-status-id="'+m.id+'"]');if(status)streamStatus(status,m.content||'Your game is queued. Waiting for a builder.')});return;
+    list.forEach(function(m){var status=th.querySelector('[data-status-id="'+m.id+'"]');if(status)streamStatus(status,autoPause(m)?'Picking up right where it left off':m.content||'Your game is queued. Waiting for a builder.')});return;
   }
   lastStructure=structure;syncChat();
   var lastBuild=list.filter(function(x){return x.kind==='build'}).pop();
@@ -1106,8 +1143,63 @@ function renderChat(){
   list.forEach(function(m){th.appendChild(renderMsg(g,m,m===lastBuild))});
   requestAnimationFrame(function(){window.scrollTo(0,document.body.scrollHeight)});
 }
+// The worker's live notes, retold in everyday words. No extra AI: just rewording what is already happening.
+function plain(t){
+  t=String(t||'').replace(/\s*Still working on this step \(\d+s\)\.?/i,'').replace(/[.…\s]+$/,'').trim();
+  var m,c=function(x,n){x=String(x||'');return x.length>n?x.slice(0,n-1)+'…':x};
+  if(!t||/queued|waiting for a builder/i.test(t))return 'Getting Sailor ready to start on your game';
+  if(m=t.match(/^Writing file (\d+) of your game/i))return 'Writing part '+m[1]+' of your game';
+  if(m=t.match(/^Part (\d+) written/i))return 'Finished part '+m[1]+' of your game, starting the next one';
+  if(/too long, so Sailor/i.test(t))return 'Writing the next part of your game';
+  if(/^Reading the game's code/i.test(t)||/^Opening the files/i.test(t)||/^Read /.test(t))return 'Looking through your game to find exactly what to change';
+  if(m=t.match(/^Applying your changes: (.*)/i))return 'Making your change: "'+c(m[1],90)+'"';
+  if(/^Planning your game from scratch/i.test(t))return 'Planning how your game will work';
+  if(m=t.match(/^Round \d+: fixing "(.*)"( and (\d+) more)?/i))return 'Fixing a problem it found while testing'+(m[3]?' (and '+m[3]+' more)':'');
+  if(/^Round \d+: improving/i.test(t))return 'Making the improvements it noticed';
+  if(/^Round \d+: assembling/i.test(t))return 'Putting all the pieces of your game together';
+  if(/^Round \d+: playing it/i.test(t))return 'Playing your game on a phone, a tablet and a computer to test it';
+  if(/^Round \d+: art director/i.test(t))return 'Looking at your game screen by screen to make sure it looks great';
+  if(/^Writing fix/i.test(t)||/^Working out exactly/i.test(t))return 'Changing the exact parts of your game that need it';
+  if(/^Rewriting the playtest/i.test(t))return 'Updating how it will test your change';
+  if(m=t.match(/^Playtest step (\d+) of (\d+)[^:]*: (.*)/i)){var act=/^checking /i.test(m[3])?'checking it works':m[3].replace(/\(\d+, \d+\)/,'the screen');return 'Test-playing your game ('+m[1]+' of '+m[2]+'): '+c(act,70)}
+  if(/^Launching the game/i.test(t))return 'Opening your game on a test phone';
+  if(/frame rate/i.test(t))return 'Checking your game runs smoothly';
+  if(/console errors/i.test(t))return 'Checking nothing broke while it played';
+  if(m=t.match(/^Opening it (.*?) \(/))return 'Checking your game fits '+m[1]+' screen';
+  if(/^Writing the playtest/i.test(t))return 'Writing the test it will play to check your game works';
+  if(/palette, font/i.test(t))return 'Choosing the colors and style of your game';
+  if(/^Planning the code/i.test(t))return 'Planning how your game will be put together';
+  if(m=t.match(/^Writing (?:part \d+: )?(.*?)(?:: now on .*)?(?: \(.*\))?$/i))return 'Writing your game: '+c(m[1].replace(/\s*\(.*$/,'').toLowerCase(),80);
+  if(m=t.match(/^Drawing custom art \((\d+) of (\d+)\)/i))return 'Drawing the artwork ('+m[1]+' of '+m[2]+')';
+  if(/^Rebuilding with fixes/i.test(t))return 'Rebuilding your game with the fixes';
+  if(/^Playtesting again/i.test(t))return 'Test-playing your game again';
+  return t.replace(/\s*\([^)]*lines?[^)]*\)/i,'');
+}
+var STEP_WORDS=['Reading your idea','Planning','Writing your game','Putting it together','Test-playing','Polishing','Ready'];
+var buildInfo={};
+async function getBuild(m){
+  if(buildInfo[m.id]&&buildInfo[m.id].t>Date.now()-15000)return buildInfo[m.id].b;
+  var r=await sb.from('builds').select('id,status,request,created_at,started_at,finished_at,paused_at,credits_spent,attempts,qa_report,version').eq('message_id',m.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
+  buildInfo[m.id]={t:Date.now(),b:r.data||null};return r.data||null;
+}
+function dur(sec){sec=Math.max(0,Math.round(sec));var h=Math.floor(sec/3600),mi=Math.floor(sec%3600/60),se=sec%60;return h?h+'h '+mi+'m':mi?mi+'m '+se+'s':se+'s'}
+var liveT=null;
+function tickLive(){
+  clearInterval(liveT);
+  liveT=setInterval(function(){var el=document.querySelector('[data-live-since]');if(!el){clearInterval(liveT);return}var t=Number(el.getAttribute('data-live-since'));if(t)el.textContent='Working for '+dur((Date.now()-t)/1000)},1000);
+}
+// Pauses that are not about credits or a Stop tap are picked up again quietly, so the person never sees them.
+var autoRes={};
+function autoPause(m){var t=String(m.content||'');return m.state==='paused'&&!/out of credits/i.test(t)&&!/^Stopped/i.test(t)}
+function autoResume(g,m){
+  var a=autoRes[m.id]||(autoRes[m.id]={n:0,at:0});
+  if(a.gave||Date.now()-a.at<20000)return;
+  if(a.n>=6){a.gave=true;lastKey='';lastStructure='';renderChat();return}
+  a.n++;a.at=Date.now();
+  resumeBuild(g,m,true).then(function(ok){if(!ok){a.gave=true;lastKey='';lastStructure='';renderChat()}});
+}
 function streamStatus(el,text){
-  if(!el)return;if(reduceMotion){el.textContent=text;return}
+  if(!el)return;text=plain(text);if(reduceMotion){el.textContent=text;return}
   var n=0;function tick(){if(n>0&&!el.isConnected)return;n=Math.min(n+4,text.length);el.textContent=text.slice(0,n);if(n<text.length)setTimeout(tick,18)}tick();
 }
 function who(){return '<div class="who">'+BOAT_SVG+'Sailor</div>'}
@@ -1116,16 +1208,21 @@ function renderMsg(g,m,isLast){
   if(m.role==='user'){el.className='bubble';el.textContent=m.content;return el}
   el.className='sailor';
   if(m.kind==='text'){el.innerHTML=who()+'<p class="stext">'+esc(m.content)+'</p>';return el}
-  var paused=m.state==='paused',failed=m.state==='failed',done=m.state==='done'||m.progress>=STEPS.length;
+  var quiet=isLast&&autoPause(m)&&!(autoRes[m.id]&&autoRes[m.id].gave);
+  var paused=m.state==='paused'&&!quiet,failed=m.state==='failed',done=m.state==='done'||m.progress>=STEPS.length;
   var active=!paused&&!failed&&!done&&isLast;
   var html=who();
-  if(active)html+='<p class="live-status shimmer" data-status-id="'+esc(m.id)+'"></p>';
+  if(active){var sp=Math.min(Math.max(m.progress||0,0),5);html+='<p class="live-status shimmer" data-status-id="'+esc(m.id)+'"></p><div class="lbar"><i style="width:'+Math.round((sp+0.5)/6*100)+'%"></i></div><div class="lmeta"><span>Step '+(sp+1)+' of 6 · '+STEP_WORDS[sp]+'</span><span data-live-since="">Working…</span></div>'}
 
   if(failed)html+='<p class="stext err">'+esc(m.content||'Something went wrong while building.')+'</p>'+(isLast?'<button class="btn btn-primary retry" type="button">Try again</button>':'');
   if(paused)html+='<p class="stext">'+esc(m.content)+'</p>'+(isLast?'<div class="prow2"><button class="btn btn-primary resume" type="button">Continue</button><a class="btn btn-ghost" href="#/credits">Top up</a></div>':'');
   if(done&&m.content)html+='<p class="stext">'+esc(m.content)+'</p>';
+  if(done)html+='<button class="mmore" type="button" aria-label="Message details">'+icon('more')+'</button>';
   el.innerHTML=html;
-  if(active){var status=el.querySelector('[data-status-id]');streamStatus(status,m.content||'Your game is queued. Waiting for a builder.');}
+  if(active){var status=el.querySelector('[data-status-id]');streamStatus(status,quiet?'Picking up right where it left off':m.content||'Your game is queued. Waiting for a builder.');
+    getBuild(m).then(function(b){var since=el.querySelector('[data-live-since]');if(b&&since){since.setAttribute('data-live-since',String(Date.parse(b.started_at||b.created_at)));tickLive()}});
+    if(quiet)autoResume(g,m);}
+  var mm=el.querySelector('.mmore');if(mm)mm.addEventListener('click',function(){msgSheet(g,m)});
   var cb=el.querySelector('.resume');if(cb)cb.addEventListener('click',function(){resumeBuild(g,m)});
   var rb=el.querySelector('.retry');if(rb)rb.addEventListener('click',function(){startBuild(g,null)});
   if(done&&isLast&&g.status==='ready')el.appendChild(renderCard(g));
@@ -1134,7 +1231,7 @@ function renderMsg(g,m,isLast){
 function renderCard(g){
   var c=document.createElement('div');c.className='pcard';
   var frame=document.createElement('div');frame.className='pframe';
-  if(modes[g.id]==='code')frame.innerHTML='<pre class="pcode">'+esc(JSON.stringify(g.manifest,null,2))+'</pre>';
+  if(modes[g.id]==='code'&&isCreator())frame.appendChild(codeView(g));
   else frame.appendChild(gameFrame(g));
   c.appendChild(frame);
   var f=document.createElement('div');f.className='pfoot';
@@ -1171,7 +1268,7 @@ function renderCard(g){
   return c;
 }
 async function domainFlow(g){
-      if(g.status!=='ready'){toast('Set an address once your game is built');return}
+      if(!g.version){toast('Set an address once your game is built');return}
       var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;
       var call=async function(action,value){var r=await fetch('/api/domains',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({game:g.id,action:action,value:value})});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Something went wrong');return o};
       try{
@@ -1194,6 +1291,32 @@ async function domainFlow(g){
         alert('Almost there! At your domain provider add this record:\n\nType: CNAME\nName: '+c2.custom_domain+'\nTarget: '+c2.cname+'\n\nSailor turns on HTTPS automatically once it sees it (usually a few minutes). Tap the globe again to check.');
       }catch(err){toast(err.message)}
     
+}
+function isCreator(){return !!(profile&&profile.plan&&profile.plan!=='free')}
+async function gameFiles(g){
+  var v=await sb.from('game_versions').select('manifest').eq('game_id',g.id).eq('version',g.version).maybeSingle();
+  var f=v.data&&v.data.manifest&&v.data.manifest.spec&&v.data.manifest.spec.game&&v.data.manifest.spec.game.files,out=[];
+  if(f&&f.js){var cur=null;String(f.js).split('\n').forEach(function(line){var mk=line.match(/^\/\/ @file (\S+)\s*$/);if(mk){cur={path:'src/'+mk[1],code:''};out.push(cur)}else{if(!cur){cur={path:'src/game.js',code:''};out.push(cur)}cur.code+=line+'\n'}})}
+  if(f&&f.css)out.push({path:'src/style.css',code:f.css});
+  if(f&&f.html)out.push({path:'src/body.html',code:f.html});
+  try{out.push({path:'index.html',code:await loadGameHTML(g)})}catch(e){}
+  if(v.data&&v.data.manifest&&v.data.manifest.spec)out.push({path:'sailor.json',code:JSON.stringify(Object.assign({},v.data.manifest.spec,{game:Object.assign({},v.data.manifest.spec.game,{files:undefined})}),null,2)});
+  return out;
+}
+function codeView(g){
+  var w=document.createElement('div');w.style.height='100%';
+  w.innerHTML='<div class="cbar"><select aria-label="Choose a file"><option>Loading files…</option></select><button class="btn btn-primary" type="button" data-dl>'+icon('down')+' Download</button></div><pre class="pcode">Loading…</pre>';
+  var sel=w.querySelector('select'),pre=w.querySelector('pre'),files=[];
+  gameFiles(g).then(function(f){files=f;sel.innerHTML=f.map(function(x,i){return '<option value="'+i+'">'+esc(x.path)+' · '+x.code.split('\n').length.toLocaleString()+' lines</option>'}).join('');pre.textContent=f.length?f[0].code:'No files saved for this version.'},function(e){pre.textContent='Could not load the code. '+e.message});
+  sel.addEventListener('change',function(){var x=files[+sel.value];pre.textContent=x?x.code:''});
+  w.querySelector('[data-dl]').addEventListener('click',async function(){
+    if(!files.length)return;toast('Preparing your code…');
+    try{var JSZip=(await import('https://esm.sh/jszip@3.10.1')).default,zip=new JSZip(),root=(g.title||'game').replace(/[^\w-]+/g,'-').toLowerCase();
+      files.forEach(function(x){zip.file(root+'/'+x.path,x.code)});
+      var blob=await zip.generateAsync({type:'blob'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=root+'-v'+g.version+'.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},30000);track('code_downloaded',{game:g.id});
+    }catch(e){toast('Could not prepare the download')}
+  });
+  return w;
 }
 // Built games run in a sandboxed frame: they can run scripts but can't touch Sailor's session or data.
 function gameFrame(g){
@@ -1270,17 +1393,22 @@ function setModeUI(mode){$('#modeLabel').textContent=mode==='code'?'Code':'Previ
 function closeMenu(){modeMenu.hidden=true;modeBtn.setAttribute('aria-expanded','false')}
 modeBtn.addEventListener('click',function(e){e.stopPropagation();var open=modeMenu.hidden;modeMenu.hidden=!open;modeBtn.setAttribute('aria-expanded',open)});
 document.addEventListener('click',function(e){if(!e.target.closest('#modeMenu'))closeMenu()});
-$$('[data-mode]',modeMenu).forEach(function(b){b.addEventListener('click',function(){var g=current();if(g){modes[g.id]=b.getAttribute('data-mode');lastKey='';renderChat()}closeMenu()})});
+$$('[data-mode]',modeMenu).forEach(function(b){b.addEventListener('click',function(){var g=current();closeMenu();if(!g)return;var md=b.getAttribute('data-mode');if(md==='code'&&!isCreator()){openSheet('creator',{text:'Viewing and downloading your game\'s full code is a Creator plan feature.'});return}modes[g.id]=md;lastKey='';lastStructure='';renderChat()})});
 $('#credBtn').addEventListener('click',function(){go('#/credits')});
 $('#credBack').addEventListener('click',function(){var to=this.dataset.to;if(to)go(to)});
-$('#pubBtn').addEventListener('click',async function(){
+$('#pubBtn').addEventListener('click',function(){
   var g=current();if(!g)return;
-  if(g.status!=='ready'){toast('Publish once your game is built');return}
-  if(!g.is_public){var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not publish: '+pr.error.message);return}g.is_public=true}
+  if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
   var u=g.slug?location.origin+'/g/'+g.slug:location.origin+'/play/'+g.id;
-  if(navigator.clipboard)navigator.clipboard.writeText(u).catch(function(){});
-  toast('Published! Link copied: '+u);
-  track('game_published',{game:g.id});
+  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with this link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+
+    '<button class="btn btn-primary" id="pubGo" type="button">'+(g.is_public?'Copy link':'Publish and copy link')+'</button><button class="btn btn-quiet" id="pubDom" type="button" data-icon-l="globe">Connect domain</button>',function(s){
+    s.querySelector('#pubDom').insertAdjacentHTML('afterbegin',icon('globe'));
+    s.querySelector('#pubGo').addEventListener('click',async function(){
+      if(!g.is_public){var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not publish: '+pr.error.message);return}g.is_public=true;track('game_published',{game:g.id})}
+      if(navigator.clipboard)navigator.clipboard.writeText(u).catch(function(){});closeSheet();toast('Published! Link copied');
+    });
+    s.querySelector('#pubDom').addEventListener('click',function(){closeSheet();domainFlow(g)});
+  });
 });
 $('#homeBtn').addEventListener('click',function(){go('#/home')});
 $('#hboat').addEventListener('click',function(){if(user)go('#/home')});
