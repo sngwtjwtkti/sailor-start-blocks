@@ -1206,24 +1206,35 @@ $('#closePlay').addEventListener('click',function(){
 
 /* ---------- Boot ---------- */
 async function boot(){
-  var s=await sb.auth.getSession();
-  user=s.data&&s.data.session?s.data.session.user:null;
-  if(user)await loadProfile();
-  if(/[?&](code|error)=/.test(location.search)){
-    var err=new URLSearchParams(location.search).get('error_description');
-    history.replaceState(null,'',location.pathname+(location.hash||''));
-    if(err)setTimeout(function(){toast('Sign-in failed: '+err)},300);
+  // Never let a slow or failed sign-in check leave the screen blank: give it a few seconds,
+  // then show the page anyway; a late session re-opens the right screen when it arrives.
+  try{
+    var s=await withTimeout(sb.auth.getSession(),5000);
+    user=s&&s.data&&s.data.session?s.data.session.user:null;
+  }catch(e){console.error('Session check failed',e);user=null}
+  if(user){try{await withTimeout(loadProfile(),5000)}catch(e){console.error('Profile load failed',e)}}
+  try{
+    if(/[?&](code|error)=/.test(location.search)){
+      var err=new URLSearchParams(location.search).get('error_description');
+      history.replaceState(null,'',location.pathname+(location.hash||''));
+      if(err)setTimeout(function(){toast('Sign-in failed: '+err)},300);
+    }
+  }catch(e){}
+  try{onRoute()}catch(e){
+    console.error('Route failed',e);
+    $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==(user?'home':'landing')});
   }
-  onRoute();
+  if(window.__sailorRescue)window.__sailorRescue();
   sb.auth.onAuthStateChange(function(event,session){
     var had=!!user;user=session?session.user:null;
     setTimeout(function(){
-      if(event==='SIGNED_IN'&&!had)loadProfile().then(function(){go('#/home')});
+      if(event==='SIGNED_IN'&&!had){loadProfile().catch(function(){}).then(function(){go('#/home')});return}
+      if(user&&!had){loadProfile().catch(function(){}).then(function(){onRoute()});return}
       if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};go('#/')}
     },0);
   });
 }
-boot();
+boot().catch(function(e){console.error('Boot failed',e);try{onRoute()}catch(_){}});
 })();
 </script>
 </body>
