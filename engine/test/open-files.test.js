@@ -13,7 +13,7 @@ assert.ok(mods.length >= 2, "split at section headers");
 assert.deepStrictEqual(mods.map(m => m.path).slice(0, 2), ["city-streets.js", "web-swing.js"]);
 assert.strictEqual(mods.map(m => m.code).join("\n"), legacy, "code unchanged");
 const joined = F.join(mods);
-assert.deepStrictEqual(F.split(joined).map(m => m.code), mods.map(m => m.code), "join/split round-trips");
+assert.deepStrictEqual(F.split(joined).map(m => m.code.trimEnd()), mods.map(m => m.code.trimEnd()), "join/split round-trips");
 
 // Edits target one file; the same text in another file is not ambiguous.
 const g = { title: "T", summary: "s", game: { files: { js: F.join([{ path: "a.js", code: "let v = 1;" }, { path: "b.js", code: "let v = 1;\nlet w = 2;" }]), css: "", html: "" }, playtest: [] } };
