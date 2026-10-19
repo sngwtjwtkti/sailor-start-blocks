@@ -31,4 +31,18 @@ function salvageWrite(partial) {
   return { use: { type: "tool_use", id: partial.id, name: "write_files", input: { files, more: true } }, cut };
 }
 
-module.exports = { completeItems, salvageWrite };
+// A cut-off edit_game answer keeps its finished edits; the cut edit's file is named so only it is redone.
+function salvageEdits(partial) {
+  if (!partial || partial.name !== "edit_game") return null;
+  const { items } = completeItems(partial.json, "edits");
+  const edits = items.filter(e => e && typeof e.file === "string" && typeof e.find === "string" && e.find && typeof e.replace === "string");
+  if (!edits.length) return null;
+  const tail = String(partial.json || "").slice(String(partial.json || "").lastIndexOf('"file"'));
+  const m = tail.match(/"file"\s*:\s*"([^"]{1,120})"/);
+  return { use: { type: "tool_use", id: partial.id, name: "edit_game", input: { edits } }, cut: m && !edits.some(e => tail.startsWith('"file"') && false) ? m[1] : "" };
+}
+
+// Any cut-off answer that still holds finished, usable work.
+const salvage = partial => salvageWrite(partial) || salvageEdits(partial);
+
+module.exports = { completeItems, salvageWrite, salvageEdits, salvage };
