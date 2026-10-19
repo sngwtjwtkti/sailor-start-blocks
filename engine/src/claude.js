@@ -22,8 +22,9 @@ function estimateInput(body) {
   return Math.ceil(txt.length / 3) + images * 1800;
 }
 const MODEL = process.env.SAILOR_MODEL || "claude-sonnet-5-5";
-const REVIEW_MODEL = process.env.SAILOR_REVIEW_MODEL || MODEL;
-const FACT_MODEL = process.env.SAILOR_FACTCHECK_MODEL || MODEL;
+// Reviewers only grade (art screenshots, quiz facts) and never write game code, so they run on Haiku.
+const REVIEW_MODEL = process.env.SAILOR_REVIEW_MODEL || "claude-haiku-4-5";
+const FACT_MODEL = process.env.SAILOR_FACTCHECK_MODEL || "claude-haiku-4-5";
 
 const DESIGNER_BASE = `You are the lead game designer at Sailor. A person describes a game in plain words and you design a complete, polished mobile game that Sailor's engine assembles from tested modules. You never write code. You fill in the game spec through the create_game_spec tool, and every field you write ships to real players.
 
