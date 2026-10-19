@@ -22,3 +22,4 @@
 - Open builds save a checkpoint before every Claude call, and Claude outages (empty Anthropic balance, rejected key, persistent overload) pause the build like out-of-credits instead of failing — why: paid-for rounds are never thrown away.
 - Persist paid open-builder tool answers before lint/QA and fail closed if checkpoints cannot be saved or downloaded; recover same-request failed checkpoints and resume existing build IDs — why: retries must not regenerate paid code.
 - Worker liveness uses heartbeat leases, not elapsed build duration; stale workers pause without automatic requeues and code answers are bounded parts — why: long active builds are legitimate and automatic restarts duplicate provider costs.
+- Worker deployment readiness uses a deterministic source hash approved in the database; service-only atomic claims and paid-call guards reject legacy or mismatched workers — why: a historical Railway redeploy must never silently restart unsafe paid work.

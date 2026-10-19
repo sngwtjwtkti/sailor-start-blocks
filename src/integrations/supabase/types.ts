@@ -108,6 +108,7 @@ export type Database = {
           cost_usd: number
           created_at: string
           credits_spent: number
+          engine_release: string | null
           error: string | null
           finished_at: string | null
           game_id: string
@@ -131,6 +132,7 @@ export type Database = {
           cost_usd?: number
           created_at?: string
           credits_spent?: number
+          engine_release?: string | null
           error?: string | null
           finished_at?: string | null
           game_id: string
@@ -154,6 +156,7 @@ export type Database = {
           cost_usd?: number
           created_at?: string
           credits_spent?: number
+          engine_release?: string | null
           error?: string | null
           finished_at?: string | null
           game_id?: string
@@ -293,6 +296,48 @@ export type Database = {
           markup?: number
           signup_credits?: number
           updated_at?: string
+        }
+        Relationships: []
+      }
+      engine_release_policy: {
+        Row: {
+          expected_release: string
+          id: boolean
+          updated_at: string
+        }
+        Insert: {
+          expected_release: string
+          id?: boolean
+          updated_at?: string
+        }
+        Update: {
+          expected_release?: string
+          id?: boolean
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      engine_workers: {
+        Row: {
+          created_at: string
+          release: string
+          updated_at: string
+          version: string
+          worker: string
+        }
+        Insert: {
+          created_at?: string
+          release: string
+          updated_at?: string
+          version: string
+          worker: string
+        }
+        Update: {
+          created_at?: string
+          release?: string
+          updated_at?: string
+          version?: string
+          worker?: string
         }
         Relationships: []
       }
@@ -855,6 +900,39 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_engine_build: {
+        Args: { _build: string; _release: string; _worker: string }
+        Returns: {
+          attempts: number
+          checkpoint_path: string | null
+          cost_usd: number
+          created_at: string
+          credits_spent: number
+          engine_release: string | null
+          error: string | null
+          finished_at: string | null
+          game_id: string
+          heartbeat_at: string | null
+          id: string
+          message_id: string | null
+          owner_id: string
+          paused_at: string | null
+          qa_report: Json | null
+          request: string | null
+          requeues: number
+          started_at: string | null
+          status: Database["public"]["Enums"]["build_status"]
+          stop_requested: boolean
+          version: number | null
+          worker: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "builds"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claude_cost: {
         Args: {
           _cr: number
@@ -961,6 +1039,10 @@ export type Database = {
           title: string
           watermark: boolean
         }[]
+      }
+      register_engine_worker: {
+        Args: { _release: string; _version: string; _worker: string }
+        Returns: boolean
       }
       resume_build: { Args: { _build: string }; Returns: Json }
       stop_build: { Args: { _build: string }; Returns: Json }

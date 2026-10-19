@@ -1,4 +1,5 @@
 "use strict";
+const { sourceRelease } = require("./release.js");
 // Thin Supabase client for the engine. Uses the service role key, so it must only ever run on the server.
 function createDb(url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY) {
   if (!url || !key) throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set");
@@ -22,7 +23,7 @@ function createDb(url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SER
     update: (table, filter, patch) => rest(table + "?" + filter, { method: "PATCH", body: patch, prefer: "return=representation" }),
     // Atomically move a build from queued to running. Returns the row only if this worker won it.
     claim: async (buildId, workerId) => {
-      const rows = await rest("builds?id=eq." + q(buildId) + "&status=eq.queued", { method: "PATCH", body: { status: "running", started_at: new Date().toISOString(), heartbeat_at: new Date().toISOString(), worker: workerId }, prefer: "return=representation" });
+      const rows = await rest("rpc/claim_engine_build", { method: "POST", body: { _build: buildId, _worker: workerId, _release: sourceRelease() } });
       return rows[0] || null;
     },
     rpc: (fn, args) => rest("rpc/" + fn, { method: "POST", body: args }),

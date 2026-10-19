@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Safely stop Spider-Man and enforce source-verified worker deployment; verify database guards and recovery tests
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [ ] Activate rebuild-loop fixes: Railway must deploy the updated engine; publish the updated retry button before resuming Spider-Man
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
