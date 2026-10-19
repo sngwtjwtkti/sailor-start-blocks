@@ -208,18 +208,19 @@ async function call({ model, system, messages, tool, maxTokens = 8000 }) {
 }
 // One turn of a multi-turn conversation where Claude must answer with the given tool. Returns the tool_use block so it can be replayed.
 // A cut-off answer is retried once (not twice): each retry of a full game is the most expensive thing Sailor can do.
-async function converse({ system, messages, tool, tools, maxTokens = tool.name === "edit_game" ? 10000 : 16000, onDelta }) {
+async function converse({ system, messages, tool, tools, accept, maxTokens = tool.name === "edit_game" ? 10000 : 16000, onDelta }) {
   const model = process.env.SAILOR_OPEN_MODEL || MODEL;
   const usage = { input_tokens: 0, output_tokens: 0 };
+  const names = accept && accept.length ? accept : [tool.name];
   let msgs = messages;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const body = await toolCall({ model, system, messages: msgs, tool, tools, maxTokens, onDelta });
+    const body = await toolCall({ model, system, messages: msgs, tool, tools, accept, maxTokens, onDelta });
     usage.input_tokens += (body.usage || {}).input_tokens || 0; usage.output_tokens += (body.usage || {}).output_tokens || 0;
-    const use = (body.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
+    const use = (body.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
     if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
     const again = tool.name === "edit_game"
-      ? "Your answer was cut off because it was too long. Call edit_game again with small, targeted edits: change only the lines that need to change, and do not rewrite whole files."
-      : "Your answer was cut off because it was too long. Nothing is lost: there is no length limit on the game, only on one answer. Call " + tool.name + " again with a SMALLER part (about 800 lines of code) and more: true, then continue in the next answers with add_code until the whole game is written. Keep every feature and the full quality.";
+      ? "Your answer was cut off because it was too long. Answer again with small, targeted edit_game edits (change only the lines that need to change), or write_files with fewer, smaller files and more: true to continue in the next answer."
+      : "Your answer was cut off because it was too long. Nothing is lost: there is no length limit on the game, only on one answer. Answer again with FEWER, SMALLER files (about 300 lines each) and more: true, then keep sending the remaining files with write_files until the whole game is written. Keep every feature and the full quality.";
     msgs = messages.concat([
       { role: "assistant", content: [{ type: "text", text: "(My previous answer ran past the length limit and was cut off before I submitted.)" }] },
       { role: "user", content: again }
