@@ -244,10 +244,22 @@ function repair(genre, prompt, spec, problems) {
   return call({ model: MODEL, system: designerFor(genre), tool: specTool(genre),
     messages: [{ role: "user", content: "Original idea:\n" + prompt + "\n\nCurrent game spec:\n" + JSON.stringify(stripInternal(spec)) + "\n\nSailor's checks found these problems. Fix every one of them, change nothing else, and return the full spec:\n- " + problems.join("\n- ") }] });
 }
+// Facts read from the code itself, so the reviewer never guesses a game's technology from small software-rendered screenshots.
+function techFacts(spec) {
+  const js = spec && spec.game && spec.game.files && spec.game.files.js;
+  if (typeof js !== "string" || !js) return "";
+  const files = (js.match(/^\/\/ @file (\S+)/gm) || []).map(l => l.slice(9));
+  const L = ["TECHNOLOGY (read from the game's code, this is a fact, not a guess): " + js.split("\n").length.toLocaleString("en-US") + " lines in " + Math.max(files.length, 1) + " files" + (files.length ? " (" + files.slice(0, 30).join(", ") + ")" : "") + "."];
+  if (/new\s+Sailor3D\.World\s*\(/.test(js)) L.push("It renders a real-time 3D world with Sailor3D Live: a perspective camera moving through a 3D scene, with an intentional toon art style (flat shading, outlines, fog). Do NOT call it 2D, isometric or a side-scroller because of that art style; judge how well the 3D world, camera and movement deliver the idea.");
+  return L.join(" ");
+}
 function review(prompt, spec, screenshots) {
-  const content = [{ type: "text", text: "The person asked for:\n" + prompt + "\n\nGame: " + spec.title + " (" + (spec.theme && spec.theme.setting || "") + "), a " + GENRES[spec.genre || "idle"].label + ". Screens follow: " + screenshots.map(s => s.name).join(", ") + "." }];
+  const facts = techFacts(spec);
+  const content = [{ type: "text", text: "The person asked for:\n" + prompt + "\n\nGame: " + spec.title + " (" + (spec.theme && spec.theme.setting || "") + "), a " + GENRES[spec.genre || "idle"].label + "." + (facts ? "\n\n" + facts : "") + "\n\nScreens follow (captured by a headless software renderer on small phone screens): " + screenshots.map(s => s.name).join(", ") + "." }];
   screenshots.forEach(s => { content.push({ type: "text", text: "Screen: " + s.name }); content.push({ type: "image", source: { type: "base64", media_type: "image/png", data: s.png } }); });
-  return call({ model: REVIEW_MODEL, system: REVIEWER, tool: REVIEW_TOOL, maxTokens: 2000, messages: [{ role: "user", content }] });
+  // Open-ended games are judged by the main model: a cheap reviewer misreading a real 3D game discards an hour of paid work.
+  const model = spec.genre === "open" ? (process.env.SAILOR_OPEN_REVIEW_MODEL || MODEL) : REVIEW_MODEL;
+  return call({ model, system: REVIEWER, tool: REVIEW_TOOL, maxTokens: 2000, messages: [{ role: "user", content }] });
 }
 // Blind check: the model never sees which option the designer marked correct.
 function factCheck(topic, questions) {

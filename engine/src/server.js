@@ -10,11 +10,13 @@ const { runBuild } = require("./pipeline.js");
 const { isStale } = require("./recovery.js");
 const { ENGINE_VERSION, sourceRelease } = require("./release.js");
 const RELEASE = sourceRelease();
-let ready = false;
+let ready = false, draining = false;
 
 const PORT = Number(process.env.PORT || 8080);
 const SECRET = process.env.WORKER_SECRET || "";
 const CONCURRENCY = Number(process.env.SAILOR_CONCURRENCY || 2);
+const MAX_REQUEUES = Number(process.env.SAILOR_MAX_REQUEUES || 5);
+const DRAIN_MS = Number(process.env.SAILOR_DRAIN_SECONDS || 590) * 1000;
 const WORKER_ID = (process.env.FLY_MACHINE_ID || process.env.RAILWAY_REPLICA_ID || require("os").hostname()).slice(0, 40);
 const log = { info: (...a) => console.log(new Date().toISOString(), ...a), warn: (...a) => console.warn(new Date().toISOString(), ...a), error: (...a) => console.error(new Date().toISOString(), ...a) };
 
@@ -36,10 +38,10 @@ function enqueue(id) {
   queue.push(id); pump();
 }
 function pump() {
-  while (ready && active.size < CONCURRENCY && queue.length) {
+  while (ready && !draining && active.size < CONCURRENCY && queue.length) {
     const id = queue.shift(); active.add(id);
     (async () => {
-      try { await runBuild(id, { db, claude, browser: await getBrowser(), workerId: WORKER_ID, log }); }
+      try { await runBuild(id, { db, claude, browser: await getBrowser(), workerId: WORKER_ID, log, draining: () => draining }); }
       catch (e) { log.error("unhandled build error", id, e.message); }
       finally { active.delete(id); pump(); }
     })();
@@ -53,12 +55,19 @@ async function poll() {
     pump();
     const rows = await db.list("builds", "status=eq.queued&select=id&order=created_at.asc&limit=10");
     rows.forEach(r => enqueue(r.id));
-    // Elapsed build duration is not a crash signal. Never restart paid work automatically.
-    const stuck = await db.list("builds", "status=eq.running&select=id,heartbeat_at,started_at,worker");
+    // Elapsed build duration is not a crash signal; only a silent heartbeat is. A worker that vanished (crash, kill)
+    // has its build put back in line automatically: it resumes from the checkpoint saved before its last paid call,
+    // so at most that one in-flight answer is lost. Bounded per build, then it pauses for the person.
+    if (draining) return;
+    const stuck = await db.list("builds", "status=eq.running&select=id,heartbeat_at,started_at,worker,requeues,checkpoint_path,message_id");
     for (const s of stuck) {
       if (active.has(s.id) || !isStale(s)) continue;
       const stamp = s.heartbeat_at ? "heartbeat_at=eq." + db.q(s.heartbeat_at) : "heartbeat_at=is.null&started_at=eq." + db.q(s.started_at);
-      await db.update("builds", "id=eq." + db.q(s.id) + "&status=eq.running&" + stamp, { status: "paused", paused_at: new Date().toISOString(), error: "Worker disconnected. Saved progress can be continued." });
+      const where = "id=eq." + db.q(s.id) + "&status=eq.running&worker=eq." + db.q(s.worker) + "&" + stamp;
+      if ((s.requeues || 0) < MAX_REQUEUES) {
+        const moved = await db.update("builds", where, { status: "queued", started_at: null, heartbeat_at: null, requeues: (s.requeues || 0) + 1 });
+        if (moved.length) { log.warn("build", s.id, "worker", s.worker, "went silent; resuming from its checkpoint (" + ((s.requeues || 0) + 1) + " of " + MAX_REQUEUES + ")"); enqueue(s.id); }
+      } else await db.update("builds", where, { status: "paused", paused_at: new Date().toISOString(), error: "Worker disconnected repeatedly. Saved progress can be continued." });
     }
   } catch (e) { ready = false; log.warn("poll failed", e.message); }
 }
@@ -80,4 +89,14 @@ http.createServer((req, res) => {
 }).listen(PORT, () => log.info("Sailor engine listening on", PORT, "as", WORKER_ID, "version", ENGINE_VERSION, "release", RELEASE));
 
 setInterval(poll, 15000); poll();
-process.on("SIGTERM", async () => { log.info("shutting down"); if (browser) await browser.close().catch(() => {}); process.exit(0); });
+// Redeploys send SIGTERM: stop taking work, let each active build stop before its next paid call and hand itself
+// to the next worker (queued, resumed from its checkpoint), then exit. Railway's draining window covers this.
+process.on("SIGTERM", async () => {
+  if (draining) return; draining = true; ready = false;
+  log.info("shutting down: handing", active.size, "build(s) to the next worker");
+  queue.length = 0;
+  const until = Date.now() + DRAIN_MS;
+  while (active.size && Date.now() < until) await new Promise(r => setTimeout(r, 1000));
+  if (browser) await browser.close().catch(() => {});
+  process.exit(0);
+});
