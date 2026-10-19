@@ -45,7 +45,7 @@ const fs = require("fs");
   process.env.ANTHROPIC_API_KEY = "test-key";
   try {
     const t = await claude.converse({ system: "test", messages: [], tool: { name: "edit_game", input_schema: { type: "object" } }, tools: [{ name: "edit_game", input_schema: { type: "object" } }, { name: "write_files", input_schema: { type: "object" } }], accept: ["edit_game", "write_files"] });
-    assert.strictEqual(t.use.name, "write_files"); assert.deepStrictEqual(t.salvaged, { files: ["world/city.js"], cut: "hero/swing.js" });
+    assert.strictEqual(t.use.name, "write_files"); assert.deepStrictEqual(t.salvaged, { files: ["world/city.js"], cut: "hero/swing.js", kind: "write_files" });
   } finally { global.fetch = fetchBefore; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore; }
   let calls = 0, ack;
   await assert.rejects(buildOpenGame({ prompt: "Spider-Man", request: "actual 3d open world and fully 3d", prevSpec: prev, rounds: 1, claude: { converse: async ({ messages }) => {

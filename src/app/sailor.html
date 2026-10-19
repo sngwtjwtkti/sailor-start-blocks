@@ -180,6 +180,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .status.ready{color:var(--foam)}
 .status.building{color:var(--buoy)}
 .cred{font-variant-numeric:tabular-nums;margin-right:4px}.cred.low{border-style:dashed}
+.cback{display:inline-flex;align-items:center;gap:4px;min-height:44px;margin:0 0 6px -10px;padding:0 12px 0 6px;border:0;border-radius:999px;background:transparent;color:var(--ink);font-weight:600;font-size:.95rem}.cback:hover{background:var(--surface-2)}
 .credits h1{margin-bottom:12px}.cbal{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:6px 0 10px}.cbal strong{font-family:var(--display);font-size:3.2rem;line-height:1}.cbal span{color:var(--muted)}.cbal small{width:100%;color:var(--muted)}
 .ch2{font-family:var(--display);font-size:1.5rem;margin:26px 0 10px}
 .packs{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
@@ -486,6 +487,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 
 <!-- Credits -->
 <section data-view="credits" class="app credits" hidden>
+  <button class="cback" id="credBack" type="button" aria-label="Back to your game" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back to game</span></button>
   <h1>Credits</h1>
   <div class="cbal"><strong id="cbalNum">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
   <p class="sub">You only pay for the work Sailor actually does on your game. Every step is measured exactly and shown below.</p>
@@ -673,7 +675,10 @@ function onRoute(){
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
+  // Remember the game the person opened Credits from, so a back chevron can return them there (survives the Stripe round-trip).
+  try{if(name==='credits'){if(route&&route.name==='chat'&&route.id)sessionStorage.setItem('sailor.credFrom',route.id)}else sessionStorage.removeItem('sailor.credFrom')}catch(e){}
   route={name:name,id:id};
+  if(name==='credits'){var cf=null;try{cf=sessionStorage.getItem('sailor.credFrom')}catch(e){}$('#credBack').hidden=!cf;$('#credBack').dataset.to=cf?'#/chat/'+cf:''}
   track('$pageview',{view:name});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==name});
   var inApp=!!APP_VIEWS[name];
@@ -1208,6 +1213,7 @@ modeBtn.addEventListener('click',function(e){e.stopPropagation();var open=modeMe
 document.addEventListener('click',function(e){if(!e.target.closest('#modeMenu'))closeMenu()});
 $$('[data-mode]',modeMenu).forEach(function(b){b.addEventListener('click',function(){var g=current();if(g){modes[g.id]=b.getAttribute('data-mode');lastKey='';renderChat()}closeMenu()})});
 $('#credBtn').addEventListener('click',function(){go('#/credits')});
+$('#credBack').addEventListener('click',function(){var to=this.dataset.to;if(to)go(to)});
 $('#pubBtn').addEventListener('click',async function(){
   var g=current();if(!g)return;
   if(g.status!=='ready'){toast('Publish once your game is built');return}

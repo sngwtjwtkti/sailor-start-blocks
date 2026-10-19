@@ -182,6 +182,49 @@ function compact(messages, keep) {
   });
 }
 const failKey = list => JSON.stringify((list || []).slice(0, 14));
+const ALL = TOOLS.map(t => t.name);
+// The tools that make sense right now. read_files is free but bounded per round so Claude always gets to acting.
+function allowedTools(cur, draft, reads) {
+  if (!cur) return ["submit_game"];
+  const read = reads < MAX_READS ? ["read_files"] : [];
+  return draft ? ["write_files", "add_code", "edit_game"].concat(read) : ["edit_game", "write_files"].concat(read);
+}
+function howTo(allowed) {
+  if (allowed.length === 1 && allowed[0] === "submit_game") return "Start the game with submit_game (a few files, more: true), then keep sending files with write_files.";
+  const L = [];
+  if (allowed.includes("write_files")) L.push("write_files with ONE or TWO small files (at most 250 lines each) and more: true while more files follow");
+  if (allowed.includes("edit_game")) L.push("edit_game with a few small exact replacements");
+  if (allowed.includes("read_files")) L.push("read_files to open a file first if you need its exact code");
+  return "Use " + L.join(", or ") + ".";
+}
+// Continuation guidance lives in one replaceable block, so repeated pauses never stack contradictory instructions.
+const GUIDE = "[Sailor guidance] ";
+function dropGuidance(messages) {
+  messages.forEach(m => { if (m.role === "user" && Array.isArray(m.content)) m.content = m.content.filter(b => !(b.type === "text" && (b.text.startsWith(GUIDE) || /^\s*(CONTINUATION GUIDANCE|Your last answer exceeded its budget)/.test(b.text)))); });
+  const last = messages[messages.length - 1];
+  if (last && last.role === "user" && Array.isArray(last.content) && !last.content.length) last.content.push({ type: "text", text: GUIDE + "Continue from the saved files." });
+}
+function addGuidance(messages, text) {
+  dropGuidance(messages);
+  const last = messages[messages.length - 1], block = { type: "text", text: GUIDE + text };
+  if (last && last.role === "user") { if (Array.isArray(last.content)) last.content.push(block); else last.content = [{ type: "text", text: String(last.content || "") }, block]; }
+  else messages.push({ role: "user", content: [block] });
+}
+// submit_game for a game that already exists: its files, styles, playtest and details are applied as a write.
+function submitAsWrite(input) {
+  const g = (input && input.game) || {}, f = g.files || {}, meta = {};
+  ["title", "summary", "theme", "sound", "monetization"].forEach(k => { if (input[k] !== undefined) meta[k] = input[k]; });
+  const out = { files: input.files || [], more: input.more === true, meta };
+  if (typeof f.css === "string" && f.css) out.css = f.css;
+  if (typeof f.html === "string" && f.html) out.html = f.html;
+  if (Array.isArray(g.playtest) && g.playtest.length) out.playtest = g.playtest;
+  return out;
+}
+const salvageNote = turn => {
+  const s = turn && turn.salvaged; if (!s) return "";
+  const what = s.kind === "edit_game" ? "Its finished edits (in " + s.files.join(", ") + ") were applied" : "Its finished files (" + s.files.join(", ") + ") were saved";
+  return "Your last answer was cut off because it was too long. " + what + (s.cut ? "; the part for " + s.cut + " was cut off mid-way and was NOT applied, so send it again in smaller pieces" : "") + ". Keep each answer to at most two files or a few edits from now on.\n\n";
+};
 const lastPath = json => { const m = String(json || "").match(/"path"\s*:\s*"([^"]{1,80})"(?![\s\S]*"path"\s*:)/); return m ? m[1] : ""; };
 
 async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browser, log = console, step = async () => {}, say = () => {}, track = r => r.input, rounds, resume, save = async () => {} }) {
@@ -194,10 +237,11 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
   let cur = resume ? (resume.cur || null) : prev;
   let lastFails = resume ? (resume.lastFails || "") : "", retried = false;
   let draft = resume ? !!resume.draft : false, parts = resume ? (resume.parts || 0) : 0, lastIssues = resume ? (resume.lastIssues || []) : [];
-  // Consecutive cut-off answers that saved nothing. The builder continues on its own with smaller files, and only pauses
-  // after MAX_CUTS in a row so a paid oversized answer is never repeated without limit.
-  let cuts = resume ? (resume.cuts || 0) : 0;
+  // Consecutive answers that produced nothing usable (cut off with nothing salvageable, or an unavailable tool). The
+  // builder continues on its own and only pauses after MAX_CUTS in a row. A Continue tap starts a fresh run of chances.
+  let cuts = 0, misses = 0;
   if (cur && !draft) cur = asFiles(cur);
+  if (resume) dropGuidance(messages);
   let roundStart = messages.length, reads = 0, touched = [];
   for (let r = resume ? resume.round : 1; r <= maxRounds; r++) {
     const curBefore = cur, failsBefore = lastFails, draftBefore = draft, partsBefore = parts;
@@ -211,7 +255,9 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     let turn;
     const pause = (e, done) => { e.checkpoint = state(done); return e; };
     const tool = draft ? WRITE_TOOL : cur ? EDIT_TOOL : SUBMIT_TOOL;
-    const accept = draft ? ["write_files", "add_code"] : cur ? ["edit_game", "write_files"].concat(reads < MAX_READS ? ["read_files"] : []) : ["submit_game"];
+    // What this moment allows. Claude may still answer with any offered tool: nothing it writes is ever thrown away
+    // unread, and a tool that does not fit gets a clear explanation instead of an unusable, paid, discarded answer.
+    const allowed = allowedTools(cur, draft, reads);
     const partNo = draft ? parts + 1 : 1;
     const onDelta = (json, name) => {
       if (name === "edit_game") return say(N.editLine(json));
@@ -220,17 +266,12 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       say(p ? t.replace(/^Writing /, "Writing " + p + ": ").replace(/^Planning the code structure/, "Writing " + p) : t);
     };
     if (pending) { turn = pending; pending = null; }
-    else try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool, tools: TOOLS, accept, onDelta }); track({ input: null, usage: turn.usage }); cuts = 0; }
+    else try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool, tools: TOOLS, accept: ALL, onDelta }); track({ input: null, usage: turn.usage }); cuts = 0; }
     catch (e) {
       if (e.usage) track({ input: null, usage: e.usage });
       if (e.code === "OUTPUT_LIMIT") {
         cuts++;
-        const guidance = { type: "text", text: "Your last answer exceeded its budget or did not submit a usable tool. It was not applied. Do NOT repeat it. Continue from the saved files: write_files with ONE or TWO small files (at most 250 lines each) and more:true, then keep sending files until finished, or a few small edit_game replacements. Preserve every requested feature; only the size of one answer is bounded." };
-        const last = messages[messages.length - 1];
-        if (last && last.role === "user") {
-          if (Array.isArray(last.content)) last.content.push(guidance);
-          else last.content = [{ type: "text", text: String(last.content || "") }, guidance];
-        }
+        addGuidance(messages, "Your last answer was cut off before it finished and nothing in it could be used, so it was not applied. Do NOT repeat it. Continue from the saved files with a smaller answer: " + howTo(allowed) + " Preserve every requested feature; only the size of one answer is bounded.");
         if (cuts > MAX_CUTS) throw pause(e);
         log.warn("open round", r, "answer cut off; continuing automatically with smaller files (" + cuts + " of " + MAX_CUTS + ")");
         say("That part was too long, so Sailor is writing it in smaller files");
@@ -243,11 +284,21 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       if (retried || r === maxRounds) break;
       retried = true; r--; continue;
     }
+    // A brand-new-game answer for a game that already exists is still real work: its files are written into the game.
+    if (turn.use.name === "submit_game" && cur) turn = { ...turn, use: { ...turn.use, name: "write_files", input: submitAsWrite(turn.use.input) } };
     messages.push({ role: "assistant", content: [turn.use] });
     // Persist the paid answer BEFORE lint/browser QA, including its replayable pending tool.
     await save(state(turn));
     let text, images = [], name = turn.use.name, input = turn.use.input || {}, isEdit = name === "edit_game" || (name === "write_files" && !draft);
-    let candidate = null, editErrors = [];
+    let candidate = null, editErrors = [], draftEdited = false;
+    if (!allowed.includes(name)) {
+      misses++;
+      const why = name === "read_files" ? "You have already opened " + reads + " sets of files this round; act on them now." : !cur ? "There is no game yet." : name + " is not available right now.";
+      messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, is_error: true, content: [{ type: "text", text: why + " Nothing was lost. " + howTo(allowed) }] }] });
+      if (misses > MAX_CUTS) { const e = new Error("Claude kept answering with a tool that does not fit this step"); e.code = "STUCK"; throw pause(e); }
+      r--; continue;
+    }
+    misses = 0;
     // Reading files is free: it never uses up a test round.
     if (name === "read_files") {
       reads++; const ps = (input.paths || []).map(String); touched = touched.concat(ps.map(F.cleanPath));
@@ -255,6 +306,17 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       compact(messages, roundStart);
       messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: [{ type: "text", text: cur ? readFiles(cur, input) : "There is no game yet." }] }] });
       r--; continue;
+    }
+    // While a game is still being written, a fix inside an existing file is applied right away and writing carries on.
+    if (draft && name === "edit_game") {
+      const a = applyEdits(cur, input); parts++;
+      if (!a.errors.length) cur = a.raw;
+      touched = touched.concat((input.edits || []).map(e => F.cleanPath(e.file)));
+      compact(messages);
+      const note = salvageNote(turn) + (a.errors.length ? "These edits could not be applied (nothing else changed):\n" + a.errors.slice(0, 10).map((x, i) => (i + 1) + ". " + x).join("\n") + "\n\n" + snapshot(cur, Array.from(new Set(touched))) : "Applied.");
+      messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: [{ type: "text", text: note + "\n\nThe game has these files (" + F.total(cur.game.files.js) + " lines):\n" + F.index(cur.game.files.js) + "\n\nContinue writing with write_files. When the game is complete, send write_files with more: false (files may be an empty list)." }] }] });
+      if (parts >= MAX_PARTS) { draft = false; candidate = cur; draftEdited = true; }
+      else { r--; roundStart = messages.length; reads = 0; touched = []; continue; }
     }
     if (name === "submit_game") { cur = fromSubmit(input); parts = 1; draft = input.more === true; candidate = cur; touched = paths(cur.game.files.js); }
     else if (name === "add_code") {
@@ -264,9 +326,11 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     else if (name === "write_files") {
       if (!cur) editErrors = ["There is no game yet. Start it with submit_game."];
       else { const w = writeFiles(cur, input); editErrors = w.errors; candidate = w.raw; if (draft || !w.errors.length) cur = w.raw; parts++; touched = touched.concat((input.files || []).map(f => F.cleanPath(f.path)));
+        if (input.meta) Object.assign(cur, input.meta), Object.assign(candidate, input.meta);
+        if (Array.isArray(input.playtest) && input.playtest.length) { cur.game.playtest = input.playtest; candidate.game.playtest = input.playtest; }
         draft = input.more === true; }
     }
-    else if (name === "edit_game") {
+    else if (name === "edit_game" && !draftEdited) {
       if (!cur) { editErrors = ["There is no game yet to edit. Submit the game with submit_game."]; }
       else { const a = applyEdits(cur, input); candidate = a.raw; editErrors = a.errors; touched = touched.concat((input.edits || []).map(e => F.cleanPath(e.file))); }
     }
@@ -276,7 +340,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       log.info("open round", r, "part", parts, "received,", n, "lines in", paths(js).length, "files");
       say("Part " + parts + " written: " + n.toLocaleString("en-US") + " lines of game code so far in " + paths(js).length + " files");
       compact(messages);
-      const cutNote = turn.salvaged ? "Your last answer was cut off because it was too long. Its finished files (" + turn.salvaged.files.join(", ") + ") were saved" + (turn.salvaged.cut ? "; " + turn.salvaged.cut + " was cut off mid-way and was NOT saved, so write it again split into smaller files (at most 250 lines each)" : "") + ". Send at most two files per answer from now on.\n\n" : "";
+      const cutNote = salvageNote(turn);
       messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: [{ type: "text", text: cutNote + "Saved. The game now has these files (" + n + " lines):\n" + F.index(js) + "\n\nContinue with write_files: the next files of the game (never repeat a file that is already written unless you are replacing it). To continue a file that was cut short, use edit_game later or send its rest as a new file that loads right after it." + (last ? " This must be the LAST answer: finish the game completely and set more: false." : " Set more: false on the answer that completes the game.") }] }] });
       if (parts < MAX_PARTS) { r--; roundStart = messages.length; continue; }
       draft = false; messages.pop(); // forced finish: the acknowledgement is replaced by the test results below
@@ -323,7 +387,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       touched = touched.concat(mentioned(cur, text));
     }
     compact(messages);
-    const blocks = [{ type: "text", text }];
+    const blocks = [{ type: "text", text: salvageNote(turn) + text }];
     if (cur && (isEdit || parts > 1 || name === "edit_game")) blocks.push({ type: "text", text: snapshot(cur, Array.from(new Set(touched))) });
     messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: blocks.concat(imageBlocks(images)) }] });
     roundStart = messages.length; reads = 0; touched = [];
