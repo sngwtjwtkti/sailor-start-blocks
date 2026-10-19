@@ -77,10 +77,15 @@ Create `src/genres/<id>.js` exporting `{ id, label, blurb, schema, designerNotes
    - `SUPABASE_SERVICE_ROLE_KEY` from Supabase → Project Settings → API keys (secret, server only)
    - `WORKER_SECRET` any random string of 32+ characters
    - optional: `SAILOR_MODEL` (default `claude-sonnet-5-5`), `SAILOR_REVIEW_MODEL`, `SAILOR_FACTCHECK_MODEL`, `SAILOR_CONCURRENCY` (default 2), `SAILOR_MAX_ATTEMPTS` (default 3)
-4. Settings → Networking → Generate domain. Check `https://<domain>/health` shows `{"ok":true}`.
+4. Settings → Networking → Generate domain. `/health` must return HTTP 200, `ok: true`, version `1.5.0`, and the approved source hash in `release`. A stale image returns 503 and cannot claim builds or start paid calls. The hash covers `src/`, `library/`, and `package.json`, not an environment-provided version label.
 5. Supabase → Edge Functions → Secrets: add `WORKER_URL` = that domain and the same `WORKER_SECRET`. Optional: `DAILY_BUILD_LIMIT` (default 30 builds per user per day).
 
 Give the machine at least 2 GB of memory (Chromium).
+
+### Deploy the actual latest source, not a historical redeploy
+Railway's **Redeploy** can rebuild the selected historical deployment's source. Select **Deploy Latest Commit** on the configured GitHub branch, with Root Directory `/engine`, after confirming Lovable's changes reached that branch in Project settings → Git. The database approves an exact source hash; clicking redeploy on an older commit cannot silently reactivate it. Compare `/health.release` with `engine_release_policy.expected_release` and confirm a matching recent row in `engine_workers` before pressing Continue. Future engine source changes require approving their new hash through a reviewed database migration; never approve the hash merely because an unknown worker reports it.
+
+Generate the expected hash locally with `node -e 'console.log(require("./src/release").sourceRelease())'` from `engine/`. No credentials are needed. Database claims are atomic and reject missing identity, unapproved source, stopped work, and expired registration. Already in-flight provider answers cannot be recalled; stop requests preserve them at the next checkpoint.
 
 ## Test locally
 `npm install && npx playwright install chromium && npm test`

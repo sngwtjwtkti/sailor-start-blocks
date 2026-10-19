@@ -8,7 +8,7 @@ const { buildOpenGame } = require("./open/agent.js");
 const { statusSentence } = require("./status.js");
 const { loadCheckpoint } = require("./recovery.js");
 
-const ENGINE_VERSION = "1.4.0";
+const { ENGINE_VERSION } = require("./release.js");
 const MAX_ATTEMPTS = Number(process.env.SAILOR_MAX_ATTEMPTS || 3);
 const PASS_SCORE = 7, SHIP_FLOOR = 6, MIN_QUESTIONS = 20;
 // Must match STEPS in the app: progress = number of finished steps.

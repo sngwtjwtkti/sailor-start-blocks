@@ -8,6 +8,9 @@ const { createDb } = require("./db.js");
 const claude = require("./claude.js");
 const { runBuild } = require("./pipeline.js");
 const { isStale } = require("./recovery.js");
+const { ENGINE_VERSION, sourceRelease } = require("./release.js");
+const RELEASE = sourceRelease();
+let ready = false;
 
 const PORT = Number(process.env.PORT || 8080);
 const SECRET = process.env.WORKER_SECRET || "";
@@ -33,7 +36,7 @@ function enqueue(id) {
   queue.push(id); pump();
 }
 function pump() {
-  while (active.size < CONCURRENCY && queue.length) {
+  while (ready && active.size < CONCURRENCY && queue.length) {
     const id = queue.shift(); active.add(id);
     (async () => {
       try { await runBuild(id, { db, claude, browser: await getBrowser(), workerId: WORKER_ID, log }); }
@@ -45,6 +48,9 @@ function pump() {
 
 async function poll() {
   try {
+    ready = await db.rpc("register_engine_worker", { _worker: WORKER_ID, _release: RELEASE, _version: ENGINE_VERSION });
+    if (!ready) { log.warn("Deployment blocked: engine source does not match approved release", RELEASE); return; }
+    pump();
     const rows = await db.list("builds", "status=eq.queued&select=id&order=created_at.asc&limit=10");
     rows.forEach(r => enqueue(r.id));
     // Elapsed build duration is not a crash signal. Never restart paid work automatically.
@@ -54,23 +60,24 @@ async function poll() {
       const stamp = s.heartbeat_at ? "heartbeat_at=eq." + db.q(s.heartbeat_at) : "heartbeat_at=is.null&started_at=eq." + db.q(s.started_at);
       await db.update("builds", "id=eq." + db.q(s.id) + "&status=eq.running&" + stamp, { status: "paused", paused_at: new Date().toISOString(), error: "Worker disconnected. Saved progress can be continued." });
     }
-  } catch (e) { log.warn("poll failed", e.message); }
+  } catch (e) { ready = false; log.warn("poll failed", e.message); }
 }
 
 function safeEqual(a, b) { const x = Buffer.from(a || ""), y = Buffer.from(b || ""); return x.length === y.length && crypto.timingSafeEqual(x, y); }
 
 http.createServer((req, res) => {
   const send = (code, obj) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
-  if (req.method === "GET" && req.url === "/health") return send(200, { ok: true, active: active.size, queued: queue.length });
+  if (req.method === "GET" && req.url === "/health") return send(ready ? 200 : 503, { ok: ready, version: ENGINE_VERSION, release: RELEASE, worker: WORKER_ID, active: active.size, queued: queue.length });
   if (req.method === "POST" && req.url === "/build") {
     if (!safeEqual(req.headers["x-sailor-secret"], SECRET)) return send(401, { error: "unauthorized" });
+    if (!ready) return send(503, { error: "Engine deployment is not approved", version: ENGINE_VERSION, release: RELEASE });
     let body = "";
     req.on("data", c => { body += c; if (body.length > 10000) req.destroy(); });
     req.on("end", () => { try { const { build_id } = JSON.parse(body || "{}"); enqueue(build_id); send(202, { queued: true }); } catch { send(400, { error: "bad request" }); } });
     return;
   }
   send(404, { error: "not found" });
-}).listen(PORT, () => log.info("Sailor engine listening on", PORT, "as", WORKER_ID));
+}).listen(PORT, () => log.info("Sailor engine listening on", PORT, "as", WORKER_ID, "version", ENGINE_VERSION, "release", RELEASE));
 
 setInterval(poll, 15000); poll();
 process.on("SIGTERM", async () => { log.info("shutting down"); if (browser) await browser.close().catch(() => {}); process.exit(0); });
