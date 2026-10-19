@@ -6,7 +6,7 @@ const vm = require("vm");
 const ORIGIN = "https://play.sailor.test/";
 const FONT = /fonts\.(googleapis|gstatic)\.com/;
 const MAX_STEPS = 80, MAX_WAIT = 3000, TOTAL_MS = 120000;
-const { isStopped } = require("../claude.js");
+const isStopped = () => require("../claude.js").isStopped();
 
 async function openPage(browser, html, viewport, mobile) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: mobile, isMobile: mobile });
