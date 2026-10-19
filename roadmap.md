@@ -1,6 +1,7 @@
 # Roadmap
 - [x] Diagnose stopped Spider-Man revision: two 10,000-token truncated answers were misreported as an outage; verified new multi-file worker, preserved 80,893 JavaScript characters, tested no automatic paid replay and revision-aware final review
-- [ ] Complete and visually verify Spider-Man's real 3D open-world revision: blocked on Railway deployment of tested source 4532a8a36f5c378bd7bf54ce875c1245871a42d91775e572c6a10f93227d71cb and access to the exact provider error if it recurs; one supervised continuation produced no code and was paused, not blindly retried
+- [x] Automatic continuation for too-long answers: finished files are salvaged, the build carries on by itself; tests passed; release fa263eb4f58987767e4961ead1bb2cb86bcaad7b637482be3efd4cec4de7efd0 approved
+- [ ] Spider-Man 3D revision re-queued; runs automatically once Railway deploys the new engine, then needs a visual check of the result
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [ ] Activate rebuild-loop fixes: Railway must deploy the updated engine; publish the updated retry button before resuming Spider-Man
