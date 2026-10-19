@@ -202,7 +202,7 @@ async function call({ model, system, messages, tool, maxTokens = 8000 }) {
 }
 // One turn of a multi-turn conversation where Claude must answer with the given tool. Returns the tool_use block so it can be replayed.
 // A cut-off answer is retried once (not twice): each retry of a full game is the most expensive thing Sailor can do.
-async function converse({ system, messages, tool, tools, maxTokens = 64000, onDelta }) {
+async function converse({ system, messages, tool, tools, maxTokens = tool.name === "edit_game" ? 10000 : 16000, onDelta }) {
   const model = process.env.SAILOR_OPEN_MODEL || MODEL;
   const usage = { input_tokens: 0, output_tokens: 0 };
   let msgs = messages;
@@ -219,7 +219,7 @@ async function converse({ system, messages, tool, tools, maxTokens = 64000, onDe
       { role: "user", content: again }
     ]);
   }
-  const err = new Error("Claude returned no " + tool.name + " result after 2 tries"); err.usage = usage; throw err;
+  const err = new ProviderError("Claude returned no " + tool.name + " result after 2 tries; saved work needs continuation"); err.usage = usage; throw err;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stripInternal = spec => { const s = JSON.parse(JSON.stringify(spec)); delete s.id; delete s.genre; return s; };

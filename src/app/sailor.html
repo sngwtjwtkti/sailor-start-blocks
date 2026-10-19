@@ -1149,6 +1149,17 @@ async function loadGameHTML(g){
   htmlCache[k]=await d.data.text();return htmlCache[k];
 }
 async function startBuild(g,request){
+  // A retry resumes the saved operation, including its original request; it never starts a new game.
+  if(request==null){
+    var old=await sb.from('builds').select('id,status').eq('game_id',g.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
+    if(old.error){toast('Could not check saved progress. Please try again.');return false}
+    if(old.data&&['queued','running'].indexOf(old.data.status)!==-1){await refresh(g.id);rerender(g);return true}
+    if(old.data&&['failed','paused'].indexOf(old.data.status)!==-1){
+      var resumed=await sb.rpc('resume_build',{_build:old.data.id});
+      if(resumed.error||!resumed.data||!resumed.data.ok){toast('Could not continue: '+(resumed.error?resumed.error.message:resumed.data&&resumed.data.reason||'try again'));return false}
+      await refresh(g.id);rerender(g);return true;
+    }
+  }
   g.status='building';lastKey='';
   var r=await sb.functions.invoke('start-build',{body:{game_id:g.id,request:request}});
   if(r.error){

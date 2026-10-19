@@ -6,8 +6,9 @@ const { assemble, COMMON_MODULES } = require("./assemble.js");
 const { prepareArt } = require("./assets");
 const { buildOpenGame } = require("./open/agent.js");
 const { statusSentence } = require("./status.js");
+const { loadCheckpoint } = require("./recovery.js");
 
-const ENGINE_VERSION = "1.3.0";
+const ENGINE_VERSION = "1.4.0";
 const MAX_ATTEMPTS = Number(process.env.SAILOR_MAX_ATTEMPTS || 3);
 const PASS_SCORE = 7, SHIP_FLOOR = 6, MIN_QUESTIONS = 20;
 // Must match STEPS in the app: progress = number of finished steps.
@@ -26,7 +27,17 @@ async function runBuild(buildId, ctx) {
     end: (hold, model, u) => db.rpc("meter_end", { _build: buildId, _hold: hold, _model: model, _in: u.input_tokens || 0, _out: u.output_tokens || 0, _cw: u.cache_creation_input_tokens || 0, _cr: u.cache_read_input_tokens || 0 })
   };
   // The owner can tap Stop: checked every 3s, Sailor stops before its next Claude call and saves everything.
-  const stopPoll = setInterval(() => { db.list("builds", "id=eq." + db.q(buildId) + "&select=stop_requested").then(r => { if (r[0] && r[0].stop_requested) meter.stopped = true; }).catch(() => {}); }, 3000);
+  let polling = false;
+  const stopPoll = setInterval(async () => {
+    if (polling) return;
+    polling = true;
+    try {
+      const rows = await db.update("builds", "id=eq." + db.q(buildId) + "&status=eq.running&worker=eq." + db.q(build.worker), { heartbeat_at: new Date().toISOString() });
+      if (!rows.length || rows[0].stop_requested) meter.stopped = true;
+    } catch (e) { meter.stopped = true; (ctx.log || console).warn("Worker lease unavailable; stopping before next paid call", e.message); }
+    finally { polling = false; }
+  }, 3000);
+  meter.stopped = !!build.stop_requested;
   const t0 = Date.now();
   try { return await claude.withMeter(meter, () => runMetered(build, buildId, ctx)); }
   finally { clearInterval(stopPoll);
@@ -64,8 +75,8 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
 
     // 0. which kind of game? Existing games keep their type; new ones are routed by Claude.
     resume = null;
-    if (build.checkpoint_path) {
-      const cp = JSON.parse(await db.download("game-builds", build.checkpoint_path).catch(() => "null") || "null");
+    {
+      const cp = await loadCheckpoint(db, build);
       if (cp && cp.genre) { genre = GENRES[cp.genre] || GENRES.idle; resume = cp.open || null; log.info("build", buildId, "resuming from checkpoint round", resume && resume.round); }
     }
     if (genre) {}
@@ -83,7 +94,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
       let cpLinked = !!build.checkpoint_path;
       const save = async st => {
         await db.upload("game-builds", cpPath, JSON.stringify({ genre: genre.id, open: st }), "application/json");
-        if (!cpLinked) { cpLinked = true; await db.update("builds", "id=eq." + db.q(buildId), { checkpoint_path: cpPath }); }
+        if (!cpLinked) { await db.update("builds", "id=eq." + db.q(buildId), { checkpoint_path: cpPath }); cpLinked = true; }
       };
       const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, say, track, resume, save });
       best = { spec: out.spec, notes: out.notes, qa: out.qa, rev: out.rev, min: Math.min.apply(null, Object.values(out.rev.scores)), attempt: out.rounds, art: {}, artMeta: [] };
@@ -196,8 +207,8 @@ async function runMetered(build, buildId, { db, claude, browser, log = console }
       // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
       const g = genre ? genre.id : null;
-      await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint || null }), "application/json");
-      await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), checkpoint_path: path, error: null }).catch(() => {});
+      if (e.checkpoint) await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint }), "application/json");
+      await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), ...(e.checkpoint ? { checkpoint_path: path } : {}), error: null });
       const why = e.code === "STOPPED" ? "Stopped. Everything Sailor made so far is saved. Tap Continue to carry on from exactly here."
         : e.code === "CREDITS" ? "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped."
         : "Sailor's game builder is briefly unavailable. Your progress is saved and you won't be charged twice. Tap Continue in a few minutes and I'll pick up exactly where I stopped.";

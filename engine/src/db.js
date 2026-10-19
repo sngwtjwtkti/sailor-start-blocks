@@ -22,7 +22,7 @@ function createDb(url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SER
     update: (table, filter, patch) => rest(table + "?" + filter, { method: "PATCH", body: patch, prefer: "return=representation" }),
     // Atomically move a build from queued to running. Returns the row only if this worker won it.
     claim: async (buildId, workerId) => {
-      const rows = await rest("builds?id=eq." + q(buildId) + "&status=eq.queued", { method: "PATCH", body: { status: "running", started_at: new Date().toISOString(), worker: workerId }, prefer: "return=representation" });
+      const rows = await rest("builds?id=eq." + q(buildId) + "&status=eq.queued", { method: "PATCH", body: { status: "running", started_at: new Date().toISOString(), heartbeat_at: new Date().toISOString(), worker: workerId }, prefer: "return=representation" });
       return rows[0] || null;
     },
     rpc: (fn, args) => rest("rpc/" + fn, { method: "POST", body: args }),

@@ -85,7 +85,7 @@ ENVIRONMENT
 - Your js runs after the Kit (and Sailor3D, if you use it) as the last script on the page, inside <div id="app">. Optional files: css (styles) and html (body markup; defaults to <div id="app"></div>).
 - Games run fully offline inside a content-security policy: no network, no external images or scripts or fonts, no localStorage (use Kit.store), no alert/confirm/prompt (use Kit.modal), no eval, no imports. Sailor rejects code that tries.
 - theme.palette needs bg, surface, ink, accent, art1, art2, art3, scene as #hex colors. They style the Kit's dialogs and your HUD. ink must contrast strongly with bg and surface. Fonts: choose one of ${FONT_IDS.join(", ")}.
-- Limits: js 130000 characters, css 30000, html 12000.
+- Each answer has a 16000-token budget (10000 for edits): use roughly 300–400 lines per part, leaving room for metadata and the playtest. Continue with more: true whenever more code is needed; never remove features to fit one answer.
 
 ${KIT_API}
 
