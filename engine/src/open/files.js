@@ -42,7 +42,6 @@ const join = mods => mods.map(m => "// @file " + m.path + "\n" + String(m.code |
 // Writes (creates or fully replaces) files and deletes files. New files go before `before` or at the end.
 function write(js, input) {
   const mods = split(js), errors = [];
-  (input.delete || []).forEach(p => { const i = mods.findIndex(m => m.path === cleanPath(p)); if (i >= 0) mods.splice(i, 1); else errors.push("delete: there is no file " + p); });
   (input.files || []).forEach(f => {
     if (!f || typeof f.code !== "string") { errors.push("each file needs a path and its code"); return; }
     const path = cleanPath(f.path), i = mods.findIndex(m => m.path === path);
@@ -52,6 +51,8 @@ function write(js, input) {
       if (b >= 0) mods.splice(b, 0, { path, code: f.code }); else mods.push({ path, code: f.code });
     }
   });
+  const written = new Set((input.files || []).filter(f => f && f.path).map(f => cleanPath(f.path)));
+  (input.delete || []).forEach(p => { const k = cleanPath(p); if (written.has(k)) return; const i = mods.findIndex(m => m.path === k); if (i >= 0) mods.splice(i, 1); else errors.push("delete: there is no file " + p); });
   return { js: join(mods), errors };
 }
 // Appends code to a file (continuing a file that was too long for one answer).
