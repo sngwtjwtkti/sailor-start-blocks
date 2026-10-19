@@ -22,13 +22,39 @@ const fs = require("fs");
     if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore;
   }
   const prev = { title: "Test", summary: "Saved game", theme: { setting: "city", font: "Baloo 2", palette: { bg: "#F6E7C8", surface: "#FFF8EC", ink: "#2A1B14", accent: "#D9482B", art1: "#B5693B", art2: "#33211A", art3: "#F2E4CC", scene: "#8BCB5E" } }, sound: { enabled: true, style: "soft" }, game: { files: { js: "// @file main.js\n// == Saved world and progression for revision preservation ==\nconst saved = 1;\nKit.hooks({ state: () => ({ mode: 'play' }), act: () => {} });", css: "", html: "" }, playtest: JSON.parse(fs.readFileSync(__dirname + "/../library/examples/pocket-breaker/playtest.json", "utf8")) } };
-  let checkpoint;
-  await assert.rejects(buildOpenGame({ prompt: "Spider-Man", request: "actual 3d open world and fully 3d", prevSpec: prev, claude: { converse: async () => { throw new claude.OutputLimitError("too large"); } } }), e => {
+  let checkpoint, cutCalls = 0;
+  await assert.rejects(buildOpenGame({ prompt: "Spider-Man", request: "actual 3d open world and fully 3d", prevSpec: prev, claude: { converse: async () => { cutCalls++; throw new claude.OutputLimitError("too large"); } } }), e => {
     checkpoint = e.checkpoint;
     return e.code === "OUTPUT_LIMIT";
   });
+  assert.strictEqual(cutCalls, 3, "two cut-off answers continue automatically; the third in a row pauses");
   assert.strictEqual(checkpoint.cur.game.files.js, prev.game.files.js, "oversized output preserves the existing game exactly");
-  assert.ok(checkpoint.messages.at(-1).content.some(b => b.text?.includes("ONE small file")), "continuation receives smaller-file instructions rather than repeating failed output");
+  assert.ok(checkpoint.messages.at(-1).content.some(b => b.text?.includes("ONE or TWO small files")), "continuation receives smaller-file instructions rather than repeating failed output");
+  // A cut-off write_files answer keeps its finished files (already paid for) and the build carries on without a pause.
+  const partialJson = JSON.stringify({ files: [{ path: "world/city.js", code: "const city = 1;" }, { path: "hero/swing.js", code: "const swing = 2;" }] }).replace(/\]\}$/, "").slice(0, -4) ;
+  const cutJson = '{"files": [{"path": "world/city.js", "code": "const city = \\"{1}\\";"}, {"path": "hero/swing.js", "code": "const sw';
+  const salv = require("../src/salvage.js").salvageWrite({ id: "t1", name: "write_files", json: cutJson });
+  assert.deepStrictEqual(salv.use.input.files.map(f => f.path), ["world/city.js"], "only complete files are salvaged");
+  assert.strictEqual(salv.use.input.files[0].code, 'const city = "{1}";', "braces and quotes inside code do not confuse salvage");
+  assert.strictEqual(salv.cut, "hero/swing.js", "the cut-off file is named so Claude resends only that file");
+  assert.ok(partialJson.length > 0);
+  global.fetch = async () => {
+    const ev = [{ type: "message_start", message: { usage: {} } }, { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "write_files" } }, { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: cutJson } }, { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 24000 } }];
+    return new Response(ev.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""));
+  };
+  process.env.ANTHROPIC_API_KEY = "test-key";
+  try {
+    const t = await claude.converse({ system: "test", messages: [], tool: { name: "edit_game", input_schema: { type: "object" } }, tools: [{ name: "edit_game", input_schema: { type: "object" } }, { name: "write_files", input_schema: { type: "object" } }], accept: ["edit_game", "write_files"] });
+    assert.strictEqual(t.use.name, "write_files"); assert.deepStrictEqual(t.salvaged, { files: ["world/city.js"], cut: "hero/swing.js" });
+  } finally { global.fetch = fetchBefore; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore; }
+  let calls = 0, ack;
+  await assert.rejects(buildOpenGame({ prompt: "Spider-Man", request: "actual 3d open world and fully 3d", prevSpec: prev, rounds: 1, claude: { converse: async ({ messages }) => {
+    calls++;
+    if (calls === 1) return { use: salv.use, usage: {}, salvaged: { files: ["world/city.js"], cut: "hero/swing.js" } };
+    ack = messages.at(-1).content[0].content[0].text;
+    throw new claude.OutputLimitError("stop test here");
+  } } }), () => true);
+  assert.ok(ack.includes("hero/swing.js was cut off"), "Claude is told exactly which file to resend, automatically");
   const qaBefore = open.qa;
   open.qa = async () => ({ passed: true, failures: [], warnings: [], checks: [], screenshots: [] });
   let reviewedPrompt;

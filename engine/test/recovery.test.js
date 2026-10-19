@@ -43,7 +43,7 @@ assert.strictEqual(isStale({ started_at: "2026-10-19T12:56:00Z" }, now), false, 
   };
   try {
     for (const name of ["submit_game", "add_code", "edit_game"]) await claude.converse({ system: "test", messages: [], tool: { name, input_schema: { type: "object" } } });
-    assert.deepStrictEqual(budgets, [16000,16000,10000], "bounded generation parts and smaller targeted edits");
+    assert.deepStrictEqual(budgets, [24000,24000,10000], "bounded file-writing answers and smaller targeted edits");
   } finally { global.fetch = originalFetch; if (originalKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = originalKey; }
   console.log("Recovery: heartbeat, checkpoint adoption, persistence and token budgets passed");
 })().catch(e => { console.error(e); process.exit(1); });

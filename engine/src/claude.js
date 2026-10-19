@@ -25,6 +25,7 @@ function estimateInput(body) {
   return Math.ceil(txt.length / 3) + images * 1800;
 }
 const MODEL = process.env.SAILOR_MODEL || "claude-sonnet-5-5";
+const { salvageWrite } = require("./salvage.js");
 // Reviewers only grade (art screenshots, quiz facts) and never write game code, so they run on Haiku.
 const REVIEW_MODEL = process.env.SAILOR_REVIEW_MODEL || "claude-haiku-4-5";
 const FACT_MODEL = process.env.SAILOR_FACTCHECK_MODEL || "claude-haiku-4-5";
@@ -111,7 +112,7 @@ async function readStream(res, onDelta) {
     if (ev.type === "message_start") { msg.usage = Object.assign({}, ev.message.usage); }
     else if (ev.type === "content_block_start") { const b = Object.assign({}, ev.content_block); if (b.type === "tool_use") { b._json = ""; b.input = {}; } if (b.type === "text") b.text = b.text || ""; msg.content[ev.index] = b; }
     else if (ev.type === "content_block_delta") { const b = msg.content[ev.index]; if (!b) return; if (ev.delta.type === "text_delta") b.text += ev.delta.text; else if (ev.delta.type === "input_json_delta") { b._json += ev.delta.partial_json; if (onDelta && Date.now() - lastTick > 1500) { lastTick = Date.now(); try { onDelta(b._json, b.name); } catch (e) {} } } }
-    else if (ev.type === "content_block_stop") { const b = msg.content[ev.index]; if (b && b.type === "tool_use") { try { b.input = b._json ? JSON.parse(b._json) : {}; } catch (e) { b._broken = true; } delete b._json; } }
+    else if (ev.type === "content_block_stop") { const b = msg.content[ev.index]; if (b && b.type === "tool_use") { try { b.input = b._json ? JSON.parse(b._json) : {}; delete b._json; } catch (e) { b._broken = true; } } }
     else if (ev.type === "message_delta") { if (ev.delta && ev.delta.stop_reason) msg.stop_reason = ev.delta.stop_reason; if (ev.usage) Object.assign(msg.usage, ev.usage); }
     else if (ev.type === "error") { throw new Error("Claude busy (stream " + (ev.error && ev.error.type) + ")"); }
   };
@@ -124,8 +125,10 @@ async function readStream(res, onDelta) {
       if (data) handle(JSON.parse(data));
     }
   } } catch (e) { e.usage = msg.usage; throw e; }
-  // A tool call whose JSON was cut off is unusable: drop it so callers treat it as missing.
-  msg.content = msg.content.filter(b => b && !b._broken);
+  // A tool call whose JSON was cut off is not submitted, but its raw text is kept so completed files can be salvaged.
+  const cut = msg.content.find(b => b && b.type === "tool_use" && (b._broken || typeof b._json === "string"));
+  if (cut) msg.partial = { id: cut.id, name: cut.name, json: cut._json || "" };
+  msg.content = msg.content.filter(b => b && !b._broken && typeof b._json !== "string");
   return msg;
 }
 // Prompt caching: identical prefixes (instructions, tool schema, conversation so far) are billed at ~10% on reuse.
@@ -208,25 +211,18 @@ async function call({ model, system, messages, tool, maxTokens = 8000 }) {
   return { input: use.input, usage: body.usage || {} };
 }
 // One turn of a multi-turn conversation where Claude must answer with the given tool. Returns the tool_use block so it can be replayed.
-// A cut-off answer is retried once (not twice): each retry of a full game is the most expensive thing Sailor can do.
-async function converse({ system, messages, tool, tools, accept, maxTokens = tool.name === "edit_game" ? 10000 : 16000, onDelta }) {
+// A cut-off answer is never regenerated here; finished files inside it are salvaged (already paid for) and the builder continues.
+async function converse({ system, messages, tool, tools, accept, maxTokens, onDelta }) {
   const model = process.env.SAILOR_OPEN_MODEL || MODEL;
-  const usage = { input_tokens: 0, output_tokens: 0 };
   const names = accept && accept.length ? accept : [tool.name];
-  let msgs = messages;
-  for (let attempt = 0; attempt < 1; attempt++) {
-    const body = await toolCall({ model, system, messages: msgs, tool, tools, accept, maxTokens, onDelta });
-    usage.input_tokens += (body.usage || {}).input_tokens || 0; usage.output_tokens += (body.usage || {}).output_tokens || 0;
-    const use = (body.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
-    if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
-    const again = tool.name === "edit_game"
-      ? "Your answer was cut off because it was too long. Answer again with small, targeted edit_game edits (change only the lines that need to change), or write_files with fewer, smaller files and more: true to continue in the next answer."
-      : "Your answer was cut off because it was too long. Nothing is lost: there is no length limit on the game, only on one answer. Answer again with FEWER, SMALLER files (about 300 lines each) and more: true, then keep sending the remaining files with write_files until the whole game is written. Keep every feature and the full quality.";
-    msgs = messages.concat([
-      { role: "assistant", content: [{ type: "text", text: "(My previous answer ran past the length limit and was cut off before I submitted.)" }] },
-      { role: "user", content: again }
-    ]);
-  }
+  // Answers that may write whole files get room for them; edit-only answers stay small.
+  if (!maxTokens) maxTokens = names.some(n => n === "write_files" || n === "submit_game" || n === "add_code") ? Number(process.env.SAILOR_FILE_TOKENS || 24000) : 10000;
+  const body = await toolCall({ model, system, messages, tool, tools, accept, maxTokens, onDelta });
+  const usage = { input_tokens: (body.usage || {}).input_tokens || 0, output_tokens: (body.usage || {}).output_tokens || 0 };
+  const use = (body.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
+  if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
+  const saved = names.includes("write_files") ? salvageWrite(body.partial) : null;
+  if (saved) return { use: saved.use, usage, salvaged: { files: saved.use.input.files.map(f => f.path), cut: saved.cut } };
   const err = new OutputLimitError("Claude's answer did not fit or contain a usable tool; continue with smaller files, not the same oversized answer"); err.usage = usage; throw err;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
