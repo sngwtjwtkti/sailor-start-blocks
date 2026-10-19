@@ -120,6 +120,7 @@ export type Database = {
           requeues: number
           started_at: string | null
           status: Database["public"]["Enums"]["build_status"]
+          stop_requested: boolean
           version: number | null
           worker: string | null
         }
@@ -141,6 +142,7 @@ export type Database = {
           requeues?: number
           started_at?: string | null
           status?: Database["public"]["Enums"]["build_status"]
+          stop_requested?: boolean
           version?: number | null
           worker?: string | null
         }
@@ -162,6 +164,7 @@ export type Database = {
           requeues?: number
           started_at?: string | null
           status?: Database["public"]["Enums"]["build_status"]
+          stop_requested?: boolean
           version?: number | null
           worker?: string | null
         }
@@ -957,6 +960,7 @@ export type Database = {
         }[]
       }
       resume_build: { Args: { _build: string }; Returns: Json }
+      stop_build: { Args: { _build: string }; Returns: Json }
     }
     Enums: {
       build_status: "queued" | "running" | "passed" | "failed" | "paused"
