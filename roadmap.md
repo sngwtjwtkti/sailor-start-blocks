@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; run regression tests
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
 - [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
 - [x] Home animated examples and scrollable game suggestions; project improvement suggestions
