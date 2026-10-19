@@ -558,12 +558,31 @@ if(window.posthog&&window.__PH_KEY__&&window.__PH_KEY__.indexOf('__')!==0){
 function track(ev,props){try{if(window.posthog&&posthog.capture)posthog.capture(ev,props||{})}catch(e){}}
 </script>
 <script>
+// Safety net: if nothing is on screen after a few seconds (slow network, a blocked script),
+// show a friendly card with a Reload button instead of an endless blank page.
+(function(){
+  function check(){
+    if(document.querySelector('[data-view]:not([hidden])')||document.getElementById('bootRescue'))return;
+    var d=document.createElement('div');d.id='bootRescue';
+    d.setAttribute('style','position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;z-index:100;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;text-align:center');
+    d.innerHTML='<div style="max-width:320px"><div style="font-size:20px;font-weight:600;margin-bottom:8px">Sailor is taking too long to open</div><div style="opacity:.7;margin-bottom:20px">Your connection may be slow. Your games and credits are safe.</div><button type="button" style="min-height:44px;padding:0 22px;border-radius:999px;border:0;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600">Reload</button></div>';
+    d.querySelector('button').onclick=function(){location.reload()};
+    document.body.appendChild(d);
+  }
+  window.__sailorRescue=function(){var d=document.getElementById('bootRescue');if(d)d.remove()};
+  setTimeout(check,9000);
+  window.addEventListener('error',function(){setTimeout(check,1500)});
+})();
+</script>
+<script>
 (function(){
 "use strict";
 /* ---------- Config ---------- */
 var SUPABASE_URL='https://qsaowmxylvktzsnaaoeu.supabase.co';
 var SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFzYW93bXh5bHZrdHpzbmFhb2V1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxNTA5OTgsImV4cCI6MjEwNzcyNjk5OH0.rvSwUNhJMUnGVKc4uaqQ-gzcE24Quj0qcoaRrLoXKa4';
-var sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+// No cross-tab lock: with many Sailor tabs open, the browser lock could wait forever and freeze startup.
+var sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,lock:function(name,timeout,fn){return fn()}}});
+function withTimeout(p,ms){return Promise.race([p,new Promise(function(_,rej){setTimeout(function(){rej(new Error('timeout'))},ms)})])}
 
 var $=function(s,el){return (el||document).querySelector(s)};
 var $$=function(s,el){return Array.prototype.slice.call((el||document).querySelectorAll(s))};
