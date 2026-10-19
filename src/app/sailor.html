@@ -1184,8 +1184,9 @@ chatSend.addEventListener('click',async function(e){
   if(!stopMode)return;e.preventDefault();var g=current();if(!g||stopping)return;
   stopping=true;syncChat();
   var b=await sb.from('builds').select('id').eq('game_id',g.id).in('status',['queued','running']).order('created_at',{ascending:false}).limit(1).maybeSingle();
-  var r=b.data?await sb.rpc('stop_build',{_build:b.data.id}):{error:{message:'Nothing is running'}};
-  if(r.error||!r.data||!r.data.ok){stopping=false;syncChat();toast('Could not stop: '+(r.error?r.error.message:'nothing is running'));return}
+  if(!b.data){stopping=false;await refresh(g.id);renderChat();syncChat();toast('Already stopped. Your work is saved, tap Continue');return}
+  var r=await sb.rpc('stop_build',{_build:b.data.id});
+  if(r.error||!r.data||!r.data.ok){stopping=false;await refresh(g.id);renderChat();syncChat();toast(r.error?'Could not stop: '+r.error.message:'Already stopped. Your work is saved, tap Continue');return}
   toast('Stopping. Everything so far is saved');track('build_stopped',{game:g.id});
 });
 $('#chatForm').addEventListener('submit',async function(e){
