@@ -1240,6 +1240,7 @@ function renderCard(g){
     '<button class="ibtn" data-act="link" aria-label="Copy link">'+icon('link')+'</button>'+
     '<button class="ibtn" data-act="notify" aria-label="Send a notification to players">'+icon('bell')+'</button>'+
     '<button class="ibtn" data-act="domain" aria-label="Game address and domain">'+icon('globe')+'</button>'+
+    '<button class="ibtn'+(modes[g.id]==='code'?' on':'')+'" data-act="code" aria-label="View and download the code">'+icon('code')+'</button>'+
     '<span class="note">Version '+g.version+'</span>';
   c.appendChild(f);
   f.addEventListener('click',async function(e){
@@ -1253,6 +1254,7 @@ function renderCard(g){
       else if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){toast('Play link copied. Anyone can play it now.')},function(){toast(u)});else toast(u)}
     if(a==='rebuild')startBuild(g,null);
     if(a==='domain')domainFlow(g);
+    if(a==='code'){if(!isCreator()){openSheet('creator',{text:'Viewing and downloading your game\'s full code is a Creator plan feature.'});return}modes[g.id]=modes[g.id]==='code'?'preview':'code';lastKey='';lastStructure='';renderChat()}
     if(a==='notify'){
       if(!g.is_public){toast('Share your game first, then players can turn on notifications');return}
       var body=prompt('Message to everyone who turned on notifications for "'+g.title+'":','New level is live! Come play.');
