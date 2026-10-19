@@ -900,6 +900,7 @@ $$('[data-fill]').forEach(function(b){b.addEventListener('click',function(){home
 function renderHome(){
   var p=pendingIdea||store.get('sailor.pendingIdea','');
   if(p){homeInput.value=p;pendingIdea='';store.set('sailor.pendingIdea','')}
+  var nm=displayName().split(/[\s._-]/)[0]||'';$('#homeTitle').textContent="What's the play"+(nm?', '+nm.charAt(0).toUpperCase()+nm.slice(1):'')+'?';
   syncHome();animateHomeExample();
 }
 $('#homeForm').addEventListener('submit',async function(e){
@@ -947,14 +948,6 @@ async function renderProfile(){
   pb.textContent=plan==='free'?'Free plan':'Creator plan';
   pb.classList.toggle('creator',plan!=='free');
   $('#planRow').hidden=plan!=='free';
-  // Real usage numbers
-  var w=await sb.from('wallets').select('balance,held,lifetime_purchased,lifetime_spent').eq('user_id',user.id).maybeSingle();
-  if(w.data){
-    $('#uBal').textContent=fmtCred(Number(w.data.balance)-Number(w.data.held||0));
-    $('#uSpent').textContent=fmtCred(w.data.lifetime_spent);
-    $('#uBought').textContent=fmtCred(w.data.lifetime_purchased);
-  }
-  $('#uGames').textContent=String(games.length||'0');
 }
 $('#adminRow').addEventListener('click',function(){go('#/admin')});
 $('#planRow').addEventListener('click',function(){openSheet('creator')});
@@ -998,17 +991,8 @@ $('#diagnosticForm').addEventListener('submit',async function(e){
 
 /* ---------- History ---------- */
 async function renderHistory(){
-  var ul=$('#historyList');
-  ul.innerHTML='<li class="empty">Loading…</li>';
-  var r=await sb.from('credit_ledger').select('delta,kind,note,created_at,game_id').order('created_at',{ascending:false}).limit(60);
-  var b=await sb.from('builds').select('id,game_id,status,created_at').order('created_at',{ascending:false}).limit(20);
-  var items=[];
-  (r.data||[]).forEach(function(x){items.push({ts:x.created_at,what:x.kind==='purchase'?'Credits bought':x.kind==='usage'?'Sailor worked on your game':x.kind==='compute'?'Playtesting time':x.note||'Credits',delta:x.delta})});
-  (b.data||[]).forEach(function(x){var g=findGame(x.game_id);items.push({ts:x.created_at,what:'Build '+(x.status==='passed'?'finished':x.status)+(g?' — '+g.title:''),delta:null})});
-  items.sort(function(a,c){return new Date(c.ts)-new Date(a.ts)});
-  ul.innerHTML=items.length?items.slice(0,60).map(function(x){
-    return '<li><span><b>'+esc(x.what)+'</b><small>'+ago(x.ts)+'</small></span>'+(x.delta!=null?'<span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span>':'')+'</li>';
-  }).join(''):'<li class="empty">Nothing yet. Your activity will show up here.</li>';
+  var ul=$('#historyList');ul.innerHTML='<li class="empty">Loading…</li>';
+  ul.innerHTML=historyHTML(await historyItems(60));
 }
 
 /* ---------- Bottom sheet (plan upsell, publish, domains) ---------- */
@@ -1029,8 +1013,43 @@ function openSheet(kind,data){
   track('upsell_shown',{kind:kind});
 }
 function closeSheet(){var s=$('#sheet');if(s)s.parentNode.removeChild(s)}
-$$('[data-soon]').forEach(function(b){b.addEventListener('click',function(){toast(b.getAttribute('data-soon')+' settings are coming next')})});
-$('#logout').addEventListener('click',async function(){await sb.auth.signOut()});
+function sheet(html,bind,left){
+  closeSheet();var s=document.createElement('div');s.className='sheet';s.id='sheet';
+  s.innerHTML='<div class="scrim"></div><div class="card'+(left?' left':'')+'" role="dialog" aria-modal="true"><span class="grab"></span>'+html+'</div>';
+  document.body.appendChild(s);s.querySelector('.scrim').addEventListener('click',closeSheet);
+  $$('[data-close]',s).forEach(function(b){b.addEventListener('click',closeSheet)});
+  if(bind)bind(s);return s;
+}
+function srow(ic,label,val){return '<div class="srow">'+ic+'<span>'+label+'</span>'+(val!=null?'<b>'+val+'</b>':'')+'</div>'}
+async function historyItems(n){
+  var r=await sb.from('credit_ledger').select('delta,kind,note,created_at,game_id').order('created_at',{ascending:false}).limit(60);
+  var b=await sb.from('builds').select('id,game_id,status,created_at').order('created_at',{ascending:false}).limit(20);
+  var items=[];
+  (r.data||[]).forEach(function(x){items.push({ts:x.created_at,what:x.kind==='purchase'?'Credits bought':x.kind==='usage'?'Sailor worked on your game':x.kind==='compute'?'Playtesting time':x.note||'Credits',delta:x.delta})});
+  (b.data||[]).forEach(function(x){var g=findGame(x.game_id);items.push({ts:x.created_at,what:'Build '+(x.status==='passed'?'finished':x.status)+(g?' — '+g.title:''),delta:null})});
+  items.sort(function(a,c){return new Date(c.ts)-new Date(a.ts)});return items.slice(0,n||60);
+}
+function historyHTML(items){return items.length?items.map(function(x){return '<li><span><b>'+esc(x.what)+'</b><small>'+ago(x.ts)+'</small></span>'+(x.delta!=null?'<span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span>':'')+'</li>'}).join(''):'<li class="empty">Nothing yet. Your activity will show up here.</li>'}
+var PSHEETS={
+  usage:async function(){
+    var s=sheet('<h2>Usage</h2><div id="sUse">'+srow(COIN,'Credits left','…')+'</div><button class="btn btn-quiet" data-close type="button">Close</button>',null,true);
+    var w=await sb.from('wallets').select('balance,held,lifetime_purchased,lifetime_spent').eq('user_id',user.id).maybeSingle();var d=w.data||{};
+    var el=s.querySelector('#sUse');if(el)el.innerHTML=srow(COIN,'Credits left',fmtCred(Number(d.balance||0)-Number(d.held||0)))+srow(icon('chart'),'Used all time',fmtCred(d.lifetime_spent||0))+srow(icon('card'),'Bought all time',fmtCred(d.lifetime_purchased||0))+srow(icon('pad'),'Games created',String(games.length||0));
+  },
+  credits:function(){
+    var avail=wallet?Number(wallet.balance)-Number(wallet.held||0):0;
+    sheet('<h2>Credits &amp; billing</h2><p>Sailor only charges for the work it actually does on your games.</p>'+srow(COIN,'Credits left',wallet?fmtCred(avail):'…')+srow(icon('redo'),'Auto top-up',profile&&profile.auto_topup?'On':'Off')+'<button class="btn btn-primary" id="sCred" type="button">Top up credits</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#sCred').addEventListener('click',function(){closeSheet();go('#/credits')})},true);
+  },
+  history:async function(){
+    var s=sheet('<h2>History</h2><ul class="ledger" id="sHist"><li class="empty">Loading…</li></ul><button class="btn btn-primary" id="sAll" type="button">See everything</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#sAll').addEventListener('click',function(){closeSheet();go('#/history')})},true);
+    var it=await historyItems(8);var el=s.querySelector('#sHist');if(el)el.innerHTML=historyHTML(it);
+  },
+  language:function(){sheet('<div class="sicon">'+icon('globe')+'</div><h2>Language</h2>'+srow(icon('check'),'English','Selected')+'<p style="margin-top:12px">More languages are on the way.</p><button class="btn btn-quiet" data-close type="button">Close</button>')},
+  legal:function(){sheet('<div class="sicon">'+icon('doc')+'</div><h2>Legal</h2><p>The games you make with Sailor are yours. Sailor only uses your details to run your account, your games and your payments, which are handled securely by Stripe.</p><button class="btn btn-quiet" data-close type="button">Close</button>')},
+  help:function(){sheet('<div class="sicon">'+icon('help')+'</div><h2>Help</h2><p>Something not right with a game? Open it and tell Sailor what you want changed, in your own words. Sailor reads it, fixes the game and tests it again.</p><button class="btn btn-quiet" data-close type="button">Got it</button>')}
+};
+$$('[data-psheet]').forEach(function(b){b.addEventListener('click',function(){PSHEETS[b.getAttribute('data-psheet')]()})});
+$('#logout').addEventListener('click',function(){sheet('<div class="sicon">'+icon('out')+'</div><h2>Log out?</h2><p>Your games and credits stay saved for when you come back.</p><button class="btn btn-primary" id="sOut" type="button">Log out</button><button class="btn btn-quiet" data-close type="button">Cancel</button>',function(s){s.querySelector('#sOut').addEventListener('click',async function(){closeSheet();await sb.auth.signOut()})})});
 
 /* ---------- Chat ---------- */
 var STEPS=['Reading your idea','Designing the game','Testing the rules and difficulty','Drawing the art and building the game','Playtesting on 3 screen sizes','Reviewing and polishing','Ready to play'];
@@ -1136,7 +1155,22 @@ function renderCard(g){
       if(navigator.share){navigator.share({title:g.title,text:'Play my game on Sailor',url:u}).catch(function(){})}
       else if(navigator.clipboard)navigator.clipboard.writeText(u).then(function(){toast('Play link copied. Anyone can play it now.')},function(){toast(u)});else toast(u)}
     if(a==='rebuild')startBuild(g,null);
-    if(a==='domain'){
+    if(a==='domain')domainFlow(g);
+    if(a==='notify'){
+      if(!g.is_public){toast('Share your game first, then players can turn on notifications');return}
+      var body=prompt('Message to everyone who turned on notifications for "'+g.title+'":','New level is live! Come play.');
+      if(!body||!body.trim())return;
+      var ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
+      try{
+        var res=await fetch('/api/push/broadcast',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({game:g.id,body:body.trim().slice(0,180)})});
+        var out=await res.json();
+        toast(res.ok?(out.sent?'Sent to '+out.sent+' player'+(out.sent===1?'':'s'):'No players have turned on notifications yet'):(out.error||'Could not send'));
+      }catch(err){toast('Could not send')}
+    }
+  });
+  return c;
+}
+async function domainFlow(g){
       if(g.status!=='ready'){toast('Set an address once your game is built');return}
       var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;
       var call=async function(action,value){var r=await fetch('/api/domains',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({game:g.id,action:action,value:value})});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Something went wrong');return o};
@@ -1159,20 +1193,7 @@ function renderCard(g){
         var c2=await call('connect',dom.trim());
         alert('Almost there! At your domain provider add this record:\n\nType: CNAME\nName: '+c2.custom_domain+'\nTarget: '+c2.cname+'\n\nSailor turns on HTTPS automatically once it sees it (usually a few minutes). Tap the globe again to check.');
       }catch(err){toast(err.message)}
-    }
-    if(a==='notify'){
-      if(!g.is_public){toast('Share your game first, then players can turn on notifications');return}
-      var body=prompt('Message to everyone who turned on notifications for "'+g.title+'":','New level is live! Come play.');
-      if(!body||!body.trim())return;
-      var ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
-      try{
-        var res=await fetch('/api/push/broadcast',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({game:g.id,body:body.trim().slice(0,180)})});
-        var out=await res.json();
-        toast(res.ok?(out.sent?'Sent to '+out.sent+' player'+(out.sent===1?'':'s'):'No players have turned on notifications yet'):(out.error||'Could not send'));
-      }catch(err){toast('Could not send')}
-    }
-  });
-  return c;
+    
 }
 // Built games run in a sandboxed frame: they can run scripts but can't touch Sailor's session or data.
 function gameFrame(g){
