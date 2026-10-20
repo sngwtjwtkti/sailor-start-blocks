@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Current request: activate Cloudflare game hosting, connect separate sailor.build platform domain, two-button sign-in with password/signup PIN via Resend, true game-card screenshots with no image-generation calls
 - [x] Persist restart/handoff/resume events with exact recovered checkpoint details; atomic database regression passed
 - [x] Auto-generate unique six-character game names; pencil editor with live availability; concurrent claim/release/reuse regression passed
 - [x] Match Connect domain and Publish buttons; desktop/mobile sheet checks passed
