@@ -6,7 +6,7 @@ const { assemble, COMMON_MODULES } = require("./assemble.js");
 const { prepareArt } = require("./assets");
 const { buildOpenGame } = require("./open/agent.js");
 const { statusSentence } = require("./status.js");
-const { loadCheckpoint } = require("./recovery.js");
+const { loadCheckpoint, codeSize } = require("./recovery.js");
 
 const { ENGINE_VERSION } = require("./release.js");
 const MAX_ATTEMPTS = Number(process.env.SAILOR_MAX_ATTEMPTS || 3);
@@ -86,8 +86,14 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
     // 0. which kind of game? Existing games keep their type; new ones are routed by Claude.
     resume = null;
     {
-      const cp = await loadCheckpoint(db, build);
-      if (cp && cp.genre) { genre = GENRES[cp.genre] || GENRES.idle; resume = cp.open || null; log.info("build", buildId, "resuming from checkpoint round", resume && resume.round); }
+      const recovered = await loadCheckpoint(db, build);
+      const cp = recovered && recovered.checkpoint;
+      if (cp && cp.genre) {
+        genre = GENRES[cp.genre] || GENRES.idle; resume = cp.open || null;
+        const recorded = await db.rpc("record_checkpoint_recovery", { _build: buildId, _worker: build.worker, _path: recovered.checkpointPath, _source: recovered.sourceBuildId, _round: resume?.round || null, _parts: resume?.parts || null, _bytes: codeSize(cp) });
+        if (recorded === false) { meter.leaseLost = true; throw new claude.StopError(); }
+        log.info("build", buildId, "resuming from checkpoint", recovered.checkpointPath, "round", resume && resume.round);
+      }
     }
     if (genre) {}
     else if (prevSpec) genre = GENRES[prevSpec.genre || "idle"] || GENRES.idle;
@@ -230,7 +236,8 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
       // This worker is shutting down (redeploy): put the build straight back in line for the next worker. The person
       // keeps seeing a running build; the next worker resumes from the checkpoint saved before this paid call.
       if (e.code === "STOPPED" && meter.handoff && !(await db.one("builds", "id=eq." + db.q(buildId)).catch(() => null) || {}).stop_requested) {
-        await db.update("builds", "id=eq." + db.q(buildId) + "&status=eq.running&worker=eq." + db.q(build.worker), { status: "queued", started_at: null, heartbeat_at: null, ...(e.checkpoint ? { checkpoint_path: path } : {}) });
+        const handed = await db.update("builds", "id=eq." + db.q(buildId) + "&status=eq.running&worker=eq." + db.q(build.worker), { status: "queued", started_at: null, heartbeat_at: null, ...(e.checkpoint ? { checkpoint_path: path } : {}) });
+        if (!handed.length) return { handedOff: true };
         await db.update("messages", msg, { content: "Still working: picking up exactly where it left off", state: "running", progress }).catch(() => {});
         log.info("build", buildId, "handed off to the next worker");
         return { handedOff: true };

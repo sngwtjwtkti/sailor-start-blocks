@@ -101,6 +101,59 @@ export type Database = {
         }
         Relationships: []
       }
+      build_events: {
+        Row: {
+          build_id: string
+          checkpoint_bytes: number | null
+          checkpoint_parts: number | null
+          checkpoint_path: string | null
+          checkpoint_round: number | null
+          created_at: string
+          details: Json
+          id: string
+          kind: string
+          previous_worker: string | null
+          source_build_id: string | null
+          worker: string | null
+        }
+        Insert: {
+          build_id: string
+          checkpoint_bytes?: number | null
+          checkpoint_parts?: number | null
+          checkpoint_path?: string | null
+          checkpoint_round?: number | null
+          created_at?: string
+          details?: Json
+          id?: string
+          kind: string
+          previous_worker?: string | null
+          source_build_id?: string | null
+          worker?: string | null
+        }
+        Update: {
+          build_id?: string
+          checkpoint_bytes?: number | null
+          checkpoint_parts?: number | null
+          checkpoint_path?: string | null
+          checkpoint_round?: number | null
+          created_at?: string
+          details?: Json
+          id?: string
+          kind?: string
+          previous_worker?: string | null
+          source_build_id?: string | null
+          worker?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "build_events_build_id_fkey"
+            columns: ["build_id"]
+            isOneToOne: false
+            referencedRelation: "builds"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       builds: {
         Row: {
           attempts: number
@@ -338,6 +391,21 @@ export type Database = {
           updated_at?: string
           version?: string
           worker?: string
+        }
+        Relationships: []
+      }
+      game_addresses: {
+        Row: {
+          created_at: string
+          slug: string
+        }
+        Insert: {
+          created_at?: string
+          slug: string
+        }
+        Update: {
+          created_at?: string
+          slug?: string
         }
         Relationships: []
       }
@@ -944,6 +1012,10 @@ export type Database = {
         Returns: number
       }
       ensure_wallet: { Args: { _user: string }; Returns: undefined }
+      game_slug_available: {
+        Args: { _game: string; _slug: string }
+        Returns: boolean
+      }
       grant_credits: {
         Args: {
           _credits: number
@@ -1039,6 +1111,18 @@ export type Database = {
           title: string
           watermark: boolean
         }[]
+      }
+      record_checkpoint_recovery: {
+        Args: {
+          _build: string
+          _bytes: number
+          _parts: number
+          _path: string
+          _round: number
+          _source: string
+          _worker: string
+        }
+        Returns: boolean
       }
       register_engine_worker: {
         Args: { _release: string; _version: string; _worker: string }

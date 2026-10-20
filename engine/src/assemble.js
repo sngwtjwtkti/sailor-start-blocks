@@ -8,6 +8,7 @@ const { FONTS, derivedColors } = require("./spec.js");
 const LIB = path.join(__dirname, "..", "library");
 const read = (...p) => fs.readFileSync(path.join(LIB, ...p), "utf8");
 const KIT_JS = read("shared", "kit.js"), KIT_CSS = read("shared", "kit.css");
+const FEEL_JS = read("shared", "feel.js"), FEEL_CSS = read("shared", "feel.css");
 const cache = {};
 function genreFiles(g) {
   if (cache[g]) return cache[g];
@@ -15,7 +16,7 @@ function genreFiles(g) {
   const o = { css: fs.readFileSync(path.join(dir, "runtime.css"), "utf8"), js: fs.readFileSync(path.join(dir, "runtime.js"), "utf8"), logic: fs.existsSync(path.join(dir, "logic.js")) ? fs.readFileSync(path.join(dir, "logic.js"), "utf8") : "" };
   return (cache[g] = o);
 }
-const COMMON_MODULES = ["ui/mobile-shell@1.0.0", "audio/synth@1.0.0", "bridge/native-revenuecat-analytics@1.0.0", "storage/save-system@1.0.0", "art/kit@" + ART_VERSION];
+const COMMON_MODULES = ["ui/mobile-shell@1.0.0", "audio/synth@1.0.0", "feel/uploaded@1.0.0", "bridge/native-revenuecat-analytics@1.0.0", "storage/save-system@1.0.0", "art/kit@" + ART_VERSION];
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function safeJSON(o) { return JSON.stringify(o).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"); }
@@ -65,13 +66,16 @@ function assembleOpen(spec, opts = {}) {
 <link href="https://fonts.googleapis.com/css2?family=${FONTS[font]}&display=swap" rel="stylesheet">
 <style>${vars}</style>
 <style>${KIT_CSS}</style>
+<style>${FEEL_CSS}</style>
 <style>${f.css || ""}</style>
 </head>
 <body>
 ${body}
 <script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};${apiTag(backendFor(opts))}</script>
 <script>${KIT_JS}</script>
+<script>${FEEL_JS}</script>
 ${uses3d ? "<script>" + S3D + "</script>\n" : ""}<script>${f.js}</script>
+<script>Feel.attach(document.getElementById("app"));</script>
 </body>
 </html>`;
   return { html };
@@ -83,8 +87,8 @@ function assemble(spec, opts = {}) {
   const p = spec.theme.palette, d = derivedColors(p), font = spec.theme.font;
   const g = genreFiles(genre);
   const vars = `:root{--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${d.muted};--line:${d.line};--accent:${p.accent};--accent-ink:${d.accentInk};--c1:${p.art1};--c2:${p.art2};--c3:${p.art3};--scene:${p.scene};--font:"${font}",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}`;
-  const shared = genre === "idle" ? "" : `<style>${KIT_CSS}</style>`;
-  const kit = genre === "idle" ? "" : `<script>${KIT_JS}</script>\n`;
+  const shared = (genre === "idle" ? "" : `<style>${KIT_CSS}</style>`) + `<style>${FEEL_CSS}</style>`;
+  const kit = `<script>${KIT_JS}</script>\n<script>${FEEL_JS}</script>\n`;
   const logic = g.logic ? `<script>${g.logic}</script>\n` : "";
   const html = `<!doctype html>
 <html lang="en">
@@ -104,6 +108,7 @@ ${shared}<style>${g.css}</style>
 <div id="app"></div>
 <script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};${apiTag(backendFor(opts))}</script>
 ${kit}${logic}<script>${g.js}</script>
+<script>Feel.attach(document.getElementById("app"));</script>
 </body>
 </html>`;
   return { html };

@@ -12,8 +12,14 @@ assert.strictEqual(isStale({ started_at: "2026-10-19T12:56:00Z" }, now), false, 
   const empty = { genre: "open", open: { round: 1, cur: null } };
   const db = { q: encodeURIComponent, download: async (_, p) => JSON.stringify(p === "old" ? full : empty), list: async () => [{ id: "prior", request: null, checkpoint_path: "old" }] };
   const build = { id: "new", game_id: "g", owner_id: "u", request: null, checkpoint_path: "empty" };
-  assert.strictEqual(codeSize(await loadCheckpoint(db, build)), 80634, "recover 80634 saved characters instead of empty retry");
-  assert.strictEqual(codeSize(await loadCheckpoint(db, { ...build, request: "a different edit" })), 0, "never adopt unrelated edits");
+  const recovered = await loadCheckpoint(db, build);
+  assert.strictEqual(codeSize(recovered.checkpoint), 80634, "recover 80634 saved characters instead of empty retry");
+  assert.strictEqual(recovered.sourceBuildId, "prior", "timeline identifies the actual prior build");
+  assert.strictEqual(recovered.checkpointPath, "old", "timeline identifies the exact recovered checkpoint");
+  const own = await loadCheckpoint(db, { ...build, checkpoint_path: "old" });
+  assert.strictEqual(own.sourceBuildId, "new", "own checkpoint retains this build as source");
+  assert.strictEqual(own.checkpointPath, "old");
+  assert.strictEqual(codeSize((await loadCheckpoint(db, { ...build, request: "a different edit" })).checkpoint), 0, "never adopt unrelated edits");
   await assert.rejects(loadCheckpoint({ ...db, download: async () => { throw Error("offline"); } }, build), /offline/, "unreadable checkpoint must not trigger generation");
   let calls = 0;
   await assert.rejects(buildOpenGame({ prompt: "x", claude: { converse: async () => { calls++; } }, save: async () => { throw Error("storage unavailable"); } }), /storage unavailable/);

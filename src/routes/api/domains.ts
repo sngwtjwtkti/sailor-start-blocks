@@ -41,7 +41,7 @@ export const Route = createFileRoute("/api/domains")({
         const { data: prof } = await supabaseAdmin.from("profiles").select("plan").eq("id", u.user.id).maybeSingle();
         const paid = (prof?.plan ?? "free") !== "free";
 
-        const root = process.env["SAILOR_ROOT_DOMAIN"] ?? "";
+        const root = process.env["SAILOR_ROOT_DOMAIN"] ?? "sailor.games";
         const cname = process.env["SAILOR_CNAME_TARGET"] ?? (root ? `domains.${root}` : "");
         const update = (patch: Record<string, unknown>) => supabaseAdmin.from("games").update(patch as never).eq("id", game);
         const info = (extra: Record<string, unknown> = {}) =>
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/api/domains")({
         if (action === "slug") {
           if (!value || !/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(value))
             return Response.json({ error: "Use 3-40 letters, numbers or dashes" }, { status: 400 });
-          const r = await update({ slug: value, is_public: true });
+          const r = await update({ slug: value });
           if (r.error) return Response.json({ error: /duplicate|unique/i.test(r.error.message) ? "That name is taken" : r.error.message }, { status: 400 });
           row.slug = value;
           return info();
@@ -60,7 +60,7 @@ export const Route = createFileRoute("/api/domains")({
 
         if (action === "connect") {
           if (!paid) return Response.json({ error: "Custom domains are part of the paid plan" }, { status: 402 });
-          if (!value || !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(value) || (root && value.endsWith(root)))
+          if (!value || !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(value) || (root && (value === root || value.endsWith("." + root))))
             return Response.json({ error: "Enter a domain like play.mygame.com" }, { status: 400 });
           if (row.cf_hostname_id) await cf(`/custom_hostnames/${row.cf_hostname_id}`, { method: "DELETE" });
           const res = await cf("/custom_hostnames", { method: "POST", body: JSON.stringify({ hostname: value, ssl: { method: "http", type: "dv" } }) });

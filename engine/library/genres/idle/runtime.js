@@ -104,12 +104,13 @@ function tone(freq,dur,when,vol){
   }catch(e){}
 }
 var Sound={
-  tap:function(){tone(520+Math.random()*180,.09)},
-  buy:function(){tone(660,.08);tone(990,.12,.06)},
-  win:function(){tone(523,.12);tone(659,.12,.1);tone(784,.2,.2)},
-  no:function(){tone(180,.12,0,.06)}
+  tap:function(){if(window.Feel)Feel.sfx("tap");else tone(520+Math.random()*180,.09)},
+  buy:function(){if(window.Feel)Feel.sfx("pickup");else{tone(660,.08);tone(990,.12,.06)}},
+  win:function(){if(window.Feel)Feel.sfx("success");else{tone(523,.12);tone(659,.12,.1);tone(784,.2,.2)}},
+  no:function(){if(window.Feel)Feel.sfx("error");else tone(180,.12,0,.06)}
 };
 if(SPEC.sound&&SPEC.sound.enabled===false)S.sound=false;
+if(window.Feel)Kit.setSound(S.sound);
 
 /* ---------- DOM ---------- */
 var app=document.getElementById("app");
@@ -331,6 +332,7 @@ function doPrestige(){
   toast("+"+gain+" "+P.currencyName);save();setTab("gens");
 }
 function settings(){
+  if(window.Feel){Feel.settingsPanel({onSound:function(v){S.sound=v;save()},onReset:function(){Store.del(KEY);S=fresh();S.sound=Kit.soundOn();S.tut=9;save();setTab("gens");toast("Fresh start")}});return}
   var body=el("div");
   var row=el("div","setting");row.appendChild(el("span",null,"Sound"));
   var sw=el("button","switch");sw.setAttribute("role","switch");sw.setAttribute("aria-checked",S.sound?"true":"false");sw.setAttribute("aria-label","Sound");
