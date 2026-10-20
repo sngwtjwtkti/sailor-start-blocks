@@ -16,6 +16,7 @@ import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
 import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
+import { Route as ApiPublicAuthEmailRouteImport } from './routes/api/public/auth-email'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe.webhook'
@@ -55,6 +56,11 @@ const ApiCreditsCheckoutRoute = ApiCreditsCheckoutRouteImport.update({
   path: '/api/credits/checkout',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicAuthEmailRoute = ApiPublicAuthEmailRouteImport.update({
+  id: '/api/public/auth-email',
+  path: '/api/public/auth-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPushBroadcastRoute = ApiPushBroadcastRouteImport.update({
   id: '/api/push/broadcast',
   path: '/api/push/broadcast',
@@ -79,6 +85,7 @@ export interface FileRoutesByFullPath {
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -91,6 +98,7 @@ export interface FileRoutesByTo {
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -104,6 +112,7 @@ export interface FileRoutesById {
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -118,6 +127,7 @@ export interface FileRouteTypes {
     | '/play/$gameId'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -130,6 +140,7 @@ export interface FileRouteTypes {
     | '/play/$gameId'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -142,6 +153,7 @@ export interface FileRouteTypes {
     | '/play/$gameId'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -155,6 +167,7 @@ export interface RootRouteChildren {
   PlayGameIdRoute: typeof PlayGameIdRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
   ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
+  ApiPublicAuthEmailRoute: typeof ApiPublicAuthEmailRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
@@ -211,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCreditsCheckoutRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/auth-email': {
+      id: '/api/public/auth-email'
+      path: '/api/public/auth-email'
+      fullPath: '/api/public/auth-email'
+      preLoaderRoute: typeof ApiPublicAuthEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/push/broadcast': {
       id: '/api/push/broadcast'
       path: '/api/push/broadcast'
@@ -243,6 +263,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlayGameIdRoute: PlayGameIdRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
   ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,
+  ApiPublicAuthEmailRoute: ApiPublicAuthEmailRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
