@@ -11,7 +11,7 @@ canvas{display:block;flex:none}
 @keyframes rnpulse{50%{transform:translateX(-50%) scale(1.06)}}
 .menu{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;z-index:5;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.08))}
 .mcard{width:min(88%,340px);background:var(--surface);border-radius:28px;padding:22px 20px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:0 18px 40px -20px rgba(0,0,0,.45)}
-.mtitle{margin:0;font-size:1.7rem;line-height:1.1;letter-spacing:-.02em;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mtitle{margin:0;padding:.1em 0;font-size:1.7rem;line-height:1.35;letter-spacing:0;max-width:100%;overflow-wrap:anywhere;white-space:normal;flex-shrink:0}
 .mhero svg{width:96px;height:96px;animation:rnbob 2.6s ease-in-out infinite}
 @keyframes rnbob{50%{transform:translateY(-6px) rotate(-3deg)}}
 .mbest{margin:0;color:var(--muted);font-weight:800}

@@ -27,7 +27,8 @@ export const Route = createFileRoute("/")({
         const phHost = (process.env["POSTHOG_REGION"] ?? "us") === "us" ? "https://us.i.posthog.com" : "https://eu.i.posthog.com";
         const html = sailorHtml
           .replace("__POSTHOG_KEY__", phKey)
-          .replace("__POSTHOG_HOST__", phHost);
+          .replace("__POSTHOG_HOST__", phHost)
+          .replace('"__GAME_DOMAINS_READY__"', process.env["SAILOR_GAME_DOMAINS_READY"] === "true" ? "true" : "false");
         return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
       },
     },

@@ -315,7 +315,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .linkbox{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:.9rem;overflow-wrap:anywhere;margin:0 0 6px;text-align:left}
 .address-row{display:flex;align-items:center;gap:8px;margin:14px 0}.address-row .linkbox{flex:1;min-width:0;margin:0}.address-row .ibtn{flex:none}
 .address-edit label{display:block;font-weight:600;text-align:left;margin:16px 0 8px}.address-field{display:flex;align-items:center;gap:4px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;min-height:48px}.address-field input{min-width:0;width:100%;border:0;background:transparent;color:var(--ink);font:inherit;outline:none}.address-field span{flex:none;color:var(--muted);font-size:.9rem}.address-status{min-height:32px;text-align:left;color:var(--muted);font-size:.9rem;padding:6px 0}.address-status.ok{color:var(--foam)}.address-status.bad{color:var(--buoy)}
-.sheet .publish-action{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;font-size:1rem;padding:12px 16px}.publish-action svg{width:20px;height:20px;flex:none}
+.sheet .publish-action{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;min-height:52px;font-size:1rem;padding:10px 16px;box-sizing:border-box}.publish-action svg{width:20px;height:20px;flex:none}
 .mmore{margin-top:8px;width:36px;height:30px;border:1.5px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);display:grid;place-items:center}
 .mmore svg{width:18px;height:18px}
 .lmeta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:.85rem;margin-top:8px;font-variant-numeric:tabular-nums}
@@ -618,6 +618,7 @@ function track(ev,props){try{if(window.posthog&&posthog.capture)posthog.capture(
 "use strict";
 /* ---------- Config ---------- */
 var SUPABASE_URL='https://qsaowmxylvktzsnaaoeu.supabase.co';
+var gameDomainsReady="__GAME_DOMAINS_READY__"===true;
 var SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFzYW93bXh5bHZrdHpzbmFhb2V1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxNTA5OTgsImV4cCI6MjEwNzcyNjk5OH0.rvSwUNhJMUnGVKc4uaqQ-gzcE24Quj0qcoaRrLoXKa4';
 // No cross-tab lock: with many Sailor tabs open, the browser lock could wait forever and freeze startup.
 var sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,lock:function(name,timeout,fn){return fn()}}});
@@ -891,30 +892,43 @@ async function openDetails(g,m){
   var d=document.createElement('div');d.className='dview';d.id='dview';
   d.innerHTML='<div class="dh"><button class="ibtn" type="button" aria-label="Back to chat" id="dBack">'+icon('back')+'</button><h2>What Sailor did</h2></div><div class="dmeta" id="dMeta">Loading…</div><ul class="tl" id="dTl"></ul>';
   document.body.appendChild(d);document.body.style.overflow='hidden';
-  d.querySelector('#dBack').addEventListener('click',function(){d.remove();document.body.style.overflow=''});
+  var detailChannel=null,refreshTimer=null;
+  d.querySelector('#dBack').addEventListener('click',function(){clearTimeout(refreshTimer);if(detailChannel)sb.removeChannel(detailChannel);d.remove();document.body.style.overflow=''});
   var b=await getBuild(m);
   if(!b){d.querySelector('#dMeta').textContent='No details saved for this message.';return}
   d.querySelector('#dMeta').innerHTML='<span>'+icon('clock')+'Worked for '+dur(workedSec(b))+'</span><span>'+COIN+fmtCred(b.credits_spent||0)+' credits used</span>';
-  var from=new Date(Date.parse(b.created_at)-60000).toISOString(),to=new Date(Date.parse(b.finished_at||b.paused_at||new Date().toISOString())+60000).toISOString();
-  var L=(await sb.from('credit_ledger').select('kind,tokens,created_at').eq('game_id',g.id).gte('created_at',from).lte('created_at',to).order('created_at',{ascending:true}).limit(500)).data||[];
+  async function renderTimeline(){
+  if(!d.isConnected)return;
+  delete buildInfo[m.id];
+  b=await getBuild(m);if(!b||!d.isConnected)return;
+  var rows=await Promise.all([sb.from('credit_ledger').select('kind,tokens,created_at').eq('build_id',b.id).order('created_at',{ascending:true}).limit(500),sb.from('build_events').select('*').eq('build_id',b.id).order('created_at',{ascending:true})]);
+  if(!d.isConnected)return;
+  var L=rows[0].data||[],events=rows[1].data||[];
   var items=[],q=b.qa_report||{};
   var at=function(ts){return new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})};
-  items.push({ic:'doc',t:'Read your request',s:b.request||g.prompt});
+  items.push({ts:b.created_at,ic:'doc',t:'Read your request',s:b.request||g.prompt});
   var parts=0,checks=0;
   L.forEach(function(x){
     var out=(x.tokens&&x.tokens.output)||0;
-    if(x.kind==='compute'){items.push({ic:'play',t:'Played your game in a real browser',s:dur((x.tokens&&x.tokens.seconds)||0)+' of test play · '+at(x.created_at)});return}
+    if(x.kind==='compute'){items.push({ts:x.created_at,ic:'play',t:'Played your game in a real browser',s:dur((x.tokens&&x.tokens.seconds)||0)+' of test play · '+at(x.created_at)});return}
     if(x.kind!=='usage')return;
-    if(out>2000){parts++;checks=0;items.push({ic:'code',t:'Wrote part '+parts+' of your game',s:'About '+Math.round(out/11).toLocaleString()+' lines · '+at(x.created_at)})}
-    else{var last=items[items.length-1];if(last&&last.k==='chk'){last.n++;last.t='Checked its work ('+last.n+' times)'}else items.push({k:'chk',n:1,ic:'check',t:'Checked its work',s:at(x.created_at)})}
+    if(out>2000){parts++;checks=0;items.push({ts:x.created_at,ic:'code',t:'Wrote part '+parts+' of your game',s:'About '+Math.round(out/11).toLocaleString()+' lines · '+at(x.created_at)})}
+    else{items.push({ts:x.created_at,ic:'check',t:'Checked its work',s:at(x.created_at)})}
   });
+  events.forEach(function(e){var titles={engine_restart:'Engine restarted — kept your saved work',worker_handoff:'Handed your saved work to the next worker',resume_requested:'Continuing your build',worker_started:'Worker picked up your build',checkpoint_recovered:'Resumed from saved checkpoint'};var info=at(e.created_at),extra=[];if(e.worker)extra.push('Worker: '+e.worker);if(e.previous_worker&&e.previous_worker!==e.worker)extra.push('Previous worker: '+e.previous_worker);if(e.checkpoint_path)extra.push('Checkpoint: '+e.checkpoint_path);if(e.source_build_id)extra.push('Saved by build: '+e.source_build_id);if(e.checkpoint_round!=null)extra.push('Round '+e.checkpoint_round);if(e.checkpoint_parts!=null)extra.push(e.checkpoint_parts+' completed parts');if(e.checkpoint_bytes!=null)extra.push(Number(e.checkpoint_bytes).toLocaleString()+' code characters recovered');items.push({ts:e.created_at,ic:e.kind==='checkpoint_recovered'?'check':'redo',t:titles[e.kind]||'Build event',s:info,list:extra})});
+  items.sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts)});
+  if(rows[1].error)items.push({ic:'clock',t:'Recovery history could not be loaded',s:'Open this message again to retry.'});
   if(Array.isArray(q.checks)&&q.checks.length){var ok=q.checks.filter(function(c){return c.ok}).length,names=q.checks.map(function(c){return (c.ok?'✓ ':'✗ ')+checkName(c.name)}).filter(function(n){return n.length>2});
     items.push({ic:'check',t:'Passed '+ok+' of '+q.checks.length+' tests',list:names})}
   if(q.scores){items.push({ic:'star',t:'Checked the look and feel',s:Object.keys(q.scores).map(function(k){return k.replace(/_/g,' ')+' '+q.scores[k]+'/10'}).join(' · ')})}
   if(b.status==='passed')items.push({ic:'rocket',t:'Shipped version '+(b.version||g.version),s:b.finished_at?at(b.finished_at):''});
   else if(b.status==='paused')items.push({ic:'clock',t:'Paused, everything is saved',s:b.paused_at?at(b.paused_at):''});
   else if(b.status==='running'||b.status==='queued')items.push({ic:'redo',t:'Still working…',s:''});
-  d.querySelector('#dTl').innerHTML=items.map(function(x){return '<li><span class="ti">'+icon(x.ic)+'</span><b>'+esc(x.t)+'</b>'+(x.s?'<small>'+esc(x.s)+'</small>':'')+(x.list?'<details><summary><small>Show every test</small></summary><ul>'+x.list.map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul></details>':'')+'</li>'}).join('');
+  d.querySelector('#dMeta').innerHTML='<span>'+icon('clock')+'Worked for '+dur(workedSec(b))+'</span><span>'+COIN+fmtCred(b.credits_spent||0)+' credits used</span>';
+  d.querySelector('#dTl').innerHTML=items.map(function(x){return '<li><span class="ti">'+icon(x.ic)+'</span><b>'+esc(x.t)+'</b>'+(x.s?'<small>'+esc(x.s)+'</small>':'')+(x.list?'<details><summary><small>'+(x.ts?'Show recovery details':'Show every test')+'</small></summary><ul>'+x.list.map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul></details>':'')+'</li>'}).join('');
+  }
+  await renderTimeline();if(!d.isConnected)return;
+  detailChannel=sb.channel('details-'+b.id+'-'+Date.now()).on('postgres_changes',{event:'INSERT',schema:'public',table:'build_events',filter:'build_id=eq.'+b.id},function(){clearTimeout(refreshTimer);refreshTimer=setTimeout(renderTimeline,150)}).on('postgres_changes',{event:'UPDATE',schema:'public',table:'builds',filter:'id=eq.'+b.id},function(){clearTimeout(refreshTimer);refreshTimer=setTimeout(renderTimeline,150)}).subscribe();
 }
 function displayName(){return (profile&&profile.display_name)||(user&&user.email?user.email.split('@')[0]:'Sailor')}
 
@@ -1289,15 +1303,16 @@ async function domainFlow(g){
 }
 async function domainCall(g,action,value){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await fetch('/api/domains',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({game:g.id,action:action,value:value})});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update the address');return o}
 function gameAddress(g){return g.custom_domain&&g.domain_status==='active'?'https://'+g.custom_domain:g.slug?'https://'+g.slug+'.sailor.games':location.origin+'/play/'+g.id}
+function shareAddress(g){return gameDomainsReady||(g.custom_domain&&g.domain_status==='active')?gameAddress(g):g.slug?location.origin+'/g/'+g.slug:location.origin+'/play/'+g.id}
 function editAddress(g){
-  var timer=null,revision=0,channel=null;
+  var timer=null,pollTimer=null,revision=0,channel=null;
   var s=sheet('<h2>Edit game address</h2><form class="address-edit" id="addressForm"><label for="addressName">Game name</label><div class="address-field"><input id="addressName" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(g.slug||'')+'"><span>.sailor.games</span></div><div class="address-status" id="addressState" role="status" aria-live="polite"></div><button class="btn btn-primary publish-action" id="addressSave" type="submit" disabled>'+icon('check')+'Save address</button></form><button class="btn btn-quiet publish-action" data-close>Cancel</button>',function(s){
     var input=s.querySelector('#addressName'),state=s.querySelector('#addressState'),save=s.querySelector('#addressSave');
     var check=async function(){var rev=++revision,name=input.value.trim().toLowerCase();save.disabled=true;state.className='address-status';if(!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(name)){state.textContent='Use 3–40 letters, numbers or dashes';return}state.textContent='Checking…';try{var r=await sb.rpc('game_slug_available',{_slug:name,_game:g.id});if(rev!==revision||!s.isConnected)return;if(r.error)throw r.error;state.classList.add(r.data?'ok':'bad');state.textContent=name===g.slug?'Your current address':r.data?'Available':'Already taken';save.disabled=!r.data||name===g.slug}catch(err){if(rev===revision&&s.isConnected)state.textContent='Could not check. Please try again.'}};
     input.oninput=function(){revision++;save.disabled=true;state.textContent='Checking…';clearTimeout(timer);timer=setTimeout(check,200)};
     channel=sb.channel('address-'+g.id+'-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'game_addresses'},function(){clearTimeout(timer);check()}).subscribe();
-    timer=setInterval(function(){if(document.visibilityState==='visible')check()},2500);
-    s.cleanup=function(){clearTimeout(timer);clearInterval(timer);revision++;if(channel)sb.removeChannel(channel)};
+    pollTimer=setInterval(function(){if(document.visibilityState==='visible')check()},2500);
+    s.cleanup=function(){clearTimeout(timer);clearInterval(pollTimer);revision++;if(channel)sb.removeChannel(channel)};
     s.querySelector('#addressForm').onsubmit=async function(e){e.preventDefault();if(save.disabled)return;save.disabled=true;try{var r=await sb.from('games').update({slug:input.value.trim().toLowerCase()}).eq('id',g.id).select('slug').single();if(r.error)throw r.error;g.slug=r.data.slug;closeSheet();publishSheet(g);toast('Address saved')}catch(err){state.className='address-status bad';state.textContent=/duplicate|unique/i.test(err.message)?'Just taken by another game. Choose a different name.':err.message}};
     check();input.focus();input.select();
   },true);
@@ -1408,8 +1423,8 @@ $('#credBtn').addEventListener('click',function(){go('#/credits')});
 $('#credBack').addEventListener('click',function(){var to=this.dataset.to;if(to)go(to)});
 function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
-  var u=gameAddress(g);
-  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with this link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+
+  var u=shareAddress(g),reserved=!gameDomainsReady&&!(g.custom_domain&&g.domain_status==='active');
+  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(gameAddress(g))+'</div>'+(reserved?'<p>Your game address is reserved. Until game addresses go live, Copy link shares your working game link.</p><div class="linkbox">'+esc(u)+'</div>':'')+
     '<button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button>',function(s){
     var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
     s.querySelector('#pubGo').addEventListener('click',async function(){
