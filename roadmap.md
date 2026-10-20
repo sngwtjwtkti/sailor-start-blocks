@@ -1,4 +1,8 @@
 # Roadmap
+- [ ] Match shown, copied and connected game addresses; fix subdomain saves and protect installed Android apps when names change
+- [ ] Profile appearance (black/white), edit details, selectable currency, and persistent bug reports with screenshots
+- [ ] Local-currency credit prices and Stripe checkout, retaining USD economics and honest unavailable-currency states
+- [ ] Private reference-image uploads and analysis in the existing metered game-building flow
 - [x] Fix silent web Publish and Android actions: verified public save, visible sheet results/errors, clipboard-independent success, loading/retry and polling cleanup; 27 targeted checks and controlled phone/desktop interactions passed
 - [ ] Verify actual signed-in web Publish → public game and Android request → signed .aab: external unmanaged Supabase session unavailable; no live account or Android build tested this turn
 - [x] Google Play phase 1: signed .aab packaging, asset links, Android app sheet (needs Railway ANDROID_KEY_SECRET + redeploy; real Gradle build not run in sandbox)
