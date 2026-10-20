@@ -22,7 +22,8 @@
 - [x] Fixed pre-existing runner title clipping and Feel master-sound QA selectors; complete pipeline passes 61/61 checks
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
-- [x] Tested Feel/checkpoint engine with final sound QA and runner-title corrections; owner stop remains respected
+- [x] Final source b40dc17824265b732b0214dd137083669077061ca0a36b86447a5c5af937d15c approved after 61/61 pipeline checks; owner stop remains respected
+- [ ] Final Railway rollout: latest live worker still runs an earlier source and is safely blocked; deploy engine/ with the approved b40dc178 source
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
 - [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
 - [x] Home animated examples and scrollable game suggestions; project improvement suggestions
