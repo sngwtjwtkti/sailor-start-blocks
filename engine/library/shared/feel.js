@@ -3,6 +3,7 @@
 (function(){
 "use strict";
 var K=window.Kit;if(!K)throw new Error("Feel needs the Kit");
+if(window.Feel)return;
 var SPEC=K.SPEC||{},QA=K.QA;
 var F=window.Feel={version:"1.0",timeScale:1,autoRipple:true,noAuto:false};
 var now=function(){return performance.now()};
@@ -226,9 +227,11 @@ F.haptic=function(kind){
    LAYERS: particles canvas, flash, vignette, floating text, combo
    ====================================================================== */
 var L={},fxc,fxx,P=[],raf=0,lastT=0,W=0,H=0,DPR=1,stage=null,shk={a:0,ms:0,t0:0,dur:0},zoom={s:1,t0:0,dur:0,amt:0},chroma=0,emit={},weather=null,wAcc=0;
-function size(){if(!K.root||!fxc)return;var r=K.root.getBoundingClientRect();W=r.width;H=r.height;DPR=Math.min(2,window.devicePixelRatio||1);fxc.width=Math.round(W*DPR);fxc.height=Math.round(H*DPR);fxx=fxc.getContext("2d");fxx.setTransform(DPR,0,0,DPR,0,0)}
+function size(){if(!K.root||!fxc)return;var r=K.root.getBoundingClientRect();W=r.width;H=r.height;DPR=Math.min(2,window.devicePixelRatio||1);fxc.width=Math.round(W*DPR);fxc.height=Math.round(H*DPR);fxx=fxc.getContext("2d");if(fxx)fxx.setTransform(DPR,0,0,DPR,0,0)}
 function mountLayers(){
   var app=K.root;if(!app)return;
+  if(L.layer&&L.layer.parentNode===app){stage=app.querySelector(".stage")||app.querySelector("#stage")||stage;size();return}
+  if(L.layer)L.layer.remove();
   var layer=el("div","feel-layer");layer.setAttribute("aria-hidden","true");
   fxc=el("canvas","feel-fx");layer.appendChild(fxc);
   L.layer=layer;L.flash=el("div","feel-flash");L.vig=el("div","feel-vig");L.edge=el("div","feel-edge");L.floats=el("div","feel-layer");L.combo=el("div","feel-combo");
@@ -302,12 +305,14 @@ function fxLoop(t){
 
 /* ---------- screen shake, zoom punch, chroma, hit-stop ---------- */
 function stageFx(t){
-  var el2=stage||K.root;if(!el2)return;var tx=0,ty=0,sc=1;
+  var el2=stage;if(!el2)return;var tx=0,ty=0,sc=1;
+  if(el2.__feelBaseTransform==null)el2.__feelBaseTransform=el2.style.transform;
+  if(el2.__feelBaseFilter==null)el2.__feelBaseFilter=el2.style.filter;
   if(shk.a>0){var k=(t-shk.t0)/shk.dur;if(k>=1){shk.a=0}else{var a=shk.amp*(1-k)*(1-k);tx=(Math.random()*2-1)*a;ty=(Math.random()*2-1)*a}}
   if(zoom.s!==1||zoom.amt){var z=(t-zoom.t0)/zoom.dur;if(z>=1){zoom.amt=0;zoom.s=1}else{zoom.s=1+zoom.amt*Math.sin(Math.PI*z)}sc=zoom.s}
   var tr=(tx||ty||sc!==1)?"translate("+tx.toFixed(1)+"px,"+ty.toFixed(1)+"px) scale("+sc.toFixed(4)+")":"";
-  if(el2.__ft!==tr){el2.style.transform=tr;el2.__ft=tr}
-  if(chroma>0){chroma-=16;el2.style.filter=chroma>0?"drop-shadow(3px 0 0 rgba(255,0,60,.55)) drop-shadow(-3px 0 0 rgba(0,200,255,.55))":""}
+  if(el2.__ft!==tr){el2.style.transform=(el2.__feelBaseTransform+" "+tr).trim();el2.__ft=tr}
+  if(chroma>0){chroma-=16;el2.style.filter=(el2.__feelBaseFilter+" "+(chroma>0?"drop-shadow(3px 0 0 rgba(255,0,60,.55)) drop-shadow(-3px 0 0 rgba(0,200,255,.55))":"")).trim()}
 }
 F.shake=function(amp,ms){ST.shakes++;if(QA)return;var m=S.shake*(S.reduce?0:1);if(m<=0)return;amp=(amp==null?8:amp)*m;ms=ms||280;if(shk.a>0&&shk.amp>amp)return;shk={a:1,amp:amp,t0:now(),dur:ms};kick()};
 F.zoom=function(amt,ms){ST.zooms++;if(S.reduce||QA)return;zoom={s:1,t0:now(),dur:ms||260,amt:amt==null?.04:amt};kick()};
@@ -430,7 +435,8 @@ F.hint=function(text,x,y){ST.hints++;F.float(text,x,y,{kind:"score",ms:2600,size
    ====================================================================== */
 function applyA11y(){
   var r=K.root;if(!r)return;r.classList.toggle("reduce-motion",!!S.reduce);r.classList.toggle("hc",!!S.contrast);r.style.setProperty("--ts",S.text);
-  var f={none:"",protan:"url(#feel-protan)",deutan:"url(#feel-deutan)",tritan:"url(#feel-tritan)"}[S.cb]||"";r.style.filter=f;
+  if(r.__feelA11yBase==null)r.__feelA11yBase=r.style.filter;
+  var f={none:"",protan:"url(#feel-protan)",deutan:"url(#feel-deutan)",tritan:"url(#feel-tritan)"}[S.cb]||"";r.style.filter=(r.__feelA11yBase+" "+f).trim();
   if(f&&!document.getElementById("feel-cb")){var d=el("div");d.id="feel-cb";d.style.cssText="position:absolute;width:0;height:0;overflow:hidden";d.innerHTML='<svg><defs>'+
     '<filter id="feel-protan"><feColorMatrix type="matrix" values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0"/></filter>'+
     '<filter id="feel-deutan"><feColorMatrix type="matrix" values="0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0"/></filter>'+
@@ -475,10 +481,11 @@ F.defaultMood=function(){return (SPEC.audio&&SPEC.audio.mood)||(window.__FEEL_DE
 /* ======================================================================
    KIT INTEGRATION: every genre gets the layer without changing its code
    ====================================================================== */
-var _mount=K.mount,_modal=K.modal,_loop=K.loop;
+var _mount=K.mount,_modal=K.modal,_loop=K.loop,_setSound=K.setSound;
 K.mount=function(app){_mount(app);mountLayers();return app};
 K.loop=function(fn){return _loop(function(dt){fn(dt*F.timeScale)})};
-K.setSound=function(v){S.muted=!v;applyVolumes()};K.soundOn=function(){return !S.muted};
+K.setSound=function(v){S.muted=!v;_setSound(v);applyVolumes();saveSettings()};K.soundOn=function(){return !S.muted};
+_setSound(!S.muted);
 K.settings=function(o){F.settingsPanel(o)};
 K.bridge.haptic=function(kind){F.haptic(typeof kind==="string"?kind:"light")};
 var WIN=/win|cleared|complete|victory|nice|great|perfect|new best|welcome back|unlocked|you did/i,LOSE=/lose|lost|game over|out of|tumbled|failed|crash|try again|wiped|defeat|time'?s up|no more/i;
@@ -514,5 +521,5 @@ function firstGesture(){
 }
 document.addEventListener("keydown",function(){resume();firstGesture()},true);
 F.ready=function(){return !!AC};
-F.mute=function(v){S.muted=!!v;applyVolumes()};
+F.mute=function(v){K.setSound(!v)};
 })();
