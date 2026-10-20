@@ -11,4 +11,6 @@ This separate Cloudflare Worker Route maps `abc123.sailor.games/` internally to 
 4. Open a real public game's hostname over HTTPS, test rename/reuse, `/sw.js` and `/api/public/push/subscribe`. Verify no redirect loops and root still serves the platform.
 5. Only after passing these checks, set web-app server setting `SAILOR_GAME_DOMAINS_READY=true` and publish. Before then the UI reserves the game hostname and copies the working `/g/<slug>` link.
 
-No Cloudflare credentials or zone delegation were available; this Worker is prepared but not deployed.
+Cloudflare is linked, but the account currently lists no zones. Creation of sailor.games returned 403 requiring account Zone Create permission; add the zone in Cloudflare or update that permission before continuing. No DNS, nameserver, SSL, or Worker changes were applied.
+
+The separate creator platform domain is sailor.build. Keep sailor.games serving the /g/ origin directly (no primary-domain redirect); if changing the primary, verify the proxy origin still responds without redirects.
