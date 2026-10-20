@@ -15,7 +15,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand+SC&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#FFFFFF;--surface:#FFFFFF;--surface-2:#F0F0EE;--ink:#0D0D0D;--muted:#575757;--line:#0D0D0D;
+  --image-background:#FFFFFF;--bg:#FFFFFF;--surface:#FFFFFF;--surface-2:#F0F0EE;--ink:#0D0D0D;--muted:#575757;--line:#0D0D0D;
   --buoy:#0D0D0D;--foam:#0D0D0D;--sea:#0D0D0D;--on-buoy:#FFFFFF;--wave:#E4E4E1;
   --shadow:none;--sheet-backdrop:rgba(10,20,30,.45);
   --display:"Patrick Hand SC","Segoe Print","Bradley Hand","Chalkboard SE","Comic Sans MS",cursive;
@@ -741,7 +741,6 @@ var ICONS={
   thumb:'<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 2.5 2.3L13 10h5.5a2 2 0 0 1 2 2.4l-1.4 6A2 2 0 0 1 17.1 20H7"/>',
   link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
-  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>',
   globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.6 5.7 3.6 9s-1.1 6.3-3.6 9c-2.5-2.7-3.6-5.7-3.6-9S9.5 5.7 12 3z"/>',
   card:'<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3"/>',
   doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
@@ -803,7 +802,7 @@ function onRoute(){
   if(name==='auth'&&user)name='home';
   // Remember the game the person opened Credits from, so a back chevron can return them there (survives the Stripe round-trip).
   try{if(name==='credits'){if(route&&route.name==='chat'&&route.id)sessionStorage.setItem('sailor.credFrom',route.id)}else sessionStorage.removeItem('sailor.credFrom')}catch(e){}
-  route={name:name,id:id};
+  var previousGame=route.id;route={name:name,id:id};
   if(name==='credits'){var cf=null;try{cf=sessionStorage.getItem('sailor.credFrom')}catch(e){}$('#credBack').hidden=!cf;$('#credBack').dataset.to=cf?'#/chat/'+cf:''}
   track('$pageview',{view:name});
   $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==name});
@@ -830,7 +829,7 @@ function onRoute(){
   if(name==='history')renderHistory();
   if(name==='admin')renderAdmin();
   if(name!=='chat')clearImages('chat');
-  if(name==='chat'){if(route.id!==id)clearImages('chat');openChat(id);}
+  if(name==='chat'){if(previousGame!==id)clearImages('chat');openChat(id);}
   if(name!=='chat'){window.scrollTo(0,0);if(chan){sb.removeChannel(chan);chan=null}clearInterval(pollT)}
   firstRoute=false;
 }
@@ -979,11 +978,12 @@ async function maybeAutoTop(){
   }catch(e){}
 }
 async function loadLedger(){
-  var r=await sb.from('credit_ledger').select('delta,kind,model,tokens,note,created_at,game_id').order('created_at',{ascending:false}).limit(40);
+  var r=await sb.from('credit_ledger').select('delta,kind,model,tokens,note,created_at,game_id,payment_currency,payment_amount_minor').order('created_at',{ascending:false}).limit(40);
   var L=r.data||[];
   $('#ledger').innerHTML=L.length?L.map(function(x){
     var t=x.tokens||{},what=x.kind==='usage'?'Sailor writing and checking your game':x.kind==='compute'?'Playtesting time ('+(t.seconds||0)+'s)':x.kind==='purchase'?'Credits bought':x.note||'Credits added';
-    var det=x.kind==='usage'?((t.input||0)+(t.cache_read||0)+(t.cache_write||0)).toLocaleString()+' read · '+(t.output||0).toLocaleString()+' written':'';
+    var paid=x.payment_currency&&x.payment_amount_minor!=null?moneyMinor(Number(x.payment_amount_minor),x.payment_currency.toUpperCase()):'';
+    var det=x.kind==='usage'?((t.input||0)+(t.cache_read||0)+(t.cache_write||0)).toLocaleString()+' read · '+(t.output||0).toLocaleString()+' written':paid;
     return '<li><span><b>'+esc(what)+'</b>'+(det?'<small>'+det+'</small>':'')+'<small>'+ago(x.created_at)+'</small></span><span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span></li>';
   }).join(''):'<li class="empty">No activity yet.</li>';
 }
@@ -1056,14 +1056,19 @@ function displayName(){return (profile&&profile.display_name)||(user&&user.email
 
 /* ---------- Private reference images ---------- */
 var selectedImages={home:[],chat:[]},imageBusy={home:false,chat:false},imageUrls={};
+async function normalizedImage(file){
+ if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>5242880)throw new Error('Choose a PNG, JPEG or WebP image smaller than 5 MB.');
+ var bitmap;try{bitmap=await createImageBitmap(file)}catch(e){throw new Error('This image could not be opened. Choose another image.')}
+ try{if(!bitmap.width||!bitmap.height)throw new Error('This image is empty.');var scale=Math.min(1,1568/Math.max(bitmap.width,bitmap.height));var canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));var ctx=canvas.getContext('2d');if(!ctx)throw new Error('Could not prepare the image.');ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--image-background').trim();ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);var blob=await new Promise(function(resolve){canvas.toBlob(resolve,'image/jpeg',.92)});if(!blob||blob.size>5242880)throw new Error('This image is too large.');return blob}finally{bitmap.close()}
+}
 function imagePending(kind){return imageBusy[kind]||selectedImages[kind].some(function(x){return !x.image})}
 function paintImages(kind){var rail=$('#'+kind+'ImageRail');rail.innerHTML=selectedImages[kind].map(function(x,i){return '<div class="image-item"><img src="'+esc(x.url)+'" alt="'+esc(x.name)+'"><button class="ibtn" type="button" data-remove-image="'+i+'" aria-label="Remove '+esc(x.name)+'">'+icon('x')+'</button></div>'}).join('');$$('[data-remove-image]',rail).forEach(function(b){b.onclick=function(){var item=selectedImages[kind].splice(+b.dataset.removeImage,1)[0];if(item)URL.revokeObjectURL(item.url);paintImages(kind);syncHome();syncChat()}})}
 function clearImages(kind){selectedImages[kind].forEach(function(x){URL.revokeObjectURL(x.url)});selectedImages[kind]=[];paintImages(kind)}
 async function addImages(kind,files){
- if(imageBusy[kind])return;var state=$('#'+kind+'ImageState');state.hidden=false;var list=Array.from(files);if(selectedImages[kind].length+list.length>4){state.textContent='Choose up to four images.';return}
+ if(imageBusy[kind])return;var owner=user&&user.id,game=route.id;var state=$('#'+kind+'ImageState');state.hidden=false;var list=Array.from(files);if(selectedImages[kind].length+list.length>4){state.textContent='Choose up to four images.';return}
  imageBusy[kind]=true;syncHome();syncChat();
  try{for(var file of list){if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>5242880)throw new Error('Choose a PNG, JPEG or WebP image smaller than 5 MB.');
-  state.textContent='Uploading '+file.name+'…';var result=await creatorRequest('/api/creator/images',{method:'POST',headers:{'content-type':file.type,'x-image-name':encodeURIComponent(file.name.slice(0,120))},body:file});
+  state.textContent='Uploading '+file.name+'…';var normalized=await normalizedImage(file);var result=await creatorRequest('/api/creator/images',{method:'POST',headers:{'content-type':'image/jpeg','x-image-name':encodeURIComponent(file.name.slice(0,120))},body:normalized});if(!user||user.id!==owner||(kind==='chat'&&route.id!==game))return;
   selectedImages[kind].push({name:file.name,url:URL.createObjectURL(file),image:result.image});paintImages(kind);
  }state.textContent='Images ready. Sailor will study them with your request.';
  }catch(e){state.textContent=e.message}finally{imageBusy[kind]=false;syncHome();syncChat();}
@@ -1295,7 +1300,7 @@ async function historyItems(n){
   items.sort(function(a,c){return new Date(c.ts)-new Date(a.ts)});return items.slice(0,n||60);
 }
 function historyHTML(items){return items.length?items.map(function(x){return '<li><span><b>'+esc(x.what)+'</b><small>'+ago(x.ts)+'</small></span>'+(x.delta!=null?'<span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span>':'')+'</li>'}).join(''):'<li class="empty">Nothing yet. Your activity will show up here.</li>'}
-async function savePreferences(patch){if(!user)throw new Error('Please sign in again.');var r=await sb.from('profiles').update(patch).eq('id',user.id).select('display_name,appearance,currency').single();if(r.error)throw new Error(publishError(r.error));if(!r.data)throw new Error('Could not confirm your changes.');profile=Object.assign({},profile,r.data);return r.data}
+async function savePreferences(patch){if(!user)throw new Error('Please sign in again.');var r=await publishRequest(function(signal){return sb.from('profiles').update(patch).eq('id',user.id).select('display_name,appearance,currency').single().abortSignal(signal)});if(r.error)throw new Error(publishError(r.error));if(!r.data)throw new Error('Could not confirm your changes.');profile=Object.assign({},profile,r.data);return r.data}
 var PSHEETS={
   appearance:function(){sheet('<h2>Appearance</h2><form id="appearanceForm"><div class="preference-options"><label><input type="radio" name="appearance" value="dark" '+((profile&&profile.appearance||'dark')==='dark'?'checked':'')+'>Black</label><label><input type="radio" name="appearance" value="light" '+(profile&&profile.appearance==='light'?'checked':'')+'>White</label></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save appearance</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var mode=s.querySelector('input:checked').value;sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({appearance:mode});applyAppearance(mode);sheetFeedback(s,'Appearance saved.',false)})}})},
   edit:function(){sheet('<h2>Edit profile</h2><form class="profile-edit"><label for="profileName">Name</label><input class="field" id="profileName" maxlength="80" required value="'+esc(displayName())+'"><label for="profileEmail">Email</label><input class="field" id="profileEmail" type="email" value="'+esc(user.email||'')+'" disabled><p class="profile-settings-note">Your sign-in email stays unchanged.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save profile</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var name=s.querySelector('#profileName').value.trim();if(!name){sheetFeedback(s,'Enter your name.',true);return}sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({display_name:name});renderProfile();sheetFeedback(s,'Profile saved.',false)})}})},
@@ -1308,7 +1313,7 @@ var PSHEETS={
     sheet('<h2>Report a bug</h2><form class="profile-edit" id="bugForm"><label for="bugDescription">What went wrong?</label><textarea class="field" id="bugDescription" maxlength="10000" required placeholder="What happened, and what did you expect?"></textarea><button class="btn btn-quiet publish-action" id="bugAttach" type="button">'+icon('image')+'Add screenshots</button><input id="bugImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><div class="image-rail" id="bugRail"></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="bugSubmit" type="submit">Send report</button></form>',function(s){
       s.cleanup=function(){images.forEach(function(x){URL.revokeObjectURL(x.url)})};s.querySelector('#bugAttach').onclick=function(){s.querySelector('#bugImages').click()};
       function paint(){s.querySelector('#bugRail').innerHTML=images.map(function(x,i){return '<div class="image-item"><img src="'+esc(x.url)+'" alt="'+esc(x.image.name)+'"><button class="ibtn" type="button" data-bug-remove="'+i+'" aria-label="Remove screenshot">'+icon('x')+'</button></div>'}).join('');$$('[data-bug-remove]',s).forEach(function(b){b.onclick=function(){var x=images.splice(+b.dataset.bugRemove,1)[0];if(x)URL.revokeObjectURL(x.url);paint()}})}
-      s.querySelector('#bugImages').onchange=async function(){var files=Array.from(this.files);this.value='';if(images.length+files.length>4){sheetFeedback(s,'Choose up to four screenshots.',true);return}busyUpload=true;s.querySelector('#bugSubmit').disabled=true;try{for(var f of files){sheetFeedback(s,'Uploading screenshot…',false);var r=await creatorRequest('/api/creator/images',{method:'POST',headers:{'content-type':f.type,'x-image-name':encodeURIComponent(f.name.slice(0,120))},body:f});if(!sheetIsOpen(s))return;images.push({image:r.image,url:URL.createObjectURL(f)});paint()}sheetFeedback(s,'Screenshots ready.',false)}catch(e){sheetFeedback(s,e.message,true)}finally{busyUpload=false;s.querySelector('#bugSubmit').disabled=false}};
+      s.querySelector('#bugImages').onchange=async function(){var files=Array.from(this.files);this.value='';if(images.length+files.length>4){sheetFeedback(s,'Choose up to four screenshots.',true);return}busyUpload=true;s.querySelector('#bugSubmit').disabled=true;try{for(var f of files){sheetFeedback(s,'Uploading screenshot…',false);var normalized=await normalizedImage(f);var r=await creatorRequest('/api/creator/images',{method:'POST',headers:{'content-type':'image/jpeg','x-image-name':encodeURIComponent(f.name.slice(0,120))},body:normalized});if(!sheetIsOpen(s))return;images.push({image:r.image,url:URL.createObjectURL(f)});paint()}sheetFeedback(s,'Screenshots ready.',false)}catch(e){sheetFeedback(s,e.message,true)}finally{busyUpload=false;s.querySelector('#bugSubmit').disabled=false}};
       s.querySelector('form').onsubmit=function(e){e.preventDefault();if(busyUpload)return;sheetAction(s,s.querySelector('#bugSubmit'),'Sending report…',async function(){var r=await creatorRequest('/api/creator/bugs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({description:s.querySelector('textarea').value,images:images.map(function(x){return x.image.id}),page:location.hash.split('?')[0]})});if(!sheetIsOpen(s))return;s.querySelector('form').innerHTML='<p>Your report is saved for the Sailor team.</p><div class="linkbox">Report '+esc(r.report.id.slice(0,8))+'</div>';})};
     });
   },
@@ -1665,7 +1670,7 @@ async function sheetAction(s,b,label,fn,errorText){
 function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
   var u=shareAddress(g),reserved=!gameDomainsReady&&!(g.custom_domain&&g.domain_status==='active');
-  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?(reserved?'Your game is published':'Your game is live'):'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+(reserved?'<p>This address is saved, but game subdomain hosting is not connected yet. Sharing will be available when that connection is live.</p>':'')+
+  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?(reserved?'Your game is published':'Your game is live'):'Publish your game')+'</h2><p>'+(g.is_public&&!reserved?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+(reserved?'<p>This address is saved, but game subdomain hosting is not connected yet. Sharing will be available when that connection is live.</p>':'')+
     '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><a class="btn btn-quiet publish-action" id="pubVisit" href="'+esc(u)+'" target="_blank" rel="noopener"'+(g.is_public&&!reserved?'':' hidden')+'>'+icon('globe')+'Open live game</a><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button>',function(s){
     var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
     s.querySelector('#pubGo').addEventListener('click',function(){var b=this;

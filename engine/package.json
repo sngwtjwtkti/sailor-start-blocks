@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@bubblewrap/core": "1.24.1",
-    "fast-png": "^8.0.0",
     "jpeg-js": "^0.4.4",
     "playwright": "1.56.0"
   }
