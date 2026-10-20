@@ -1469,7 +1469,7 @@ function editAddress(g){
     check();input.focus();input.select();
   },true);
 }
-function isCreator(){return isOwner||!!(profile&&profile.plan&&profile.plan!=='free')}
+function isCreator(){return !!(profile&&profile.plan&&profile.plan!=='free')}
 async function gameFiles(g){
   var v=await sb.from('game_versions').select('manifest').eq('game_id',g.id).eq('version',g.version).maybeSingle();
   var f=v.data&&v.data.manifest&&v.data.manifest.spec&&v.data.manifest.spec.game&&v.data.manifest.spec.game.files,out=[];

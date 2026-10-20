@@ -141,7 +141,7 @@ describe('Sailor Android publishing actions', () => {
     Object.assign(dom.window, { androidSheet: render });
     dom.window.document.querySelector<HTMLButtonElement>('#droidGo')?.click();
     await vi.waitFor(() => expect(render).toHaveBeenCalled());
-    expect(render.mock.calls[0][1]).toEqual({ game_id: 'game-1', status: 'queued', version_code: 1 });
+    expect(render.mock.calls[0]?.[1]).toEqual({ game_id: 'game-1', status: 'queued', version_code: 1 });
     expect(sb.rpc).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenCalledWith('android_requested', { game: 'game-1' });
   });
