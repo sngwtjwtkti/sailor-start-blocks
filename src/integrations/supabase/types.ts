@@ -581,6 +581,7 @@ export type Database = {
           prompt: string
           slug: string | null
           status: Database["public"]["Enums"]["game_status"]
+          thumbnail_path: string | null
           title: string
           updated_at: string
           version: number
@@ -599,6 +600,7 @@ export type Database = {
           prompt: string
           slug?: string | null
           status?: Database["public"]["Enums"]["game_status"]
+          thumbnail_path?: string | null
           title?: string
           updated_at?: string
           version?: number
@@ -617,6 +619,7 @@ export type Database = {
           prompt?: string
           slug?: string | null
           status?: Database["public"]["Enums"]["game_status"]
+          thumbnail_path?: string | null
           title?: string
           updated_at?: string
           version?: number
