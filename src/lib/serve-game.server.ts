@@ -45,7 +45,7 @@ export async function serveGame(id: string, bundlePath: string, watermark: boole
   return new Response(html, {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "cache-control": "public, max-age=60",
+      "cache-control": "no-store",
       "x-frame-options": "SAMEORIGIN",
     },
   });

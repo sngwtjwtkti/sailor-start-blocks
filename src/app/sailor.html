@@ -618,6 +618,7 @@ function track(ev,props){try{if(window.posthog&&posthog.capture)posthog.capture(
 "use strict";
 /* ---------- Config ---------- */
 var SUPABASE_URL='https://qsaowmxylvktzsnaaoeu.supabase.co';
+var gameDomainsReady="__GAME_DOMAINS_READY__"===true;
 var SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFzYW93bXh5bHZrdHpzbmFhb2V1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxNTA5OTgsImV4cCI6MjEwNzcyNjk5OH0.rvSwUNhJMUnGVKc4uaqQ-gzcE24Quj0qcoaRrLoXKa4';
 // No cross-tab lock: with many Sailor tabs open, the browser lock could wait forever and freeze startup.
 var sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,lock:function(name,timeout,fn){return fn()}}});
@@ -1302,6 +1303,7 @@ async function domainFlow(g){
 }
 async function domainCall(g,action,value){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await fetch('/api/domains',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({game:g.id,action:action,value:value})});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update the address');return o}
 function gameAddress(g){return g.custom_domain&&g.domain_status==='active'?'https://'+g.custom_domain:g.slug?'https://'+g.slug+'.sailor.games':location.origin+'/play/'+g.id}
+function shareAddress(g){return gameDomainsReady||(g.custom_domain&&g.domain_status==='active')?gameAddress(g):g.slug?location.origin+'/g/'+g.slug:location.origin+'/play/'+g.id}
 function editAddress(g){
   var timer=null,pollTimer=null,revision=0,channel=null;
   var s=sheet('<h2>Edit game address</h2><form class="address-edit" id="addressForm"><label for="addressName">Game name</label><div class="address-field"><input id="addressName" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(g.slug||'')+'"><span>.sailor.games</span></div><div class="address-status" id="addressState" role="status" aria-live="polite"></div><button class="btn btn-primary publish-action" id="addressSave" type="submit" disabled>'+icon('check')+'Save address</button></form><button class="btn btn-quiet publish-action" data-close>Cancel</button>',function(s){
@@ -1421,8 +1423,8 @@ $('#credBtn').addEventListener('click',function(){go('#/credits')});
 $('#credBack').addEventListener('click',function(){var to=this.dataset.to;if(to)go(to)});
 function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
-  var u=gameAddress(g);
-  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with this link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+
+  var u=shareAddress(g),reserved=!gameDomainsReady&&!(g.custom_domain&&g.domain_status==='active');
+  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(gameAddress(g))+'</div>'+(reserved?'<p>Your game address is reserved. Until game addresses go live, Copy link shares your working game link.</p><div class="linkbox">'+esc(u)+'</div>':'')+
     '<button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button>',function(s){
     var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
     s.querySelector('#pubGo').addEventListener('click',async function(){

@@ -1,0 +1,15 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import worker from './game-domains.mjs';
+test('wildcard maps to public game, not creator credentials',async()=>{
+  const previous=globalThis.fetch;let seen;
+  globalThis.fetch=async(url,options)=>{seen={url:String(url),options};return new Response('game')};
+  try{
+    const r=await worker.fetch(new Request('https://abc123.sailor.games/?level=2',{headers:{cookie:'test-session',authorization:'Bearer test'}}),{});
+    assert.equal(seen.url,'https://sailor.games/g/abc123?level=2');
+    assert.equal(seen.options.headers.get('cookie'),null);assert.equal(seen.options.headers.get('authorization'),null);
+    assert.equal(await r.text(),'game');assert.equal(r.headers.get('cache-control'),'no-store');
+    assert.equal((await worker.fetch(new Request('https://other.example/'),{})).status,404);
+    assert.equal((await worker.fetch(new Request('https://www.sailor.games/'),{})).status,404);
+  }finally{globalThis.fetch=previous}
+});
