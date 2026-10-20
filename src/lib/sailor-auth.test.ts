@@ -33,6 +33,7 @@ describe('Sailor password signup code flow',()=>{
     input.value='123456';form.dispatchEvent(new dom.window.Event('submit',{cancelable:true}));
     await Promise.resolve();
     expect(auth.verifyOtp).toHaveBeenCalledWith({email:'new@example.invalid',token:'123456',type:'signup'});
+    await vi.waitFor(()=>expect(dom.window.document.querySelector<HTMLButtonElement>('#verifyCode')?.disabled).toBe(false));
     dom.window.close();
   });
 });
