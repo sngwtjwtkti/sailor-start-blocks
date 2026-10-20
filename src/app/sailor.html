@@ -936,7 +936,7 @@ async function renderCredits(){
  paintWallet();loadWallet();loadLedger();$('#creditsCurrency').textContent='Currency: '+currencyLabel();$('#priceState').textContent='Checking prices…';
  try{var result=await creatorRequest('/api/credits/prices?currency='+encodeURIComponent(currencyPreference()));
   $('#priceState').textContent=result.message||'';
-  $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"'+(k.available?'':' disabled')+'><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>'+(k.available?esc(moneyMinor(k.amount,k.currency))+(result.adaptive?' USD base'):'Not available in '+esc(k.currency))+'</em><small>'+(result.adaptive?'Local total at checkout':k.available?esc(k.currency):'Choose Automatic or USD')+'</small></button>'}).join('');
+  $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"'+(k.available?'':' disabled')+'><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>'+(k.available?esc(moneyMinor(k.amount,k.currency))+(result.adaptive?' USD base':''):'Not available in '+esc(k.currency))+'</em><small>'+(result.adaptive?'Local total at checkout':k.available?esc(k.currency):'Choose Automatic or USD')+'</small></button>'}).join('');
   $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){buyPack(b.getAttribute('data-pack'))})});renderAutoTop(result.packs);
  }catch(e){$('#packs').innerHTML='';$('#priceState').textContent=e.message;}
 }
