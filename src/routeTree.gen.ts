@@ -10,6 +10,8 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as PrivacyRouteImport } from './routes/Privacy'
+import { Route as TermsRouteImport } from './routes/Terms'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiSailorAdminRouteImport } from './routes/api/sailor-admin'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
@@ -24,6 +26,16 @@ import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/Privacy',
+  path: '/Privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/Terms',
+  path: '/Terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDomainsRoute = ApiDomainsRouteImport.update({
@@ -79,6 +91,8 @@ const ApiPublicStripeWebhookRoute = ApiPublicStripeWebhookRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/Privacy': typeof PrivacyRoute
+  '/Terms': typeof TermsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
@@ -92,6 +106,8 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/Privacy': typeof PrivacyRoute
+  '/Terms': typeof TermsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
@@ -106,6 +122,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/Privacy': typeof PrivacyRoute
+  '/Terms': typeof TermsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
@@ -121,6 +139,8 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/Privacy'
+    | '/Terms'
     | '/api/domains'
     | '/api/sailor-admin'
     | '/g/$slug'
@@ -134,6 +154,8 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/Privacy'
+    | '/Terms'
     | '/api/domains'
     | '/api/sailor-admin'
     | '/g/$slug'
@@ -147,6 +169,8 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/Privacy'
+    | '/Terms'
     | '/api/domains'
     | '/api/sailor-admin'
     | '/g/$slug'
@@ -161,6 +185,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  PrivacyRoute: typeof PrivacyRoute
+  TermsRoute: typeof TermsRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
   ApiSailorAdminRoute: typeof ApiSailorAdminRoute
   GSlugRoute: typeof GSlugRoute
@@ -180,6 +206,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/Privacy': {
+      id: '/Privacy'
+      path: '/Privacy'
+      fullPath: '/Privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/Terms': {
+      id: '/Terms'
+      path: '/Terms'
+      fullPath: '/Terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/domains': {
@@ -257,6 +297,8 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  PrivacyRoute: PrivacyRoute,
+  TermsRoute: TermsRoute,
   ApiDomainsRoute: ApiDomainsRoute,
   ApiSailorAdminRoute: ApiSailorAdminRoute,
   GSlugRoute: GSlugRoute,

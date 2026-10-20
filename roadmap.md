@@ -1,4 +1,7 @@
 # Roadmap
+- [x] /Terms and /Privacy with persistent owner-only text/title/publication editor; drafts remain private and blank until owner wording supplied; permissions/XSS/conflict tests passed
+- [x] Centered home heading; replaced favicon.ico with exact Sailor boat at multiple sizes; public phone/desktop pages checked
+- [ ] Authenticated legal save → public read-through: external unmanaged Supabase session unavailable; handler regression and isolated editor checks passed, live draft privacy/anonymous write denial checked
 - [x] Two initial sign-in methods, colorful Google icon without changing OAuth, animated email/password reveal, signup PIN verification/resend form; phone/desktop checked
 - [x] Resend linked, sailor.build sender prepared, signed Supabase email hook built and tested, signing secret saved
 - [ ] Activate signup code delivery: verify Resend sender DNS, configure six-digit OTP/confirmation template and enable external Supabase hook; publish endpoint first. Inbox verification unavailable until configured

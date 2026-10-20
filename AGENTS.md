@@ -16,7 +16,7 @@
 - The static Sailor HTML uses bearer-authenticated raw HTTP admin endpoints; validate the user and their own protected role before privileged reads — why: this page cannot import TanStack RPC stubs.
 - Admin diagnostics persist redacted submissions but do not call any provider while AI Gateway is disabled — why: the workspace explicitly disabled AI.
 - Live status uses phase, streamed-code and playtest callbacks, never extra AI calls; serialize/drain heartbeats before terminal writes — why: truthful free status must not overwrite completion.
-- Preserve the vanilla HTML chat with scoped CSS shimmer and native controls; React AI Elements are incompatible with this independently served document — why: it has no React mount or bundled imports and replacing its transport is outside scope.
+- Preserve vanilla HTML chat, scoped shimmer and native controls — why: no React mount or bundled imports; transport replacement is outside scope.
 - Open games join named files with `// @file <path>` markers; Claude sees an index, reads selected files, edits per file and writes new/replaced files; split legacy games at section headers — why: unlimited game size without retyping whole games.
 - Open builds save a checkpoint before every Claude call, and Claude outages (empty Anthropic balance, rejected key, persistent overload) pause the build like out-of-credits instead of failing — why: paid-for rounds are never thrown away.
 - Persist paid open-builder tool answers before lint/QA and fail closed if checkpoints cannot be saved or downloaded; recover same-request failed checkpoints and resume existing build IDs — why: retries must not regenerate paid code.
@@ -32,3 +32,4 @@
 - Exclude platform hosts from game routing — why: separate creator sign-in from wildcard game sharing.
 - Reuse successful version-matched QA screenshots in private Storage with owner-signed URLs; upload failures are nonfatal — why: no extra paid image generation or private-game exposure.
 - External Supabase's signed Send Email Hook sends authentic OTPs through Resend, never invented PINs — why: only Supabase codes verify password accounts.
+- Legal pages render escaped legal_documents text; verified owner HTTP edits use RLS and timestamp checks — why: prevent scripts, draft leaks and silent overwrites.

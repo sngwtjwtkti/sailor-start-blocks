@@ -17,6 +17,10 @@ export async function handleAdminRequest(request: Request): Promise<Response> {
   if (authError || !auth.user) return reply({ error: 'Please sign in again.' }, 401);
   const { data: owner, error: roleError } = await client.rpc('is_sailor_owner');
   if (roleError || !canAccessOwnerConsole(auth.user.id, owner === true)) return reply({ error: 'Sailor owner access required.' }, 403);
+  if (new URL(request.url).searchParams.get('section') === 'legal') {
+    const { handleLegalOwnerRequest } = await import('./legal-documents.server');
+    return handleLegalOwnerRequest(request,client);
+  }
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   if (request.method === 'POST') {
     if (Number(request.headers.get('content-length') || 0) > 64000) return reply({ error: 'Logs are too large.' }, 413);
