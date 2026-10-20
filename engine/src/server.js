@@ -9,6 +9,7 @@ const claude = require("./claude.js");
 const { runBuild } = require("./pipeline.js");
 const { isStale } = require("./recovery.js");
 const { ENGINE_VERSION, sourceRelease } = require("./release.js");
+const { packageAndroid } = require("./android.js");
 const RELEASE = sourceRelease();
 let ready = false, draining = false;
 
@@ -48,6 +49,18 @@ function pump() {
   }
 }
 
+// Android packaging is free (no AI calls), runs one at a time beside game builds.
+let androidBusy = false;
+async function pumpAndroid() {
+  if (androidBusy || draining || !ready) return;
+  androidBusy = true;
+  try {
+    const job = (await db.rpc("claim_android_build", { _worker: WORKER_ID, _release: RELEASE }))[0];
+    if (job) await packageAndroid(job, { db, browser: await getBrowser(), log });
+  } catch (e) { log.warn("android queue", e.message); }
+  finally { androidBusy = false; }
+}
+
 async function poll() {
   try {
     ready = await db.rpc("register_engine_worker", { _worker: WORKER_ID, _release: RELEASE, _version: ENGINE_VERSION });
@@ -55,6 +68,7 @@ async function poll() {
     pump();
     const rows = await db.list("builds", "status=eq.queued&select=id&order=created_at.asc&limit=10");
     rows.forEach(r => enqueue(r.id));
+    pumpAndroid();
     // Elapsed build duration is not a crash signal; only a silent heartbeat is. A worker that vanished (crash, kill)
     // has its build put back in line automatically: it resumes from the checkpoint saved before its last paid call,
     // so at most that one in-flight answer is lost. Bounded per build, then it pauses for the person.
