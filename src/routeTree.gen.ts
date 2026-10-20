@@ -17,8 +17,11 @@ import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiSailorAdminRouteImport } from './routes/api/sailor-admin'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
+import { Route as ApiCreatorBugsRouteImport } from './routes/api/creator.bugs'
+import { Route as ApiCreatorImagesRouteImport } from './routes/api/creator.images'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
 import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
+import { Route as ApiCreditsPricesRouteImport } from './routes/api/credits.prices'
 import { Route as ApiPublicAuthEmailRouteImport } from './routes/api/public/auth-email'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public/assetlinks.$slug'
@@ -66,6 +69,16 @@ const PlayGameIdRoute = PlayGameIdRouteImport.update({
   path: '/play/$gameId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCreatorBugsRoute = ApiCreatorBugsRouteImport.update({
+  id: '/api/creator/bugs',
+  path: '/api/creator/bugs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCreatorImagesRoute = ApiCreatorImagesRouteImport.update({
+  id: '/api/creator/images',
+  path: '/api/creator/images',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCreditsAutoTopupRoute = ApiCreditsAutoTopupRouteImport.update({
   id: '/api/credits/auto-topup',
   path: '/api/credits/auto-topup',
@@ -74,6 +87,11 @@ const ApiCreditsAutoTopupRoute = ApiCreditsAutoTopupRouteImport.update({
 const ApiCreditsCheckoutRoute = ApiCreditsCheckoutRouteImport.update({
   id: '/api/credits/checkout',
   path: '/api/credits/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCreditsPricesRoute = ApiCreditsPricesRouteImport.update({
+  id: '/api/credits/prices',
+  path: '/api/credits/prices',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicAuthEmailRoute = ApiPublicAuthEmailRouteImport.update({
@@ -111,8 +129,11 @@ export interface FileRoutesByFullPath {
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/creator/bugs': typeof ApiCreatorBugsRoute
+  '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -128,8 +149,11 @@ export interface FileRoutesByTo {
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/creator/bugs': typeof ApiCreatorBugsRoute
+  '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -146,8 +170,11 @@ export interface FileRoutesById {
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
+  '/api/creator/bugs': typeof ApiCreatorBugsRoute
+  '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -165,8 +192,11 @@ export interface FileRouteTypes {
     | '/api/sailor-admin'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/creator/bugs'
+    | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -182,8 +212,11 @@ export interface FileRouteTypes {
     | '/api/sailor-admin'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/creator/bugs'
+    | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -199,8 +232,11 @@ export interface FileRouteTypes {
     | '/api/sailor-admin'
     | '/g/$slug'
     | '/play/$gameId'
+    | '/api/creator/bugs'
+    | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -217,8 +253,11 @@ export interface RootRouteChildren {
   ApiSailorAdminRoute: typeof ApiSailorAdminRoute
   GSlugRoute: typeof GSlugRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
+  ApiCreatorBugsRoute: typeof ApiCreatorBugsRoute
+  ApiCreatorImagesRoute: typeof ApiCreatorImagesRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
   ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
+  ApiCreditsPricesRoute: typeof ApiCreditsPricesRoute
   ApiPublicAuthEmailRoute: typeof ApiPublicAuthEmailRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiPublicAssetlinksSlugRoute: typeof ApiPublicAssetlinksSlugRoute
@@ -284,6 +323,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlayGameIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/creator/bugs': {
+      id: '/api/creator/bugs'
+      path: '/api/creator/bugs'
+      fullPath: '/api/creator/bugs'
+      preLoaderRoute: typeof ApiCreatorBugsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/creator/images': {
+      id: '/api/creator/images'
+      path: '/api/creator/images'
+      fullPath: '/api/creator/images'
+      preLoaderRoute: typeof ApiCreatorImagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/credits/auto-topup': {
       id: '/api/credits/auto-topup'
       path: '/api/credits/auto-topup'
@@ -296,6 +349,13 @@ declare module '@tanstack/react-router' {
       path: '/api/credits/checkout'
       fullPath: '/api/credits/checkout'
       preLoaderRoute: typeof ApiCreditsCheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/credits/prices': {
+      id: '/api/credits/prices'
+      path: '/api/credits/prices'
+      fullPath: '/api/credits/prices'
+      preLoaderRoute: typeof ApiCreditsPricesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/auth-email': {
@@ -345,8 +405,11 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSailorAdminRoute: ApiSailorAdminRoute,
   GSlugRoute: GSlugRoute,
   PlayGameIdRoute: PlayGameIdRoute,
+  ApiCreatorBugsRoute: ApiCreatorBugsRoute,
+  ApiCreatorImagesRoute: ApiCreatorImagesRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
   ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,
+  ApiCreditsPricesRoute: ApiCreditsPricesRoute,
   ApiPublicAuthEmailRoute: ApiPublicAuthEmailRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiPublicAssetlinksSlugRoute: ApiPublicAssetlinksSlugRoute,
