@@ -651,6 +651,7 @@ var ICONS={
   code:'<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>',
   down:'<path d="M12 4v12M6.5 11 12 16.5 17.5 11M5 20h14"/>',
   back:'<path d="M15 5l-7 7 7 7"/>',
+  pencil:'<path d="m15 4 5 5M4 20l4-1 12-12a3 3 0 0 0-4-4L4 15z"/>',
   x:'<path d="M6 6l12 12M18 6 6 18"/>',
   check:'<path d="M5 12.5 10 17 19 7"/>',
   redo:'<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
@@ -1049,7 +1050,7 @@ function openSheet(kind,data){
   var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){closeSheet();go('#/credits');toast('Creator plan checkout is coming with subscriptions — top up credits meanwhile')});
   track('upsell_shown',{kind:kind});
 }
-function closeSheet(){var s=$('#sheet');if(s)s.parentNode.removeChild(s)}
+function closeSheet(){var s=$('#sheet');if(s){if(s.cleanup)s.cleanup();s.parentNode.removeChild(s)}}
 function sheet(html,bind,left){
   closeSheet();var s=document.createElement('div');s.className='sheet';s.id='sheet';
   s.innerHTML='<div class="scrim"></div><div class="card'+(left?' left':'')+'" role="dialog" aria-modal="true"><span class="grab"></span>'+html+'</div>';
