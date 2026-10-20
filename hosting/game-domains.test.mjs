@@ -15,6 +15,8 @@ test('wildcard maps to public game, not creator credentials',async()=>{
     assert.equal((await worker.fetch(new Request('https://abc123.sailor.games/',{method:'POST'}),{})).status,405);
     const sw=await worker.fetch(new Request('https://abc123.sailor.games/sw.js'),{});
     assert.equal(sw.status,200);assert.equal(seen.url,'https://sailor.games/sw.js');
+    const al=await worker.fetch(new Request('https://abc123.sailor.games/.well-known/assetlinks.json'),{});
+    assert.equal(al.status,200);assert.equal(seen.url,'https://sailor.games/api/public/assetlinks/abc123');
     globalThis.fetch=async()=>new Response(null,{status:302,headers:{location:'https://other.example'}});
     assert.equal((await worker.fetch(new Request('https://abc123.sailor.games/'),{})).status,502);
   }finally{globalThis.fetch=previous}

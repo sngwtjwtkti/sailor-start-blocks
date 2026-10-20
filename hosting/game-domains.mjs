@@ -6,16 +6,17 @@ export default {
     const slug = incoming.hostname.slice(0, -root.length - 1).toLowerCase();
     if (!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(slug) || ['www','api','app','play','admin','domains','mail'].includes(slug)) return new Response('Unknown game address', { status:404 });
     const push = incoming.pathname === '/api/public/push/subscribe';
-    if (!['/','/sw.js','/favicon.ico','/api/public/push/subscribe'].includes(incoming.pathname)) return new Response('Not found', { status:404 });
+    const links = incoming.pathname === '/.well-known/assetlinks.json';
+    if (!links && !['/','/sw.js','/favicon.ico','/api/public/push/subscribe'].includes(incoming.pathname)) return new Response('Not found', { status:404 });
     if (!(push ? request.method === 'POST' : ['GET','HEAD'].includes(request.method))) return new Response('Method not allowed', { status:405 });
-    const destination = new URL(incoming.pathname === '/' ? '/g/' + slug : incoming.pathname, env.APP_ORIGIN || 'https://sailor.games');
+    const destination = new URL(incoming.pathname === '/' ? '/g/' + slug : links ? '/api/public/assetlinks/' + slug : incoming.pathname, env.APP_ORIGIN || 'https://sailor.games');
     destination.search = incoming.search;
     const headers = new Headers(request.headers);
     ['host','x-forwarded-host','cookie','authorization','origin','referer'].forEach(k => headers.delete(k));
     const upstream = await fetch(destination, { method:request.method, headers, body:['GET','HEAD'].includes(request.method) ? undefined : request.body, redirect:'manual' });
     if (upstream.status >= 300 && upstream.status < 400) return new Response('Game hosting configuration needs attention', { status:502 });
     const response = new Response(upstream.body, upstream);
-    response.headers.set('cache-control','no-store'); response.headers.delete('set-cookie');
+    response.headers.set('cache-control', links ? 'public, max-age=300' : 'no-store'); response.headers.delete('set-cookie');
     return response;
   },
 };
