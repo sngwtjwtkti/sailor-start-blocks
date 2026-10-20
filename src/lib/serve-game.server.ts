@@ -21,11 +21,11 @@ document.getElementById("sl-yes").onclick=function(){done("yes");
 }
 
 const BADGE =
-  '<a href="https://sailorai.lovable.app/" target="_top" style="position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:2147483647;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:rgba(15,32,44,.82);color:#fff;font:600 12px/1 system-ui,-apple-system,sans-serif;text-decoration:none;backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,.25)">&#9973; Built on Sailor &middot; Make your own</a>';
+  '<a href="https://sailor.build/" target="_top" style="position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:2147483647;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:rgba(15,32,44,.82);color:#fff;font:600 12px/1 system-ui,-apple-system,sans-serif;text-decoration:none;backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,.25)">&#9973; Built on Sailor &middot; Make your own</a>';
 
 export function notFound() {
   return new Response(
-    '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Game not found · Sailor</title><body style="font:16px system-ui;padding:32px;text-align:center"><h1>This game isn\'t shared</h1><p>The creator may have made it private.</p><p><a href="https://sailorai.lovable.app/">Make your own game on Sailor</a></p>',
+    '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Game not found · Sailor</title><body style="font:16px system-ui;padding:32px;text-align:center"><h1>This game isn\'t shared</h1><p>The creator may have made it private.</p><p><a href="https://sailor.build/">Make your own game on Sailor</a></p>',
     { status: 404, headers: { "content-type": "text/html; charset=utf-8" } },
   );
 }

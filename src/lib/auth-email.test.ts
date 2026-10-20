@@ -21,6 +21,10 @@ describe('Sailor six-digit signup verification',()=>{
     const {body,headers}=signed();
     expect(verifiedAuthEmail(body,headers,'v1,'+secret).email_data.token).toBe('123456');
     expect(()=>verifiedAuthEmail(body.replace('123456','654321'),headers,secret)).toThrow();
+    const standardPayload={...payload,user:{...payload.user,new_email:''},email_data:{...payload.email_data,token_new:''}};
+    const raw=JSON.stringify(standardPayload),now=new Date();
+    const hs={'webhook-id':'standard-event','webhook-timestamp':String(Math.floor(now.getTime()/1000)),'webhook-signature':new Webhook(secret).sign('standard-event',now,raw)};
+    expect(verifiedAuthEmail(raw,hs,secret).email_data.token).toBe('123456');
   });
   it('does not call Resend for unsigned requests',async()=>{
     const send=vi.fn();

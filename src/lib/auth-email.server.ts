@@ -2,11 +2,11 @@ import { Webhook } from 'standardwebhooks';
 import { z } from 'zod';
 
 const payloadSchema = z.object({
-  user: z.object({ id: z.string().uuid(), email: z.string().email().max(320), new_email: z.string().email().max(320).optional() }),
+  user: z.object({ id: z.string().uuid(), email: z.string().email().max(320), new_email: z.union([z.string().email().max(320),z.literal('')]).nullish() }),
   email_data: z.object({
     email_action_type: z.enum(['signup', 'recovery', 'invite', 'magiclink', 'email_change', 'reauthentication']),
     token: z.string().regex(/^\d{6,10}$/),
-    token_new: z.string().regex(/^\d{6,10}$/).optional(),
+    token_new: z.union([z.string().regex(/^\d{6,10}$/),z.literal('')]).nullish(),
   }),
 });
 
