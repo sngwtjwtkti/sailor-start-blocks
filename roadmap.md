@@ -19,16 +19,16 @@
 - [x] Automatic continuation for too-long answers: finished files are salvaged, the build carries on by itself; tests passed; release fa263eb4f58987767e4961ead1bb2cb86bcaad7b637482be3efd4cec4de7efd0 approved
 - [x] Root cause of repeated Spider-Man pauses: paid answers discarded when Claude chose read_files/edit_game/submit_game mid-writing; now every answer is used or explained, cut edits salvaged, stacked guidance cleared (new test; release c6012cf3 approved)
 - [x] Back chevron on Credits when opened from a game's chat
-- [ ] Pre-existing: runner-genre pipeline test fails in the sandbox (unrelated to open builder)
+- [x] Fixed pre-existing runner title clipping and Feel master-sound QA selectors; complete pipeline passes 61/61 checks
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
-- [x] Tested Feel/checkpoint engine source a3177712 approved; matching Railway worker observed; owner stop remains respected
+- [x] Tested Feel/checkpoint engine with final sound QA and runner-title corrections; owner stop remains respected
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
 - [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
 - [x] Home animated examples and scrollable game suggestions; project improvement suggestions
 - [x] Truthful live build sentences and chat shimmer without extra model calls (engine tests passed)
 - [x] Cheaper fix rounds (small edits), checkpoint every round, pause on Claude outage, paused chat state allowed
-- [ ] Activate engine changes (heartbeat + cheaper fix rounds): requires separate Railway worker redeploy
+- [x] Heartbeat and saved-work engine changes deployed; exact source approval blocks legacy workers
 - [x] Anthropic top-up completed per user; no new balance check made
 - [ ] Authenticated owner console and log submission end-to-end verification: external unmanaged Supabase session unavailable
 - [x] Metered credits: wallets, ledger, exact Claude metering, pause/resume
