@@ -1,11 +1,16 @@
 # Roadmap
-- [ ] Current request: activate Cloudflare game hosting, connect separate sailor.build platform domain, two-button sign-in with password/signup PIN via Resend, true game-card screenshots with no image-generation calls
+- [x] Two initial sign-in methods, colorful Google icon without changing OAuth, animated email/password reveal, signup PIN verification/resend form; phone/desktop checked
+- [x] Resend linked, sailor.build sender prepared, signed Supabase email hook built and tested, signing secret saved
+- [ ] Activate signup code delivery: verify Resend sender DNS, configure six-digit OTP/confirmation template and enable external Supabase hook; publish endpoint first. Inbox verification unavailable until configured
+- [x] sailor.build and www.sailor.build connected; platform excluded from game routing, game badge links updated
+- [ ] Separate platform address: unset sailor.games as primary in Project Settings → Domains so sailor.build stops redirecting there
+- [x] Private version-matched thumbnails from existing QA screenshots; screenshot upload best-effort; both existing games now have actual game images, no AI/image-generation calls
 - [x] Persist restart/handoff/resume events with exact recovered checkpoint details; atomic database regression passed
 - [x] Auto-generate unique six-character game names; pencil editor with live availability; concurrent claim/release/reuse regression passed
 - [x] Match Connect domain and Publish buttons; desktop/mobile sheet checks passed
 - [x] Uploaded Feel bundled after existing Kit in open/idle/runner/match3/quiz; browser settings, sound and gameplay checks passed
 - [x] Root sailor.games connected; wildcard proxy prepared and tested; working /g/ links copied until wildcard verified
-- [ ] Activate wildcard game hosting: Cloudflare zone/SSL/Worker Route deployment requires the owner's provider access; then enable SAILOR_GAME_DOMAINS_READY and publish
+- [ ] Activate wildcard game hosting: Cloudflare linked but account has no zones and zone creation returned 403 requiring Zone Create; owner must add sailor.games or grant that permission, then confirm delegation/DNS and deploy proxy
 - [ ] Authenticated publish/address/timeline end-to-end checks: external unmanaged Supabase session unavailable; isolated UI and live database tests passed
 - [x] Boat coin next to credit pack amounts and balance
 - [x] Quiet auto-continue for non-credit pauses (bounded), plain-language live status with step bar and working timer
@@ -24,7 +29,7 @@
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [x] Final source b40dc17824265b732b0214dd137083669077061ca0a36b86447a5c5af937d15c approved after 61/61 pipeline checks; owner stop remains respected
-- [ ] Final Railway rollout: latest live worker still runs an earlier source and is safely blocked; deploy engine/ with the approved b40dc178 source
+- [ ] Screenshot-saving Railway rollout: deploy tested engine source 4d01c1a929b4a2508ac1881eaaaa1df6c77d6c4a5a847f5fd57acd1f07dbfe4e after release approval; no owner-stopped build resumed
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
 - [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
 - [x] Home animated examples and scrollable game suggestions; project improvement suggestions
