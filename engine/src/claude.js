@@ -159,6 +159,8 @@ async function rawCall(body, opts = {}) {
     let charged = false, streamStarted = false;
     const charge = async u => { if (!meter || charged) return; charged = true; await meter.end(hold.hold, body.model, u || {}); };
     const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 20 * 60 * 1000);
+    // Stop means stop: the moment the owner taps Stop, the Claude stream is cut so no more tokens are generated or billed.
+    const stopWatch = meter ? setInterval(() => { if (meter.stopped) ctrl.abort(); }, 500) : null;
     try {
       const res = await fetch(API, { method: "POST", signal: ctrl.signal, headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify(Object.assign({}, body, { stream: true })) });
       if (res.status === 429 || res.status === 529 || res.status >= 500) { await charge({}); lastErr = new Error("Claude busy (" + res.status + ")"); await sleep(2000 * Math.pow(2, attempt)); continue; }
@@ -170,11 +172,12 @@ async function rawCall(body, opts = {}) {
     } catch (e) {
       lastErr = e;
       await charge(e.usage || {}).catch(() => {});
+      if (meter && meter.stopped) throw new StopError();
       // A stream may already have incurred cost. Never automatically replay that paid request.
       if (streamStarted) throw new ProviderError("Claude stream interrupted; saved progress needs continuation: " + e.message);
       if (e.code === "PROVIDER" || e.code === "CREDITS" || /Claude error 4\d\d/.test(e.message)) throw e;
       await sleep(2000 * (attempt + 1));
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); if (stopWatch) clearInterval(stopWatch); }
   }
   throw new ProviderError("Claude stayed unavailable: " + (lastErr ? lastErr.message : "request failed"));
 }
