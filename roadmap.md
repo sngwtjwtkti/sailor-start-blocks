@@ -29,7 +29,7 @@
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [x] Final source b40dc17824265b732b0214dd137083669077061ca0a36b86447a5c5af937d15c approved after 61/61 pipeline checks; owner stop remains respected
-- [ ] Screenshot-saving Railway rollout: deploy tested engine source 4d01c1a929b4a2508ac1881eaaaa1df6c77d6c4a5a847f5fd57acd1f07dbfe4e after release approval; no owner-stopped build resumed
+- [ ] Screenshot-saving Railway rollout: approved/tested source 4d01c1a929b4a2508ac1881eaaaa1df6c77d6c4a5a847f5fd57acd1f07dbfe4e needs owner's Railway deploy; no owner-stopped build resumed
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
 - [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
 - [x] Home animated examples and scrollable game suggestions; project improvement suggestions
