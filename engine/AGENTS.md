@@ -1,0 +1,1 @@
+- Android keystore passwords derive from ANDROID_KEY_SECRET + game id and keys live in private android-keys storage; never rotate the secret — why: changing it orphans every creator's upload key.

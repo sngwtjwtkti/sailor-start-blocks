@@ -33,4 +33,5 @@
 - Reuse successful version-matched QA screenshots in private Storage with owner-signed URLs; upload failures are nonfatal — why: no extra paid image generation or private-game exposure.
 - External Supabase's signed Send Email Hook sends authentic OTPs through Resend, never invented PINs — why: only Supabase codes verify password accounts.
 - Legal pages render escaped legal_documents text; verified owner HTTP edits use RLS and timestamp checks — why: prevent scripts, draft leaks and silent overwrites.
-- Google Play packaging runs in engine/src/android.js as a free Trusted Web Activity job (bubblewrap, one stable upload key per game derived from ANDROID_KEY_SECRET, keys in private storage); games verify via /.well-known/assetlinks.json — why: creators own their Play listing and Sailor never re-signs with a different key.
+- Android apps are free TWA jobs (engine/src/android.js) with one stable upload key per game, verified via assetlinks.json — why: Play rejects updates signed by a different key.
+- engine/ has its own AGENTS.md; read it before changing files there.
