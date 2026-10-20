@@ -1,9 +1,11 @@
 # Roadmap
-- [ ] Persist restart/handoff/resume events with recovered checkpoint details in build timelines
-- [ ] Auto-generate unique short game addresses on sailor.games; pencil editing with live availability
-- [ ] Match Connect domain button size with Publish and Copy link
-- [ ] Integrate uploaded Feel engine into game bundles and generation guidance
-- [ ] Verify updates; connect sailor.games and wildcard game hosting (provider setup required)
+- [x] Persist restart/handoff/resume events with exact recovered checkpoint details; atomic database regression passed
+- [x] Auto-generate unique six-character game names; pencil editor with live availability; concurrent claim/release/reuse regression passed
+- [x] Match Connect domain and Publish buttons; desktop/mobile sheet checks passed
+- [x] Uploaded Feel bundled after existing Kit in open/idle/runner/match3/quiz; browser settings, sound and gameplay checks passed
+- [x] Root sailor.games connected; wildcard proxy prepared and tested; working /g/ links copied until wildcard verified
+- [ ] Activate wildcard game hosting: Cloudflare zone/SSL/Worker Route deployment requires the owner's provider access; then enable SAILOR_GAME_DOMAINS_READY and publish
+- [ ] Authenticated publish/address/timeline end-to-end checks: external unmanaged Supabase session unavailable; isolated UI and live database tests passed
 - [x] Boat coin next to credit pack amounts and balance
 - [x] Quiet auto-continue for non-credit pauses (bounded), plain-language live status with step bar and working timer
 - [x] Home: greeting with name, removed genre hint
@@ -11,7 +13,7 @@
 - [x] Message "more" sheet (worked for, credits used) and full details timeline
 - [x] Chat input scrollbar hidden; bigger stop square; publish icon + publish/not-built sheet + connect domain
 - [x] Creator plan: view every game file and download the code as a zip
-- [ ] Spider-Man 3D revision: saved real-3D version (round 3) queued to ship on release ca630de6 with zero new Claude calls; waits on Railway deploying the engine; then visual check
+- [ ] Spider-Man 3D revision: owner-stopped, checkpoint preserved; intentionally not resumed (awaits user's Continue)
 - [x] Stop builds dying on redeploys (handoff, auto-resume, Railway watch/drain) and stop "couldn't reach quality bar" failures (ship best playable, stronger reviewer)
 - [x] Diagnose stopped Spider-Man revision: two 10,000-token truncated answers were misreported as an outage; verified new multi-file worker, preserved 80,893 JavaScript characters, tested no automatic paid replay and revision-aware final review
 - [x] Automatic continuation for too-long answers: finished files are salvaged, the build carries on by itself; tests passed; release fa263eb4f58987767e4961ead1bb2cb86bcaad7b637482be3efd4cec4de7efd0 approved
@@ -20,7 +22,7 @@
 - [ ] Pre-existing: runner-genre pipeline test fails in the sandbox (unrelated to open builder)
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
-- [ ] Activate rebuild-loop fixes: Railway must deploy the updated engine; publish the updated retry button before resuming Spider-Man
+- [x] Tested Feel/checkpoint engine source a3177712 approved; matching Railway worker observed; owner stop remains respected
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
 - [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
 - [x] Home animated examples and scrollable game suggestions; project improvement suggestions
