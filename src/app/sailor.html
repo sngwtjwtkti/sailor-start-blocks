@@ -255,7 +255,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 @media (orientation:landscape){.playover .stage{max-width:none}}
 .playover .close{position:absolute;top:10px;right:10px;z-index:3;background:var(--surface)}
 
-.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(10px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:.9rem;font-weight:500;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:60;max-width:90vw;text-align:center}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(10px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:.9rem;font-weight:500;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:80;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
 @media (prefers-reduced-motion:reduce){
@@ -340,6 +340,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .address-row{display:flex;align-items:center;gap:8px;margin:14px 0}.address-row .linkbox{flex:1;min-width:0;margin:0}.address-row .ibtn{flex:none}
 .address-edit label{display:block;font-weight:600;text-align:left;margin:16px 0 8px}.address-field{display:flex;align-items:center;gap:4px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;min-height:48px}.address-field input{min-width:0;width:100%;border:0;background:transparent;color:var(--ink);font:inherit;outline:none}.address-field span{flex:none;color:var(--muted);font-size:.9rem}.address-status{min-height:32px;text-align:left;color:var(--muted);font-size:.9rem;padding:6px 0}.address-status.ok{color:var(--foam)}.address-status.bad{color:var(--buoy)}
 .sheet .publish-action{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;min-height:52px;font-size:1rem;padding:10px 16px;box-sizing:border-box}.publish-action svg{width:20px;height:20px;flex:none}
+.sheet-feedback{margin:12px 0 4px;padding:12px;border:1.5px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);font-size:.9rem;overflow-wrap:anywhere;text-align:left}
 .mmore{margin-top:8px;width:36px;height:30px;border:1.5px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);display:grid;place-items:center}
 .mmore svg{width:18px;height:18px}
 .lmeta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:.85rem;margin-top:8px;font-variant-numeric:tabular-nums}
@@ -1468,7 +1469,7 @@ function editAddress(g){
     check();input.focus();input.select();
   },true);
 }
-function isCreator(){return !!(profile&&profile.plan&&profile.plan!=='free')}
+function isCreator(){return isOwner||!!(profile&&profile.plan&&profile.plan!=='free')}
 async function gameFiles(g){
   var v=await sb.from('game_versions').select('manifest').eq('game_id',g.id).eq('version',g.version).maybeSingle();
   var f=v.data&&v.data.manifest&&v.data.manifest.spec&&v.data.manifest.spec.game&&v.data.manifest.spec.game.files,out=[];
@@ -1572,47 +1573,89 @@ document.addEventListener('click',function(e){if(!e.target.closest('#modeMenu'))
 $$('[data-mode]',modeMenu).forEach(function(b){b.addEventListener('click',function(){var g=current();closeMenu();if(!g)return;var md=b.getAttribute('data-mode');if(md==='code'&&!isCreator()){openSheet('creator',{text:'Viewing and downloading your game\'s full code is a Creator plan feature.'});return}modes[g.id]=md;lastKey='';lastStructure='';renderChat()})});
 $('#credBtn').addEventListener('click',function(){go('#/credits')});
 $('#credBack').addEventListener('click',function(){var to=this.dataset.to;if(to)go(to)});
+function sheetIsOpen(s){return s.isConnected&&!s.closing}
+function sheetFeedback(s,text,bad){var el=s.querySelector('[data-feedback]');if(!el)return;el.hidden=!text;el.textContent=text;el.setAttribute('role',bad?'alert':'status')}
+function publishError(e){var m=String(e&&e.message||'');if(/jwt|session|sign in|authenticated/i.test(m))return 'Please sign in again, then try again.';if(/failed to fetch|network|timeout|abort/i.test(m))return 'Could not confirm the result. Check your connection, reopen this screen, and try again.';if(/permission|row-level|policy|PGRST116/i.test(m))return 'Sailor could not save this change for your account. Please sign in again and retry.';return m?'Could not complete this: '+m:'Something went wrong. Please try again.'}
+async function publishRequest(make){var c=new AbortController(),t=setTimeout(function(){c.abort()},25000);try{return await make(c.signal)}finally{clearTimeout(t)}}
+async function ensureGamePublic(g){
+  if(!user)throw new Error('Please sign in again');
+  if(g.is_public)return;
+  var r=await publishRequest(function(signal){return sb.from('games').update({is_public:true}).eq('id',g.id).eq('owner_id',user.id).select('id,is_public').single().abortSignal(signal)});
+  if(r.error)throw r.error;
+  if(!r.data||r.data.id!==g.id||r.data.is_public!==true)throw new Error('Publication was not confirmed. Please reopen this screen and try again.');
+  g.is_public=true;track('game_published',{game:g.id});
+}
+async function sheetAction(s,b,label,fn,errorText){
+  if(b.disabled)return;
+  var old=b.innerHTML;b.disabled=true;b.setAttribute('aria-busy','true');b.textContent=label;sheetFeedback(s,label,false);
+  try{await fn()}catch(e){if(sheetIsOpen(s))sheetFeedback(s,(errorText||publishError)(e),true)}
+  finally{b.disabled=false;b.removeAttribute('aria-busy');b.innerHTML=old}
+}
 function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
   var u=shareAddress(g),reserved=!gameDomainsReady&&!(g.custom_domain&&g.domain_status==='active');
   sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(gameAddress(g))+'</div>'+(reserved?'<p>Your game address is reserved. Until game addresses go live, Copy link shares your working game link.</p><div class="linkbox">'+esc(u)+'</div>':'')+
-    '<button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button>',function(s){
+    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><a class="btn btn-quiet publish-action" id="pubVisit" href="'+esc(u)+'" target="_blank" rel="noopener"'+(g.is_public?'':' hidden')+'>'+icon('globe')+'Open live game</a><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button>',function(s){
     var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
-    s.querySelector('#pubGo').addEventListener('click',async function(){
-      if(!g.is_public){var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not publish: '+pr.error.message);return}g.is_public=true;track('game_published',{game:g.id})}
-      try{if(!navigator.clipboard)throw new Error('no clipboard');await navigator.clipboard.writeText(u);closeSheet();toast('Link copied')}catch(err){toast('Published. Copy the address shown above.')}
+    s.querySelector('#pubGo').addEventListener('click',function(){var b=this;
+      sheetAction(s,b,g.is_public?'Copying link…':'Publishing your game…',async function(){
+        await ensureGamePublic(g);if(!sheetIsOpen(s))return;
+        s.querySelector('h2').textContent='Your game is live';s.querySelector('.sheet-content > p').textContent='Anyone with the share link can play "'+g.title+'".';s.querySelector('#pubVisit').hidden=false;
+        var copied=false;try{if(navigator.clipboard){await withTimeout(navigator.clipboard.writeText(u),3000);copied=true}}catch(e){}
+        if(sheetIsOpen(s))sheetFeedback(s,copied?'Your game is live. Link copied.':'Your game is live. Copy the link above or open your game below.',false);
+      }).then(function(){if(g.is_public)b.innerHTML=icon('link')+'Copy link'});
     });
     s.querySelector('#pubDom').addEventListener('click',function(){closeSheet();domainFlow(g)});
     s.querySelector('#pubDroid').addEventListener('click',function(){closeSheet();androidSheet(g)});
   });
 }
 // Google Play, phase 1: Sailor packs the game into a signed Android App Bundle the creator uploads to their own Play Console.
-var DROID_ERR={PLAN_REQUIRED:'Android apps are part of the paid plans.',NOT_BUILT:'Your game needs to finish building first.',NO_ADDRESS:'Your game needs an address first.',BAD_FINGERPRINT:'That code does not look right. Copy the full SHA-256 line from Google Play.'};
-function droidErr(e){var m=(e&&e.message)||'';for(var k in DROID_ERR)if(m.indexOf(k)>=0)return DROID_ERR[k];return 'Something went wrong. Please try again.'}
-async function androidSheet(g){
-  if(!isCreator()){openSheet('creator',{text:'Turning your game into an Android app for Google Play is a paid plan feature.'});return}
+var DROID_ERR={PLAN_REQUIRED:'Android apps are part of the paid plans.',GAME_NOT_FOUND:'This game could not be found in your account. Reopen your project and try again.',NOT_BUILT:'Your game needs to finish building first.',NO_ADDRESS:'Your game needs an address first.',BAD_FINGERPRINT:'That code does not look right. Copy the full SHA-256 line from Google Play.'};
+function droidErr(e){var m=(e&&e.message)||'';for(var k in DROID_ERR)if(m.indexOf(k)>=0)return DROID_ERR[k];if(/schema cache|could not find.*function|does not exist/i.test(m))return 'Android packaging is not available on Sailor right now. Your web game is saved.';return publishError(e)}
+async function requestAndroid(s,g,b){
+  return sheetAction(s,b,'Requesting your Android app…',async function(){
+    await ensureGamePublic(g);
+    var q=await publishRequest(function(signal){return sb.rpc('request_android_build',{_game:g.id}).abortSignal(signal)});if(q.error)throw q.error;
+    var a=Array.isArray(q.data)?q.data[0]:q.data;if(!a||a.game_id!==g.id||!a.status)throw new Error('Could not confirm your Android request. Reopen Android app to check before trying again.');
+    track('android_requested',{game:g.id});if(sheetIsOpen(s))androidSheet(g,a);
+  },droidErr);
+}
+async function androidSheet(g,knownApp){
+  // The request RPC enforces paid/unlimited access. Do not reject unlimited accounts using a cached profile plan.
   if(!g.version){publishSheet(g);return}
-  var r=await sb.from('android_apps').select('*').eq('game_id',g.id).maybeSingle(),a=r.data;
   var head='<div class="sicon">'+icon('android')+'</div><h2>Android app</h2>';
+  var a=knownApp;
+  if(knownApp===undefined){
+    var loading=sheet(head+'<p class="shimmer">Checking your Android app…</p><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="droidRetry" type="button" hidden>'+icon('redo')+'Try again</button><button class="btn btn-quiet publish-action" data-close type="button">Close</button>');
+    var c=new AbortController(),timer=setTimeout(function(){c.abort()},15000);loading.cleanup=function(){c.abort();clearTimeout(timer)};
+    loading.querySelector('#droidRetry').onclick=function(){androidSheet(g)};
+    try{var r=await sb.from('android_apps').select('*').eq('game_id',g.id).maybeSingle().abortSignal(c.signal);if(r.error)throw r.error;a=r.data}
+    catch(e){if(sheetIsOpen(loading)){loading.querySelector('.shimmer').hidden=true;sheetFeedback(loading,droidErr(e),true);loading.querySelector('#droidRetry').hidden=false}return}
+    finally{clearTimeout(timer)}
+    if(!sheetIsOpen(loading))return;
+  }
   if(!a||a.status==='failed'){
-    sheet(head+'<p>Sailor turns "'+esc(g.title)+'" into a real Android app, ready to upload to your own Google Play account. It opens full screen, with no browser bar, and updates itself whenever you update the game.</p>'+(a&&a.error?'<div class="address-status bad" role="status">Last try did not finish: '+esc(a.error)+'</div>':'')+(g.is_public?'':'<p>Your game will be published so the app can load it.</p>')+'<button class="btn btn-primary publish-action" id="droidGo" type="button">'+icon('android')+(a?'Try again':'Make Android app')+'</button><button class="btn btn-quiet publish-action" data-close type="button">Not now</button>',function(s){
-      s.querySelector('#droidGo').onclick=async function(){var b=this;b.disabled=true;
-        try{if(!g.is_public){var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error)throw pr.error;g.is_public=true}
-          var q=await sb.rpc('request_android_build',{_game:g.id});if(q.error)throw q.error;track('android_requested',{game:g.id});closeSheet();androidSheet(g)}
-        catch(e){b.disabled=false;toast(droidErr(e))}};
+    sheet(head+'<p>Make an Android app file for "'+esc(g.title)+'" to upload to your own Google Play account.</p>'+(a&&a.error?'<div class="address-status bad" role="status">Last try did not finish: '+esc(a.error)+'</div>':'')+(g.is_public?'':'<p>Your game will be published so the app can load it.</p>')+'<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="droidGo" type="button">'+icon('android')+(a?'Try again':'Make Android app')+'</button><button class="btn btn-quiet publish-action" data-close type="button">Not now</button>',function(s){
+      s.querySelector('#droidGo').onclick=function(){requestAndroid(s,g,this)};
     });return}
   if(a.status==='queued'||a.status==='building'){
-    sheet(head+'<p class="shimmer">'+(a.status==='queued'?'Getting in line to pack your app…':'Packing "'+esc(a.app_name)+'" for Android. This usually takes 3 to 6 minutes.')+'</p><p>You can close this. It keeps going without you.</p><button class="btn btn-quiet publish-action" data-close type="button">Close</button>',function(s){
-      var t=setInterval(async function(){if(!s.isConnected){clearInterval(t);return}var x=await sb.from('android_apps').select('status').eq('game_id',g.id).maybeSingle();if(x.data&&x.data.status!==a.status&&s.isConnected){clearInterval(t);closeSheet();androidSheet(g)}},5000);
+    sheet(head+'<p class="shimmer">'+(a.status==='queued'?'Your Android request is saved. Waiting for the app builder…':'Packing "'+esc(a.app_name)+'" for Android…')+'</p><p>You can close this. It keeps going without you.</p><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-quiet publish-action" data-close type="button">Close</button>',function(s){
+      var t,c;s.cleanup=function(){clearTimeout(t);if(c)c.abort()};
+      async function poll(){if(!sheetIsOpen(s))return;c=new AbortController();var timeout=setTimeout(function(){c.abort()},15000);
+        try{var x=await sb.from('android_apps').select('*').eq('game_id',g.id).maybeSingle().abortSignal(c.signal);if(x.error)throw x.error;if(!x.data)throw new Error('Could not find your Android request.');if(!sheetIsOpen(s))return;if(x.data.status!==a.status){androidSheet(g,x.data);return}sheetFeedback(s,'',false)}
+        catch(e){if(sheetIsOpen(s))sheetFeedback(s,'Your request is saved, but Sailor could not check progress. Retrying shortly.',true)}
+        finally{clearTimeout(timeout);if(sheetIsOpen(s))t=setTimeout(poll,5000)}
+      }t=setTimeout(poll,5000);
     });return}
   sheet(head+'<p>Version '+esc(a.version_name)+' of "'+esc(a.app_name)+'" is ready for Google Play.</p><div class="linkbox">App ID · '+esc(a.package_name)+'</div>'+
+    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div>'+
     '<button class="btn btn-primary publish-action" id="droidDl" type="button">'+icon('download')+'Download app file (.aab)</button>'+
     '<p style="text-align:left"><b>How to put it on Google Play</b><br>1. Open your Google Play Console and create an app.<br>2. Go to Testing, Internal testing, and create a release.<br>3. Upload this file. Your testers get it in minutes.<br>4. In Setup, App signing, copy the SHA-256 code and paste it below so the app opens full screen.</p>'+
     '<form id="droidFp"><div class="address-field"><input id="droidSha" aria-label="Google Play SHA-256 code" placeholder="AB:CD:12:…" autocomplete="off" value="'+esc(a.play_sha256||'')+'"></div><div class="address-status" role="status" id="droidFpState"></div><button class="btn btn-quiet publish-action" type="submit">'+icon('check')+'Save Google Play code</button></form>'+
     '<button class="btn btn-quiet publish-action" id="droidNew" type="button">'+icon('redo')+'Make a new version</button>',function(s){
-    s.querySelector('#droidDl').onclick=async function(){var w=window.open('','_blank');var u=await sb.storage.from('android-builds').createSignedUrl(a.aab_path,120,{download:a.package_name+'-'+a.version_code+'.aab'});if(u.error||!u.data){if(w)w.close();toast('Could not get the file. Please try again.');return}track('android_downloaded',{game:g.id});if(w)w.location.href=u.data.signedUrl;else location.href=u.data.signedUrl};
-    s.querySelector('#droidFp').onsubmit=async function(e){e.preventDefault();var st=s.querySelector('#droidFpState'),v=s.querySelector('#droidSha').value.trim().toUpperCase();var q=await sb.rpc('set_android_play_fingerprint',{_game:g.id,_sha:v});if(q.error){st.className='address-status bad';st.textContent=droidErr(q.error)}else{st.className='address-status ok';st.textContent='Saved. Your app opens full screen.';a.play_sha256=v}};
-    s.querySelector('#droidNew').onclick=async function(){this.disabled=true;var q=await sb.rpc('request_android_build',{_game:g.id});if(q.error){this.disabled=false;toast(droidErr(q.error));return}closeSheet();androidSheet(g)};
+    s.querySelector('#droidDl').onclick=function(){var b=this;if(b.disabled)return;var w=window.open('','_blank');sheetAction(s,b,'Getting your app file…',async function(){try{var u=await withTimeout(sb.storage.from('android-builds').createSignedUrl(a.aab_path,120,{download:a.package_name+'-'+a.version_code+'.aab'}),15000);if(u.error)throw u.error;if(!u.data||!u.data.signedUrl)throw new Error('Could not get the app file. Please try again.');track('android_downloaded',{game:g.id});if(w)w.location.href=u.data.signedUrl;else location.href=u.data.signedUrl;sheetFeedback(s,'Your app file is ready to download.',false)}catch(e){if(w)w.close();throw e}},droidErr)};
+    s.querySelector('#droidFp').onsubmit=function(e){e.preventDefault();var v=s.querySelector('#droidSha').value.trim().toUpperCase();sheetAction(s,this.querySelector('button'),'Saving Google Play code…',async function(){var q=await publishRequest(function(signal){return sb.rpc('set_android_play_fingerprint',{_game:g.id,_sha:v}).abortSignal(signal)});if(q.error)throw q.error;sheetFeedback(s,v?'Saved. Android can now check your game address against Google Play.':'Google Play code removed.',false);a.play_sha256=v},droidErr)};
+    s.querySelector('#droidNew').onclick=function(){requestAndroid(s,g,this)};
   });
 }
 $('#pubBtn').addEventListener('click',function(){var g=current();if(g)publishSheet(g)});

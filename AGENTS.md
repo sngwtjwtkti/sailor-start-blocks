@@ -30,4 +30,5 @@
 - External Supabase's signed Send Email Hook sends authentic OTPs through Resend, never invented PINs — why: only Supabase codes verify password accounts.
 - Legal pages render escaped legal_documents text; verified owner HTTP edits use RLS and timestamp checks — why: prevent scripts, draft leaks and silent overwrites.
 - Android apps are free TWA jobs (engine/src/android.js) with one stable upload key per game, verified via assetlinks.json — why: Play rejects updates signed by a different key.
+- Publishing sheets verify returned public-game updates, show inline progress/results/errors, and use the Android request RPC for entitlement — why: clipboard failure, stale plan caches and denied writes must not look like successful or unresponsive actions.
 - engine/ has its own AGENTS.md; read it before changing files there.
