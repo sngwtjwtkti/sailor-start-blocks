@@ -221,6 +221,12 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
       const g = genre ? genre.id : null;
       if (e.checkpoint) await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint }), "application/json");
+      // Already paused by the owner's Stop (the screen updated instantly): only record where the checkpoint is.
+      if (meter.ownerStopped) {
+        if (e.checkpoint) await db.update("builds", "id=eq." + db.q(buildId) + "&status=eq.paused", { checkpoint_path: path }).catch(() => {});
+        log.info("build", buildId, "stopped by owner");
+        return { paused: true };
+      }
       // This worker is shutting down (redeploy): put the build straight back in line for the next worker. The person
       // keeps seeing a running build; the next worker resumes from the checkpoint saved before this paid call.
       if (e.code === "STOPPED" && meter.handoff && !(await db.one("builds", "id=eq." + db.q(buildId)).catch(() => null) || {}).stop_requested) {
