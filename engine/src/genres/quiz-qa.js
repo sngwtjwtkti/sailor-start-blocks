@@ -70,7 +70,10 @@ async function runQA(browser, html, spec) {
     await C.reload(page, '[data-id="play"]');
     ok("Best score survives closing the game", (await page.evaluate(() => window.__sailor.S.best)) === best && (await page.locator(".qstats b").first().innerText()) === String(best));
     if (spec.monetization.iap.length) { await page.click('.top [aria-label="Store"]'); await page.waitForSelector(".storerow"); await page.click(".storerow"); await page.waitForTimeout(150); ok("Store items respond", (await page.locator(".toast").count()) > 0); await page.click(".modal .btn"); }
-    await page.click('.top [aria-label="Settings"]'); ok("Settings open", await page.locator(".modal").isVisible()); await page.click(".switch"); await page.click(".modal .btn"); ok("Settings close", (await page.locator(".scrim").count()) === 0);
+    await page.click('.top [aria-label="Settings"]'); ok("Settings open", await page.locator(".modal").isVisible());
+    const sound = page.getByRole("switch", { name: "Sound", exact: true }), beforeSound = await sound.getAttribute("aria-checked");
+    await sound.click(); ok("Master sound toggles", (await sound.getAttribute("aria-checked")) !== beforeSound);
+    await page.getByRole("button", { name: "Done", exact: true }).click(); ok("Settings close", (await page.locator(".scrim").count()) === 0);
     errors.forEach(e => R.failures.push(e));
   });
   for (const [label, vp] of [["small phone", { width: 360, height: 640 }], ["large phone", { width: 430, height: 932 }], ["desktop", { width: 1280, height: 800 }]]) {

@@ -74,7 +74,9 @@ async function runQA(browser, html, spec) {
       await page.click(".storerow"); await page.waitForTimeout(150); ok("Store items respond", (await page.locator(".toast").count()) > 0); await page.click(".modal .btn");
     }
     await page.click('.hud [aria-label="Settings"]'); ok("Settings open", await page.locator(".modal").isVisible());
-    await page.click(".switch"); await page.click(".modal .btn"); ok("Settings close", (await page.locator(".scrim").count()) === 0);
+    const sound = page.getByRole("switch", { name: "Sound", exact: true }), beforeSound = await sound.getAttribute("aria-checked");
+    await sound.click(); ok("Master sound toggles", (await sound.getAttribute("aria-checked")) !== beforeSound);
+    await page.getByRole("button", { name: "Done", exact: true }).click(); ok("Settings close", (await page.locator(".scrim").count()) === 0);
     errors.forEach(e => R.failures.push(e));
   });
   for (const [label, vp] of [["small phone", { width: 360, height: 640 }], ["large phone", { width: 430, height: 932 }], ["desktop", { width: 1280, height: 800 }], ["landscape phone", { width: 740, height: 360 }]]) {

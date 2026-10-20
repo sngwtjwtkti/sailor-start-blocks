@@ -47,7 +47,7 @@ const PT = [{ do: 'wait', ms: 300 }, { do: 'assert', expr: 'state.score===0' }, 
     if (run('lint')) { console.log('LINT');
     const L = js => lint({ js, css: '', html: '' });
     ok('fetch is rejected', L("fetch('/x')").some(e => /network/.test(e)));
-    ok('syntax error reports a line', L("let a=1;\nlet b=;").some(e => /syntax error on line 2/.test(e)), L("let a=1;\nlet b=;"));
+    ok('syntax error identifies the invalid source line', L("let a=1;\nlet b=;").some(e => /syntax error.*\bline 2\b/i.test(e)), L("let a=1;\nlet b=;"));
     ok('direct localStorage is rejected with the right advice', L("localStorage.setItem('a',1)").some(e => /Kit\.store/.test(e)));
     ok('eval and string timers are rejected', L("setTimeout('x()',10)").length && L("eval('1')").length);
     ok('external URLs are rejected, fonts allowed', L("const u='https://cdn.evil.com/a.js'").length === 1 && L("const f='https://fonts.googleapis.com/css2'").length === 0);

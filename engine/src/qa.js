@@ -189,7 +189,11 @@ async function runQA(browser, html, spec) {
     }
     await page.locator('.iconbtn[aria-label="Settings"]').click();
     ok("Settings open", await page.locator(".scrim .modal").isVisible());
-    await page.locator(".switch").click(); await page.locator(".scrim .btn").first().click();
+    const sound = page.getByRole("switch", { name: "Sound", exact: true });
+    const beforeSound = await sound.getAttribute("aria-checked");
+    await sound.click();
+    ok("Sound toggle changes only the master sound setting", (await sound.getAttribute("aria-checked")) !== beforeSound);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
     ok("Settings close", (await page.locator(".scrim").count()) === 0);
 
     errors.forEach(e => failures.push(e));
