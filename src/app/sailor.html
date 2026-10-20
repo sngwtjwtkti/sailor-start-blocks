@@ -109,6 +109,16 @@ svg{display:block}
 .field:focus{outline:none;border-color:var(--sea)}
 .fine{font-size:.82rem;color:var(--muted);margin-top:18px}
 .back-link{background:none;border:0;color:var(--muted);margin-top:14px;font-size:.92rem;text-decoration:underline;text-underline-offset:3px}
+.auth-methods{display:grid;gap:12px;margin-bottom:16px}
+.auth-methods svg{width:20px;height:20px;flex:none}
+.google-mark{--google-blue:#4285f4;--google-green:#34a853;--google-yellow:#fbbc05;--google-red:#ea4335}
+.auth-reveal{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .4s ease,opacity .3s ease,transform .4s ease;transform:translateY(-8px)}
+.auth-reveal.open{grid-template-rows:1fr;opacity:1;transform:none}
+.auth-reveal>div{overflow:hidden;min-height:0}
+.auth-reveal .btn+.btn{margin-top:10px}
+.auth-code{font-size:1.8rem;font-variant-numeric:tabular-nums;text-align:center;letter-spacing:0}
+.auth-code-form p{overflow-wrap:anywhere;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.auth-reveal{transition:none;transform:none}}
 
 /* ---------- App header ---------- */
 .apphdr{position:fixed;top:0;left:0;right:0;z-index:20;padding-top:env(safe-area-inset-top,0px);background:var(--bg)}
@@ -173,6 +183,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .grow:hover{border-color:var(--sea)}
 .thumb{width:60px;height:60px;border-radius:13px;flex:none;display:grid;place-items:center;background:var(--surface-2)}
 .thumb svg{width:38px;height:34px}
+.thumb img{display:block;width:100%;height:100%;object-fit:cover;object-position:center;aspect-ratio:1;border-radius:inherit}
 .grow .meta{min-width:0;flex:1}
 .grow strong{display:block;font-family:var(--display);font-weight:700;font-size:1.08rem;letter-spacing:-.01em}
 .grow span{display:block;color:var(--muted);font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -408,15 +419,27 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
     <div class="logo" data-boat></div>
     <h1>Sign in to Sailor</h1>
     <p>Pick up where your games left off.</p>
-    <button class="btn btn-primary" id="googleBtn" type="button">Continue with Google</button>
-    <div class="or">or</div>
+    <div class="auth-methods" id="authMethods">
+      <button class="btn btn-primary" id="googleBtn" type="button"><svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="var(--google-yellow)" d="M43.6 20.5H42V20H24v8h11.3A12 12 0 1 1 32.3 14l5.7-5.7A20 20 0 1 0 44 24c0-1.2-.1-2.4-.4-3.5Z"/><path fill="var(--google-red)" d="m6.3 14.7 6.6 4.8A12 12 0 0 1 32.3 14l5.7-5.7a20 20 0 0 0-31.7 6.4Z"/><path fill="var(--google-green)" d="M24 44a20 20 0 0 0 13.4-5.2l-6.2-5.2a12 12 0 0 1-18.5-5.5L6.2 33A20 20 0 0 0 24 44Z"/><path fill="var(--google-blue)" d="M43.6 20.5H42V20H24v8h11.3a12 12 0 0 1-4.1 5.6l6.2 5.2A20 20 0 0 0 44 24c0-1.2-.1-2.4-.4-3.5Z"/></svg>Continue with Google</button>
+      <button class="btn btn-ghost" id="emailBtn" type="button" aria-expanded="false" aria-controls="emailReveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></svg>Continue with Email</button>
+    </div>
+    <div class="auth-reveal" id="emailReveal" inert><div>
     <form id="emailForm">
       <label class="sr" for="email">Email</label>
       <input class="field" id="email" type="email" placeholder="you@example.com" autocomplete="email" required>
       <label class="sr" for="password">Password</label>
-      <input class="field" id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6" style="margin-top:8px">
+      <input class="field" id="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6" required style="margin-top:8px">
       <button class="btn btn-primary" type="submit" id="pwSignIn" style="margin-top:8px">Sign in</button>
       <button class="btn btn-quiet" type="button" id="pwSignUp" style="margin-top:8px">Create account</button>
+    </form>
+    </div></div>
+    <form id="codeForm" class="auth-code-form" hidden>
+      <p id="codeHint">Enter the six-digit code from your email.</p>
+      <label class="sr" for="signupCode">Six-digit verification code</label>
+      <input class="field auth-code" id="signupCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+      <button class="btn btn-primary" type="submit" id="verifyCode">Verify email</button>
+      <button class="back-link" type="button" id="resendCode">Send a new code</button>
+      <button class="back-link" type="button" id="changeEmail">Change email</button>
     </form>
     <p class="fine" id="authMsg" role="status" hidden></p>
     <p class="fine">By continuing you agree to the Terms and Privacy Policy.</p>
@@ -756,30 +779,60 @@ window.addEventListener('scroll',function(){document.body.classList.toggle('scro
 /* ---------- Auth ---------- */
 function redirectURL(){return location.origin+location.pathname}
 $$('[data-idea]').forEach(function(b){b.addEventListener('click',function(){pendingIdea=b.getAttribute('data-idea');store.set('sailor.pendingIdea',pendingIdea);go(user?'#/home':'#/auth')})});
-function resetAuth(){$('#authMsg').hidden=true;$('#emailForm').hidden=false}
+var signupEmail='',resendAt=0;
+function emailExpanded(open){$('#emailReveal').classList.toggle('open',open);$('#emailReveal').inert=!open;$('#emailBtn').setAttribute('aria-expanded',String(open))}
+function resetAuth(){$('#authMsg').hidden=true;$('#authMethods').hidden=false;$('#emailForm').hidden=false;$('#codeForm').hidden=true;emailExpanded(false);signupEmail='';$('#signupCode').value=''}
+$('#emailBtn').addEventListener('click',function(){var open=!$('#emailReveal').classList.contains('open');emailExpanded(open);if(open)$('#email').focus()});
+function showSignupCode(email){signupEmail=email;resendAt=Date.now()+60000;$('#authMethods').hidden=true;emailExpanded(false);$('#codeForm').hidden=false;$('#codeHint').textContent='Enter the six-digit code sent to '+email;$('#password').value='';$('#signupCode').value='';$('#signupCode').focus()}
 $('#googleBtn').addEventListener('click',async function(){
   var r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:redirectURL()}});
   if(r.error)toast('Google sign-in is not available yet: '+r.error.message);
 });
 function authMsg(t){var m=$('#authMsg');m.hidden=false;m.textContent=t}
 async function busy(btn,label,fn){var old=btn.textContent;btn.disabled=true;btn.textContent=label;try{await fn()}finally{btn.disabled=false;btn.textContent=old}}
+async function createEmailAccount(em,pw){
+  var r=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:redirectURL()}});
+  if(r.error){toast('Could not create account: '+r.error.message);return}
+  if(!r.data.session)showSignupCode(em);
+}
 $('#emailForm').addEventListener('submit',function(e){
   e.preventDefault();var em=$('#email').value.trim(),pw=$('#password').value;
   if(!em)return;if(pw.length<6){toast('Enter your password (6+ characters)');return}
   busy($('#pwSignIn'),'Signing in…',async function(){
     var r=await sb.auth.signInWithPassword({email:em,password:pw});
-    if(r.error){toast(/invalid/i.test(r.error.message)?'Wrong email or password. New here? Tap Create account.':'Could not sign in: '+r.error.message);return}
+    if(r.error){
+      if(r.error.code==='email_not_confirmed'){showSignupCode(em);authMsg('Verify your email before signing in. Request a new code if needed.');return}
+      toast(/invalid/i.test(r.error.message)?'Check your email and password, or tap Create account if you’re new.':'Could not sign in: '+r.error.message);return
+    }
   });
 });
 $('#pwSignUp').addEventListener('click',function(){
   var em=$('#email').value.trim(),pw=$('#password').value;
   if(!em){toast('Enter your email');return}if(pw.length<6){toast('Choose a password with 6+ characters');return}
   busy($('#pwSignUp'),'Creating…',async function(){
-    var r=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:redirectURL()}});
-    if(r.error){toast('Could not create account: '+r.error.message);return}
-    if(!r.data.session){$('#emailForm').hidden=true;authMsg('Account created. Check '+em+' for a confirmation link, then sign in.')}
+    await createEmailAccount(em,pw);
   });
 });
+$('#signupCode').addEventListener('input',function(){this.value=this.value.replace(/\D/g,'').slice(0,6)});
+$('#codeForm').addEventListener('submit',function(e){
+  e.preventDefault();var token=$('#signupCode').value;
+  if(!signupEmail||!/^\d{6}$/.test(token))return;
+  busy($('#verifyCode'),'Verifying…',async function(){
+    var r=await sb.auth.verifyOtp({email:signupEmail,token:token,type:'signup'});
+    if(r.error){authMsg('That code is incorrect or expired. Try again or request a new one.');return}
+    if(!r.data.session)authMsg('Email verified. Sign in with your password.');
+  });
+});
+$('#resendCode').addEventListener('click',function(){
+  if(!signupEmail)return;
+  if(Date.now()<resendAt){toast('Wait '+Math.ceil((resendAt-Date.now())/1000)+' seconds before sending another code.');return}
+  busy(this,'Sending…',async function(){
+    var r=await sb.auth.resend({type:'signup',email:signupEmail,options:{emailRedirectTo:redirectURL()}});
+    if(r.error){authMsg('Could not send a new code: '+r.error.message);return}
+    resendAt=Date.now()+60000;authMsg('A new code is on its way.');
+  });
+});
+$('#changeEmail').addEventListener('click',function(){resetAuth();emailExpanded(true);$('#email').focus()});
 async function loadProfile(){
   if(!user){profile=null;return}
   var r=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
@@ -986,8 +1039,10 @@ function renderGames(){
   var ul=$('#glist');
   if(!games.length){ul.innerHTML='<li class="empty">No games yet. Describe one and Sailor will build it.<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';return}
   ul.innerHTML=games.map(function(g){
-    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb">'+BOAT_SVG+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button></li>';
+    var path=g.thumbnail_path,thumb=path&&path.indexOf(g.owner_id+'/'+g.id+'/v'+g.version+'/')===0&&/\/thumbnail\.png$/.test(path)?'<img src="'+esc(SUPABASE_URL+'/storage/v1/object/public/game-builds/'+path.split('/').map(encodeURIComponent).join('/'))+'" alt="'+esc(g.title)+' game screenshot" loading="lazy" decoding="async">':BOAT_SVG;
+    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button></li>';
   }).join('');
+  $$('.thumb img',ul).forEach(function(img){img.addEventListener('error',function(){img.parentNode.innerHTML=BOAT_SVG},{once:true})});
   $$('[data-open]',ul).forEach(function(b){b.addEventListener('click',function(){go('#/chat/'+b.getAttribute('data-open'))})});
 }
 
