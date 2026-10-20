@@ -1,4 +1,9 @@
 # Roadmap
+- [ ] Persist restart/handoff/resume events with recovered checkpoint details in build timelines
+- [ ] Auto-generate unique short game addresses on sailor.games; pencil editing with live availability
+- [ ] Match Connect domain button size with Publish and Copy link
+- [ ] Integrate uploaded Feel engine into game bundles and generation guidance
+- [ ] Verify updates; connect sailor.games and wildcard game hosting (provider setup required)
 - [x] Boat coin next to credit pack amounts and balance
 - [x] Quiet auto-continue for non-credit pauses (bounded), plain-language live status with step bar and working timer
 - [x] Home: greeting with name, removed genre hint
