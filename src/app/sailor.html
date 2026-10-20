@@ -691,6 +691,8 @@ $$('[data-boat]').forEach(function(el){el.innerHTML='<svg class="boat" viewBox="
 $$('.iw').forEach(function(p){var y=+p.getAttribute('data-y'),a=p.getAttribute('data-p').split(',').map(Number),n=a.length,seg=100/n,d='M0 '+y;for(var x=0;x<600;x+=100)for(var i=0;i<n;i++)d+=' Q'+(x+i*seg+seg/2)+' '+(y-a[i])+' '+(x+(i+1)*seg)+' '+y;p.setAttribute('d',d)});
 
 var ICONS={
+  android:'<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
+  download:'<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
   home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   pad:'<rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="15.5" cy="11.5" r=".6" fill="currentColor"/><circle cx="17.5" cy="13.5" r=".6" fill="currentColor"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
@@ -1574,13 +1576,43 @@ function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
   var u=shareAddress(g),reserved=!gameDomainsReady&&!(g.custom_domain&&g.domain_status==='active');
   sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(gameAddress(g))+'</div>'+(reserved?'<p>Your game address is reserved. Until game addresses go live, Copy link shares your working game link.</p><div class="linkbox">'+esc(u)+'</div>':'')+
-    '<button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button>',function(s){
+    '<button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button>',function(s){
     var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
     s.querySelector('#pubGo').addEventListener('click',async function(){
       if(!g.is_public){var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not publish: '+pr.error.message);return}g.is_public=true;track('game_published',{game:g.id})}
       try{if(!navigator.clipboard)throw new Error('no clipboard');await navigator.clipboard.writeText(u);closeSheet();toast('Link copied')}catch(err){toast('Published. Copy the address shown above.')}
     });
     s.querySelector('#pubDom').addEventListener('click',function(){closeSheet();domainFlow(g)});
+    s.querySelector('#pubDroid').addEventListener('click',function(){closeSheet();androidSheet(g)});
+  });
+}
+// Google Play, phase 1: Sailor packs the game into a signed Android App Bundle the creator uploads to their own Play Console.
+var DROID_ERR={PLAN_REQUIRED:'Android apps are part of the paid plans.',NOT_BUILT:'Your game needs to finish building first.',NO_ADDRESS:'Your game needs an address first.',BAD_FINGERPRINT:'That code does not look right. Copy the full SHA-256 line from Google Play.'};
+function droidErr(e){var m=(e&&e.message)||'';for(var k in DROID_ERR)if(m.indexOf(k)>=0)return DROID_ERR[k];return 'Something went wrong. Please try again.'}
+async function androidSheet(g){
+  if(!isCreator()){openSheet('creator',{text:'Turning your game into an Android app for Google Play is a paid plan feature.'});return}
+  if(!g.version){publishSheet(g);return}
+  var r=await sb.from('android_apps').select('*').eq('game_id',g.id).maybeSingle(),a=r.data;
+  var head='<div class="sicon">'+icon('android')+'</div><h2>Android app</h2>';
+  if(!a||a.status==='failed'){
+    sheet(head+'<p>Sailor turns "'+esc(g.title)+'" into a real Android app, ready to upload to your own Google Play account. It opens full screen, with no browser bar, and updates itself whenever you update the game.</p>'+(a&&a.error?'<div class="address-status bad" role="status">Last try did not finish: '+esc(a.error)+'</div>':'')+(g.is_public?'':'<p>Your game will be published so the app can load it.</p>')+'<button class="btn btn-primary publish-action" id="droidGo" type="button">'+icon('android')+(a?'Try again':'Make Android app')+'</button><button class="btn btn-quiet publish-action" data-close type="button">Not now</button>',function(s){
+      s.querySelector('#droidGo').onclick=async function(){var b=this;b.disabled=true;
+        try{if(!g.is_public){var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error)throw pr.error;g.is_public=true}
+          var q=await sb.rpc('request_android_build',{_game:g.id});if(q.error)throw q.error;track('android_requested',{game:g.id});closeSheet();androidSheet(g)}
+        catch(e){b.disabled=false;toast(droidErr(e))}};
+    });return}
+  if(a.status==='queued'||a.status==='building'){
+    sheet(head+'<p class="shimmer">'+(a.status==='queued'?'Getting in line to pack your app…':'Packing "'+esc(a.app_name)+'" for Android. This usually takes 3 to 6 minutes.')+'</p><p>You can close this. It keeps going without you.</p><button class="btn btn-quiet publish-action" data-close type="button">Close</button>',function(s){
+      var t=setInterval(async function(){if(!s.isConnected){clearInterval(t);return}var x=await sb.from('android_apps').select('status').eq('game_id',g.id).maybeSingle();if(x.data&&x.data.status!==a.status&&s.isConnected){clearInterval(t);closeSheet();androidSheet(g)}},5000);
+    });return}
+  sheet(head+'<p>Version '+esc(a.version_name)+' of "'+esc(a.app_name)+'" is ready for Google Play.</p><div class="linkbox">App ID · '+esc(a.package_name)+'</div>'+
+    '<button class="btn btn-primary publish-action" id="droidDl" type="button">'+icon('download')+'Download app file (.aab)</button>'+
+    '<p style="text-align:left"><b>How to put it on Google Play</b><br>1. Open your Google Play Console and create an app.<br>2. Go to Testing, Internal testing, and create a release.<br>3. Upload this file. Your testers get it in minutes.<br>4. In Setup, App signing, copy the SHA-256 code and paste it below so the app opens full screen.</p>'+
+    '<form id="droidFp"><div class="address-field"><input id="droidSha" aria-label="Google Play SHA-256 code" placeholder="AB:CD:12:…" autocomplete="off" value="'+esc(a.play_sha256||'')+'"></div><div class="address-status" role="status" id="droidFpState"></div><button class="btn btn-quiet publish-action" type="submit">'+icon('check')+'Save Google Play code</button></form>'+
+    '<button class="btn btn-quiet publish-action" id="droidNew" type="button">'+icon('redo')+'Make a new version</button>',function(s){
+    s.querySelector('#droidDl').onclick=async function(){var w=window.open('','_blank');var u=await sb.storage.from('android-builds').createSignedUrl(a.aab_path,120,{download:a.package_name+'-'+a.version_code+'.aab'});if(u.error||!u.data){if(w)w.close();toast('Could not get the file. Please try again.');return}track('android_downloaded',{game:g.id});if(w)w.location.href=u.data.signedUrl;else location.href=u.data.signedUrl};
+    s.querySelector('#droidFp').onsubmit=async function(e){e.preventDefault();var st=s.querySelector('#droidFpState'),v=s.querySelector('#droidSha').value.trim().toUpperCase();var q=await sb.rpc('set_android_play_fingerprint',{_game:g.id,_sha:v});if(q.error){st.className='address-status bad';st.textContent=droidErr(q.error)}else{st.className='address-status ok';st.textContent='Saved. Your app opens full screen.';a.play_sha256=v}};
+    s.querySelector('#droidNew').onclick=async function(){this.disabled=true;var q=await sb.rpc('request_android_build',{_game:g.id});if(q.error){this.disabled=false;toast(droidErr(q.error));return}closeSheet();androidSheet(g)};
   });
 }
 $('#pubBtn').addEventListener('click',function(){var g=current();if(g)publishSheet(g)});
