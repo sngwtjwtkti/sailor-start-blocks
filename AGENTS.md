@@ -33,5 +33,5 @@
 - Publishing sheets verify returned public-game updates, show inline progress/results/errors, and use the Android request RPC for entitlement — why: clipboard failure, stale plan caches and denied writes must not look like successful or unresponsive actions.
 - engine/ has its own AGENTS.md; read it before changing files there.
 - Signed-in writes to games, messages and profiles use column-level grants for only the fields the app edits — why: users must never be able to change plans, credits, build status or paid domains.
-- Creator uploads use bounded decoded JPEG validation, rate-limited metadata, private immutable Storage and owner-bound build image IDs — why: references must not leak, change or bypass metering.
+- Creator uploads use decoded JPEG validation, rate-limited metadata and private immutable Storage; /api/creator/builds atomically queues exact source messages via service-only RPC — why: references cannot leak, change or bind by repeated text.
 - Checkout retains USD economics with Stripe Adaptive Pricing or configured currency prices; record actual payment currency separately — why: foreign minor units must never masquerade as USD or fabricated prices.

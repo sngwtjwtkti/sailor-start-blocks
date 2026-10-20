@@ -34,12 +34,13 @@ async function getBrowser() {
 }
 
 const queue = [], active = new Set();
+let androidBusy = false;
 function enqueue(id) {
   if (!/^[0-9a-f-]{36}$/i.test(id) || active.has(id) || queue.includes(id)) return;
   queue.push(id); pump();
 }
 function pump() {
-  while (ready && !draining && active.size < CONCURRENCY && queue.length) {
+  while (ready && !draining && !androidBusy && active.size < CONCURRENCY && queue.length) {
     const id = queue.shift(); active.add(id);
     (async () => {
       try { await runBuild(id, { db, claude, browser: await getBrowser(), workerId: WORKER_ID, log, draining: () => draining }); }
@@ -49,16 +50,15 @@ function pump() {
   }
 }
 
-// Android packaging is free (no AI calls), runs one at a time beside game builds.
-let androidBusy = false;
+// Gradle gets an exclusive slot: Chromium game playtests must not compete for its memory.
 async function pumpAndroid() {
-  if (androidBusy || draining || !ready) return;
+  if (androidBusy || active.size || queue.length || draining || !ready) return;
   androidBusy = true;
   try {
     const job = (await db.rpc("claim_android_build", { _worker: WORKER_ID, _release: RELEASE }))[0];
     if (job) await packageAndroid(job, { db, browser: await getBrowser(), log });
   } catch (e) { log.warn("android queue", e.message); }
-  finally { androidBusy = false; }
+  finally { androidBusy = false; pump(); }
 }
 
 async function poll() {
@@ -110,7 +110,7 @@ process.on("SIGTERM", async () => {
   log.info("shutting down: handing", active.size, "build(s) to the next worker");
   queue.length = 0;
   const until = Date.now() + DRAIN_MS;
-  while (active.size && Date.now() < until) await new Promise(r => setTimeout(r, 1000));
+  while ((active.size || androidBusy) && Date.now() < until) await new Promise(r => setTimeout(r, 1000));
   if (browser) await browser.close().catch(() => {});
   process.exit(0);
 });

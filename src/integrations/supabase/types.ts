@@ -289,6 +289,7 @@ export type Database = {
           qa_report: Json | null
           request: string | null
           requeues: number
+          source_message_id: string | null
           started_at: string | null
           status: Database["public"]["Enums"]["build_status"]
           stop_requested: boolean
@@ -314,6 +315,7 @@ export type Database = {
           qa_report?: Json | null
           request?: string | null
           requeues?: number
+          source_message_id?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["build_status"]
           stop_requested?: boolean
@@ -339,6 +341,7 @@ export type Database = {
           qa_report?: Json | null
           request?: string | null
           requeues?: number
+          source_message_id?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["build_status"]
           stop_requested?: boolean
@@ -356,6 +359,13 @@ export type Database = {
           {
             foreignKeyName: "builds_message_id_fkey"
             columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "builds_source_message_id_fkey"
+            columns: ["source_message_id"]
             isOneToOne: false
             referencedRelation: "messages"
             referencedColumns: ["id"]
@@ -1230,6 +1240,7 @@ export type Database = {
           qa_report: Json | null
           request: string | null
           requeues: number
+          source_message_id: string | null
           started_at: string | null
           status: Database["public"]["Enums"]["build_status"]
           stop_requested: boolean
@@ -1403,6 +1414,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      request_creator_build: {
+        Args: { _daily_limit?: number; _owner: string; _source: string }
+        Returns: Json
       }
       resume_build: { Args: { _build: string }; Returns: Json }
       set_android_play_fingerprint: {
