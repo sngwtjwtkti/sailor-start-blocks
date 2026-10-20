@@ -21,4 +21,4 @@ export const Route=createFileRoute('/api/creator/images')({server:{handlers:{POS
   const {data,error}=await supabaseAdmin.from('creator_images').insert({id,owner_id:auth.user.id,path,mime,bytes:size,name}).select('id,name,path,mime').single();
   if(error){await supabaseAdmin.storage.from('creator-uploads').remove([path]);return Response.json({error:'Could not save your image.'},{status:503});}
   return Response.json({image:data},{headers:{'cache-control':'no-store'}});
-}}});
+}}}});

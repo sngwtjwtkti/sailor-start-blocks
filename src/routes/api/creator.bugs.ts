@@ -10,4 +10,4 @@ export const Route=createFileRoute('/api/creator/bugs')({server:{handlers:{POST:
  const ids=[...new Set(input.data.images)];if(ids.length){const {data,error}=await supabaseAdmin.from('creator_images').select('id').eq('owner_id',auth.user.id).in('id',ids);if(error||data?.length!==ids.length)return Response.json({error:'An image is not in your account.'},{status:403});}
  const {data,error}=await supabaseAdmin.from('bug_reports').insert({owner_id:auth.user.id,description:redactBuildLogs(input.data.description),image_ids:ids,page:input.data.page}).select('id,status').single();if(error)return Response.json({error:'Could not save your report. Please try again.'},{status:503});
  return Response.json({report:data},{headers:{'cache-control':'no-store'}});
-}}});
+}}}});

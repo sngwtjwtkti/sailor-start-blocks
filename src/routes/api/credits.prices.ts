@@ -16,4 +16,4 @@ export const Route=createFileRoute('/api/credits/prices')({server:{handlers:{GET
   return {...p,currency:code.toUpperCase(),amount:amount??null,available:price.active===true&&typeof amount==='number'};
  }));
  return Response.json({packs:rows,adaptive:chosen.data==='auto',message:chosen.data==='auto'?'Stripe shows your local currency and exact total at checkout.':rows.some(p=>!p.available)?'This currency is not configured for payments yet. Choose Automatic or USD.':''},{headers:{'cache-control':'no-store'}});
-}}});
+}}}});

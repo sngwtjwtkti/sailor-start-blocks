@@ -10,8 +10,8 @@ const share = (ready: boolean, row = game) => runInNewContext(functions + '\nsha
 });
 
 describe('Sailor game sharing', () => {
-  it('copies a working public link while wildcard hosting is unverified', () => {
-    expect(share(false)).toBe('https://sailor.games/g/abc123');
+  it('never substitutes a different copied address while wildcard hosting is unverified', () => {
+    expect(share(false)).toBe('https://abc123.sailor.games');
   });
   it('uses the requested game subdomain only after hosting is ready', () => {
     expect(share(true)).toBe('https://abc123.sailor.games');
