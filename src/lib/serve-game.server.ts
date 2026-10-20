@@ -64,7 +64,7 @@ export async function serveByHost(slug: string | null, domain: string | null) {
 export function gameHost(host: string): { slug: string | null; domain: string | null } | null {
   const h = host.toLowerCase().split(":")[0];
   if (!h || h === "localhost" || h.endsWith(".lovable.app") || h.endsWith(".lovableproject.com") || /^[\d.]+$/.test(h)) return null;
-  const root = (process.env["SAILOR_ROOT_DOMAIN"] ?? "").toLowerCase();
+  const root = (process.env["SAILOR_ROOT_DOMAIN"] ?? "sailor.games").toLowerCase();
   if (root) {
     if (h === root || h === "www." + root || h === "domains." + root) return null;
     if (h.endsWith("." + root)) {
