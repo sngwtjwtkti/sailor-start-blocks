@@ -62,6 +62,80 @@ export type Database = {
           },
         ]
       }
+      android_apps: {
+        Row: {
+          aab_path: string | null
+          app_name: string
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          game_id: string
+          game_version: number | null
+          owner_id: string
+          package_name: string
+          play_sha256: string | null
+          requested_at: string
+          start_url: string | null
+          started_at: string | null
+          status: string
+          updated_at: string
+          upload_sha256: string | null
+          version_code: number
+          version_name: string
+          worker: string | null
+        }
+        Insert: {
+          aab_path?: string | null
+          app_name: string
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          game_id: string
+          game_version?: number | null
+          owner_id: string
+          package_name: string
+          play_sha256?: string | null
+          requested_at?: string
+          start_url?: string | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          upload_sha256?: string | null
+          version_code?: number
+          version_name?: string
+          worker?: string | null
+        }
+        Update: {
+          aab_path?: string | null
+          app_name?: string
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          game_id?: string
+          game_version?: number | null
+          owner_id?: string
+          package_name?: string
+          play_sha256?: string | null
+          requested_at?: string
+          start_url?: string | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          upload_sha256?: string | null
+          version_code?: number
+          version_name?: string
+          worker?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "android_apps_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: true
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       assets: {
         Row: {
           brief: string
@@ -998,6 +1072,43 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      android_assetlinks: {
+        Args: { _domain: string; _slug: string }
+        Returns: {
+          fingerprints: string[]
+          package_name: string
+        }[]
+      }
+      claim_android_build: {
+        Args: { _release: string; _worker: string }
+        Returns: {
+          aab_path: string | null
+          app_name: string
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          game_id: string
+          game_version: number | null
+          owner_id: string
+          package_name: string
+          play_sha256: string | null
+          requested_at: string
+          start_url: string | null
+          started_at: string | null
+          status: string
+          updated_at: string
+          upload_sha256: string | null
+          version_code: number
+          version_name: string
+          worker: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "android_apps"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_engine_build: {
         Args: { _build: string; _release: string; _worker: string }
         Returns: {
@@ -1158,7 +1269,41 @@ export type Database = {
         Args: { _release: string; _version: string; _worker: string }
         Returns: boolean
       }
+      request_android_build: {
+        Args: { _app_name?: string; _game: string }
+        Returns: {
+          aab_path: string | null
+          app_name: string
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          game_id: string
+          game_version: number | null
+          owner_id: string
+          package_name: string
+          play_sha256: string | null
+          requested_at: string
+          start_url: string | null
+          started_at: string | null
+          status: string
+          updated_at: string
+          upload_sha256: string | null
+          version_code: number
+          version_name: string
+          worker: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "android_apps"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       resume_build: { Args: { _build: string }; Returns: Json }
+      set_android_play_fingerprint: {
+        Args: { _game: string; _sha: string }
+        Returns: undefined
+      }
       stop_build: { Args: { _build: string }; Returns: Json }
     }
     Enums: {
