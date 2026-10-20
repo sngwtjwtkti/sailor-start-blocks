@@ -175,6 +175,47 @@ export type Database = {
         }
         Relationships: []
       }
+      bug_reports: {
+        Row: {
+          created_at: string
+          description: string
+          id: string
+          image_ids: string[]
+          owner_id: string
+          page: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          description: string
+          id?: string
+          image_ids?: string[]
+          owner_id: string
+          page?: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          id?: string
+          image_ids?: string[]
+          owner_id?: string
+          page?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bug_reports_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       build_events: {
         Row: {
           build_id: string
@@ -314,6 +355,47 @@ export type Database = {
             columns: ["message_id"]
             isOneToOne: false
             referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      creator_images: {
+        Row: {
+          bytes: number
+          created_at: string
+          id: string
+          mime: string
+          name: string
+          owner_id: string
+          path: string
+          updated_at: string
+        }
+        Insert: {
+          bytes: number
+          created_at?: string
+          id?: string
+          mime: string
+          name: string
+          owner_id: string
+          path: string
+          updated_at?: string
+        }
+        Update: {
+          bytes?: number
+          created_at?: string
+          id?: string
+          mime?: string
+          name?: string
+          owner_id?: string
+          path?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "creator_images_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -733,6 +815,7 @@ export type Database = {
           created_at: string
           game_id: string
           id: string
+          image_ids: string[]
           kind: Database["public"]["Enums"]["message_kind"]
           owner_id: string
           pending: boolean
@@ -746,6 +829,7 @@ export type Database = {
           created_at?: string
           game_id: string
           id?: string
+          image_ids?: string[]
           kind?: Database["public"]["Enums"]["message_kind"]
           owner_id?: string
           pending?: boolean
@@ -759,6 +843,7 @@ export type Database = {
           created_at?: string
           game_id?: string
           id?: string
+          image_ids?: string[]
           kind?: Database["public"]["Enums"]["message_kind"]
           owner_id?: string
           pending?: boolean
@@ -869,11 +954,13 @@ export type Database = {
       }
       profiles: {
         Row: {
+          appearance: string
           auto_topup: boolean
           auto_topup_pack: string | null
           auto_topup_threshold: number
           avatar_url: string | null
           created_at: string
+          currency: string
           display_name: string | null
           id: string
           language: string
@@ -882,11 +969,13 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          appearance?: string
           auto_topup?: boolean
           auto_topup_pack?: string | null
           auto_topup_threshold?: number
           avatar_url?: string | null
           created_at?: string
+          currency?: string
           display_name?: string | null
           id: string
           language?: string
@@ -895,11 +984,13 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          appearance?: string
           auto_topup?: boolean
           auto_topup_pack?: string | null
           auto_topup_threshold?: number
           avatar_url?: string | null
           created_at?: string
+          currency?: string
           display_name?: string | null
           id?: string
           language?: string
@@ -1268,6 +1359,10 @@ export type Database = {
       register_engine_worker: {
         Args: { _release: string; _version: string; _worker: string }
         Returns: boolean
+      }
+      rename_game_address: {
+        Args: { _game: string; _slug: string }
+        Returns: Json
       }
       request_android_build: {
         Args: { _app_name?: string; _game: string }
