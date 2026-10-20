@@ -14,11 +14,12 @@ export const Route=createFileRoute('/api/creator/images')({server:{handlers:{POS
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>IMAGE_LIMIT){await reader.cancel();return Response.json({error:'Choose an image smaller than 5 MB.'},{status:413});}chunks.push(value);}
   const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}
   let mime;try{mime=validateImage(bytes,request.headers.get('content-type')||'');}catch(e){return Response.json({error:e instanceof Error?e.message:'Invalid image.'},{status:400});}
-  const id=crypto.randomUUID(),path=auth.user.id+'/'+id+(mime==='image/png'?'.png':mime==='image/jpeg'?'.jpg':'.webp');
+  const id=crypto.randomUUID(),path=auth.user.id+'/'+id+'.jpg';
   let name='Image';try{name=decodeURIComponent(request.headers.get('x-image-name')||'Image').slice(0,120)||'Image';}catch{return Response.json({error:'Invalid image name.'},{status:400});}
-  const upload=await supabaseAdmin.storage.from('creator-uploads').upload(path,bytes,{contentType:mime,upsert:false});
-  if(upload.error)return Response.json({error:'Could not save your image.'},{status:503});
+  // Metadata trigger serializes account upload-rate checks before any Storage write.
   const {data,error}=await supabaseAdmin.from('creator_images').insert({id,owner_id:auth.user.id,path,mime,bytes:size,name}).select('id,name,path,mime').single();
-  if(error){await supabaseAdmin.storage.from('creator-uploads').remove([path]);return Response.json({error:'Could not save your image.'},{status:503});}
+  if(error)return Response.json({error:/UPLOAD_RATE_LIMIT/.test(error.message)?'Too many uploads at once. Wait a minute and try again.':'Could not save your image.'},{status:/UPLOAD_RATE_LIMIT/.test(error.message)?429:503});
+  const upload=await supabaseAdmin.storage.from('creator-uploads').upload(path,bytes,{contentType:mime,upsert:false});
+  if(upload.error){await supabaseAdmin.from('creator_images').delete().eq('id',id);return Response.json({error:'Could not save your image.'},{status:503});}
   return Response.json({image:data},{headers:{'cache-control':'no-store'}});
 }}}});

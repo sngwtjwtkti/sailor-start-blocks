@@ -8,7 +8,7 @@ const { buildOpenGame } = require("./open/agent.js");
 const { statusSentence } = require("./status.js");
 const { loadCheckpoint, codeSize } = require("./recovery.js");
 const { saveThumbnail } = require("./thumbnail.js");
-const { loadReferenceImages } = require("./reference-images.js");
+const { loadReferenceImages, ReferenceUnavailableError } = require("./reference-images.js");
 
 const { ENGINE_VERSION } = require("./release.js");
 const MAX_ATTEMPTS = Number(process.env.SAILOR_MAX_ATTEMPTS || 3);
@@ -81,7 +81,6 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
   try {
     if (!game) throw new UserFacingError("This game was deleted.");
     await step(1);
-    meter.referenceImages = await loadReferenceImages(db, build);
     const prevRows = await db.list("game_versions", "game_id=eq." + db.q(game.id) + "&select=version,manifest&order=version.desc&limit=1");
     const prev = prevRows[0] || null;
     const prevSpec = prev && prev.manifest && prev.manifest.spec;
@@ -98,6 +97,8 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
         log.info("build", buildId, "resuming from checkpoint", recovered.checkpointPath, "round", resume && resume.round);
       }
     }
+    try { meter.referenceImages = await loadReferenceImages(db, build); }
+    catch (e) { log.warn('Reference image read failed; preserving the saved build'); throw new ReferenceUnavailableError(); }
     if (genre) {}
     else if (prevSpec) genre = GENRES[prevSpec.genre || "idle"] || GENRES.idle;
     else if (meter.referenceImages.length) genre = GENRES.open;
@@ -113,7 +114,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
       const cpPath = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
       let cpLinked = build.checkpoint_path === cpPath;
       const save = async st => {
-        await db.upload("game-builds", cpPath, JSON.stringify({ genre: genre.id, open: st }), "application/json");
+        await db.upload("game-builds", cpPath, JSON.stringify({ genre: genre.id, image_ids: build.image_ids || [], open: st }), "application/json");
         if (!cpLinked) { await db.update("builds", "id=eq." + db.q(buildId), { checkpoint_path: cpPath }); cpLinked = true; }
       };
       const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, say, track, resume, save });
@@ -227,11 +228,11 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
     await stopStatus();
     // Another worker took this build over (stale lease): it owns every status write from here on.
     if (meter.leaseLost) { log.warn("build", buildId, "lease moved to another worker; leaving it untouched"); return { handedOff: true }; }
-    if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "STOPPED" || e.code === "OUTPUT_LIMIT" || e.code === "STUCK" || e.code === "ROUNDS") {
+    if (e.code === "CREDITS" || e.code === "PROVIDER" || e.code === "REFERENCES" || e.code === "STOPPED" || e.code === "OUTPUT_LIMIT" || e.code === "STUCK" || e.code === "ROUNDS") {
       // Out of credits: save Claude's exact state so the build continues word for word after a top-up.
       const path = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
       const g = genre ? genre.id : null;
-      if (e.checkpoint) await db.upload("game-builds", path, JSON.stringify({ genre: g, open: e.checkpoint }), "application/json");
+      if (e.checkpoint) await db.upload("game-builds", path, JSON.stringify({ genre: g, image_ids: build.image_ids || [], open: e.checkpoint }), "application/json");
       // Already paused by the owner's Stop (the screen updated instantly): only record where the checkpoint is.
       if (meter.ownerStopped) {
         if (e.checkpoint) await db.update("builds", "id=eq." + db.q(buildId) + "&status=eq.paused", { checkpoint_path: path }).catch(() => {});
@@ -249,6 +250,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
       }
       await db.update("builds", "id=eq." + db.q(buildId), { status: "paused", paused_at: new Date().toISOString(), ...(e.checkpoint ? { checkpoint_path: path } : {}), error: String(e.code + ": " + e.message).slice(0, 1000) });
       const why = e.code === "STOPPED" ? "Stopped. Everything Sailor made so far is saved. Tap Continue to carry on from exactly here."
+        : e.code === "REFERENCES" ? "Your reference images are briefly unavailable. All progress is saved. Tap Continue to try loading them again."
         : e.code === "CREDITS" ? "You're out of credits. Top up and tap Continue, and I'll pick up exactly where I stopped."
         : e.code === "ROUNDS" ? "This one needs more work before it plays well. Everything Sailor made is saved. Tap Continue and it keeps going from exactly here."
         : e.code === "OUTPUT_LIMIT" || e.code === "STUCK" ? "Sailor paused this step so it doesn't spend more on answers it couldn't use. Everything it made is saved. Tap Continue and it picks up from exactly here."

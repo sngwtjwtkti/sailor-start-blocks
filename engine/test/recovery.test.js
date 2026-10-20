@@ -20,6 +20,9 @@ assert.strictEqual(isStale({ started_at: "2026-10-19T12:56:00Z" }, now), false, 
   assert.strictEqual(own.sourceBuildId, "new", "own checkpoint retains this build as source");
   assert.strictEqual(own.checkpointPath, "old");
   assert.strictEqual(codeSize((await loadCheckpoint(db, { ...build, request: "a different edit" })).checkpoint), 0, "never adopt unrelated edits");
+  const imageDb={...db,list:async()=>[{id:'prior',request:null,image_ids:['old-image'],checkpoint_path:'old'}]};
+  assert.strictEqual(await loadCheckpoint(imageDb,{...build,checkpoint_path:null,image_ids:['new-image']}),null,'Same prompt with different images never adopts old paid answers');
+  await assert.rejects(loadCheckpoint(db,{...build,image_ids:['new-image'],checkpoint_path:'old'}),/references do not match/,'Mismatched own checkpoints fail closed');
   await assert.rejects(loadCheckpoint({ ...db, download: async () => { throw Error("offline"); } }, build), /offline/, "unreadable checkpoint must not trigger generation");
   let calls = 0;
   await assert.rejects(buildOpenGame({ prompt: "x", claude: { converse: async () => { calls++; } }, save: async () => { throw Error("storage unavailable"); } }), /storage unavailable/);

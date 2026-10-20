@@ -10,26 +10,28 @@
 <!-- LOVABLE:END -->
 
 - Serve self-contained src/app/sailor.html at "/" via src/routes/index.tsx — why: preserve its styles, hash router and Supabase transport.
-- The Chromium/Claude worker lives in engine/ and deploys separately to Railway (Root Directory /engine), fed by start-build — why: browsers and long builds cannot run in the web edge runtime.
-- Credits are metered per Claude response inside engine/src/claude.js (rawCall) via meter_begin/meter_end RPCs; prices, markup and model rates live in the economics/model_rates tables — why: one choke point charges every call exactly and pricing changes need no deploy.
+- The Chromium/Claude worker deploys separately to Railway from /engine, fed by start-build — why: browsers and long builds cannot run on the web edge.
+- Meter every Claude response in engine/src/claude.js rawCall via meter_begin/end; economics/model_rates hold prices — why: one choke point charges exactly without pricing deploys.
 - A Claude call only starts if the wallet covers its worst-case price; out-of-credit builds pause with a saved checkpoint (status 'paused') and resume_build re-queues them — why: the platform never loses money and Claude is never cut off mid-answer.
-- The static Sailor HTML uses bearer-authenticated raw HTTP admin endpoints; validate the user and their own protected role before privileged reads — why: this page cannot import TanStack RPC stubs.
+- Static HTML uses bearer-verified HTTP endpoints; verify ownership or protected role before privileged reads — why: this page cannot import TanStack RPC stubs.
 - Admin diagnostics persist redacted submissions but do not call any provider while AI Gateway is disabled — why: the workspace explicitly disabled AI.
 - Live status uses phase, streamed-code and playtest callbacks, never extra AI calls; serialize/drain heartbeats before terminal writes — why: truthful free status must not overwrite completion.
 - Preserve vanilla HTML chat and native controls; all sheets share gestures, focus, scroll locking and cleanup — why: consistent behavior without React or transport changes.
 - Open builds save a checkpoint before every Claude call, and Claude outages (empty Anthropic balance, rejected key, persistent overload) pause the build like out-of-credits instead of failing — why: paid-for rounds are never thrown away.
-- Persist paid open-builder tool answers before lint/QA and fail closed if checkpoints cannot be saved or downloaded; recover same-request failed checkpoints and resume existing build IDs — why: retries must not regenerate paid code.
+- Persist paid tool answers before lint/QA; fail closed on checkpoint failures; resume existing IDs and recover only matching requests AND images — why: retries must not regenerate paid code or reuse another reference.
 - Heartbeat leases govern liveness: bounded checkpoint requeues, SIGTERM handoff before the next paid call, no status writes after lease loss — why: recover crashes without duplicate provider costs.
 - Railway watches engine/** only and drains for 10 minutes — why: web edits must not kill builds.
-- Worker deployment readiness uses a deterministic source hash approved in the database; service-only atomic claims and paid-call guards reject legacy or mismatched workers — why: a historical Railway redeploy must never silently restart unsafe paid work.
+- Source-hash approval, service-only atomic claims and paid-call guards reject mismatched workers — why: historical redeploys must never restart unsafe paid work.
 - Database triggers atomically record build transitions; workers record actual recovered checkpoint provenance under their lease — why: history survives crashes without false handoffs.
-- Unique DB slugs use a names-only realtime directory; hosting/ proxies wildcards to public /g/ paths; copy fallback links until verified — why: private names and unhosted addresses must not break sharing.
+- Unique slugs use owner-checked rename RPC and names-only realtime; hosting/ proxies wildcards to /g/; display/copy one address and withhold copying until hosted — why: sharing must never silently substitute links.
 - Load uploaded Feel after existing Kit; preserve cloud APIs and idle rules, with idempotent attachment and synchronized sound — why: feedback must not destroy progress.
 - Exclude platform hosts from game routing — why: separate creator sign-in from wildcard game sharing.
 - Reuse successful version-matched QA screenshots in private Storage with owner-signed URLs; upload failures are nonfatal — why: no extra paid image generation or private-game exposure.
 - External Supabase's signed Send Email Hook sends authentic OTPs through Resend, never invented PINs — why: only Supabase codes verify password accounts.
 - Legal pages render escaped legal_documents text; verified owner HTTP edits use RLS and timestamp checks — why: prevent scripts, draft leaks and silent overwrites.
-- Android apps are free TWA jobs (engine/src/android.js) with one stable upload key per game, verified via assetlinks.json — why: Play rejects updates signed by a different key.
+- Android TWA jobs use one stable upload key per game; immutable ID-derived launch hosts and legacy aliases resolve through public-game/assetlinks lookups — why: updates and renames must not strand installed apps.
 - Publishing sheets verify returned public-game updates, show inline progress/results/errors, and use the Android request RPC for entitlement — why: clipboard failure, stale plan caches and denied writes must not look like successful or unresponsive actions.
 - engine/ has its own AGENTS.md; read it before changing files there.
 - Signed-in writes to games, messages and profiles use column-level grants for only the fields the app edits — why: users must never be able to change plans, credits, build status or paid domains.
+- Creator uploads use bounded decoded JPEG validation, rate-limited metadata, private immutable Storage and owner-bound build image IDs — why: references must not leak, change or bypass metering.
+- Checkout retains USD economics with Stripe Adaptive Pricing or configured currency prices; record actual payment currency separately — why: foreign minor units must never masquerade as USD or fabricated prices.
