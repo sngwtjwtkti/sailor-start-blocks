@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Current request: /Terms and /Privacy with owner-only no-code editor, centered home heading, Sailor favicon.ico
 - [x] Two initial sign-in methods, colorful Google icon without changing OAuth, animated email/password reveal, signup PIN verification/resend form; phone/desktop checked
 - [x] Resend linked, sailor.build sender prepared, signed Supabase email hook built and tested, signing secret saved
 - [ ] Activate signup code delivery: verify Resend sender DNS, configure six-digit OTP/confirmation template and enable external Supabase hook; publish endpoint first. Inbox verification unavailable until configured
