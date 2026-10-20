@@ -28,7 +28,7 @@ export function authCodeMessages(payload: z.infer<typeof payloadSchema>) {
   return [message(action === 'email_change' ? payload.user.new_email ?? payload.user.email : payload.user.email,payload.email_data.token)];
 }
 
-export async function deliverAuthEmail(request: Request, config: {secret?: string; apiKey?: string; connectionKey?: string; gatewayBase?: string}, send = fetch) {
+export async function deliverAuthEmail(request: Request, config: {secret?: string | undefined; apiKey?: string | undefined; connectionKey?: string | undefined; gatewayBase?: string | undefined}, send = fetch) {
   if (!config.secret || !config.apiKey || !config.connectionKey) return Response.json({error:{http_code:503,message:'Email verification setup is incomplete'}},{status:503});
   const size = Number(request.headers.get('content-length') || 0);
   if (size > 65536) return new Response('Request too large',{status:413});
