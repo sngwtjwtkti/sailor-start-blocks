@@ -1,0 +1,2 @@
+UPDATE public.engine_release_policy SET expected_release='7e48192e0a8a564c33aad786e84ddc7836dfdb37f3604793d6b72c4cdfcdeaa7', updated_at=now() WHERE id=true;
+UPDATE public.android_apps SET error='Our app builder was too busy and stopped before finishing. Nothing was charged. Tap Try again.' WHERE status='failed' AND error ILIKE '%daemon has disappeared%';

@@ -56,6 +56,37 @@ function parseSha256(text) {
   return m ? m[1].toUpperCase() : null;
 }
 
+// Gradle shares the worker with Chromium and game builds; its default memory appetite gets it killed
+// ("the daemon has disappeared"). Bounded heap, single worker, in-process Kotlin, no lingering daemon.
+const GRADLE_PROPERTIES = [
+  "org.gradle.jvmargs=-Xmx1024m -XX:MaxMetaspaceSize=512m -XX:+UseSerialGC -Dfile.encoding=UTF-8",
+  "org.gradle.daemon=false",
+  "org.gradle.parallel=false",
+  "org.gradle.workers.max=1",
+  "org.gradle.caching=false",
+  "kotlin.compiler.execution.strategy=in-process",
+  "kotlin.incremental=false",
+  "android.useAndroidX=true",
+  "",
+].join("\n");
+
+/** Gradle died from memory pressure or a killed process: worth one automatic retry. */
+function isTransientGradleFailure(message) {
+  return /daemon has disappeared|OutOfMemoryError|Java heap space|Metaspace|exit code 137|killed|Could not connect to the Gradle daemon|Gradle build daemon disappeared unexpectedly/i.test(String(message || ""));
+}
+
+/** Plain words for the creator; the raw error stays in the engine log. */
+function friendlyAndroidError(message) {
+  const m = String(message || "");
+  if (isTransientGradleFailure(m)) return "Our app builder was too busy and stopped before finishing. Nothing was charged. Tap Try again.";
+  if (/ANDROID_KEY_SECRET/.test(m)) return "Android packaging isn't switched on yet. Sailor's team has been notified.";
+  if (/package name/i.test(m)) return "This game's address can't be used as an Android app name. Rename the game's address and try again.";
+  if (/https game address/i.test(m)) return "This game needs a secure web address before it can become an Android app.";
+  if (/storage|Upload failed/i.test(m)) return "We couldn't save the finished app file. Tap Try again.";
+  if (/Could not download|timed out|ETIMEDOUT|ECONNRESET|network/i.test(m)) return "A download timed out while building your app. Tap Try again.";
+  return "Something went wrong while building your Android app. Tap Try again.";
+}
+
 /** Square launcher art from the game's own screenshot (or its title), drawn by the browser we already run. */
 async function renderIcon(browser, title, shotDataUrl) {
   const page = await browser.newPage({ viewport: { width: 512, height: 512 } });
@@ -121,7 +152,16 @@ async function packageAndroid(app, { db, browser, log = console, env = process.e
 
     const manifest = new TwaManifest(twaManifest(app, icon.url));
     await new TwaGenerator().createTwaProject(dir, manifest, new ConsoleLog("android"));
-    await new GradleWrapper(process, sdk, dir).bundleRelease();
+    fs.writeFileSync(path.join(dir, "gradle.properties"), GRADLE_PROPERTIES);
+    const gradle = new GradleWrapper(process, sdk, dir);
+    for (let attempt = 1; ; attempt++) {
+      try { await gradle.executeGradleCommand(["bundleRelease", "--no-daemon", "--max-workers=1", "--stacktrace"]); break; }
+      catch (e) {
+        if (attempt >= 2 || !isTransientGradleFailure(e.message)) throw e;
+        log.warn("android gradle stopped, retrying once", app.package_name, String(e.message).slice(0, 200));
+        await new Promise(r => setTimeout(r, 5000));
+      }
+    }
     const unsigned = path.join(dir, "app/build/outputs/bundle/release/app-release.aab"), signed = path.join(dir, "app-release-signed.aab");
     await new JarSigner(jdk).sign({ path: keyFile, alias: "upload" }, pass, pass, unsigned, signed);
 
@@ -133,11 +173,11 @@ async function packageAndroid(app, { db, browser, log = console, env = process.e
   } catch (e) {
     log.error("android packaging failed", app.package_name, e.message);
     await db.update("android_apps", "game_id=eq." + db.q(app.game_id) + "&status=eq.building",
-      { status: "failed", error: String(e.message || e).slice(0, 300), finished_at: new Date().toISOString() }).catch(() => {});
+      { status: "failed", error: friendlyAndroidError(e.message || e), finished_at: new Date().toISOString() }).catch(() => {});
   } finally {
     if (icon) icon.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
-module.exports = { keyPassword, twaManifest, parseSha256, packageAndroid, PACKAGE_RE };
+module.exports = { keyPassword, twaManifest, parseSha256, packageAndroid, PACKAGE_RE, GRADLE_PROPERTIES, isTransientGradleFailure, friendlyAndroidError };
