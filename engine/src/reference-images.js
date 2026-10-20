@@ -1,6 +1,6 @@
 "use strict";
 // Resolve only immutable image IDs bound to this build. Never fetch arbitrary user URLs.
-const MIME = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MIME = new Set(["image/jpeg"]);
 const jpeg = require('jpeg-js');
 class ReferenceUnavailableError extends Error { constructor(){super('Your reference images are temporarily unavailable. Your saved work is safe.');this.code='REFERENCES';} }
 function sameReferences(a,b){return JSON.stringify(a||[])===JSON.stringify(b||[]);}
@@ -18,7 +18,7 @@ async function loadReferenceImages(db, build, env=process.env) {
   const out=[];
   for(const id of ids){
     const row=rows.find(r=>r.id===id);
-    if(!row || !MIME.has(row.mime) || !row.path.startsWith(build.owner_id+"/") || row.path.includes("..") || row.bytes>5242880) throw new Error("Invalid reference image");
+    if(!row || !MIME.has(row.mime) || !row.path.startsWith(build.owner_id+"/") || row.path.includes("..") || !Number.isSafeInteger(row.bytes) || row.bytes<=0 || row.bytes>5242880) throw new Error("Invalid reference image");
     const response=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/storage/v1/object/creator-uploads/"+row.path.split("/").map(encodeURIComponent).join("/"),{headers:{apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:"Bearer "+env.SUPABASE_SERVICE_ROLE_KEY},signal:AbortSignal.timeout(15000)});
     if(!response.ok) throw new Error("Could not load reference image");
     const reader=response.body.getReader(),chunks=[];let size=0;
