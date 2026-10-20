@@ -1,0 +1,3 @@
+REVOKE ALL ON FUNCTION public.validate_message_images() FROM PUBLIC,anon,authenticated; REVOKE ALL ON FUNCTION public.guard_android_address() FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.public_game_by_host(text,text) FROM PUBLIC,anon,authenticated; GRANT EXECUTE ON FUNCTION public.public_game_by_host(text,text) TO service_role;
+REVOKE ALL ON FUNCTION public.android_assetlinks(text,text) FROM PUBLIC,anon,authenticated; GRANT EXECUTE ON FUNCTION public.android_assetlinks(text,text) TO service_role;
