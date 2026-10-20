@@ -79,7 +79,7 @@ function isTransientGradleFailure(message) {
 function friendlyAndroidError(message) {
   const m = String(message || "");
   if (isTransientGradleFailure(m)) return "Our app builder was too busy and stopped before finishing. Nothing was charged. Tap Try again.";
-  if (/ANDROID_KEY_SECRET/.test(m)) return "Android packaging isn't switched on yet. Sailor's team has been notified.";
+  if (/ANDROID_KEY_SECRET/.test(m)) return "Android packaging isn't switched on yet. Please contact Sailor's team.";
   if (/package name/i.test(m)) return "This game's address can't be used as an Android app name. Rename the game's address and try again.";
   if (/https game address/i.test(m)) return "This game needs a secure web address before it can become an Android app.";
   if (/storage|Upload failed/i.test(m)) return "We couldn't save the finished app file. Tap Try again.";
@@ -114,7 +114,13 @@ function storage(base, key) {
       const r = await fetch(base + "/storage/v1/bucket", { method: "POST", headers: Object.assign({ "content-type": "application/json" }, H), body: JSON.stringify({ id, name: id, public: false }) });
       if (!r.ok && r.status !== 409 && !/already exists/i.test(await r.text())) throw new Error("Could not prepare storage " + id);
     },
-    async get(bucket, p) { const r = await fetch(obj(bucket, p), { headers: H }); return r.ok ? Buffer.from(await r.arrayBuffer()) : null; },
+    async get(bucket, p) {
+      const r = await fetch(obj(bucket, p), { headers: H });
+      if(r.ok)return Buffer.from(await r.arrayBuffer());
+      // Never replace a signing key just because Storage had an outage or denied a read.
+      if(r.status===404)return null;
+      throw new Error('Could not download existing '+bucket+' file ('+r.status+')');
+    },
     async put(bucket, p, bytes, type) {
       const r = await fetch(obj(bucket, p), { method: "POST", headers: Object.assign({ "content-type": type, "x-upsert": "true" }, H), body: bytes });
       if (!r.ok) throw new Error("Upload failed (" + r.status + ")");
@@ -172,7 +178,7 @@ async function packageAndroid(app, { db, browser, log = console, env = process.e
     log.info("android bundle ready", app.package_name, app.version_code);
   } catch (e) {
     log.error("android packaging failed", app.package_name, e.message);
-    await db.update("android_apps", "game_id=eq." + db.q(app.game_id) + "&status=eq.building",
+    await db.update("android_apps", "game_id=eq." + db.q(app.game_id) + "&status=eq.building&worker=eq." + db.q(app.worker),
       { status: "failed", error: friendlyAndroidError(e.message || e), finished_at: new Date().toISOString() }).catch(() => {});
   } finally {
     if (icon) icon.close();
@@ -180,4 +186,4 @@ async function packageAndroid(app, { db, browser, log = console, env = process.e
   }
 }
 
-module.exports = { keyPassword, twaManifest, parseSha256, packageAndroid, PACKAGE_RE, GRADLE_PROPERTIES, isTransientGradleFailure, friendlyAndroidError };
+module.exports = { keyPassword, twaManifest, parseSha256, packageAndroid, PACKAGE_RE, GRADLE_PROPERTIES, isTransientGradleFailure, friendlyAndroidError, storage };

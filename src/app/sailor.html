@@ -1113,7 +1113,7 @@ $('#homeForm').addEventListener('submit',async function(e){
   homeInput.value='';clearImages('home');$('#homeImageState').hidden=true;creating=false;syncHome();
   go('#/chat/'+g.id);
   track('game_created',{game:g.id});
-  startBuild(g,null);
+  startBuild(g,null,mi.data.id);
 });
 /* ---------- My games ---------- */
 var thumbnailUrls={};
@@ -1588,7 +1588,7 @@ async function loadGameHTML(g){
   if(d.error)throw new Error(d.error.message);
   htmlCache[k]=await d.data.text();return htmlCache[k];
 }
-async function startBuild(g,request){
+async function startBuild(g,request,sourceMessage){
   // A retry resumes the saved operation, including its original request; it never starts a new game.
   if(request==null){
     var old=await sb.from('builds').select('id,status').eq('game_id',g.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
@@ -1601,9 +1601,9 @@ async function startBuild(g,request){
     }
   }
   g.status='building';lastKey='';
-  var r=await sb.functions.invoke('start-build',{body:{game_id:g.id,request:request}});
+  var r;if(sourceMessage){try{r={data:await creatorRequest('/api/creator/builds',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source_message_id:sourceMessage})}),error:null}}catch(e){r={error:e}}}else{r=await sb.functions.invoke('start-build',{body:{game_id:g.id,request:request}});}
   if(r.error){
-    var msg='Could not start the build.';
+    var msg=r.error.message||'Could not start the build.';
     try{var b=await r.error.context.json();if(b&&b.error)msg=b.error}catch(e){}
     if(/OUT_OF_CREDITS|credit/i.test(msg)){toast('You are out of credits. Top up to keep building.');go('#/credits');await refresh(g.id);return false}
     toast(msg);await refresh(g.id);rerender(g);return false;
@@ -1636,7 +1636,7 @@ $('#chatForm').addEventListener('submit',async function(e){
   var r=await sb.from('messages').insert({game_id:g.id,content:t,image_ids:selectedImages.chat.map(function(x){return x.image.id})}).select().single();
   if(r.error){sending=false;syncChat();toast('Could not send: '+r.error.message);return}
   msgs[g.id].push(r.data);chatInput.value='';clearImages('chat');$('#chatImageState').hidden=true;
-  await startBuild(g,t);
+  await startBuild(g,t,r.data.id);
   sending=false;syncChat();
 });
 

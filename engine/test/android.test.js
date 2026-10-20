@@ -26,3 +26,16 @@ assert.ok(!/gradlew|daemon|stacktrace/i.test(friendlyAndroidError(daemonGone)));
 assert.ok(/Try again/.test(friendlyAndroidError(daemonGone)));
 assert.ok(/-Xmx1024m/.test(GRADLE_PROPERTIES) && /org\.gradle\.daemon=false/.test(GRADLE_PROPERTIES));
 console.log("android packaging: ok");
+// A failed keystore read must never create a new signing key for an existing app.
+(async()=>{
+  const {storage}=require('../src/android');const original=global.fetch;
+  try{
+    global.fetch=async()=>new Response('outage',{status:503});
+    await assert.rejects(storage('https://example.invalid','test-only').get('android-keys','game/upload.jks'),/Could not download existing/);
+    global.fetch=async()=>new Response('missing',{status:404});
+    assert.equal(await storage('https://example.invalid','test-only').get('android-keys','game/upload.jks'),null);
+    global.fetch=async()=>new Response(Buffer.from('existing-upload-key'));
+    assert.equal((await storage('https://example.invalid','test-only').get('android-keys','game/upload.jks')).toString(),'existing-upload-key');
+  }finally{global.fetch=original;}
+  console.log('Android key reads fail closed on outages');
+})().catch(e=>{console.error(e);process.exitCode=1});

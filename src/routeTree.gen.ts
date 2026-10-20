@@ -18,6 +18,7 @@ import { Route as ApiSailorAdminRouteImport } from './routes/api/sailor-admin'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
 import { Route as ApiCreatorBugsRouteImport } from './routes/api/creator.bugs'
+import { Route as ApiCreatorBuildsRouteImport } from './routes/api/creator.builds'
 import { Route as ApiCreatorImagesRouteImport } from './routes/api/creator.images'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
 import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
@@ -72,6 +73,11 @@ const PlayGameIdRoute = PlayGameIdRouteImport.update({
 const ApiCreatorBugsRoute = ApiCreatorBugsRouteImport.update({
   id: '/api/creator/bugs',
   path: '/api/creator/bugs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCreatorBuildsRoute = ApiCreatorBuildsRouteImport.update({
+  id: '/api/creator/builds',
+  path: '/api/creator/builds',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCreatorImagesRoute = ApiCreatorImagesRouteImport.update({
@@ -130,6 +136,7 @@ export interface FileRoutesByFullPath {
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
+  '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
@@ -150,6 +157,7 @@ export interface FileRoutesByTo {
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
+  '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
+  '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
@@ -193,6 +202,7 @@ export interface FileRouteTypes {
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/creator/bugs'
+    | '/api/creator/builds'
     | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
@@ -213,6 +223,7 @@ export interface FileRouteTypes {
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/creator/bugs'
+    | '/api/creator/builds'
     | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
@@ -233,6 +244,7 @@ export interface FileRouteTypes {
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/creator/bugs'
+    | '/api/creator/builds'
     | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
@@ -254,6 +266,7 @@ export interface RootRouteChildren {
   GSlugRoute: typeof GSlugRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
   ApiCreatorBugsRoute: typeof ApiCreatorBugsRoute
+  ApiCreatorBuildsRoute: typeof ApiCreatorBuildsRoute
   ApiCreatorImagesRoute: typeof ApiCreatorImagesRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
   ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
@@ -328,6 +341,13 @@ declare module '@tanstack/react-router' {
       path: '/api/creator/bugs'
       fullPath: '/api/creator/bugs'
       preLoaderRoute: typeof ApiCreatorBugsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/creator/builds': {
+      id: '/api/creator/builds'
+      path: '/api/creator/builds'
+      fullPath: '/api/creator/builds'
+      preLoaderRoute: typeof ApiCreatorBuildsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/creator/images': {
@@ -406,6 +426,7 @@ const rootRouteChildren: RootRouteChildren = {
   GSlugRoute: GSlugRoute,
   PlayGameIdRoute: PlayGameIdRoute,
   ApiCreatorBugsRoute: ApiCreatorBugsRoute,
+  ApiCreatorBuildsRoute: ApiCreatorBuildsRoute,
   ApiCreatorImagesRoute: ApiCreatorImagesRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
   ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,

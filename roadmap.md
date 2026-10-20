@@ -1,8 +1,11 @@
 # Roadmap
-- [ ] Match shown, copied and connected game addresses; fix subdomain saves and protect installed Android apps when names change
-- [ ] Profile appearance (black/white), edit details, selectable currency, and persistent bug reports with screenshots
-- [ ] Local-currency credit prices and Stripe checkout, retaining USD economics and honest unavailable-currency states
-- [ ] Private reference-image uploads and analysis in the existing metered game-building flow
+- [x] Consistent displayed/copied addresses, owner-checked live availability and atomic rename; installed Android launch aliases stay reserved and usable; live address uniqueness/release regression passed
+- [x] Profile appearance (black/white), edit name, selectable currency, persistent bug reports/screenshots and owner review; signed-in verification remains unavailable on external Supabase
+- [x] Stripe Adaptive Pricing and configured manual currency options, USD economics and separate payment-currency ledger values; currency tests passed
+- [ ] Verify local-currency checkout: Stripe Adaptive Pricing eligibility unverified; all pack price IDs currently absent, so manual non-USD states truthfully unavailable; real purchase needs a signed-in user
+- [x] Private decoded JPEG references, bounded upload/report bodies, account upload quotas, exact source-message binding and image-matched checkpoints; owner isolation/idempotency rollback assertions passed, no paid provider calls
+- [x] Android daemon failure recovery: bounded Gradle heap, one retry, exclusive packaging slot and Android-aware shutdown; 62/62 mock-AI real-browser pipeline checks passed
+- [ ] Deploy latest Railway engine source and retry actual Android bundle: approved source differs from current worker; Android recovery and reference analysis cannot run until latest source deploys; no actual AAB produced
 - [x] Fix silent web Publish and Android actions: verified public save, visible sheet results/errors, clipboard-independent success, loading/retry and polling cleanup; 27 targeted checks and controlled phone/desktop interactions passed
 - [ ] Verify actual signed-in web Publish → public game and Android request → signed .aab: external unmanaged Supabase session unavailable; no live account or Android build tested this turn
 - [x] Google Play phase 1: signed .aab packaging, asset links, Android app sheet (needs Railway ANDROID_KEY_SECRET + redeploy; real Gradle build not run in sandbox)
@@ -15,13 +18,13 @@
 - [x] Resend linked, sailor.build sender prepared, signed Supabase email hook built and tested, signing secret saved
 - [ ] Activate signup code delivery: verify Resend sender DNS, configure six-digit OTP/confirmation template and enable external Supabase hook; publish endpoint first. Inbox verification unavailable until configured
 - [x] sailor.build and www.sailor.build connected; platform excluded from game routing, game badge links updated
-- [ ] Separate platform address: unset sailor.games as primary in Project Settings → Domains so sailor.build stops redirecting there
+- [x] Platform primary address is sailor.build; root sailor.games redirects there; wildcard game hosts still require independent hosting
 - [x] Private version-matched thumbnails from existing QA screenshots; screenshot upload best-effort; both existing games now have actual game images, no AI/image-generation calls
 - [x] Persist restart/handoff/resume events with exact recovered checkpoint details; atomic database regression passed
 - [x] Auto-generate unique six-character game names; pencil editor with live availability; concurrent claim/release/reuse regression passed
 - [x] Match Connect domain and Publish buttons; desktop/mobile sheet checks passed
 - [x] Uploaded Feel bundled after existing Kit in open/idle/runner/match3/quiz; browser settings, sound and gameplay checks passed
-- [x] Root sailor.games connected; wildcard proxy prepared and tested; working /g/ links copied until wildcard verified
+- [x] Root sailor.games connected; wildcard proxy prepared and tested; exact game address displayed, copying withheld until hosting is verified (no substituted /g/ address)
 - [ ] Activate wildcard game hosting: Cloudflare linked but account has no zones and zone creation returned 403 requiring Zone Create; owner must add sailor.games or grant that permission, then confirm delegation/DNS and deploy proxy
 - [ ] Authenticated publish/address/timeline end-to-end checks: external unmanaged Supabase session unavailable; isolated UI and live database tests passed
 - [x] Boat coin next to credit pack amounts and balance
@@ -41,7 +44,7 @@
 - [x] Safely stop Spider-Man and enforce source-verified worker deployment; real database rejects legacy claims and paid calls, 84,324 saved code characters recovered, recovery/deployment/pipeline tests passed
 - [x] Fix live-build watchdog, checkpoint-preserving retries and bounded code parts; recovery regressions and real-browser 2D/3D tests passed
 - [x] Final source b40dc17824265b732b0214dd137083669077061ca0a36b86447a5c5af937d15c approved after 61/61 pipeline checks; owner stop remains respected
-- [ ] Screenshot-saving Railway rollout: approved/tested source 4d01c1a929b4a2508ac1881eaaaa1df6c77d6c4a5a847f5fd57acd1f07dbfe4e needs owner's Railway deploy; no owner-stopped build resumed
+- [ ] Latest Railway rollout includes screenshots, Android recovery and references; deploy latest source, not a historical redeploy; no owner-stopped build resumed
 - [x] Owner admin console: platform overview, builds, accounts, billing, redacted log submissions
 - [ ] AI failure diagnosis: blocked by workspace AI Gateway disabled; submissions saved, no provider calls implemented
 - [x] Home animated examples and scrollable game suggestions; project improvement suggestions

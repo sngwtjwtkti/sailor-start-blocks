@@ -22,7 +22,10 @@ const isProviderDown = (status, text) => status === 401 || status === 403 || (st
 function withMeter(meter, fn) { return meterCtx.run(meter, fn); }
 function estimateInput(body) {
   let images = 0;
-  const txt = JSON.stringify([body.system, body.messages, body.tools], (k, v) => (k === "data" && typeof v === "string" && v.length > 500) ? (images++, "") : v);
+  const txt = JSON.stringify([body.system, body.messages, body.tools], (k, v) => {
+    if(v && v.type==='image' && v.source){images++;return {...v,source:{...v.source,data:''}};}
+    return v;
+  });
   // Conservative ceiling covers high-resolution Anthropic image inputs; actual usage settles normally.
   return Math.ceil(txt.length / 3) + images * 20000;
 }

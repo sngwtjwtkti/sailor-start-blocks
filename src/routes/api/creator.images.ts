@@ -18,7 +18,7 @@ export const Route=createFileRoute('/api/creator/images')({server:{handlers:{POS
   let name='Image';try{name=decodeURIComponent(request.headers.get('x-image-name')||'Image').slice(0,120)||'Image';}catch{return Response.json({error:'Invalid image name.'},{status:400});}
   // Metadata trigger serializes account upload-rate checks before any Storage write.
   const {data,error}=await supabaseAdmin.from('creator_images').insert({id,owner_id:auth.user.id,path,mime,bytes:size,name}).select('id,name,path,mime').single();
-  if(error)return Response.json({error:/UPLOAD_RATE_LIMIT/.test(error.message)?'Too many uploads at once. Wait a minute and try again.':'Could not save your image.'},{status:/UPLOAD_RATE_LIMIT/.test(error.message)?429:503});
+  if(error)return Response.json({error:/UPLOAD_RATE_LIMIT/.test(error.message)?'Upload limit reached. Please try later.':/UPLOAD_STORAGE_LIMIT/.test(error.message)?'Your saved images have reached the storage limit.':'Could not save your image.'},{status:/UPLOAD_RATE_LIMIT|UPLOAD_STORAGE_LIMIT/.test(error.message)?429:503});
   const upload=await supabaseAdmin.storage.from('creator-uploads').upload(path,bytes,{contentType:mime,upsert:false});
   if(upload.error){await supabaseAdmin.from('creator_images').delete().eq('id',id);return Response.json({error:'Could not save your image.'},{status:503});}
   return Response.json({image:data},{headers:{'cache-control':'no-store'}});
