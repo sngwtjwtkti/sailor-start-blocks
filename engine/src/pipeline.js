@@ -7,6 +7,7 @@ const { prepareArt } = require("./assets");
 const { buildOpenGame } = require("./open/agent.js");
 const { statusSentence } = require("./status.js");
 const { loadCheckpoint, codeSize } = require("./recovery.js");
+const { saveThumbnail } = require("./thumbnail.js");
 
 const { ENGINE_VERSION } = require("./release.js");
 const MAX_ATTEMPTS = Number(process.env.SAILOR_MAX_ATTEMPTS || 3);
@@ -206,10 +207,11 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
     const version = (prev ? prev.version : 0) + 1;
     const path = game.owner_id + "/" + game.id + "/v" + version + "/index.html";
     await db.upload("game-builds", path, html, "text/html; charset=utf-8");
+    const thumbnailPath = await saveThumbnail(db, best.qa, path, log);
     const report = { genre: genre.id, customArt: best.artMeta.map(m => ({ icon: m.icon, kind: m.kind, reused: m.fromLibrary, rounds: m.qa && m.qa.rounds, scores: m.qa && m.qa.scores })), checks: best.qa.checks, warnings: best.qa.warnings, scores: best.rev.scores, attempts: best.attempt, notes: best.notes, usage, seconds: Math.round((Date.now() - t0) / 1000) };
     await db.insert("game_versions", { game_id: game.id, owner_id: game.owner_id, version, manifest: { spec: best.spec, genre: genre.id, art: best.artMeta, modules: genre.modules.concat(COMMON_MODULES), engine: ENGINE_VERSION }, bundle_path: path, qa_report: report });
     const slim = JSON.parse(JSON.stringify(best.spec)); if (genre.open) slim.game.files = { js: "(stored with the version)", css: "", html: "" };
-    await db.update("games", "id=eq." + db.q(game.id), { title: best.spec.title, genre: genre.id, status: "ready", version, manifest: slim });
+    await db.update("games", "id=eq." + db.q(game.id), { title: best.spec.title, genre: genre.id, status: "ready", version, manifest: slim, thumbnail_path: thumbnailPath });
     let summary = genre.open && best.spec.summary ? best.spec.summary : best.rev.summary_for_user;
     if (best.spec.fit === "adapted" && best.spec.fit_note) summary = best.spec.fit_note + " " + summary;
     if ((best.remaining || []).length) summary += "\n\nIt plays and passed every test. What I'd still improve next: " + best.remaining.join(" ") + " Ask me and I'll keep going from this version.";

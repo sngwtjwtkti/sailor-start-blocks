@@ -63,7 +63,7 @@ export async function serveByHost(slug: string | null, domain: string | null) {
 /** Decides whether a request's host belongs to a game instead of the Sailor app. */
 export function gameHost(host: string): { slug: string | null; domain: string | null } | null {
   const h = host.toLowerCase().split(":")[0];
-  if (!h || h === "localhost" || h.endsWith(".lovable.app") || h.endsWith(".lovableproject.com") || /^[\d.]+$/.test(h)) return null;
+  if (!h || h === "localhost" || h === "sailor.build" || h === "www.sailor.build" || h.endsWith(".lovable.app") || h.endsWith(".lovableproject.com") || /^[\d.]+$/.test(h)) return null;
   const root = (process.env["SAILOR_ROOT_DOMAIN"] ?? "sailor.games").toLowerCase();
   if (root) {
     if (h === root || h === "www." + root || h === "domains." + root) return null;

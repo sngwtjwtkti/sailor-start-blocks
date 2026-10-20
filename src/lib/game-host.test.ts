@@ -13,4 +13,9 @@ describe('Sailor game addresses', () => {
     expect(gameHost('www.sailor.games')).toBeNull();
     expect(gameHost('a.b.sailor.games')).toBeNull();
   });
+  it('serves the separate sailor.build creator platform, not a game', () => {
+    expect(gameHost('sailor.build')).toBeNull();
+    expect(gameHost('www.sailor.build')).toBeNull();
+    expect(gameHost('abc123.sailor.games')).toEqual({slug:'abc123',domain:null});
+  });
 });

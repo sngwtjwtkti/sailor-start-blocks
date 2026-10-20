@@ -65,7 +65,8 @@ async function build(browser, db, claude, id) { return runBuild(id, { db, claude
       ok('routed first', cl.calls[0] === 'route');
       ok('repair loop ran after a failed review', cl.calls.includes('repair:idle') && cl.calls.filter(x => x.startsWith('review')).length >= 2, cl.calls.join(','));
       ok('game marked ready with genre', db.T.games[0].status === 'ready' && db.T.games[0].genre === 'idle');
-      ok('uploaded final html is not a QA build', Object.values(db.uploads).every(h => /__SAILOR_QA__=false/.test(h)));
+      ok('uploaded final html is not a QA build', Object.entries(db.uploads).filter(([p]) => /index\.html$/.test(p)).every(([,h]) => /__SAILOR_QA__=false/.test(h)));
+      ok('actual QA screenshot uploaded alongside the game', /\/v1\/thumbnail\.png$/.test(db.T.games[0].thumbnail_path) && Buffer.isBuffer(db.uploads[db.T.games[0].thumbnail_path]));
       ok('ink contrast auto-fixed', db.T.game_versions[0].manifest.spec.theme.palette.ink !== '#9fb3c0'); }
 
     for (const g of ['match3', 'runner']) if (run(g)) { console.log(g + ': routed and built');
