@@ -9,6 +9,7 @@
 <meta property="og:description" content="Sailor turns one sentence into a real, playable mobile game.">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico?v=sailor" type="image/x-icon">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand+SC&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -151,7 +152,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 
 /* ---------- App views ---------- */
 .app{max-width:560px;margin:0 auto;padding:calc(var(--hdr) + 8px) 18px 110px}
-.home h1{font-family:var(--display);font-weight:800;font-size:clamp(2rem,8.5vw,2.75rem);letter-spacing:-.035em;line-height:1.02;margin:22px 0 18px}
+.home h1{font-family:var(--display);font-weight:800;font-size:clamp(2rem,8.5vw,2.75rem);letter-spacing:-.035em;line-height:1.02;margin:22px 0 18px;text-align:center}
 .prompt{background:var(--surface);border:1.5px solid var(--line);border-radius:22px;padding:14px 14px 12px;box-shadow:var(--shadow);transition:border-color .2s}
 .prompt:focus-within{border-color:var(--sea)}
 .prompt textarea{width:100%;border:0;background:transparent;resize:none;min-height:112px;font-size:1.05rem;line-height:1.45;outline:none}
@@ -442,7 +443,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
       <button class="back-link" type="button" id="changeEmail">Change email</button>
     </form>
     <p class="fine" id="authMsg" role="status" hidden></p>
-    <p class="fine">By continuing you agree to the Terms and Privacy Policy.</p>
+    <p class="fine">By continuing you agree to the <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a>.</p>
     <button class="back-link" type="button" onclick="location.hash='#/'">Back</button>
   </div>
 </section>
@@ -524,8 +525,20 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
     <button class="chip" role="tab" data-admin-tab="accounts" aria-selected="false">Accounts</button>
     <button class="chip" role="tab" data-admin-tab="billing" aria-selected="false">Billing</button>
     <button class="chip" role="tab" data-admin-tab="diagnostics" aria-selected="false">Diagnostics</button>
+    <button class="chip" role="tab" data-admin-tab="legal" aria-selected="false">Legal pages</button>
   </div>
   <div id="adminContent" role="tabpanel"></div>
+  <form id="legalForm" hidden>
+    <div class="admin-tabs" role="tablist" aria-label="Legal document">
+      <button class="chip" type="button" role="tab" data-legal-page="terms" aria-selected="true">Terms</button>
+      <button class="chip" type="button" role="tab" data-legal-page="privacy" aria-selected="false">Privacy</button>
+    </div>
+    <label for="legalTitle">Page title</label><input class="field" id="legalTitle" maxlength="160" required>
+    <label for="legalBody">Policy text</label><textarea class="field" id="legalBody" maxlength="200000" style="font-family:var(--body);min-height:360px"></textarea>
+    <label><input type="checkbox" id="legalPublished"> Published</label>
+    <div class="admin-tools"><button class="btn btn-primary" id="legalSave" type="submit">Save changes</button><a class="back-link" id="legalView" href="/Terms" target="_blank" rel="noopener">View page ↗</a></div>
+    <p class="fine" id="legalResult" role="status"></p>
+  </form>
   <form id="diagnosticForm" hidden>
     <h2 class="ch2">Diagnose a failed build</h2>
     <label for="diagnosticBuild">Build ID (optional)</label><input class="field" id="diagnosticBuild" placeholder="Build reference">
@@ -1076,14 +1089,14 @@ $('#planRow').addEventListener('click',function(){openSheet('creator')});
 
 /* ---------- Owner administration ---------- */
 var adminData=null,adminTab='overview';
-async function adminFetch(options){
+async function adminFetch(options,section){
   var session=await sb.auth.getSession(),token=session.data.session&&session.data.session.access_token;
   if(!token)throw new Error('Please sign in.');
-  var response=await fetch('/api/sailor-admin',Object.assign({},options||{},{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}}));
+  var response=await fetch('/api/sailor-admin'+(section?'?section='+encodeURIComponent(section):''),Object.assign({},options||{},{headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}}));
   var data=await response.json();if(!response.ok)throw new Error(data.error||'Admin request failed.');return data;
 }
 async function renderAdmin(){
-  var el=$('#adminContent');$('#diagnosticForm').hidden=true;
+  var el=$('#adminContent');$('#diagnosticForm').hidden=true;$('#legalForm').hidden=true;legalDocuments=null;
   if(!isOwner){el.textContent='Sailor owner access required.';return}
   el.textContent='Loading Sailor…';
   try{adminData=await adminFetch();paintAdmin()}catch(e){el.textContent=e.message}
@@ -1091,7 +1104,9 @@ async function renderAdmin(){
 function paintAdmin(){
   if(!adminData)return;var d=adminData,el=$('#adminContent');
   $('#diagnosticForm').hidden=adminTab!=='diagnostics';
+  $('#legalForm').hidden=true;
   $$('[data-admin-tab]').forEach(function(b){b.setAttribute('aria-selected',String(b.dataset.adminTab===adminTab))});
+  if(adminTab==='legal'){el.textContent='';loadLegalEditor();return}
   if(adminTab==='overview'){
     var labels={accounts:'Accounts',games:'Games',builds:'Total builds',running:'Running now',failed:'Failed builds',wallets:'Wallets'};
     el.innerHTML='<div class="admin-stats">'+Object.keys(labels).map(function(k){return '<div class="admin-stat"><b>'+Number(d.counts[k]||0).toLocaleString()+'</b><span>'+labels[k]+'</span></div>'}).join('')+'</div><h2 class="ch2">Services</h2><div class="admin-row">AI diagnostics <b>Awaiting AI Gateway</b></div><div class="admin-row">Build worker <b>'+Number(d.counts.running||0)+' active builds</b></div><div class="admin-row">Economics <b>'+Number(d.economics.markup)+'× model-cost markup</b><small>$'+Number(d.economics.credit_usd).toFixed(2)+' per credit · $'+Number(d.economics.compute_usd_per_min).toFixed(2)+'/min compute cost</small></div>';return;
@@ -1106,6 +1121,29 @@ function paintAdmin(){
 }
 $$('[data-admin-tab]').forEach(function(b){b.addEventListener('click',function(){adminTab=b.dataset.adminTab;paintAdmin()})});
 $('#adminRefresh').addEventListener('click',renderAdmin);
+var legalDocuments=null,legalPage='terms',legalBusy=false,legalDrafts={};
+function rememberLegalDraft(){if(!$('#legalForm').hidden)legalDrafts[legalPage]={title:$('#legalTitle').value,body:$('#legalBody').value,published:$('#legalPublished').checked}}
+async function loadLegalEditor(){
+  try{if(!legalDocuments){var r=await adminFetch(null,'legal');legalDocuments=r.documents;legalDrafts={}}
+    if(adminTab==='legal')paintLegalEditor();
+  }catch(e){$('#adminContent').textContent=e.message}
+}
+function paintLegalEditor(){
+  var page=legalDocuments&&legalDocuments.find(function(d){return d.slug===legalPage});if(!page)return;
+  var draft=legalDrafts[legalPage]||page;
+  $('#legalForm').hidden=false;$('#legalTitle').value=draft.title;$('#legalBody').value=draft.body;$('#legalPublished').checked=draft.published;
+  $('#legalView').href=legalPage==='terms'?'/Terms':'/Privacy';$('#legalResult').textContent='';
+  $$('[data-legal-page]').forEach(function(b){b.setAttribute('aria-selected',String(b.dataset.legalPage===legalPage))});
+}
+$$('[data-legal-page]').forEach(function(b){b.addEventListener('click',function(){if(legalBusy)return;rememberLegalDraft();legalPage=b.dataset.legalPage;paintLegalEditor()})});
+$('#legalForm').addEventListener('submit',async function(e){
+  e.preventDefault();if(legalBusy)return;var page=legalDocuments&&legalDocuments.find(function(d){return d.slug===legalPage});if(!page)return;
+  var title=$('#legalTitle').value.trim(),body=$('#legalBody').value,published=$('#legalPublished').checked;
+  if(published&&!body.trim()){$('#legalResult').textContent='Add your policy text before publishing.';return}
+  legalBusy=true;$('#legalSave').disabled=true;$('#legalResult').textContent='Saving…';
+  try{var r=await adminFetch({method:'POST',body:JSON.stringify({slug:legalPage,title:title,body:body,published:published,updatedAt:page.updated_at})},'legal');legalDocuments=legalDocuments.map(function(d){return d.slug===r.document.slug?r.document:d});delete legalDrafts[legalPage];$('#legalResult').textContent=published?'Saved and published.':'Draft saved. This page is not public.'}
+  catch(error){$('#legalResult').textContent=error.message}finally{legalBusy=false;$('#legalSave').disabled=false}
+});
 $('#diagnosticForm').addEventListener('submit',async function(e){
   e.preventDefault();var button=$('#diagnosticSubmit');button.disabled=true;$('#diagnosticResult').textContent='Saving logs…';
   try{var r=await adminFetch({method:'POST',body:JSON.stringify({buildId:$('#diagnosticBuild').value.trim(),logs:$('#diagnosticLogs').value})});$('#diagnosticResult').textContent=r.message;await renderAdmin()}catch(error){$('#diagnosticResult').textContent=error.message}finally{button.disabled=false}
