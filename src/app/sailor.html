@@ -898,6 +898,7 @@ async function openDetails(g,m){
   d.querySelector('#dMeta').innerHTML='<span>'+icon('clock')+'Worked for '+dur(workedSec(b))+'</span><span>'+COIN+fmtCred(b.credits_spent||0)+' credits used</span>';
   async function renderTimeline(){
   if(!d.isConnected)return;
+  delete buildInfo[m.id];
   b=await getBuild(m);if(!b||!d.isConnected)return;
   var rows=await Promise.all([sb.from('credit_ledger').select('kind,tokens,created_at').eq('build_id',b.id).order('created_at',{ascending:true}).limit(500),sb.from('build_events').select('*').eq('build_id',b.id).order('created_at',{ascending:true})]);
   if(!d.isConnected)return;
