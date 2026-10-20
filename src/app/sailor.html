@@ -1119,7 +1119,7 @@ function paintAdmin(){
   if(adminTab==='billing'){el.innerHTML='<small>Latest 100 ledger entries · Actual charges and provider costs</small>'+d.ledger.map(function(l){return '<div class="admin-row"><b>'+esc(l.kind)+'</b> · '+fmtCred(l.delta)+' credits<small>'+esc(l.user_id)+' · '+ago(l.created_at)+'</small><p>$'+Number(l.price_usd).toFixed(4)+' billed · $'+Number(l.cost_usd).toFixed(4)+' provider cost</p></div>'}).join('');return}
   el.innerHTML='<p class="fine">AI Gateway is disabled for this workspace. Submitted logs are saved securely; diagnosis requires enabling it.</p>'+d.diagnostics.map(function(x){return '<div class="admin-row"><b>'+esc(x.status==='awaiting_gateway'?'Awaiting AI Gateway':x.status)+'</b><small>'+ago(x.created_at)+(x.build_id?' · '+esc(x.build_id):'')+'</small>'+(x.report?'<pre class="admin-report">'+esc(x.report)+'</pre>':'')+'</div>'}).join('');
 }
-$$('[data-admin-tab]').forEach(function(b){b.addEventListener('click',function(){adminTab=b.dataset.adminTab;paintAdmin()})});
+$$('[data-admin-tab]').forEach(function(b){b.addEventListener('click',function(){if(legalBusy)return;rememberLegalDraft();adminTab=b.dataset.adminTab;paintAdmin()})});
 $('#adminRefresh').addEventListener('click',renderAdmin);
 var legalDocuments=null,legalPage='terms',legalBusy=false,legalDrafts={};
 function rememberLegalDraft(){if(!$('#legalForm').hidden)legalDrafts[legalPage]={title:$('#legalTitle').value,body:$('#legalBody').value,published:$('#legalPublished').checked}}
