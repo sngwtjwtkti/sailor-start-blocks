@@ -1,0 +1,2 @@
+ALTER TABLE public.games ADD COLUMN IF NOT EXISTS thumbnail_path text;
+COMMENT ON COLUMN public.games.thumbnail_path IS 'Version-matched screenshot reused from successful browser QA; private game-builds storage path, no image-generation calls.';
