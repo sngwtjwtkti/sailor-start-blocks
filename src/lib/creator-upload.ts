@@ -1,3 +1,4 @@
+import jpeg from 'jpeg-js';
 export const IMAGE_LIMIT = 5 * 1024 * 1024;
 export function imageMime(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | null {
   if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n)) return 'image/png';
@@ -8,6 +9,11 @@ export function imageMime(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'imag
 export function validateImage(bytes: Uint8Array, declared: string) {
   if (!bytes.length || bytes.length > IMAGE_LIMIT) throw new Error('Choose an image smaller than 5 MB.');
   const mime=imageMime(bytes);
-  if (!mime || mime!==declared) throw new Error('Choose a PNG, JPEG or WebP image.');
+  // Browser converts supported uploads to a bounded single-frame JPEG; validate the real bytes again here.
+  if (mime!=='image/jpeg' || mime!==declared) throw new Error('This image could not be prepared. Please choose it again.');
+  try {
+    const decoded=jpeg.decode(bytes,{useTArray:true,tolerantDecoding:false,maxResolutionInMP:2.5,maxMemoryUsageInMB:32});
+    if(!decoded.width||!decoded.height||decoded.width>1568||decoded.height>1568)throw new Error('Invalid dimensions');
+  } catch {throw new Error('This image could not be opened. Please choose another image.');}
   return mime;
 }
