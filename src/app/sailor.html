@@ -1026,6 +1026,18 @@ $('#homeForm').addEventListener('submit',async function(e){
   startBuild(g,null);
 });
 /* ---------- My games ---------- */
+var thumbnailUrls={};
+async function loadThumbnails(){
+  if(!user)return;var owner=user.id;
+  await Promise.all(games.map(async function(g){
+    var path=g.thumbnail_path;
+    if(!path||g.owner_id!==owner||path!==owner+'/'+g.id+'/v'+g.version+'/thumbnail.png')return;
+    var cached=thumbnailUrls[path];if(cached&&cached.until>Date.now())return;
+    var r=await sb.storage.from('game-builds').createSignedUrl(path,3600);
+    if(!r.error&&r.data&&r.data.signedUrl&&user&&user.id===owner)thumbnailUrls[path]={url:r.data.signedUrl,until:Date.now()+3500000};
+  }));
+  if(user&&user.id===owner&&route.name==='games')renderGames();
+}
 function ago(ts){var s=(Date.now()-new Date(ts).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+' min ago';if(s<86400)return Math.floor(s/3600)+' h ago';return Math.floor(s/86400)+' d ago'}
 async function loadGames(){
   var ul=$('#glist');
@@ -1033,13 +1045,13 @@ async function loadGames(){
   else renderGames();
   var r=await sb.from('games').select('*').order('created_at',{ascending:false});
   if(r.error){ul.innerHTML='<li class="empty">Could not load your games: '+esc(r.error.message)+'</li>';return}
-  games=r.data;if(route.name==='games')renderGames();
+  games=r.data;if(route.name==='games'){renderGames();loadThumbnails()}
 }
 function renderGames(){
   var ul=$('#glist');
   if(!games.length){ul.innerHTML='<li class="empty">No games yet. Describe one and Sailor will build it.<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';return}
   ul.innerHTML=games.map(function(g){
-    var path=g.thumbnail_path,thumb=path&&path.indexOf(g.owner_id+'/'+g.id+'/v'+g.version+'/')===0&&/\/thumbnail\.png$/.test(path)?'<img src="'+esc(SUPABASE_URL+'/storage/v1/object/public/game-builds/'+path.split('/').map(encodeURIComponent).join('/'))+'" alt="'+esc(g.title)+' game screenshot" loading="lazy" decoding="async">':BOAT_SVG;
+    var path=g.thumbnail_path,cached=path&&thumbnailUrls[path],thumb=cached&&cached.until>Date.now()?'<img src="'+esc(cached.url)+'" alt="'+esc(g.title)+' game screenshot" loading="lazy" decoding="async">':BOAT_SVG;
     return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button></li>';
   }).join('');
   $$('.thumb img',ul).forEach(function(img){img.addEventListener('error',function(){img.parentNode.innerHTML=BOAT_SVG},{once:true})});
@@ -1530,7 +1542,7 @@ async function boot(){
     setTimeout(function(){
       if(event==='SIGNED_IN'&&!had){loadProfile().catch(function(){}).then(function(){go('#/home')});return}
       if(user&&!had){loadProfile().catch(function(){}).then(function(){onRoute()});return}
-      if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};go('#/')}
+      if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};thumbnailUrls={};go('#/')}
     },0);
   });
 }
