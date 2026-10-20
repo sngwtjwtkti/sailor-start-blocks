@@ -1,5 +1,6 @@
 # Roadmap
-- [ ] Fix silent web Publish and Android actions: visible sheet results/errors, verified public save, loading/retry and sheet cleanup; test both flows
+- [x] Fix silent web Publish and Android actions: verified public save, visible sheet results/errors, clipboard-independent success, loading/retry and polling cleanup; 27 targeted checks and controlled phone/desktop interactions passed
+- [ ] Verify actual signed-in web Publish → public game and Android request → signed .aab: external unmanaged Supabase session unavailable; no live account or Android build tested this turn
 - [x] Google Play phase 1: signed .aab packaging, asset links, Android app sheet (needs Railway ANDROID_KEY_SECRET + redeploy; real Gradle build not run in sandbox)
 - [x] Written public Terms/Privacy; matched auth link color; shared rounded sheets with drag/snap dismissal, expand, native scrolling, focus and background lock; phone/desktop browser checks and 23 regression tests passed
 - [x] Owner-provided public legal contact david054401@gmail.com present in both policies; public read-through confirmed
