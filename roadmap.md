@@ -1,7 +1,7 @@
 # Roadmap
-- [ ] Write and publish factual Sailor Terms/Privacy, keep owner editing; match auth link color; give all sheets rounded tops, swipe/snap dismissal, scrolling, focus and background protection
-- [ ] Add owner-provided public legal contact david054401@gmail.com to both policies
-- [x] /Terms and /Privacy with persistent owner-only text/title/publication editor; drafts remain private and blank until owner wording supplied; permissions/XSS/conflict tests passed
+- [x] Written public Terms/Privacy; matched auth link color; shared rounded sheets with drag/snap dismissal, expand, native scrolling, focus and background lock; phone/desktop browser checks and 23 regression tests passed
+- [x] Owner-provided public legal contact david054401@gmail.com present in both policies; public read-through confirmed
+- [x] /Terms and /Privacy with persistent owner-only text/title/publication editor; unpublished drafts remain private; permissions/XSS/conflict tests passed
 - [x] Centered home heading; replaced favicon.ico with exact Sailor boat at multiple sizes; public phone/desktop pages checked
 - [ ] Authenticated legal save → public read-through: external unmanaged Supabase session unavailable; handler regression and isolated editor checks passed, live draft privacy/anonymous write denial checked
 - [x] Two initial sign-in methods, colorful Google icon without changing OAuth, animated email/password reveal, signup PIN verification/resend form; phone/desktop checked
