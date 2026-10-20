@@ -17,4 +17,12 @@ assert.throws(() => twaManifest(Object.assign({}, app, { start_url: "http://x.sa
 const fp = Array.from({ length: 32 }, () => "AB").join(":");
 assert.strictEqual(parseSha256("Certificate fingerprints:\n\t SHA1: 00\n\t SHA256: " + fp.toLowerCase()), fp);
 assert.strictEqual(parseSha256("nothing"), null);
+// Gradle killed for memory gets one automatic retry and a plain-language message, never a stack trace.
+const { GRADLE_PROPERTIES, isTransientGradleFailure, friendlyAndroidError } = require("../src/android.js");
+const daemonGone = "Command failed: ./gradlew bundleRelease --stacktrace\nThe message received from the daemon indicates that the daemon has disappeared.";
+assert.ok(isTransientGradleFailure(daemonGone));
+assert.ok(!isTransientGradleFailure("Invalid Android package name"));
+assert.ok(!/gradlew|daemon|stacktrace/i.test(friendlyAndroidError(daemonGone)));
+assert.ok(/Try again/.test(friendlyAndroidError(daemonGone)));
+assert.ok(/-Xmx1024m/.test(GRADLE_PROPERTIES) && /org\.gradle\.daemon=false/.test(GRADLE_PROPERTIES));
 console.log("android packaging: ok");
