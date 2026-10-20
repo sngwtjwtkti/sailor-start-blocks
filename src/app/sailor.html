@@ -313,6 +313,9 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .srow{display:flex;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid var(--line);text-align:left}
 .srow:last-of-type{border-bottom:0}.srow svg{width:20px;height:20px;flex:none}.srow b{margin-left:auto;font-variant-numeric:tabular-nums}
 .linkbox{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:.9rem;overflow-wrap:anywhere;margin:0 0 6px;text-align:left}
+.address-row{display:flex;align-items:center;gap:8px;margin:14px 0}.address-row .linkbox{flex:1;min-width:0;margin:0}.address-row .ibtn{flex:none}
+.address-edit label{display:block;font-weight:600;text-align:left;margin:16px 0 8px}.address-field{display:flex;align-items:center;gap:4px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;min-height:48px}.address-field input{min-width:0;width:100%;border:0;background:transparent;color:var(--ink);font:inherit;outline:none}.address-field span{flex:none;color:var(--muted);font-size:.9rem}.address-status{min-height:32px;text-align:left;color:var(--muted);font-size:.9rem;padding:6px 0}.address-status.ok{color:var(--foam)}.address-status.bad{color:var(--buoy)}
+.sheet .publish-action{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;font-size:1rem;padding:12px 16px}.publish-action svg{width:20px;height:20px;flex:none}
 .mmore{margin-top:8px;width:36px;height:30px;border:1.5px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);display:grid;place-items:center}
 .mmore svg{width:18px;height:18px}
 .lmeta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:.85rem;margin-top:8px;font-variant-numeric:tabular-nums}
@@ -1271,29 +1274,33 @@ function renderCard(g){
   return c;
 }
 async function domainFlow(g){
-      if(!g.version){toast('Set an address once your game is built');return}
-      var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;
-      var call=async function(action,value){var r=await fetch('/api/domains',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({game:g.id,action:action,value:value})});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Something went wrong');return o};
+      if(!g.version){toast('Connect a domain once your game is built');return}
       try{
-        var d=await call('info');
-        var here=d.root?('.'+d.root):'';
-        var cur=d.slug?(d.root?'https://'+d.slug+'.'+d.root:location.origin+'/g/'+d.slug):'none yet';
-        var name=prompt('Free address for "'+g.title+'"\nNow: '+cur+'\n\nType a short name (letters, numbers, dashes)'+(here?' — it becomes name'+here:'')+'. Leave empty to skip.',d.slug||'');
-        if(name&&name.trim()&&name.trim().toLowerCase()!==d.slug){d=await call('slug',name.trim());g.is_public=true;
-          var u2=d.root?'https://'+d.slug+'.'+d.root:location.origin+'/g/'+d.slug;
-          if(navigator.clipboard)navigator.clipboard.writeText(u2).catch(function(){});toast('Your game is live at '+u2)}
+        var d=await domainCall(g,'info');
         if(!d.paid){openSheet('creator',{text:'Connecting your own domain is a Creator plan feature. Upgrade to put "'+g.title+'" on a domain you own — HTTPS and setup are automatic.'});return}
-        if(d.custom_domain){
-          var v=await call('verify');
-          if(v.domain_status==='active'){if(confirm(v.custom_domain+' is live. Disconnect it?')){await call('remove');toast('Domain disconnected')}else toast(v.custom_domain+' is live')}
-          else{var w=confirm(v.custom_domain+': '+(v.detail||'waiting for DNS')+'\n\nAt your domain provider add:\nCNAME  '+v.custom_domain+'  →  '+v.cname+'\n\nPress OK to keep waiting, Cancel to remove it.');if(!w){await call('remove');toast('Domain removed')}}
-          return}
-        var dom=prompt('Connect your own domain (paid plan)\nExample: play.mygame.com\n\nDon\'t own one yet? Buy it at any registrar (e.g. Cloudflare, Namecheap), then come back.','');
-        if(!dom||!dom.trim())return;
-        var c2=await call('connect',dom.trim());
-        alert('Almost there! At your domain provider add this record:\n\nType: CNAME\nName: '+c2.custom_domain+'\nTarget: '+c2.cname+'\n\nSailor turns on HTTPS automatically once it sees it (usually a few minutes). Tap the globe again to check.');
+        var render=function(d){
+          sheet('<div class="sicon">'+icon('globe')+'</div><h2>Connect domain</h2>'+(d.custom_domain?'<div class="linkbox">'+esc(d.custom_domain)+'</div><p id="domState">'+esc(d.domain_status==='active'?'Live':'Waiting for verification')+'</p><div class="linkbox">CNAME · '+esc(d.custom_domain)+' → '+esc(d.cname)+'</div><button class="btn btn-primary publish-action" id="domVerify">'+icon('redo')+'Check connection</button><button class="btn btn-quiet publish-action" id="domRemove">'+icon('x')+'Disconnect</button>':'<form id="domForm"><div class="address-field"><input id="domInput" aria-label="Your domain" placeholder="play.mygame.com" required autocomplete="off"></div><div class="address-status" role="status" id="domError"></div><button class="btn btn-primary publish-action" type="submit">'+icon('globe')+'Connect domain</button></form>')+'<button class="btn btn-quiet publish-action" data-close>Close</button>',function(s){
+            var form=s.querySelector('#domForm');if(form)form.addEventListener('submit',async function(e){e.preventDefault();var b=form.querySelector('button');b.disabled=true;try{render(await domainCall(g,'connect',s.querySelector('#domInput').value.trim()))}catch(err){s.querySelector('#domError').textContent=err.message;b.disabled=false}});
+            var v=s.querySelector('#domVerify');if(v)v.onclick=async function(){v.disabled=true;try{var r=await domainCall(g,'verify');s.querySelector('#domState').textContent=r.detail||r.domain_status}catch(err){toast(err.message)}v.disabled=false};
+            var rm=s.querySelector('#domRemove');if(rm)rm.onclick=async function(){rm.disabled=true;try{render(await domainCall(g,'remove'))}catch(err){toast(err.message);rm.disabled=false}};
+          });
+        };render(d);
       }catch(err){toast(err.message)}
-    
+}
+async function domainCall(g,action,value){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await fetch('/api/domains',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({game:g.id,action:action,value:value})});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update the address');return o}
+function gameAddress(g){return g.custom_domain&&g.domain_status==='active'?'https://'+g.custom_domain:g.slug?'https://'+g.slug+'.sailor.games':location.origin+'/play/'+g.id}
+function editAddress(g){
+  var timer=null,revision=0,channel=null;
+  var s=sheet('<h2>Edit game address</h2><form class="address-edit" id="addressForm"><label for="addressName">Game name</label><div class="address-field"><input id="addressName" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(g.slug||'')+'"><span>.sailor.games</span></div><div class="address-status" id="addressState" role="status" aria-live="polite"></div><button class="btn btn-primary publish-action" id="addressSave" type="submit" disabled>'+icon('check')+'Save address</button></form><button class="btn btn-quiet publish-action" data-close>Cancel</button>',function(s){
+    var input=s.querySelector('#addressName'),state=s.querySelector('#addressState'),save=s.querySelector('#addressSave');
+    var check=async function(){var rev=++revision,name=input.value.trim().toLowerCase();save.disabled=true;state.className='address-status';if(!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(name)){state.textContent='Use 3–40 letters, numbers or dashes';return}state.textContent='Checking…';try{var r=await sb.rpc('game_slug_available',{_slug:name,_game:g.id});if(rev!==revision||!s.isConnected)return;if(r.error)throw r.error;state.classList.add(r.data?'ok':'bad');state.textContent=name===g.slug?'Your current address':r.data?'Available':'Already taken';save.disabled=!r.data||name===g.slug}catch(err){if(rev===revision&&s.isConnected)state.textContent='Could not check. Please try again.'}};
+    input.oninput=function(){revision++;save.disabled=true;state.textContent='Checking…';clearTimeout(timer);timer=setTimeout(check,200)};
+    channel=sb.channel('address-'+g.id+'-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'game_addresses'},function(){clearTimeout(timer);check()}).subscribe();
+    timer=setInterval(function(){if(document.visibilityState==='visible')check()},2500);
+    s.cleanup=function(){clearTimeout(timer);clearInterval(timer);revision++;if(channel)sb.removeChannel(channel)};
+    s.querySelector('#addressForm').onsubmit=async function(e){e.preventDefault();if(save.disabled)return;save.disabled=true;try{var r=await sb.from('games').update({slug:input.value.trim().toLowerCase()}).eq('id',g.id).select('slug').single();if(r.error)throw r.error;g.slug=r.data.slug;closeSheet();publishSheet(g);toast('Address saved')}catch(err){state.className='address-status bad';state.textContent=/duplicate|unique/i.test(err.message)?'Just taken by another game. Choose a different name.':err.message}};
+    check();input.focus();input.select();
+  },true);
 }
 function isCreator(){return !!(profile&&profile.plan&&profile.plan!=='free')}
 async function gameFiles(g){
@@ -1399,20 +1406,20 @@ document.addEventListener('click',function(e){if(!e.target.closest('#modeMenu'))
 $$('[data-mode]',modeMenu).forEach(function(b){b.addEventListener('click',function(){var g=current();closeMenu();if(!g)return;var md=b.getAttribute('data-mode');if(md==='code'&&!isCreator()){openSheet('creator',{text:'Viewing and downloading your game\'s full code is a Creator plan feature.'});return}modes[g.id]=md;lastKey='';lastStructure='';renderChat()})});
 $('#credBtn').addEventListener('click',function(){go('#/credits')});
 $('#credBack').addEventListener('click',function(){var to=this.dataset.to;if(to)go(to)});
-$('#pubBtn').addEventListener('click',function(){
-  var g=current();if(!g)return;
+function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
-  var u=g.slug?location.origin+'/g/'+g.slug:location.origin+'/play/'+g.id;
+  var u=gameAddress(g);
   sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with this link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+
-    '<button class="btn btn-primary" id="pubGo" type="button">'+(g.is_public?'Copy link':'Publish and copy link')+'</button><button class="btn btn-quiet" id="pubDom" type="button" data-icon-l="globe">Connect domain</button>',function(s){
-    s.querySelector('#pubDom').insertAdjacentHTML('afterbegin',icon('globe'));
+    '<button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button>',function(s){
+    var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
     s.querySelector('#pubGo').addEventListener('click',async function(){
       if(!g.is_public){var pr=await sb.from('games').update({is_public:true}).eq('id',g.id);if(pr.error){toast('Could not publish: '+pr.error.message);return}g.is_public=true;track('game_published',{game:g.id})}
-      if(navigator.clipboard)navigator.clipboard.writeText(u).catch(function(){});closeSheet();toast('Published! Link copied');
+      try{if(!navigator.clipboard)throw new Error('no clipboard');await navigator.clipboard.writeText(u);closeSheet();toast('Link copied')}catch(err){toast('Published. Copy the address shown above.')}
     });
     s.querySelector('#pubDom').addEventListener('click',function(){closeSheet();domainFlow(g)});
   });
-});
+}
+$('#pubBtn').addEventListener('click',function(){var g=current();if(g)publishSheet(g)});
 $('#homeBtn').addEventListener('click',function(){go('#/home')});
 $('#hboat').addEventListener('click',function(){if(user)go('#/home')});
 $('#playBtn').addEventListener('click',function(){

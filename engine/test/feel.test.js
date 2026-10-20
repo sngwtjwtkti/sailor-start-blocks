@@ -1,0 +1,15 @@
+"use strict";
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { assemble } = require('../src/assemble');
+const spec = { id:'feel-check', genre:'open', title:'Feel check', theme:{font:'Baloo 2', palette:{bg:'#ffffff',surface:'#ffffff',ink:'#222222',accent:'#ff6655',art1:'#ffaa22',art2:'#44bbdd',art3:'#ee66aa',scene:'#aaddff'}}, sound:{enabled:false},game:{files:{js:'Kit.mount(document.getElementById("app"));',css:''}} };
+const { html } = assemble(spec, { qa:true });
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
+scripts.forEach(s=>new vm.Script(s));
+assert.ok(html.indexOf('window.Kit=K') < html.indexOf('window.Feel={'), 'Feel loads after Kit');
+assert.ok(html.indexOf('window.Feel={') < html.indexOf(spec.game.files.js), 'Feel loads before author code');
+assert.ok(html.includes('kit_join'), 'uploaded older Kit must not replace existing game accounts');
+assert.ok(html.includes('kit_set'), 'existing cloud saves remain bundled');
+fs.writeFileSync('/tmp/sailor-feel-check.html', html);
+console.log('Feel bundle: script syntax, load order, cloud accounts and saves preserved');
