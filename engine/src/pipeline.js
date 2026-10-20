@@ -8,6 +8,7 @@ const { buildOpenGame } = require("./open/agent.js");
 const { statusSentence } = require("./status.js");
 const { loadCheckpoint, codeSize } = require("./recovery.js");
 const { saveThumbnail } = require("./thumbnail.js");
+const { loadReferenceImages } = require("./reference-images.js");
 
 const { ENGINE_VERSION } = require("./release.js");
 const MAX_ATTEMPTS = Number(process.env.SAILOR_MAX_ATTEMPTS || 3);
@@ -80,6 +81,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
   try {
     if (!game) throw new UserFacingError("This game was deleted.");
     await step(1);
+    meter.referenceImages = await loadReferenceImages(db, build);
     const prevRows = await db.list("game_versions", "game_id=eq." + db.q(game.id) + "&select=version,manifest&order=version.desc&limit=1");
     const prev = prevRows[0] || null;
     const prevSpec = prev && prev.manifest && prev.manifest.spec;
@@ -98,6 +100,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
     }
     if (genre) {}
     else if (prevSpec) genre = GENRES[prevSpec.genre || "idle"] || GENRES.idle;
+    else if (meter.referenceImages.length) genre = GENRES.open;
     else {
       const rt = track(await claude.route(game.prompt, build.request));
       if (rt.genre === "decline") throw new UserFacingError(rt.note_for_user || "Sailor can't build this one. Try a different idea.");
