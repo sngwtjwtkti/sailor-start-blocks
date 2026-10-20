@@ -35,7 +35,13 @@ async function runBuild(buildId, ctx) {
     try {
       if (ctx.draining && ctx.draining()) { meter.handoff = true; meter.stopped = true; }
       const rows = await db.update("builds", "id=eq." + db.q(buildId) + "&status=eq.running&worker=eq." + db.q(build.worker), { heartbeat_at: new Date().toISOString() });
-      if (!rows.length) { meter.leaseLost = true; meter.stopped = true; }
+      if (!rows.length) {
+        // The owner's Stop pauses the build in the database instantly; this worker just saves its checkpoint.
+        const now = await db.one("builds", "id=eq." + db.q(buildId) + "&select=status,stop_requested,worker").catch(() => null);
+        if (now && now.status === "paused" && now.stop_requested && now.worker === build.worker) meter.ownerStopped = true;
+        else meter.leaseLost = true;
+        meter.stopped = true;
+      }
       else if (rows[0].stop_requested) meter.stopped = true;
     } catch (e) { (ctx.log || console).warn("Worker lease check failed; retrying in 3s", e.message); }
     finally { polling = false; }
