@@ -16,7 +16,7 @@
 - The static Sailor HTML uses bearer-authenticated raw HTTP admin endpoints; validate the user and their own protected role before privileged reads — why: this page cannot import TanStack RPC stubs.
 - Admin diagnostics persist redacted submissions but do not call any provider while AI Gateway is disabled — why: the workspace explicitly disabled AI.
 - Live status uses phase, streamed-code and playtest callbacks, never extra AI calls; serialize/drain heartbeats before terminal writes — why: truthful free status must not overwrite completion.
-- Preserve vanilla HTML chat, scoped shimmer and native controls — why: no React mount or bundled imports; transport replacement is outside scope.
+- Preserve vanilla HTML chat and native controls; all sheets share gestures, focus, scroll locking and cleanup — why: consistent behavior without React or transport changes.
 - Open games join named files with `// @file <path>` markers; Claude sees an index, reads selected files, edits per file and writes new/replaced files; split legacy games at section headers — why: unlimited game size without retyping whole games.
 - Open builds save a checkpoint before every Claude call, and Claude outages (empty Anthropic balance, rejected key, persistent overload) pause the build like out-of-credits instead of failing — why: paid-for rounds are never thrown away.
 - Persist paid open-builder tool answers before lint/QA and fail closed if checkpoints cannot be saved or downloaded; recover same-request failed checkpoints and resume existing build IDs — why: retries must not regenerate paid code.

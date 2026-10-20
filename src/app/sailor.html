@@ -17,7 +17,7 @@
 :root{
   --bg:#FFFFFF;--surface:#FFFFFF;--surface-2:#F0F0EE;--ink:#0D0D0D;--muted:#575757;--line:#0D0D0D;
   --buoy:#0D0D0D;--foam:#0D0D0D;--sea:#0D0D0D;--on-buoy:#FFFFFF;--wave:#E4E4E1;
-  --shadow:none;
+  --shadow:none;--sheet-backdrop:rgba(10,20,30,.45);
   --display:"Patrick Hand SC","Segoe Print","Bradley Hand","Chalkboard SE","Comic Sans MS",cursive;
   --body:"Instrument Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --hdr:58px;
@@ -109,6 +109,7 @@ svg{display:block}
 .field{width:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:14px;padding:13px 14px;margin-bottom:10px}
 .field:focus{outline:none;border-color:var(--sea)}
 .fine{font-size:.82rem;color:var(--muted);margin-top:18px}
+.auth .fine a,.auth .fine a:visited{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .back-link{background:none;border:0;color:var(--muted);margin-top:14px;font-size:.92rem;text-decoration:underline;text-underline-offset:3px}
 .auth-methods{display:grid;gap:12px;margin-bottom:16px}
 .auth-methods svg{width:20px;height:20px;flex:none}
@@ -303,9 +304,20 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .switch::after{content:"";position:absolute;top:2.5px;left:3px;width:19px;height:19px;border-radius:50%;background:var(--muted);transition:transform .2s,background .2s}
 .switch[aria-checked="true"]{background:var(--ink);border-color:var(--ink)}
 .switch[aria-checked="true"]::after{transform:translateX(18px);background:var(--bg)}
-.sheet{position:fixed;inset:0;z-index:70;display:flex;align-items:flex-end;justify-content:center}
-.sheet .scrim{position:absolute;inset:0;background:rgba(10,20,30,.45)}
-.sheet .card{position:relative;background:var(--bg);border-radius:22px 22px 0 0;padding:24px 20px calc(20px + env(safe-area-inset-bottom,0px));width:100%;max-width:480px;text-align:center}
+.sheet{position:fixed;inset:0;z-index:70;display:flex;align-items:flex-end;justify-content:center;overscroll-behavior:none}
+.sheet .scrim{position:absolute;inset:0;background:var(--sheet-backdrop);opacity:1;transition:opacity .26s ease}
+.sheet .card{position:relative;background:var(--bg);border-radius:32px 32px 0 0;width:100%;max-width:480px;text-align:center;display:flex;flex-direction:column;min-height:0;transform:translateY(var(--sheet-y,0px));transition:transform .3s cubic-bezier(.22,.8,.25,1);isolation:isolate;overflow:hidden}
+.sheet.opening .card,.sheet.closing .card{transform:translateY(105%)}
+.sheet.opening .scrim,.sheet.closing .scrim{opacity:0}
+.sheet.dragging .card,.sheet.dragging .scrim{transition:none}
+.sheet.expanded .card{height:92dvh}
+.sheet .sheet-top{flex:none;position:relative;height:44px;touch-action:none;cursor:grab;user-select:none}
+.sheet.dragging .sheet-top{cursor:grabbing}
+.sheet .sheet-close{position:absolute;right:12px;top:8px;width:36px;height:36px;z-index:1}
+.sheet .sheet-close svg{width:18px;height:18px}
+.sheet .sheet-content{padding:0 20px calc(20px + env(safe-area-inset-bottom,0px));min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;flex:1}
+.sheet .sheet-content::-webkit-scrollbar{display:none}
+@media(prefers-reduced-motion:reduce){.sheet .card,.sheet .scrim{transition:none}}
 .sheet .card h2{margin:10px 0 6px}
 .sheet .card p{color:var(--muted);margin:0 0 18px}
 .sheet .crown{width:44px;height:44px;margin:0 auto;color:var(--ink)}
@@ -316,9 +328,9 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .composer textarea{scrollbar-width:none;-ms-overflow-style:none}.composer textarea::-webkit-scrollbar{display:none}
 .composer .send{width:44px;height:44px}.composer .send svg{width:24px;height:24px}
 .pill.pub{display:inline-flex;align-items:center;gap:6px}.pill.pub svg{width:18px;height:18px}
-.sheet .card{max-height:88vh;overflow:auto}
+.sheet .card{max-height:92vh;max-height:92dvh}
 .sheet .card.left{text-align:left}
-.sheet .grab{display:block;width:40px;height:4px;border-radius:4px;background:var(--line);margin:-10px auto 12px}
+.sheet .grab{display:block;width:40px;height:5px;border-radius:5px;background:var(--muted);margin:14px auto 0;pointer-events:none}
 .sheet .sicon{width:56px;height:56px;margin:4px auto 4px;display:grid;place-items:center;border:2px solid var(--ink);border-radius:50%}
 .sheet .sicon svg{width:28px;height:28px}
 .sheet .btn{width:100%;margin-top:8px}
@@ -747,6 +759,7 @@ function setBoat(pos){
 var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1,history:1,admin:1};
 function go(h){if(location.hash===h)onRoute();else location.hash=h}
 function onRoute(){
+  closeSheet(true);
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
   var name=(parts[0]||'landing').split('?')[0],id=parts[1]||null;
   if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
@@ -1157,27 +1170,58 @@ async function renderHistory(){
 
 /* ---------- Bottom sheet (plan upsell, publish, domains) ---------- */
 function openSheet(kind,data){
-  closeSheet();
-  var s=document.createElement('div');s.className='sheet';s.id='sheet';
   var inner='';
   if(kind==='creator'){
-    inner='<div class="crown">'+icon('crown')+'</div><h2>Creator plan feature</h2><p>'+esc((data&&data.text)||'This is part of the Creator plan. Upgrade to unlock it for all your games.')+'</p>'+
-      '<button class="btn btn-primary" id="sheetGo" type="button">Upgrade</button> '+
-      '<button class="btn btn-quiet" id="sheetNo" type="button">Not now</button>';
+    inner='<div class="crown">'+icon('crown')+'</div><h2>Creator plan feature</h2><p>'+esc((data&&data.text)||'This is part of the Creator plan. Upgrade to unlock it for all your games.')+'</p>'+ 
+      '<button class="btn btn-primary" id="sheetGo" type="button">Upgrade</button><button class="btn btn-quiet" id="sheetNo" type="button">Not now</button>';
   }
-  s.innerHTML='<div class="scrim"></div><div class="card" role="dialog" aria-modal="true">'+inner+'</div>';
-  document.body.appendChild(s);
-  s.querySelector('.scrim').addEventListener('click',closeSheet);
-  var no=s.querySelector('#sheetNo');if(no)no.addEventListener('click',closeSheet);
-  var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){closeSheet();go('#/credits');toast('Creator plan checkout is coming with subscriptions — top up credits meanwhile')});
+  sheet(inner,function(s){
+    var no=s.querySelector('#sheetNo');if(no)no.addEventListener('click',function(){closeSheet()});
+    var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){closeSheet();go('#/credits');toast('Creator plan checkout is coming with subscriptions — top up credits meanwhile')});
+  });
   track('upsell_shown',{kind:kind});
 }
-function closeSheet(){var s=$('#sheet');if(s){if(s.cleanup)s.cleanup();s.parentNode.removeChild(s)}}
+function closeSheet(immediate){
+  var s=$('#sheet');if(!s)return;
+  if(!s.closing){s.closing=true;if(s.cleanup)s.cleanup();s.disposeSheet();s.classList.remove('opening','dragging');s.classList.add('closing')}
+  clearTimeout(s.closeTimer);
+  var remove=function(){if(s.parentNode)s.parentNode.removeChild(s)};
+  if(immediate===true||window.matchMedia('(prefers-reduced-motion: reduce)').matches)remove();else s.closeTimer=setTimeout(remove,300);
+}
+function wireSheet(s){
+  var card=s.querySelector('.card'),top=s.querySelector('.sheet-top'),content=s.querySelector('.sheet-content'),scrim=s.querySelector('.scrim');
+  var previous=document.activeElement,scrollY=window.scrollY,bodyStyle={position:document.body.style.position,top:document.body.style.top,width:document.body.style.width,overflow:document.body.style.overflow};
+  var backgrounds=Array.from(document.body.children).filter(function(el){return el!==s&&el.tagName!=='SCRIPT'&&el.tagName!=='STYLE'}).map(function(el){var was=el.hasAttribute('inert');el.setAttribute('inert','');return {el:el,was:was}});
+  document.body.style.position='fixed';document.body.style.top=-scrollY+'px';document.body.style.width='100%';document.body.style.overflow='hidden';
+  var heading=card.querySelector('h2');if(heading){heading.id='sheetTitle';card.setAttribute('aria-labelledby',heading.id)}else card.setAttribute('aria-label','Sailor options');
+  var drag=null,offset=0;
+  function begin(y,id){if(s.closing)return;drag={y:y,id:id,lastY:y,lastAt:performance.now(),velocity:0,height:card.getBoundingClientRect().height};offset=0}
+  function move(y){if(!drag)return;var now=performance.now(),delta=y-drag.y;drag.velocity=(y-drag.lastY)/Math.max(1,now-drag.lastAt);drag.lastY=y;drag.lastAt=now;offset=delta>0?delta:Math.max(-90,delta*.4);s.classList.add('dragging');card.style.setProperty('--sheet-y',offset+'px');scrim.style.opacity=String(Math.max(.2,1-Math.max(0,offset)/Math.max(1,drag.height)))}
+  function end(cancelled){if(!drag)return;var delta=drag.lastY-drag.y,velocity=performance.now()-drag.lastAt<100?drag.velocity:0,height=drag.height;drag=null;s.classList.remove('dragging');card.style.removeProperty('--sheet-y');scrim.style.removeProperty('opacity');if(cancelled)return;
+    if(delta>Math.max(90,height*.25)||(delta>24&&velocity>.65)){closeSheet();return}
+    if(delta<-64)s.classList.add('expanded');else if(delta>64)s.classList.remove('expanded');
+  }
+  function pointerDown(e){if(e.button!==0||e.target.closest('button'))return;begin(e.clientY,e.pointerId);if(top.setPointerCapture)top.setPointerCapture(e.pointerId)}
+  function pointerMove(e){if(drag&&drag.id===e.pointerId){e.preventDefault();move(e.clientY)}}
+  function pointerEnd(e){if(drag&&drag.id===e.pointerId)end(e.type==='pointercancel')}
+  function touchStart(e){if(e.touches.length!==1||content.scrollTop>0||e.target.closest('button,a,input,textarea,select,label,[contenteditable]'))return;begin(e.touches[0].clientY,'touch')}
+  function touchMove(e){if(!drag||drag.id!=='touch')return;if(e.touches.length!==1){end(true);return}var y=e.touches[0].clientY;if(y<drag.y&&!s.classList.contains('dragging')){drag=null;return}if(e.cancelable)e.preventDefault();move(y)}
+  function touchEnd(e){if(drag&&drag.id==='touch')end(e.type==='touchcancel')}
+  function keys(e){if(s.closing)return;if(e.key==='Escape'){e.preventDefault();closeSheet();return}if(e.key!=='Tab')return;var list=Array.from(card.querySelectorAll('button,a[href],input,textarea,select,[tabindex]')).filter(function(el){return !el.disabled&&!el.hidden&&el.getAttribute('tabindex')!=='-1'&&el.getClientRects().length});var first=list[0],last=list[list.length-1];if(!first){e.preventDefault();card.focus();return}if(e.shiftKey&&(document.activeElement===first||!card.contains(document.activeElement))){e.preventDefault();last.focus()}else if(!e.shiftKey&&(document.activeElement===last||!card.contains(document.activeElement))){e.preventDefault();first.focus()}}
+  top.addEventListener('pointerdown',pointerDown);top.addEventListener('pointermove',pointerMove);top.addEventListener('pointerup',pointerEnd);top.addEventListener('pointercancel',pointerEnd);
+  content.addEventListener('touchstart',touchStart,{passive:true});content.addEventListener('touchmove',touchMove,{passive:false});content.addEventListener('touchend',touchEnd);content.addEventListener('touchcancel',touchEnd);
+  document.addEventListener('keydown',keys);
+  scrim.addEventListener('click',function(){closeSheet()});s.querySelector('.sheet-close').addEventListener('click',function(){closeSheet()});
+  var disposed=false;
+  s.disposeSheet=function(){if(disposed)return;disposed=true;document.removeEventListener('keydown',keys);backgrounds.forEach(function(x){if(!x.was)x.el.removeAttribute('inert')});Object.keys(bodyStyle).forEach(function(k){document.body.style[k]=bodyStyle[k]});window.scrollTo(0,scrollY);if(previous&&previous.isConnected&&previous.focus)previous.focus({preventScroll:true})};
+  void card.offsetHeight;
+  requestAnimationFrame(function(){if(s.closing||!s.isConnected)return;s.classList.remove('opening');if(!card.contains(document.activeElement))card.focus({preventScroll:true})});
+}
 function sheet(html,bind,left){
-  closeSheet();var s=document.createElement('div');s.className='sheet';s.id='sheet';
-  s.innerHTML='<div class="scrim"></div><div class="card'+(left?' left':'')+'" role="dialog" aria-modal="true"><span class="grab"></span>'+html+'</div>';
-  document.body.appendChild(s);s.querySelector('.scrim').addEventListener('click',closeSheet);
-  $$('[data-close]',s).forEach(function(b){b.addEventListener('click',closeSheet)});
+  closeSheet(true);var s=document.createElement('div');s.className='sheet opening';s.id='sheet';
+  s.innerHTML='<div class="scrim" aria-hidden="true"></div><div class="card'+(left?' left':'')+'" role="dialog" aria-modal="true" tabindex="-1"><div class="sheet-top"><span class="grab" aria-hidden="true"></span><button class="ibtn sheet-close" type="button" aria-label="Close">'+icon('x')+'</button></div><div class="sheet-content">'+html+'</div></div>';
+  document.body.appendChild(s);wireSheet(s);
+  $$('[data-close]',s).forEach(function(b){b.addEventListener('click',function(){closeSheet()})});
   if(bind)bind(s);return s;
 }
 function srow(ic,label,val){return '<div class="srow">'+ic+'<span>'+label+'</span>'+(val!=null?'<b>'+val+'</b>':'')+'</div>'}
@@ -1205,7 +1249,7 @@ var PSHEETS={
     var it=await historyItems(8);var el=s.querySelector('#sHist');if(el)el.innerHTML=historyHTML(it);
   },
   language:function(){sheet('<div class="sicon">'+icon('globe')+'</div><h2>Language</h2>'+srow(icon('check'),'English','Selected')+'<p style="margin-top:12px">More languages are on the way.</p><button class="btn btn-quiet" data-close type="button">Close</button>')},
-  legal:function(){sheet('<div class="sicon">'+icon('doc')+'</div><h2>Legal</h2><p>The games you make with Sailor are yours. Sailor only uses your details to run your account, your games and your payments, which are handled securely by Stripe.</p><button class="btn btn-quiet" data-close type="button">Close</button>')},
+  legal:function(){sheet('<div class="sicon">'+icon('doc')+'</div><h2>Legal</h2><a class="btn btn-quiet" href="/Terms">Terms of Service</a><a class="btn btn-quiet" href="/Privacy">Privacy Policy</a>')},
   help:function(){sheet('<div class="sicon">'+icon('help')+'</div><h2>Help</h2><p>Something not right with a game? Open it and tell Sailor what you want changed, in your own words. Sailor reads it, fixes the game and tests it again.</p><button class="btn btn-quiet" data-close type="button">Got it</button>')}
 };
 $$('[data-psheet]').forEach(function(b){b.addEventListener('click',function(){PSHEETS[b.getAttribute('data-psheet')]()})});

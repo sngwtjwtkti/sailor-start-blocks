@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Write and publish factual Sailor Terms/Privacy, keep owner editing; match auth link color; give all sheets rounded tops, swipe/snap dismissal, scrolling, focus and background protection
 - [x] /Terms and /Privacy with persistent owner-only text/title/publication editor; drafts remain private and blank until owner wording supplied; permissions/XSS/conflict tests passed
 - [x] Centered home heading; replaced favicon.ico with exact Sailor boat at multiple sizes; public phone/desktop pages checked
 - [ ] Authenticated legal save → public read-through: external unmanaged Supabase session unavailable; handler regression and isolated editor checks passed, live draft privacy/anonymous write denial checked
