@@ -382,6 +382,19 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .admin .field{border-radius:8px}.admin textarea{min-height:200px;resize:vertical;font-family:ui-monospace,monospace;font-size:.85rem}.admin label{display:block;margin-bottom:6px}.admin-report{white-space:pre-wrap;overflow-wrap:anywhere}.admin-tools{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .view-home .hdr-right{opacity:1;pointer-events:auto}.view-home #homeBtn,.view-home #playBtn{display:none}
 .live-status{min-height:3.3em}
+/* Profile preferences and creator images */
+.preference-options{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}
+.preference-options label{display:flex;align-items:center;gap:10px;border:1.5px solid var(--line);border-radius:8px;padding:16px;cursor:pointer}
+.preference-options label:has(input:checked){background:var(--surface-2);border-width:2px}
+.profile-edit{text-align:left}.profile-edit label{display:block;margin:12px 0 6px}.profile-edit textarea{min-height:120px;resize:vertical}
+.profile-edit select,.currency-select{width:100%;background:var(--surface);color:var(--ink);border:1.5px solid var(--line);border-radius:8px;padding:12px;font:inherit}
+.image-rail{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.image-rail:empty{display:none}
+.image-item{position:relative;width:72px;height:72px;flex:none}.image-item img{width:100%;height:100%;object-fit:cover;border:1px solid var(--line);border-radius:8px}
+.image-item .ibtn{position:absolute;right:-8px;top:-8px;width:28px;height:28px;background:var(--surface);border:1px solid var(--line)}.image-item .ibtn svg{width:14px;height:14px}
+.bubble .image-rail img{border-color:var(--bg)}.bubble .image-rail{margin-top:10px}
+.composer>.image-rail{max-width:560px;margin:0 auto 8px}.composer textarea{min-width:0}
+.avatar img{width:100%;height:100%;border-radius:inherit;object-fit:cover}
+.profile-settings-note{font-size:.85rem;color:var(--muted);margin:6px 0 14px}.price-note{font-size:.85rem;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -490,9 +503,11 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
     <label class="sr" for="homeInput">Describe your game</label>
     <textarea id="homeInput" placeholder="Describe the game you want to play…" rows="4"></textarea>
     <div class="prompt-row">
-      <span class="prompt-hint"></span>
+      <button class="ibtn" type="button" id="homeAttach" aria-label="Add reference images" title="Add reference images" data-icon="image"></button>
+      <input id="homeImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
       <button class="send" type="submit" aria-label="Send to Sailor" disabled data-icon="up"></button>
     </div>
+    <div class="image-rail" id="homeImageRail"></div><p class="price-note" id="homeImageState" role="status" hidden></p>
   </form>
   <div class="suggestion-rail" aria-label="Game ideas">
     <button class="chip" type="button" data-fill="Build a rooftop parkour game with wall-running, daring jumps and a neon city skyline">Rooftop parkour</button>
@@ -517,6 +532,10 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <p class="sub" id="pmail"></p>
   <p><span class="planbadge" id="planBadge">Free plan</span></p>
   <div class="plist">
+    <button class="prow" data-psheet="edit" data-icon-l="pencil">Edit profile</button>
+    <button class="prow" data-psheet="appearance" data-icon-l="sun">Appearance</button>
+    <button class="prow" data-psheet="currency" data-icon-l="globe">Currency</button>
+    <button class="prow" data-psheet="bug" data-icon-l="bug">Report a bug</button>
     <button class="prow" data-psheet="usage" data-icon-l="chart">Usage</button>
     <button class="prow" data-psheet="credits" data-icon-l="card">Credits &amp; billing</button>
     <button class="prow" data-psheet="history" data-icon-l="clock">History</button>
@@ -538,6 +557,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
     <button class="chip" role="tab" data-admin-tab="accounts" aria-selected="false">Accounts</button>
     <button class="chip" role="tab" data-admin-tab="billing" aria-selected="false">Billing</button>
     <button class="chip" role="tab" data-admin-tab="diagnostics" aria-selected="false">Diagnostics</button>
+    <button class="chip" role="tab" data-admin-tab="bugs" aria-selected="false">Bug reports</button>
     <button class="chip" role="tab" data-admin-tab="legal" aria-selected="false">Legal pages</button>
   </div>
   <div id="adminContent" role="tabpanel"></div>
@@ -575,6 +595,8 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <div class="cbal"><svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><strong id="cbalNum">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
   <p class="sub">You only pay for the work Sailor actually does on your game. Every step is measured exactly and shown below.</p>
   <h2 class="ch2">Top up</h2>
+  <button class="back-link" id="creditsCurrency" type="button">Currency: Automatic</button>
+  <p class="price-note" id="priceState" role="status"></p>
   <div class="packs" id="packs"></div>
   <h2 class="ch2">Auto top-up</h2>
   <div class="autotop" id="autoTop">
@@ -613,7 +635,10 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
     <button class="chip" type="button" data-improve="Improve mobile controls and touch feedback while keeping desktop controls working">Better controls</button>
     <button class="chip" type="button" data-improve="Add a leaderboard so players can compete for the best score">Leaderboard</button>
   </div>
+  <div class="image-rail" id="chatImageRail"></div><p class="price-note" id="chatImageState" role="status" hidden></p>
   <div class="composer-in">
+    <button class="ibtn" type="button" id="chatAttach" aria-label="Add reference images" title="Add reference images" data-icon="image"></button>
+    <input id="chatImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
     <label class="sr" for="chatInput">Ask Sailor for a change</label>
     <textarea id="chatInput" rows="1" placeholder="Ask for a change…"></textarea>
     <button class="send" type="submit" aria-label="Send" disabled data-icon="up"></button>
@@ -692,6 +717,9 @@ $$('[data-boat]').forEach(function(el){el.innerHTML='<svg class="boat" viewBox="
 $$('.iw').forEach(function(p){var y=+p.getAttribute('data-y'),a=p.getAttribute('data-p').split(',').map(Number),n=a.length,seg=100/n,d='M0 '+y;for(var x=0;x<600;x+=100)for(var i=0;i<n;i++)d+=' Q'+(x+i*seg+seg/2)+' '+(y-a[i])+' '+(x+(i+1)*seg)+' '+y;p.setAttribute('d',d)});
 
 var ICONS={
+  image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
+  bug:'<path d="M8 9h8v7a4 4 0 0 1-8 0zm1-3a3 3 0 0 1 6 0M4 10h4m8 0h4M4 15h4m8 0h4M6 21l3-3m6 0 3 3"/>',
   android:'<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
   download:'<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
   home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -733,6 +761,9 @@ var store={
   set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 };
 var user=null,profile=null,isOwner=false;
+function applyAppearance(mode){document.documentElement.dataset.theme=mode==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):mode==='light'?'light':'dark';store.set('sailor.appearance',mode)}
+applyAppearance(store.get('sailor.appearance','dark'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){if(store.get('sailor.appearance','dark')==='system')applyAppearance('system')});
 var games=[],msgs={},modes={};
 var pendingIdea='',route={name:'',id:null};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -798,7 +829,8 @@ function onRoute(){
   if(name==='credits')renderCredits();
   if(name==='history')renderHistory();
   if(name==='admin')renderAdmin();
-  if(name==='chat')openChat(id);
+  if(name!=='chat')clearImages('chat');
+  if(name==='chat'){if(route.id!==id)clearImages('chat');openChat(id);}
   if(name!=='chat'){window.scrollTo(0,0);if(chan){sb.removeChannel(chan);chan=null}clearInterval(pollT)}
   firstRoute=false;
 }
@@ -866,6 +898,7 @@ async function loadProfile(){
   if(!user){profile=null;return}
   var r=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
   profile=r.data||null;
+  if(profile)applyAppearance(profile.appearance||'dark');
   var ownerResult=await sb.rpc('is_sailor_owner');isOwner=!ownerResult.error&&ownerResult.data===true;
   $('#adminRow').hidden=!isOwner;
   try{if(window.posthog&&posthog.identify)posthog.identify(user.id,{email:user.email,plan:profile&&profile.plan})}catch(e){}
@@ -891,16 +924,23 @@ function watchWallet(){
   if(walletChan||!user)return;
   walletChan=sb.channel('wallet-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'wallets',filter:'user_id=eq.'+user.id},function(p){if(p.new){wallet=p.new;paintWallet();if(route.name==='credits')loadLedger()}}).subscribe();
 }
-async function renderCredits(){
-  paintWallet();loadWallet();loadLedger();
-  var p=await sb.from('credit_packs').select('*').order('sort');
-  $('#packs').innerHTML=(p.data||[]).map(function(k){
-    var per=(k.price_usd/k.credits*100).toFixed(1);
-    return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+Number(k.price_usd).toFixed(0)+'</em><small>'+per+'¢ each</small></button>';
-  }).join('');
-  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){buyPack(b.getAttribute('data-pack'))})});
-  renderAutoTop(p.data||[]);
+function currencyPreference(){return profile&&profile.currency||'auto'}
+function currencyLabel(){var c=currencyPreference();return c==='auto'?'Automatic':c}
+function moneyMinor(amount,code){return new Intl.NumberFormat(navigator.language||'en',{style:'currency',currency:code,currencyDisplay:'symbol'}).format(amount/(['BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF'].includes(code)?1:['BHD','JOD','KWD','OMR','TND'].includes(code)?1000:100))}
+async function creatorRequest(path,options){
+ var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again.');
+ var r=await fetch(path,Object.assign({},options||{},{headers:Object.assign({},options&&options.headers||{},{authorization:'Bearer '+tk}),signal:AbortSignal.timeout(25000)}));
+ var j=await r.json().catch(function(){return {}});if(!r.ok)throw new Error(j.error||'Could not save. Please try again.');return j;
 }
+async function renderCredits(){
+ paintWallet();loadWallet();loadLedger();$('#creditsCurrency').textContent='Currency: '+currencyLabel();$('#priceState').textContent='Checking prices…';
+ try{var result=await creatorRequest('/api/credits/prices?currency='+encodeURIComponent(currencyPreference()));
+  $('#priceState').textContent=result.message||'';
+  $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"'+(k.available?'':' disabled')+'><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>'+(k.available?esc(moneyMinor(k.amount,k.currency))+(result.adaptive?' USD base'):'Not available in '+esc(k.currency))+'</em><small>'+(result.adaptive?'Local total at checkout':k.available?esc(k.currency):'Choose Automatic or USD')+'</small></button>'}).join('');
+  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){buyPack(b.getAttribute('data-pack'))})});renderAutoTop(result.packs);
+ }catch(e){$('#packs').innerHTML='';$('#priceState').textContent=e.message;}
+}
+$('#creditsCurrency').addEventListener('click',function(){PSHEETS.currency()});
 /* ---------- Auto top-up ---------- */
 function renderAutoTop(packs){
   var on=!!(profile&&profile.auto_topup);
@@ -910,7 +950,7 @@ function renderAutoTop(packs){
   sel.innerHTML=packs.map(function(k){return '<option value="'+esc(k.id)+'">'+fmtCred(k.credits)+' credits — $'+Number(k.price_usd).toFixed(0)+'</option>'}).join('');
   if(profile&&profile.auto_topup_pack)sel.value=profile.auto_topup_pack;
   if(profile&&profile.auto_topup_threshold)$('#autoThreshold').value=String(profile.auto_topup_threshold);
-  $('#autoNote').textContent=profile&&profile.stripe_customer_id?'Your saved card will be charged automatically.':'Your card is saved securely by Stripe after your first purchase.';
+  $('#autoNote').textContent=profile&&profile.stripe_customer_id?'Auto top-ups charge the USD pack price to your saved card. Your bank may convert it.':'Your card is saved securely by Stripe after your first purchase.';
 }
 $('#autoSwitch').addEventListener('click',async function(){
   var on=$('#autoSwitch').getAttribute('aria-checked')!=='true';
@@ -951,7 +991,7 @@ async function buyPack(id){
   var ss=await sb.auth.getSession();var tk=ss.data.session&&ss.data.session.access_token;
   if(!tk){go('#/auth');return}
   toast('Opening secure checkout…');track('checkout_started',{pack:id});
-  try{var r=await fetch('/api/credits/checkout',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({pack:id,origin:location.origin})});
+  try{var r=await fetch('/api/credits/checkout',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({pack:id,origin:location.origin,currency:currencyPreference()})});
   var j=await r.json();if(j.url){location.href=j.url;return}toast(j.error||'Could not open checkout')}catch(e){toast('Could not open checkout')}
 }
 async function resumeBuild(g,m,silent){
@@ -1014,9 +1054,25 @@ async function openDetails(g,m){
 }
 function displayName(){return (profile&&profile.display_name)||(user&&user.email?user.email.split('@')[0]:'Sailor')}
 
+/* ---------- Private reference images ---------- */
+var selectedImages={home:[],chat:[]},imageBusy={home:false,chat:false},imageUrls={};
+function imagePending(kind){return imageBusy[kind]||selectedImages[kind].some(function(x){return !x.image})}
+function paintImages(kind){var rail=$('#'+kind+'ImageRail');rail.innerHTML=selectedImages[kind].map(function(x,i){return '<div class="image-item"><img src="'+esc(x.url)+'" alt="'+esc(x.name)+'"><button class="ibtn" type="button" data-remove-image="'+i+'" aria-label="Remove '+esc(x.name)+'">'+icon('x')+'</button></div>'}).join('');$$('[data-remove-image]',rail).forEach(function(b){b.onclick=function(){var item=selectedImages[kind].splice(+b.dataset.removeImage,1)[0];if(item)URL.revokeObjectURL(item.url);paintImages(kind);syncHome();syncChat()}})}
+function clearImages(kind){selectedImages[kind].forEach(function(x){URL.revokeObjectURL(x.url)});selectedImages[kind]=[];paintImages(kind)}
+async function addImages(kind,files){
+ if(imageBusy[kind])return;var state=$('#'+kind+'ImageState');state.hidden=false;var list=Array.from(files);if(selectedImages[kind].length+list.length>4){state.textContent='Choose up to four images.';return}
+ imageBusy[kind]=true;syncHome();syncChat();
+ try{for(var file of list){if(!['image/png','image/jpeg','image/webp'].includes(file.type)||!file.size||file.size>5242880)throw new Error('Choose a PNG, JPEG or WebP image smaller than 5 MB.');
+  state.textContent='Uploading '+file.name+'…';var result=await creatorRequest('/api/creator/images',{method:'POST',headers:{'content-type':file.type,'x-image-name':encodeURIComponent(file.name.slice(0,120))},body:file});
+  selectedImages[kind].push({name:file.name,url:URL.createObjectURL(file),image:result.image});paintImages(kind);
+ }state.textContent='Images ready. Sailor will study them with your request.';
+ }catch(e){state.textContent=e.message}finally{imageBusy[kind]=false;syncHome();syncChat();}
+}
+['home','chat'].forEach(function(kind){$('#'+kind+'Attach').onclick=function(){$('#'+kind+'Images').click()};$('#'+kind+'Images').onchange=function(){addImages(kind,this.files);this.value=''}});
+async function showMessageImages(el,ids){if(!ids||!ids.length)return;var rail=document.createElement('div');rail.className='image-rail';el.appendChild(rail);var r=await sb.from('creator_images').select('id,path,name').in('id',ids);for(var image of r.data||[]){var cached=imageUrls[image.id];if(!cached||cached.until<Date.now()){var u=await sb.storage.from('creator-uploads').createSignedUrl(image.path,900);if(u.error||!u.data)continue;cached={url:u.data.signedUrl,until:Date.now()+840000};imageUrls[image.id]=cached}if(!el.isConnected)return;var img=document.createElement('img');img.src=cached.url;img.alt=image.name;var item=document.createElement('div');item.className='image-item';item.appendChild(img);rail.appendChild(item)}}
 /* ---------- Home ---------- */
 var homeInput=$('#homeInput'),homeSend=$('#homeForm .send'),creating=false;
-function syncHome(){homeSend.disabled=creating||!homeInput.value.trim()}
+function syncHome(){homeSend.disabled=creating||imagePending('home')||(!homeInput.value.trim()&&!selectedImages.home.length)}
 homeInput.addEventListener('input',syncHome);
 var typeTimer=null,typeIndex=0,typeLength=0,typeDeleting=false;
 var typeExamples=['Build a rooftop parkour game in a neon city…','Build a drifting game with cars I can upgrade…','Build a survival adventure on an alien planet…','Build a dungeon crawler with epic boss battles…'];
@@ -1041,15 +1097,15 @@ function renderHome(){
   syncHome();animateHomeExample();
 }
 $('#homeForm').addEventListener('submit',async function(e){
-  e.preventDefault();var p=homeInput.value.trim();if(!p||creating)return;
+  e.preventDefault();var p=homeInput.value.trim()||(selectedImages.home.length?'Build a game inspired by these reference images.':'');if(!p||creating||imagePending('home'))return;
   creating=true;syncHome();
   var gi=await sb.from('games').insert({prompt:p}).select().single();
   if(gi.error){creating=false;syncHome();toast('Could not start your game: '+gi.error.message);return}
   var g=upsertGame(gi.data);
-  var mi=await sb.from('messages').insert({game_id:g.id,content:p}).select().single();
+  var mi=await sb.from('messages').insert({game_id:g.id,content:p,image_ids:selectedImages.home.map(function(x){return x.image.id})}).select().single();
   if(mi.error){creating=false;syncHome();toast('Could not start your game: '+mi.error.message);return}
   msgs[g.id]=[mi.data];
-  homeInput.value='';creating=false;syncHome();
+  homeInput.value='';clearImages('home');$('#homeImageState').hidden=true;creating=false;syncHome();
   go('#/chat/'+g.id);
   track('game_created',{game:g.id});
   startBuild(g,null);
@@ -1117,12 +1173,14 @@ async function renderAdmin(){
   el.textContent='Loading Sailor…';
   try{adminData=await adminFetch();paintAdmin()}catch(e){el.textContent=e.message}
 }
+async function loadBugReports(el){el.textContent='Loading bug reports…';try{var r=await sb.from('bug_reports').select('*').order('created_at',{ascending:false}).limit(100);if(r.error)throw r.error;if(adminTab!=='bugs')return;el.innerHTML='';if(!r.data.length){el.textContent='No bug reports yet.';return}r.data.forEach(function(report){var row=document.createElement('div');row.className='admin-row';row.innerHTML='<b>'+esc(report.status)+'</b><small>'+esc(ago(report.created_at))+' · '+esc(report.page)+'</small>';var text=document.createElement('p');text.textContent=report.description;row.appendChild(text);el.appendChild(row);showMessageImages(row,report.image_ids)})}catch(e){el.textContent='Could not load reports. Please try again.'}}
 function paintAdmin(){
   if(!adminData)return;var d=adminData,el=$('#adminContent');
   $('#diagnosticForm').hidden=adminTab!=='diagnostics';
   $('#legalForm').hidden=true;
   $$('[data-admin-tab]').forEach(function(b){b.setAttribute('aria-selected',String(b.dataset.adminTab===adminTab))});
   if(adminTab==='legal'){el.textContent='';loadLegalEditor();return}
+  if(adminTab==='bugs'){loadBugReports(el);return}
   if(adminTab==='overview'){
     var labels={accounts:'Accounts',games:'Games',builds:'Total builds',running:'Running now',failed:'Failed builds',wallets:'Wallets'};
     el.innerHTML='<div class="admin-stats">'+Object.keys(labels).map(function(k){return '<div class="admin-stat"><b>'+Number(d.counts[k]||0).toLocaleString()+'</b><span>'+labels[k]+'</span></div>'}).join('')+'</div><h2 class="ch2">Services</h2><div class="admin-row">AI diagnostics <b>Awaiting AI Gateway</b></div><div class="admin-row">Build worker <b>'+Number(d.counts.running||0)+' active builds</b></div><div class="admin-row">Economics <b>'+Number(d.economics.markup)+'× model-cost markup</b><small>$'+Number(d.economics.credit_usd).toFixed(2)+' per credit · $'+Number(d.economics.compute_usd_per_min).toFixed(2)+'/min compute cost</small></div>';return;
@@ -1237,7 +1295,23 @@ async function historyItems(n){
   items.sort(function(a,c){return new Date(c.ts)-new Date(a.ts)});return items.slice(0,n||60);
 }
 function historyHTML(items){return items.length?items.map(function(x){return '<li><span><b>'+esc(x.what)+'</b><small>'+ago(x.ts)+'</small></span>'+(x.delta!=null?'<span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span>':'')+'</li>'}).join(''):'<li class="empty">Nothing yet. Your activity will show up here.</li>'}
+async function savePreferences(patch){if(!user)throw new Error('Please sign in again.');var r=await sb.from('profiles').update(patch).eq('id',user.id).select('display_name,appearance,currency').single();if(r.error)throw new Error(publishError(r.error));if(!r.data)throw new Error('Could not confirm your changes.');profile=Object.assign({},profile,r.data);return r.data}
 var PSHEETS={
+  appearance:function(){sheet('<h2>Appearance</h2><form id="appearanceForm"><div class="preference-options"><label><input type="radio" name="appearance" value="dark" '+((profile&&profile.appearance||'dark')==='dark'?'checked':'')+'>Black</label><label><input type="radio" name="appearance" value="light" '+(profile&&profile.appearance==='light'?'checked':'')+'>White</label></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save appearance</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var mode=s.querySelector('input:checked').value;sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({appearance:mode});applyAppearance(mode);sheetFeedback(s,'Appearance saved.',false)})}})},
+  edit:function(){sheet('<h2>Edit profile</h2><form class="profile-edit"><label for="profileName">Name</label><input class="field" id="profileName" maxlength="80" required value="'+esc(displayName())+'"><label for="profileEmail">Email</label><input class="field" id="profileEmail" type="email" value="'+esc(user.email||'')+'" disabled><p class="profile-settings-note">Your sign-in email stays unchanged.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save profile</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var name=s.querySelector('#profileName').value.trim();if(!name){sheetFeedback(s,'Enter your name.',true);return}sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({display_name:name});renderProfile();sheetFeedback(s,'Profile saved.',false)})}})},
+  currency:function(){
+    var codes=typeof Intl.supportedValuesOf==='function'?Intl.supportedValuesOf('currency'):['USD','EUR','GBP','ILS','CAD','AUD','JPY','INR'];var names=new Intl.DisplayNames([navigator.language||'en'],{type:'currency'});
+    sheet('<h2>Currency</h2><form id="currencyForm"><label class="sr" for="currencyChoice">Payment currency</label><select class="currency-select" id="currencyChoice"><option value="auto">Automatic — local currency at checkout</option>'+codes.map(function(c){return '<option value="'+c+'"'+(currencyPreference()===c?' selected':'')+'>'+esc(c+' — '+names.of(c))+'</option>'}).join('')+'</select><p class="profile-settings-note">Only currencies available for Sailor payments can be charged. Stripe confirms the exact total before you pay.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save currency</button></form>',function(s){s.querySelector('#currencyChoice').value=currencyPreference();s.querySelector('form').onsubmit=function(e){e.preventDefault();sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({currency:s.querySelector('select').value});sheetFeedback(s,'Currency saved.',false);if(route.name==='credits')renderCredits()})}});
+  },
+  bug:function(){
+    var images=[],busyUpload=false;
+    sheet('<h2>Report a bug</h2><form class="profile-edit" id="bugForm"><label for="bugDescription">What went wrong?</label><textarea class="field" id="bugDescription" maxlength="10000" required placeholder="What happened, and what did you expect?"></textarea><button class="btn btn-quiet publish-action" id="bugAttach" type="button">'+icon('image')+'Add screenshots</button><input id="bugImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><div class="image-rail" id="bugRail"></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="bugSubmit" type="submit">Send report</button></form>',function(s){
+      s.cleanup=function(){images.forEach(function(x){URL.revokeObjectURL(x.url)})};s.querySelector('#bugAttach').onclick=function(){s.querySelector('#bugImages').click()};
+      function paint(){s.querySelector('#bugRail').innerHTML=images.map(function(x,i){return '<div class="image-item"><img src="'+esc(x.url)+'" alt="'+esc(x.image.name)+'"><button class="ibtn" type="button" data-bug-remove="'+i+'" aria-label="Remove screenshot">'+icon('x')+'</button></div>'}).join('');$$('[data-bug-remove]',s).forEach(function(b){b.onclick=function(){var x=images.splice(+b.dataset.bugRemove,1)[0];if(x)URL.revokeObjectURL(x.url);paint()}})}
+      s.querySelector('#bugImages').onchange=async function(){var files=Array.from(this.files);this.value='';if(images.length+files.length>4){sheetFeedback(s,'Choose up to four screenshots.',true);return}busyUpload=true;s.querySelector('#bugSubmit').disabled=true;try{for(var f of files){sheetFeedback(s,'Uploading screenshot…',false);var r=await creatorRequest('/api/creator/images',{method:'POST',headers:{'content-type':f.type,'x-image-name':encodeURIComponent(f.name.slice(0,120))},body:f});if(!sheetIsOpen(s))return;images.push({image:r.image,url:URL.createObjectURL(f)});paint()}sheetFeedback(s,'Screenshots ready.',false)}catch(e){sheetFeedback(s,e.message,true)}finally{busyUpload=false;s.querySelector('#bugSubmit').disabled=false}};
+      s.querySelector('form').onsubmit=function(e){e.preventDefault();if(busyUpload)return;sheetAction(s,s.querySelector('#bugSubmit'),'Sending report…',async function(){var r=await creatorRequest('/api/creator/bugs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({description:s.querySelector('textarea').value,images:images.map(function(x){return x.image.id}),page:location.hash.split('?')[0]})});if(!sheetIsOpen(s))return;s.querySelector('form').innerHTML='<p>Your report is saved for the Sailor team.</p><div class="linkbox">Report '+esc(r.report.id.slice(0,8))+'</div>';})};
+    });
+  },
   usage:async function(){
     var s=sheet('<h2>Usage</h2><div id="sUse">'+srow(COIN,'Credits left','…')+'</div><button class="btn btn-quiet" data-close type="button">Close</button>',null,true);
     var w=await sb.from('wallets').select('balance,held,lifetime_purchased,lifetime_spent').eq('user_id',user.id).maybeSingle();var d=w.data||{};
@@ -1375,7 +1449,7 @@ function streamStatus(el,text){
 function who(){return '<div class="who">'+BOAT_SVG+'Sailor</div>'}
 function renderMsg(g,m,isLast){
   var el=document.createElement('div');
-  if(m.role==='user'){el.className='bubble';el.textContent=m.content;return el}
+  if(m.role==='user'){el.className='bubble';el.textContent=m.content;setTimeout(function(){showMessageImages(el,m.image_ids)},0);return el}
   el.className='sailor';
   if(m.kind==='text'){el.innerHTML=who()+'<p class="stext">'+esc(m.content)+'</p>';return el}
   var quiet=isLast&&autoPause(m)&&!(autoRes[m.id]&&autoRes[m.id].gave);
@@ -1450,23 +1524,23 @@ async function domainFlow(g){
         };render(d);
       }catch(err){toast(err.message)}
 }
-async function domainCall(g,action,value){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await fetch('/api/domains',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({game:g.id,action:action,value:value})});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update the address');return o}
+async function domainCall(g,action,value){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await fetch('/api/domains',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({game:g.id,action:action,value:value})});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update the address');if(o.slug!==undefined)g.slug=o.slug;if(o.custom_domain!==undefined)g.custom_domain=o.custom_domain;if(o.domain_status!==undefined)g.domain_status=o.domain_status;return o}
 function gameAddress(g){return g.custom_domain&&g.domain_status==='active'?'https://'+g.custom_domain:g.slug?'https://'+g.slug+'.sailor.games':location.origin+'/play/'+g.id}
-function shareAddress(g){return gameDomainsReady||(g.custom_domain&&g.domain_status==='active')?gameAddress(g):g.slug?location.origin+'/g/'+g.slug:location.origin+'/play/'+g.id}
+function shareAddress(g){return gameAddress(g)}
 function editAddress(g){
-  var timer=null,pollTimer=null,revision=0,channel=null;
+  var timer=null,pollTimer=null,revision=0,channel=null,saving=false;
   var s=sheet('<h2>Edit game address</h2><form class="address-edit" id="addressForm"><label for="addressName">Game name</label><div class="address-field"><input id="addressName" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(g.slug||'')+'"><span>.sailor.games</span></div><div class="address-status" id="addressState" role="status" aria-live="polite"></div><button class="btn btn-primary publish-action" id="addressSave" type="submit" disabled>'+icon('check')+'Save address</button></form><button class="btn btn-quiet publish-action" data-close>Cancel</button>',function(s){
     var input=s.querySelector('#addressName'),state=s.querySelector('#addressState'),save=s.querySelector('#addressSave');
-    var check=async function(){var rev=++revision,name=input.value.trim().toLowerCase();save.disabled=true;state.className='address-status';if(!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(name)){state.textContent='Use 3–40 letters, numbers or dashes';return}state.textContent='Checking…';try{var r=await sb.rpc('game_slug_available',{_slug:name,_game:g.id});if(rev!==revision||!s.isConnected)return;if(r.error)throw r.error;state.classList.add(r.data?'ok':'bad');state.textContent=name===g.slug?'Your current address':r.data?'Available':'Already taken';save.disabled=!r.data||name===g.slug}catch(err){if(rev===revision&&s.isConnected)state.textContent='Could not check. Please try again.'}};
+    var check=async function(){if(saving)return;var rev=++revision,name=input.value.trim().toLowerCase();save.disabled=true;state.className='address-status';if(!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(name)){state.textContent='Use 3–40 letters, numbers or dashes';return}state.textContent='Checking…';try{var r=await publishRequest(function(signal){return sb.rpc('game_slug_available',{_slug:name,_game:g.id}).abortSignal(signal)});if(rev!==revision||!s.isConnected)return;if(r.error)throw r.error;state.classList.add(r.data?'ok':'bad');state.textContent=name===g.slug?'Your current address':r.data?'Available':'Already taken';save.disabled=!r.data||name===g.slug}catch(err){if(rev===revision&&s.isConnected)state.textContent='Could not check. Please try again.'}};
     input.oninput=function(){revision++;save.disabled=true;state.textContent='Checking…';clearTimeout(timer);timer=setTimeout(check,200)};
     channel=sb.channel('address-'+g.id+'-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'game_addresses'},function(){clearTimeout(timer);check()}).subscribe();
     pollTimer=setInterval(function(){if(document.visibilityState==='visible')check()},2500);
     s.cleanup=function(){clearTimeout(timer);clearInterval(pollTimer);revision++;if(channel)sb.removeChannel(channel)};
-    s.querySelector('#addressForm').onsubmit=async function(e){e.preventDefault();if(save.disabled)return;save.disabled=true;try{var r=await sb.from('games').update({slug:input.value.trim().toLowerCase()}).eq('id',g.id).select('slug').single();if(r.error)throw r.error;g.slug=r.data.slug;closeSheet();publishSheet(g);toast('Address saved')}catch(err){state.className='address-status bad';state.textContent=/duplicate|unique/i.test(err.message)?'Just taken by another game. Choose a different name.':err.message}};
+    s.querySelector('#addressForm').onsubmit=async function(e){e.preventDefault();if(save.disabled||saving)return;saving=true;revision++;save.disabled=true;input.disabled=true;state.textContent='Saving address…';try{var r=await publishRequest(function(signal){return sb.rpc('rename_game_address',{_game:g.id,_slug:input.value.trim().toLowerCase()}).abortSignal(signal)});if(r.error)throw r.error;if(!r.data||r.data.id!==g.id)throw new Error('Address save was not confirmed.');Object.assign(g,r.data);if(sheetIsOpen(s)){closeSheet();publishSheet(g);toast('Address saved')}}catch(err){if(sheetIsOpen(s)){state.className='address-status bad';state.textContent=/duplicate|unique|unavailable/i.test(err.message)?'Just taken or reserved. Choose a different name.':publishError(err);save.disabled=false}}finally{saving=false;input.disabled=false}};
     check();input.focus();input.select();
   },true);
 }
-function isCreator(){return !!(profile&&profile.plan&&profile.plan!=='free')}
+function isCreator(){return !!(isOwner||(profile&&profile.plan&&profile.plan!=='free'))}
 async function gameFiles(g){
   var v=await sb.from('game_versions').select('manifest').eq('game_id',g.id).eq('version',g.version).maybeSingle();
   var f=v.data&&v.data.manifest&&v.data.manifest.spec&&v.data.manifest.spec.game&&v.data.manifest.spec.game.files,out=[];
@@ -1537,7 +1611,7 @@ var chatInput=$('#chatInput'),chatSend=$('#chatForm .send'),sending=false;
 var stopMode=false,stopping=false;
 function syncChat(){var g=current();var on=!!(g&&g.status==='building'&&(msgs[g.id]||[]).some(function(m){return m.kind==='build'&&m.state==='running'}));
   if(on!==stopMode){stopMode=on;chatSend.innerHTML=icon(on?'stop':'up');chatSend.setAttribute('aria-label',on?'Stop Sailor':'Send');chatSend.type=on?'button':'submit';if(!on)stopping=false}
-  if(stopMode){chatSend.disabled=stopping;}else chatSend.disabled=sending||!chatInput.value.trim();chatInput.style.height='auto';chatInput.style.height=Math.min(chatInput.scrollHeight,140)+'px'}
+  if(stopMode){chatSend.disabled=stopping;}else chatSend.disabled=sending||imagePending('chat')||(!chatInput.value.trim()&&!selectedImages.chat.length);chatInput.style.height='auto';chatInput.style.height=Math.min(chatInput.scrollHeight,140)+'px'}
 chatInput.addEventListener('input',syncChat);
 $$('[data-improve]').forEach(function(b){b.addEventListener('click',function(){chatInput.value=b.getAttribute('data-improve');syncChat();chatInput.focus()})});
 chatInput.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!chatSend.disabled)$('#chatForm').requestSubmit()}});
@@ -1551,12 +1625,12 @@ chatSend.addEventListener('click',async function(e){
   track('build_stopped',{game:g.id});stopping=false;await refresh(g.id);renderChat();syncChat();toast('Stopped. Everything so far is saved');
 });
 $('#chatForm').addEventListener('submit',async function(e){
-  e.preventDefault();var g=current(),t=chatInput.value.trim();if(!g||!t||sending)return;
+  e.preventDefault();var g=current(),t=chatInput.value.trim()||(selectedImages.chat.length?'Apply these reference images to my game.':'');if(!g||!t||sending||imagePending('chat'))return;
   if(g.status==='building'){toast('Sailor is still building, one moment');return}
   sending=true;syncChat();
-  var r=await sb.from('messages').insert({game_id:g.id,content:t}).select().single();
+  var r=await sb.from('messages').insert({game_id:g.id,content:t,image_ids:selectedImages.chat.map(function(x){return x.image.id})}).select().single();
   if(r.error){sending=false;syncChat();toast('Could not send: '+r.error.message);return}
-  msgs[g.id].push(r.data);chatInput.value='';
+  msgs[g.id].push(r.data);chatInput.value='';clearImages('chat');$('#chatImageState').hidden=true;
   await startBuild(g,t);
   sending=false;syncChat();
 });
@@ -1591,12 +1665,13 @@ async function sheetAction(s,b,label,fn,errorText){
 function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
   var u=shareAddress(g),reserved=!gameDomainsReady&&!(g.custom_domain&&g.domain_status==='active');
-  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?'Your game is live':'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(gameAddress(g))+'</div>'+(reserved?'<p>Your game address is reserved. Until game addresses go live, Copy link shares your working game link.</p><div class="linkbox">'+esc(u)+'</div>':'')+
-    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><a class="btn btn-quiet publish-action" id="pubVisit" href="'+esc(u)+'" target="_blank" rel="noopener"'+(g.is_public?'':' hidden')+'>'+icon('globe')+'Open live game</a><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button>',function(s){
+  sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?(reserved?'Your game is published':'Your game is live'):'Publish your game')+'</h2><p>'+(g.is_public?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+(reserved?'<p>This address is saved, but game subdomain hosting is not connected yet. Sharing will be available when that connection is live.</p>':'')+
+    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><a class="btn btn-quiet publish-action" id="pubVisit" href="'+esc(u)+'" target="_blank" rel="noopener"'+(g.is_public&&!reserved?'':' hidden')+'>'+icon('globe')+'Open live game</a><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button>',function(s){
     var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
     s.querySelector('#pubGo').addEventListener('click',function(){var b=this;
       sheetAction(s,b,g.is_public?'Copying link…':'Publishing your game…',async function(){
         await ensureGamePublic(g);if(!sheetIsOpen(s))return;
+        if(reserved){s.querySelector('h2').textContent='Your game is published';sheetFeedback(s,'Published. The address cannot open until Sailor game hosting is connected. No different link was copied.',true);return}
         s.querySelector('h2').textContent='Your game is live';s.querySelector('.sheet-content > p').textContent='Anyone with the share link can play "'+g.title+'".';s.querySelector('#pubVisit').hidden=false;
         var copied=false;try{if(navigator.clipboard){await withTimeout(navigator.clipboard.writeText(u),3000);copied=true}}catch(e){}
         if(sheetIsOpen(s))sheetFeedback(s,copied?'Your game is live. Link copied.':'Your game is live. Copy the link above or open your game below.',false);
@@ -1696,7 +1771,7 @@ async function boot(){
     setTimeout(function(){
       if(event==='SIGNED_IN'&&!had){loadProfile().catch(function(){}).then(function(){go('#/home')});return}
       if(user&&!had){loadProfile().catch(function(){}).then(function(){onRoute()});return}
-      if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};thumbnailUrls={};go('#/')}
+      if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};thumbnailUrls={};imageUrls={};clearImages('home');clearImages('chat');go('#/')}
     },0);
   });
 }
