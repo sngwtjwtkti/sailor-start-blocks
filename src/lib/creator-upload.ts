@@ -1,0 +1,13 @@
+export const IMAGE_LIMIT = 5 * 1024 * 1024;
+export function imageMime(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | null {
+  if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((n,i)=>bytes[i]===n)) return 'image/png';
+  if (bytes.length >= 3 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255) return 'image/jpeg';
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0,4))==='RIFF' && String.fromCharCode(...bytes.slice(8,12))==='WEBP') return 'image/webp';
+  return null;
+}
+export function validateImage(bytes: Uint8Array, declared: string) {
+  if (!bytes.length || bytes.length > IMAGE_LIMIT) throw new Error('Choose an image smaller than 5 MB.');
+  const mime=imageMime(bytes);
+  if (!mime || mime!==declared) throw new Error('Choose a PNG, JPEG or WebP image.');
+  return mime;
+}
