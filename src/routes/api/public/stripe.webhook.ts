@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { usdPaymentAmount } from '@/lib/currency';
 
 // Stripe tells us a payment succeeded; we verify Stripe's signature, then add the credits exactly once.
 async function verify(body: string, header: string, secret: string) {
@@ -27,25 +28,34 @@ export const Route = createFileRoute("/api/public/stripe/webhook")({
           const userId = s.metadata?.user_id, credits = Number(s.metadata?.credits);
           if (!userId || !(credits > 0)) return new Response("ok");
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          let usd:number;
+          if(s.currency==='usd')usd=usdPaymentAmount(s.currency,s.amount_total);
+          else {usd=Number(s.metadata?.base_price_usd);if(!(usd>0))return new Response('Cannot reconcile payment currency',{status:500});}
           // Remember the Stripe customer so auto top-up can reuse their saved card.
           if (s.customer) await (supabaseAdmin as any).from("profiles").update({ stripe_customer_id: String(s.customer) }).eq("id", userId);
           const { error } = await (supabaseAdmin as any).rpc("grant_credits", {
             _user: userId, _credits: credits, _kind: "purchase", _ref: "stripe:" + s.id,
-            _price_usd: Number(s.amount_total || 0) / 100, _note: "Credits bought",
+            _price_usd: usd, _note: "Credits bought",
           });
           if (error) return new Response("retry", { status: 500 });
+          const details=s.presentment_details;
+          const payment=await supabaseAdmin.from('credit_ledger').update({payment_currency:details?.presentment_currency||s.currency,payment_amount_minor:details?.presentment_amount??s.amount_total}).eq('ref','stripe:'+s.id);
+          if(payment.error)return new Response('retry',{status:500});
         }
         // Auto top-up charges come in as bare PaymentIntents (no checkout session).
         if (ev.type === "payment_intent.succeeded") {
           const pi = ev.data.object;
           const userId = pi.metadata?.user_id, credits = Number(pi.metadata?.credits);
           if (!userId || !(credits > 0) || pi.metadata?.auto !== "1") return new Response("ok");
+          if(pi.currency!=='usd')return new Response('Cannot reconcile auto top-up currency',{status:500});
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const { error } = await (supabaseAdmin as any).rpc("grant_credits", {
             _user: userId, _credits: credits, _kind: "purchase", _ref: "stripe:" + pi.id,
-            _price_usd: Number(pi.amount || 0) / 100, _note: "Auto top-up",
+            _price_usd: usdPaymentAmount(pi.currency,pi.amount), _note: "Auto top-up",
           });
           if (error) return new Response("retry", { status: 500 });
+          const payment=await supabaseAdmin.from('credit_ledger').update({payment_currency:pi.presentment_details?.presentment_currency||pi.currency,payment_amount_minor:pi.presentment_details?.presentment_amount??pi.amount}).eq('ref','stripe:'+pi.id);
+          if(payment.error)return new Response('retry',{status:500});
         }
         return new Response("ok");
       },

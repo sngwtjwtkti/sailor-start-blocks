@@ -22,8 +22,8 @@ function harness() {
   Object.assign(dom.window, {
     sb, g, user: { id: 'creator-1' }, profile: { plan: 'creator' }, isOwner: false,
     track, icon: () => '', esc: (s: unknown) => String(s ?? ''),
-    gameDomainsReady: false, gameAddress: () => 'https://my-game.sailor.games',
-    shareAddress: () => 'https://sailor.test/g/my-game', editAddress: vi.fn(), domainFlow: vi.fn(),
+    gameDomainsReady: true, gameAddress: () => 'https://my-game.sailor.games',
+    shareAddress: () => 'https://my-game.sailor.games', editAddress: vi.fn(), domainFlow: vi.fn(),
     matchMedia: () => ({ matches: true }), scrollTo: vi.fn(),
     current: () => g, go: vi.fn(), renderChat: vi.fn(), modes: {},
   });
@@ -41,6 +41,17 @@ afterEach(() => {
 });
 
 describe('Sailor confirmed web publishing', () => {
+  it('does not copy or substitute an unhosted address after saving publication', async () => {
+    const { dom, g } = harness();
+    dom.window.eval('gameDomainsReady=false');
+    const writeText = vi.fn();
+    Object.defineProperty(dom.window.navigator, 'clipboard', { value: { writeText } });
+    dom.window.eval('publishSheet(g)');
+    dom.window.document.querySelector<HTMLButtonElement>('#pubGo')?.click();
+    await vi.waitFor(() => expect(g.is_public).toBe(true));
+    await new Promise(r => setTimeout(r, 0));
+    expect(writeText).not.toHaveBeenCalled();
+  });
   it('saves public state for the signed-in game owner before updating local state', async () => {
     const { dom, query, g, track } = harness();
     await dom.window.eval('ensureGamePublic(g)');

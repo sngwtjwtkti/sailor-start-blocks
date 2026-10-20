@@ -9,6 +9,7 @@ const API = "https://api.anthropic.com/v1/messages";
 // Credit metering: every Claude response is charged exactly. Before a call starts we reserve its worst-case price,
 // so a call is never started that the wallet can't pay and is never cut off midway.
 const { AsyncLocalStorage } = require("async_hooks");
+const { referenceBody } = require("./reference-images.js");
 const meterCtx = new AsyncLocalStorage();
 class CreditsError extends Error { constructor(info) { super("OUT_OF_CREDITS"); this.code = "CREDITS"; this.info = info; } }
 // Claude itself is unavailable (Sailor's Anthropic balance is empty, the key is rejected, or it stays overloaded).
@@ -22,7 +23,8 @@ function withMeter(meter, fn) { return meterCtx.run(meter, fn); }
 function estimateInput(body) {
   let images = 0;
   const txt = JSON.stringify([body.system, body.messages, body.tools], (k, v) => (k === "data" && typeof v === "string" && v.length > 500) ? (images++, "") : v);
-  return Math.ceil(txt.length / 3) + images * 1800;
+  // Conservative ceiling covers high-resolution Anthropic image inputs; actual usage settles normally.
+  return Math.ceil(txt.length / 3) + images * 20000;
 }
 const MODEL = process.env.SAILOR_MODEL || "claude-sonnet-5-5";
 const { salvage } = require("./salvage.js");
@@ -149,9 +151,9 @@ function withCache(body) {
 async function rawCall(body, opts = {}) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
-  body = withCache(body);
-  let lastErr;
   const meter = meterCtx.getStore();
+  body = withCache(opts.references ? referenceBody(body, meter?.referenceImages) : body);
+  let lastErr;
   for (let attempt = 0; attempt < 6; attempt++) {
     if (meter && meter.stopped) throw new StopError();
     let hold = null;
@@ -186,8 +188,8 @@ async function rawCall(body, opts = {}) {
 const noForced = new Set();
 // `tools` lists every tool offered (kept identical across turns so the cached prefix stays valid); `tool` is the one required,
 // or `accept` lists every tool name that is a valid answer (Claude chooses, e.g. reading files before editing them).
-async function toolCall({ model, system, messages, tool, tools, accept, maxTokens, onDelta }) {
-  const o = { onDelta };
+async function toolCall({ model, system, messages, tool, tools, accept, maxTokens, onDelta, references }) {
+  const o = { onDelta, references };
   const list = tools && tools.length ? tools : [tool];
   const names = accept && accept.length ? accept : [tool.name];
   const find = b => (b.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
@@ -207,8 +209,8 @@ async function toolCall({ model, system, messages, tool, tools, accept, maxToken
   }
   return body;
 }
-async function call({ model, system, messages, tool, maxTokens = 8000 }) {
-  const body = await toolCall({ model, system, messages, tool, maxTokens });
+async function call({ model, system, messages, tool, maxTokens = 8000, references = false }) {
+  const body = await toolCall({ model, system, messages, tool, maxTokens, references });
   const use = (body.content || []).find(c => c.type === "tool_use" && c.name === tool.name);
   if (!use) throw new Error("Claude returned no " + tool.name + " result");
   return { input: use.input, usage: body.usage || {} };
@@ -220,7 +222,7 @@ async function converse({ system, messages, tool, tools, accept, maxTokens, onDe
   const names = accept && accept.length ? accept : [tool.name];
   // Answers that may write whole files get room for them; edit-only answers stay small.
   if (!maxTokens) maxTokens = names.some(n => n === "write_files" || n === "submit_game" || n === "add_code") ? Number(process.env.SAILOR_FILE_TOKENS || 24000) : 10000;
-  const body = await toolCall({ model, system, messages, tool, tools, accept, maxTokens, onDelta });
+  const body = await toolCall({ model, system, messages, tool, tools, accept, maxTokens, onDelta, references: true });
   const usage = { input_tokens: (body.usage || {}).input_tokens || 0, output_tokens: (body.usage || {}).output_tokens || 0 };
   const use = (body.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
   if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
@@ -236,11 +238,11 @@ function route(prompt, request) {
     messages: [{ role: "user", content: "The person's idea:\n\n" + prompt + (request ? "\n\nThey also said: " + request : "") }] });
 }
 function designNew(genre, prompt) {
-  return call({ model: MODEL, system: designerFor(genre), tool: specTool(genre),
+  return call({ model: MODEL, system: designerFor(genre), tool: specTool(genre), references: true,
     messages: [{ role: "user", content: "The person's idea:\n\n" + prompt + "\n\nDesign the game." }] });
 }
 function designEdit(genre, prompt, spec, request) {
-  return call({ model: MODEL, system: designerFor(genre), tool: specTool(genre),
+  return call({ model: MODEL, system: designerFor(genre), tool: specTool(genre), references: true,
     messages: [{ role: "user", content: "Original idea:\n" + prompt + "\n\nCurrent game spec:\n" + JSON.stringify(stripInternal(spec)) + "\n\nThe person now asks:\n" + request + "\n\nReturn the full updated spec." }] });
 }
 function repair(genre, prompt, spec, problems) {
@@ -306,4 +308,4 @@ function reviewAsset({ kind, brief, images, metrics }) {
   return call({ model: REVIEW_MODEL, system: ASSET_REVIEWER, tool: ASSET_REVIEW_TOOL, maxTokens: 1500, messages: [{ role: "user", content }] });
 }
 
-module.exports = { withMeter, StopError, isStopped, CreditsError, ProviderError, OutputLimitError, isProviderDown, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };
+module.exports = { withMeter, StopError, isStopped, CreditsError, ProviderError, OutputLimitError, isProviderDown, estimateInput, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };

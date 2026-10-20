@@ -282,6 +282,7 @@ export type Database = {
           game_id: string
           heartbeat_at: string | null
           id: string
+          image_ids: string[]
           message_id: string | null
           owner_id: string
           paused_at: string | null
@@ -306,6 +307,7 @@ export type Database = {
           game_id: string
           heartbeat_at?: string | null
           id?: string
+          image_ids?: string[]
           message_id?: string | null
           owner_id: string
           paused_at?: string | null
@@ -330,6 +332,7 @@ export type Database = {
           game_id?: string
           heartbeat_at?: string | null
           id?: string
+          image_ids?: string[]
           message_id?: string | null
           owner_id?: string
           paused_at?: string | null
@@ -411,6 +414,8 @@ export type Database = {
           kind: string
           model: string | null
           note: string | null
+          payment_amount_minor: number | null
+          payment_currency: string | null
           price_usd: number
           ref: string | null
           tokens: Json | null
@@ -426,6 +431,8 @@ export type Database = {
           kind: string
           model?: string | null
           note?: string | null
+          payment_amount_minor?: number | null
+          payment_currency?: string | null
           price_usd?: number
           ref?: string | null
           tokens?: Json | null
@@ -441,6 +448,8 @@ export type Database = {
           kind?: string
           model?: string | null
           note?: string | null
+          payment_amount_minor?: number | null
+          payment_currency?: string | null
           price_usd?: number
           ref?: string | null
           tokens?: Json | null
@@ -1214,6 +1223,7 @@ export type Database = {
           game_id: string
           heartbeat_at: string | null
           id: string
+          image_ids: string[]
           message_id: string | null
           owner_id: string
           paused_at: string | null
