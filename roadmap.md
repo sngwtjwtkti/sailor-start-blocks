@@ -1,8 +1,6 @@
 # Roadmap
 - [x] Consistent displayed/copied addresses, owner-checked live availability and atomic rename; installed Android launch aliases stay reserved and usable; live address uniqueness/release regression passed
-- [x] Profile appearance (black/white), edit name, selectable currency, persistent bug reports/screenshots and owner review; signed-in verification remains unavailable on external Supabase
-- [x] Stripe Adaptive Pricing and configured manual currency options, USD economics and separate payment-currency ledger values; currency tests passed
-- [ ] Verify local-currency checkout: Stripe Adaptive Pricing eligibility unverified; all pack price IDs currently absent, so manual non-USD states truthfully unavailable; real purchase needs a signed-in user
+- [x] Profile appearance (black/white), edit name, persistent bug reports/screenshots and owner review; signed-in verification remains unavailable on external Supabase
 - [x] Private decoded JPEG references, bounded upload/report bodies, account upload quotas, exact source-message binding and image-matched checkpoints; owner isolation/idempotency rollback assertions passed, no paid provider calls
 - [x] Android daemon failure recovery: bounded Gradle heap, one retry, exclusive packaging slot and Android-aware shutdown; 62/62 mock-AI real-browser pipeline checks passed
 - [ ] Deploy latest Railway engine source and retry actual Android bundle: approved source differs from current worker; Android recovery and reference analysis cannot run until latest source deploys; no actual AAB produced
@@ -66,3 +64,10 @@
 - [x] Verify previous Railway multi-file deployment: live worker registered d7b99efaa7f397f2e615de12a5c40b649a5dd35fb93b16e2b9309b33b53df6ec and claimed the revision
 - [ ] Creator plan subscription checkout (Stripe subscription, sets profiles.plan)
 - [ ] End-to-end test: real purchase → credits granted → auto top-up fires
+
+- [x] Removed currencies (USD only); new checkout sheet (Google/Apple Pay, Link, Card, legal line, Secured by Stripe) for credits and Creator plan
+- [x] Creator plan screen with logo + dream outcomes; monthly subscription grants 100 credits via webhook; davidstvshow stays unlimited
+- [ ] Creator plan price: blocked on owner choosing monthly price (CREATOR_MONTHLY_USD) and Stripe webhook events invoice.paid + customer.subscription.deleted
+- [x] Every served game gets its own favicon + store polish (splash, loading bar, tips, tap hint, haptics) with no AI calls
+- [ ] Game subdomains + custom domains live: blocked on owner adding sailor.games to Cloudflare (nameservers), then wildcard DNS, worker route and CF_API_TOKEN/CF_ZONE_ID
+- [x] Plus icon for image attach, green "✓ Available!", shimmer skeleton game squares
