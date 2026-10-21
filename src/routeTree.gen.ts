@@ -22,7 +22,6 @@ import { Route as ApiCreatorBuildsRouteImport } from './routes/api/creator.build
 import { Route as ApiCreatorImagesRouteImport } from './routes/api/creator.images'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
 import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
-import { Route as ApiCreditsPricesRouteImport } from './routes/api/credits.prices'
 import { Route as ApiPublicAuthEmailRouteImport } from './routes/api/public/auth-email'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public/assetlinks.$slug'
@@ -95,11 +94,6 @@ const ApiCreditsCheckoutRoute = ApiCreditsCheckoutRouteImport.update({
   path: '/api/credits/checkout',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiCreditsPricesRoute = ApiCreditsPricesRouteImport.update({
-  id: '/api/credits/prices',
-  path: '/api/credits/prices',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPublicAuthEmailRoute = ApiPublicAuthEmailRouteImport.update({
   id: '/api/public/auth-email',
   path: '/api/public/auth-email',
@@ -140,7 +134,6 @@ export interface FileRoutesByFullPath {
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
-  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -161,7 +154,6 @@ export interface FileRoutesByTo {
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
-  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -183,7 +175,6 @@ export interface FileRoutesById {
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
-  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -206,7 +197,6 @@ export interface FileRouteTypes {
     | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
-    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -227,7 +217,6 @@ export interface FileRouteTypes {
     | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
-    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -248,7 +237,6 @@ export interface FileRouteTypes {
     | '/api/creator/images'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
-    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -270,7 +258,6 @@ export interface RootRouteChildren {
   ApiCreatorImagesRoute: typeof ApiCreatorImagesRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
   ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
-  ApiCreditsPricesRoute: typeof ApiCreditsPricesRoute
   ApiPublicAuthEmailRoute: typeof ApiPublicAuthEmailRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiPublicAssetlinksSlugRoute: typeof ApiPublicAssetlinksSlugRoute
@@ -371,13 +358,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCreditsCheckoutRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/credits/prices': {
-      id: '/api/credits/prices'
-      path: '/api/credits/prices'
-      fullPath: '/api/credits/prices'
-      preLoaderRoute: typeof ApiCreditsPricesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/auth-email': {
       id: '/api/public/auth-email'
       path: '/api/public/auth-email'
@@ -430,7 +410,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCreatorImagesRoute: ApiCreatorImagesRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
   ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,
-  ApiCreditsPricesRoute: ApiCreditsPricesRoute,
   ApiPublicAuthEmailRoute: ApiPublicAuthEmailRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiPublicAssetlinksSlugRoute: ApiPublicAssetlinksSlugRoute,
