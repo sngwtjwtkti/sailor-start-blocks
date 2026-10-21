@@ -719,6 +719,8 @@ $$('[data-boat]').forEach(function(el){el.innerHTML='<svg class="boat" viewBox="
 $$('.iw').forEach(function(p){var y=+p.getAttribute('data-y'),a=p.getAttribute('data-p').split(',').map(Number),n=a.length,seg=100/n,d='M0 '+y;for(var x=0;x<600;x+=100)for(var i=0;i<n;i++)d+=' Q'+(x+i*seg+seg/2)+' '+(y-a[i])+' '+(x+(i+1)*seg)+' '+y;p.setAttribute('d',d)});
 
 var ICONS={
+  bolt:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  coin:'<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5v11"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
   image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
@@ -1253,7 +1255,7 @@ function openSheet(kind,data){
       (have?'<p class="pay-price">You\u2019re on the Creator plan.</p><button class="btn btn-quiet" id="sheetNo" type="button">Close</button>':'<div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="sheetGo" type="button">Subscribe</button><button class="btn btn-quiet" id="sheetNo" type="button">Not now</button>');
   }
   sheet(inner,function(s){
-    paintBoats&&paintBoats(s);
+    $$('[data-boat]',s).forEach(function(el){el.innerHTML='<svg class="boat" viewBox="0 0 64 56" aria-hidden="true">'+BOATG+'</svg>'});
     var no=s.querySelector('#sheetNo');if(no)no.addEventListener('click',function(){closeSheet()});
     var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){sheetAction(s,go2,'Loading…',async function(){var r=await fetch('/api/credits/prices');var j=await r.json();if(!j.creator_monthly_usd)throw new Error('The Creator plan opens for sale very soon.');var price='$'+Number(j.creator_monthly_usd).toFixed(2)+' / month';closeSheet(true);checkoutSheet({title:'Sailor Creator',price:price,once:false,pay:function(m){track('subscribe_started',{method:m});return stripeRedirect('/api/creator/subscribe',{method:m})}})})});
   });
