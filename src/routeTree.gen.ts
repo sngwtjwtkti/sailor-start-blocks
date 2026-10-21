@@ -20,8 +20,10 @@ import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
 import { Route as ApiCreatorBugsRouteImport } from './routes/api/creator.bugs'
 import { Route as ApiCreatorBuildsRouteImport } from './routes/api/creator.builds'
 import { Route as ApiCreatorImagesRouteImport } from './routes/api/creator.images'
+import { Route as ApiCreatorSubscribeRouteImport } from './routes/api/creator.subscribe'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
 import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
+import { Route as ApiCreditsPricesRouteImport } from './routes/api/credits.prices'
 import { Route as ApiPublicAuthEmailRouteImport } from './routes/api/public/auth-email'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public/assetlinks.$slug'
@@ -84,6 +86,11 @@ const ApiCreatorImagesRoute = ApiCreatorImagesRouteImport.update({
   path: '/api/creator/images',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCreatorSubscribeRoute = ApiCreatorSubscribeRouteImport.update({
+  id: '/api/creator/subscribe',
+  path: '/api/creator/subscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCreditsAutoTopupRoute = ApiCreditsAutoTopupRouteImport.update({
   id: '/api/credits/auto-topup',
   path: '/api/credits/auto-topup',
@@ -92,6 +99,11 @@ const ApiCreditsAutoTopupRoute = ApiCreditsAutoTopupRouteImport.update({
 const ApiCreditsCheckoutRoute = ApiCreditsCheckoutRouteImport.update({
   id: '/api/credits/checkout',
   path: '/api/credits/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCreditsPricesRoute = ApiCreditsPricesRouteImport.update({
+  id: '/api/credits/prices',
+  path: '/api/credits/prices',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicAuthEmailRoute = ApiPublicAuthEmailRouteImport.update({
@@ -132,8 +144,10 @@ export interface FileRoutesByFullPath {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -152,8 +166,10 @@ export interface FileRoutesByTo {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -173,8 +189,10 @@ export interface FileRoutesById {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
@@ -195,8 +213,10 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/subscribe'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -215,8 +235,10 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/subscribe'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -235,8 +257,10 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/subscribe'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/public/assetlinks/$slug'
@@ -256,8 +280,10 @@ export interface RootRouteChildren {
   ApiCreatorBugsRoute: typeof ApiCreatorBugsRoute
   ApiCreatorBuildsRoute: typeof ApiCreatorBuildsRoute
   ApiCreatorImagesRoute: typeof ApiCreatorImagesRoute
+  ApiCreatorSubscribeRoute: typeof ApiCreatorSubscribeRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
   ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
+  ApiCreditsPricesRoute: typeof ApiCreditsPricesRoute
   ApiPublicAuthEmailRoute: typeof ApiPublicAuthEmailRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiPublicAssetlinksSlugRoute: typeof ApiPublicAssetlinksSlugRoute
@@ -344,6 +370,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCreatorImagesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/creator/subscribe': {
+      id: '/api/creator/subscribe'
+      path: '/api/creator/subscribe'
+      fullPath: '/api/creator/subscribe'
+      preLoaderRoute: typeof ApiCreatorSubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/credits/auto-topup': {
       id: '/api/credits/auto-topup'
       path: '/api/credits/auto-topup'
@@ -356,6 +389,13 @@ declare module '@tanstack/react-router' {
       path: '/api/credits/checkout'
       fullPath: '/api/credits/checkout'
       preLoaderRoute: typeof ApiCreditsCheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/credits/prices': {
+      id: '/api/credits/prices'
+      path: '/api/credits/prices'
+      fullPath: '/api/credits/prices'
+      preLoaderRoute: typeof ApiCreditsPricesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/auth-email': {
@@ -408,8 +448,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCreatorBugsRoute: ApiCreatorBugsRoute,
   ApiCreatorBuildsRoute: ApiCreatorBuildsRoute,
   ApiCreatorImagesRoute: ApiCreatorImagesRoute,
+  ApiCreatorSubscribeRoute: ApiCreatorSubscribeRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
   ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,
+  ApiCreditsPricesRoute: ApiCreditsPricesRoute,
   ApiPublicAuthEmailRoute: ApiPublicAuthEmailRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiPublicAssetlinksSlugRoute: ApiPublicAssetlinksSlugRoute,

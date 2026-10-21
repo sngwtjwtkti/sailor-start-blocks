@@ -22,8 +22,32 @@ export const Route = createFileRoute("/api/public/stripe/webhook")({
         const body = await request.text();
         if (!(await verify(body, request.headers.get("stripe-signature") ?? "", secret))) return new Response("bad signature", { status: 400 });
         const ev = JSON.parse(body) as { type: string; data: { object: any } };
+        // Creator plan: each paid monthly invoice switches the plan on and grants 100 credits once.
+        if (ev.type === "invoice.paid") {
+          const inv = ev.data.object;
+          const meta = inv.parent?.subscription_details?.metadata ?? inv.subscription_details?.metadata ?? {};
+          if (meta.plan !== "creator" || !meta.user_id) return new Response("ok");
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const up = await (supabaseAdmin as any).from("profiles").update({ plan: "creator", ...(inv.customer ? { stripe_customer_id: String(inv.customer) } : {}) }).eq("id", meta.user_id);
+          if (up.error) return new Response("retry", { status: 500 });
+          const { error } = await (supabaseAdmin as any).rpc("grant_credits", {
+            _user: meta.user_id, _credits: 100, _kind: "purchase", _ref: "stripe:" + inv.id,
+            _price_usd: inv.currency === "usd" ? usdPaymentAmount(inv.currency, inv.amount_paid) : 0, _note: "Creator plan monthly credits",
+          });
+          if (error && !/duplicate|unique/i.test(error.message)) return new Response("retry", { status: 500 });
+          return new Response("ok");
+        }
+        if (ev.type === "customer.subscription.deleted") {
+          const sub = ev.data.object;
+          if (sub.metadata?.plan === "creator" && sub.metadata?.user_id) {
+            const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+            await (supabaseAdmin as any).from("profiles").update({ plan: "free" }).eq("id", sub.metadata.user_id);
+          }
+          return new Response("ok");
+        }
         if (ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") {
           const s = ev.data.object;
+          if (s.mode === "subscription") return new Response("ok");
           if (s.payment_status !== "paid") return new Response("ok");
           const userId = s.metadata?.user_id, credits = Number(s.metadata?.credits);
           if (!userId || !(credits > 0)) return new Response("ok");
