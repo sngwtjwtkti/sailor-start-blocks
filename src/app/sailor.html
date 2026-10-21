@@ -185,6 +185,8 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .grow:hover{border-color:var(--sea)}
 .thumb{width:60px;height:60px;border-radius:13px;flex:none;display:grid;place-items:center;background:var(--surface-2)}
 .thumb svg{width:38px;height:34px}
+.thumb.skel{background:linear-gradient(100deg,var(--surface-2) 30%,var(--wave) 50%,var(--surface-2) 70%);background-size:300% 100%;animation:skel 1.3s linear infinite}@keyframes skel{to{background-position:-300% 0}}
+.thumb img{opacity:0;transition:opacity .25s}.thumb img.in{opacity:1}
 .thumb img{display:block;width:100%;height:100%;object-fit:cover;object-position:center;aspect-ratio:1;border-radius:inherit}
 .grow .meta{min-width:0;flex:1}
 .grow strong{display:block;font-family:var(--display);font-weight:700;font-size:1.08rem;letter-spacing:-.01em}
@@ -331,6 +333,8 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .sheet .card{max-height:92vh;max-height:92dvh}
 .sheet .card.left{text-align:left}
 .sheet .grab{display:block;width:40px;height:5px;border-radius:5px;background:var(--muted);margin:14px auto 0;pointer-events:none}
+.pay-price{font-weight:600;font-size:1.15rem;margin:0 0 14px}.pay-opts{display:grid;gap:10px;margin:8px 0 14px}.pay-cap{width:100%;min-height:54px;border-radius:999px;border:1.5px solid var(--ink);background:var(--surface);color:var(--ink);font:inherit;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px;cursor:pointer}.pay-cap[data-m=wallet]{background:var(--ink);color:var(--bg)}.pay-cap[data-m=link]{background:#00D66F;border-color:#00D66F;color:#011E0F}.pay-cap svg{width:20px;height:20px}.link-dot{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#011E0F;color:#00D66F;font-weight:800;line-height:1}.pay-legal{font-size:.78rem;color:var(--muted);margin:6px 0 10px;text-align:center}.pay-legal a{color:inherit}.pay-secure{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;color:#635BFF;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;font-weight:600;font-size:.85rem}.stripe-word{height:18px;width:auto;transform:translateY(1px)}
+.sub-hero{display:grid;place-items:center;margin:4px auto}.sub-hero svg{width:72px;height:64px}.dream{list-style:none;padding:0;margin:14px 0 18px;display:grid;gap:12px;text-align:left}.dream li{display:flex;gap:12px;align-items:flex-start}.dream strong{display:block}.dream small{display:block;color:var(--muted)}.dream-ic{flex:none;width:34px;height:34px;border-radius:50%;border:1.5px solid var(--ink);display:grid;place-items:center}.dream-ic svg{width:18px;height:18px}
 .sheet .sicon{width:56px;height:56px;margin:4px auto 4px;display:grid;place-items:center;border:2px solid var(--ink);border-radius:50%}
 .sheet .sicon svg{width:28px;height:28px}
 .sheet .btn{width:100%;margin-top:8px}
@@ -338,7 +342,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .srow:last-of-type{border-bottom:0}.srow svg{width:20px;height:20px;flex:none}.srow b{margin-left:auto;font-variant-numeric:tabular-nums}
 .linkbox{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:.9rem;overflow-wrap:anywhere;margin:0 0 6px;text-align:left}
 .address-row{display:flex;align-items:center;gap:8px;margin:14px 0}.address-row .linkbox{flex:1;min-width:0;margin:0}.address-row .ibtn{flex:none}
-.address-edit label{display:block;font-weight:600;text-align:left;margin:16px 0 8px}.address-field{display:flex;align-items:center;gap:4px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;min-height:48px}.address-field input{min-width:0;width:100%;border:0;background:transparent;color:var(--ink);font:inherit;outline:none}.address-field span{flex:none;color:var(--muted);font-size:.9rem}.address-status{min-height:32px;text-align:left;color:var(--muted);font-size:.9rem;padding:6px 0}.address-status.ok{color:var(--foam)}.address-status.bad{color:var(--buoy)}
+.address-edit label{display:block;font-weight:600;text-align:left;margin:16px 0 8px}.address-field{display:flex;align-items:center;gap:4px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;min-height:48px}.address-field input{min-width:0;width:100%;border:0;background:transparent;color:var(--ink);font:inherit;outline:none}.address-field span{flex:none;color:var(--muted);font-size:.9rem}.address-status{min-height:32px;text-align:left;color:var(--muted);font-size:.9rem;padding:6px 0}.address-status.ok{color:#1FA45A;font-weight:600}.address-status.bad{color:var(--buoy)}
 .sheet .publish-action{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;min-height:52px;font-size:1rem;padding:10px 16px;box-sizing:border-box}.publish-action svg{width:20px;height:20px;flex:none}
 .sheet-feedback{margin:12px 0 4px;padding:12px;border:1.5px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);font-size:.9rem;overflow-wrap:anywhere;text-align:left}
 .mmore{margin-top:8px;width:36px;height:30px;border:1.5px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);display:grid;place-items:center}
@@ -503,7 +507,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
     <label class="sr" for="homeInput">Describe your game</label>
     <textarea id="homeInput" placeholder="Describe the game you want to play…" rows="4"></textarea>
     <div class="prompt-row">
-      <button class="ibtn" type="button" id="homeAttach" aria-label="Add reference images" title="Add reference images" data-icon="image"></button>
+      <button class="ibtn" type="button" id="homeAttach" aria-label="Add reference images" title="Add reference images" data-icon="plus"></button>
       <input id="homeImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
       <button class="send" type="submit" aria-label="Send to Sailor" disabled data-icon="up"></button>
     </div>
@@ -534,7 +538,6 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <div class="plist">
     <button class="prow" data-psheet="edit" data-icon-l="pencil">Edit profile</button>
     <button class="prow" data-psheet="appearance" data-icon-l="sun">Appearance</button>
-    <button class="prow" data-psheet="currency" data-icon-l="globe">Currency</button>
     <button class="prow" data-psheet="bug" data-icon-l="bug">Report a bug</button>
     <button class="prow" data-psheet="usage" data-icon-l="chart">Usage</button>
     <button class="prow" data-psheet="credits" data-icon-l="card">Credits &amp; billing</button>
@@ -595,7 +598,6 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <div class="cbal"><svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><strong id="cbalNum">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
   <p class="sub">You only pay for the work Sailor actually does on your game. Every step is measured exactly and shown below.</p>
   <h2 class="ch2">Top up</h2>
-  <button class="back-link" id="creditsCurrency" type="button">Currency: Automatic</button>
   <p class="price-note" id="priceState" role="status"></p>
   <div class="packs" id="packs"></div>
   <h2 class="ch2">Auto top-up</h2>
@@ -637,7 +639,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   </div>
   <div class="image-rail" id="chatImageRail"></div><p class="price-note" id="chatImageState" role="status" hidden></p>
   <div class="composer-in">
-    <button class="ibtn" type="button" id="chatAttach" aria-label="Add reference images" title="Add reference images" data-icon="image"></button>
+    <button class="ibtn" type="button" id="chatAttach" aria-label="Add reference images" title="Add reference images" data-icon="plus"></button>
     <input id="chatImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
     <label class="sr" for="chatInput">Ask Sailor for a change</label>
     <textarea id="chatInput" rows="1" placeholder="Ask for a change…"></textarea>
@@ -717,6 +719,7 @@ $$('[data-boat]').forEach(function(el){el.innerHTML='<svg class="boat" viewBox="
 $$('.iw').forEach(function(p){var y=+p.getAttribute('data-y'),a=p.getAttribute('data-p').split(',').map(Number),n=a.length,seg=100/n,d='M0 '+y;for(var x=0;x<600;x+=100)for(var i=0;i<n;i++)d+=' Q'+(x+i*seg+seg/2)+' '+(y-a[i])+' '+(x+(i+1)*seg)+' '+y;p.setAttribute('d',d)});
 
 var ICONS={
+  plus:'<path d="M12 5v14M5 12h14"/>',
   image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
   bug:'<path d="M8 9h8v7a4 4 0 0 1-8 0zm1-3a3 3 0 0 1 6 0M4 10h4m8 0h4M4 15h4m8 0h4M6 21l3-3m6 0 3 3"/>',
@@ -932,14 +935,13 @@ async function creatorRequest(path,options){
  var j=await r.json().catch(function(){return {}});if(!r.ok)throw new Error(j.error||'Could not save. Please try again.');return j;
 }
 async function renderCredits(){
- paintWallet();loadWallet();loadLedger();$('#creditsCurrency').textContent='Currency: '+currencyLabel();$('#priceState').textContent='Checking prices…';
- try{var result=await creatorRequest('/api/credits/prices?currency='+encodeURIComponent(currencyPreference()));
-  $('#priceState').textContent=result.message||'';
-  $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"'+(k.available?'':' disabled')+'><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>'+(k.available?esc(moneyMinor(k.amount,k.currency))+(result.adaptive?' USD base':''):'Not available in '+esc(k.currency))+'</em><small>'+(result.adaptive?'Local total at checkout':k.available?esc(k.currency):'Choose Automatic or USD')+'</small></button>'}).join('');
-  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){buyPack(b.getAttribute('data-pack'))})});renderAutoTop(result.packs);
+ paintWallet();loadWallet();loadLedger();$('#priceState').textContent='Checking prices…';
+ try{var r=await fetch('/api/credits/prices',{signal:AbortSignal.timeout(20000)});var result=await r.json();if(!r.ok)throw new Error(result.error||'Could not load prices');
+  $('#priceState').textContent='';
+  $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+esc(Number(k.price_usd).toFixed(2))+'</em></button>'}).join('');
+  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){var k=result.packs.find(function(x){return x.id===b.getAttribute('data-pack')});checkoutSheet({title:fmtCred(k.credits)+' credits',price:'$'+Number(k.price_usd).toFixed(2),once:true,pay:function(m){return buyPack(k.id,m)}})})});renderAutoTop(result.packs);
  }catch(e){$('#packs').innerHTML='';$('#priceState').textContent=e.message;}
 }
-$('#creditsCurrency').addEventListener('click',function(){PSHEETS.currency()});
 /* ---------- Auto top-up ---------- */
 function renderAutoTop(packs){
   var on=!!(profile&&profile.auto_topup);
@@ -987,12 +989,19 @@ async function loadLedger(){
     return '<li><span><b>'+esc(what)+'</b>'+(det?'<small>'+det+'</small>':'')+'<small>'+ago(x.created_at)+'</small></span><span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span></li>';
   }).join(''):'<li class="empty">No activity yet.</li>';
 }
-async function buyPack(id){
+async function stripeRedirect(path,body){
   var ss=await sb.auth.getSession();var tk=ss.data.session&&ss.data.session.access_token;
-  if(!tk){go('#/auth');return}
-  toast('Opening secure checkout…');track('checkout_started',{pack:id});
-  try{var r=await fetch('/api/credits/checkout',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({pack:id,origin:location.origin,currency:currencyPreference()})});
-  var j=await r.json();if(j.url){location.href=j.url;return}toast(j.error||'Could not open checkout')}catch(e){toast('Could not open checkout')}
+  if(!tk){closeSheet();go('#/auth');return}
+  var r=await fetch(path,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify(Object.assign({origin:location.origin},body)),signal:AbortSignal.timeout(25000)});
+  var j=await r.json().catch(function(){return {}});if(j.url){location.href=j.url;return}throw new Error(j.error||'Could not open checkout');
+}
+function buyPack(id,method){track('checkout_started',{pack:id,method:method});return stripeRedirect('/api/credits/checkout',{pack:id,method:method})}
+var STRIPE_S='<svg class="stripe-word" viewBox="0 0 60 25" aria-label="Stripe" role="img"><path fill="#635BFF" d="M59.6 14.3c0-4.2-2-7.5-6-7.5s-6.4 3.3-6.4 7.4c0 4.9 2.8 7.4 6.7 7.4 2 0 3.4-.4 4.5-1v-3.3c-1.1.6-2.4.9-4 .9-1.6 0-3-.6-3.2-2.5h8.3l.1-1.4zm-8.4-1.6c0-1.9 1.1-2.6 2.2-2.6s2 .8 2 2.6h-4.2zM40.4 6.8c-1.7 0-2.7.8-3.3 1.3l-.2-1h-3.7v19.6l4.2-.9v-4.8c.6.4 1.5 1 3 1 3 0 5.8-2.4 5.8-7.8 0-4.9-2.8-7.4-5.8-7.4zm-1 11.6c-1 0-1.6-.4-2-.8v-6.3c.4-.5 1-.9 2-.9 1.5 0 2.6 1.7 2.6 4 0 2.3-1 4-2.6 4zM27.4 5.8l4.2-.9V1.5l-4.2.9zM27.4 7.1h4.2v14.7h-4.2zM22.9 8.4l-.3-1.3H19v14.7h4.2v-10c1-1.3 2.7-1 3.2-.9V7.1c-.5-.2-2.4-.5-3.5 1.3zM14.5 3.5l-4.1.9v13.5c0 2.5 1.9 4.3 4.4 4.3 1.4 0 2.4-.3 3-.6v-3.4c-.5.2-3.2 1-3.2-1.5v-6h3.2V7.1h-3.2zM3.3 11.4c0-.7.5-.9 1.4-.9 1.3 0 2.9.4 4.2 1.1V7.7c-1.4-.6-2.8-.8-4.2-.8C1.3 6.9-1 8.7-1 11.7c0 4.7 6.4 3.9 6.4 6 0 .8-.7 1-1.6 1-1.4 0-3.2-.6-4.6-1.4v4c1.6.7 3.1 1 4.6 1 3.5 0 5.9-1.7 5.9-4.8 0-5-6.4-4.2-6.4-6.1z"/></svg>';
+function checkoutSheet(o){
+  var legal=o.once?'By paying you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a>. This is a one-time charge of '+esc(o.price)+'; credits are added right after payment.':'By subscribing you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a> and authorize '+esc(o.price)+' to be charged every month until you cancel. Cancel any time.';
+  sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="pay-opts"><button class="pay-cap" data-m="wallet" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.8-3-.8C7 7.4 5.6 8.3 4.8 9.7c-1.7 2.9-.4 7.1 1.2 9.5.8 1.1 1.7 2.4 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.6-1-2.6-4zM14.1 5.8c.6-.8 1.1-1.9 1-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.3z"/></svg>Google Pay / Apple Pay</button><button class="pay-cap" data-m="link" type="button"><span class="link-dot">\u203a</span>Pay with Link</button><button class="pay-cap" data-m="card" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Card</button></div><div class="sheet-feedback" data-feedback hidden></div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>',function(s){
+    $$('.pay-cap',s).forEach(function(b){b.addEventListener('click',function(){sheetAction(s,b,'Opening secure checkout…',function(){return o.pay(b.getAttribute('data-m'))})})});
+  });
 }
 async function resumeBuild(g,m,silent){
   var b=await sb.from('builds').select('id').eq('message_id',m.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
@@ -1141,10 +1150,10 @@ function renderGames(){
   var ul=$('#glist');
   if(!games.length){ul.innerHTML='<li class="empty">No games yet. Describe one and Sailor will build it.<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';return}
   ul.innerHTML=games.map(function(g){
-    var path=g.thumbnail_path,cached=path&&thumbnailUrls[path],thumb=cached&&cached.until>Date.now()?'<img src="'+esc(cached.url)+'" alt="'+esc(g.title)+' game screenshot" loading="lazy" decoding="async">':BOAT_SVG;
-    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button></li>';
+    var path=g.thumbnail_path,cached=path&&thumbnailUrls[path],thumb=cached&&cached.until>Date.now()?'<img src="'+esc(cached.url)+'" alt="'+esc(g.title)+' game screenshot" decoding="async">':'';
+    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button></li>';
   }).join('');
-  $$('.thumb img',ul).forEach(function(img){img.addEventListener('error',function(){img.parentNode.innerHTML=BOAT_SVG},{once:true})});
+  $$('.thumb img',ul).forEach(function(img){var done=function(){img.classList.add('in');img.parentNode.classList.remove('skel')};if(img.complete&&img.naturalWidth)done();else img.addEventListener('load',done,{once:true});img.addEventListener('error',function(){img.remove()},{once:true})});
   $$('[data-open]',ul).forEach(function(b){b.addEventListener('click',function(){go('#/chat/'+b.getAttribute('data-open'))})});
 }
 
@@ -1238,12 +1247,15 @@ async function renderHistory(){
 function openSheet(kind,data){
   var inner='';
   if(kind==='creator'){
-    inner='<div class="crown">'+icon('crown')+'</div><h2>Creator plan feature</h2><p>'+esc((data&&data.text)||'This is part of the Creator plan. Upgrade to unlock it for all your games.')+'</p>'+ 
-      '<button class="btn btn-primary" id="sheetGo" type="button">Upgrade</button><button class="btn btn-quiet" id="sheetNo" type="button">Not now</button>';
+    var have=isCreator();
+    var outcomes=[['bolt','Build every month without running dry','100 fresh credits land in your wallet each month.'],['globe','Your game on your own name','Put it on a domain you own, like play.yourgame.com.'],['coin','Get paid while people play','Earn ad revenue from every player session.'],['crown','Turn your game into a business','Sell upgrades and passes inside your web game.'],['star','Look like a real studio','No Sailor watermark — just your game, your brand.'],['download','Own every line forever','Download the full code and take it anywhere.']];
+    inner='<div class="sub-hero"><span data-boat></span></div><h2>Sailor Creator</h2>'+(data&&data.text?'<p>'+esc(data.text)+'</p>':'<p>Everything you need to turn a game into something people love — and pay for.</p>')+'<ul class="dream">'+outcomes.map(function(x){return '<li><span class="dream-ic">'+icon(x[0])+'</span><span><strong>'+x[1]+'</strong><small>'+x[2]+'</small></span></li>'}).join('')+'</ul>'+
+      (have?'<p class="pay-price">You\u2019re on the Creator plan.</p><button class="btn btn-quiet" id="sheetNo" type="button">Close</button>':'<div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="sheetGo" type="button">Subscribe</button><button class="btn btn-quiet" id="sheetNo" type="button">Not now</button>');
   }
   sheet(inner,function(s){
+    paintBoats&&paintBoats(s);
     var no=s.querySelector('#sheetNo');if(no)no.addEventListener('click',function(){closeSheet()});
-    var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){closeSheet();go('#/credits');toast('Creator plan checkout is coming with subscriptions — top up credits meanwhile')});
+    var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){sheetAction(s,go2,'Loading…',async function(){var r=await fetch('/api/credits/prices');var j=await r.json();if(!j.creator_monthly_usd)throw new Error('The Creator plan opens for sale very soon.');var price='$'+Number(j.creator_monthly_usd).toFixed(2)+' / month';closeSheet(true);checkoutSheet({title:'Sailor Creator',price:price,once:false,pay:function(m){track('subscribe_started',{method:m});return stripeRedirect('/api/creator/subscribe',{method:m})}})})});
   });
   track('upsell_shown',{kind:kind});
 }
@@ -1304,10 +1316,6 @@ async function savePreferences(patch){if(!user)throw new Error('Please sign in a
 var PSHEETS={
   appearance:function(){sheet('<h2>Appearance</h2><form id="appearanceForm"><div class="preference-options"><label><input type="radio" name="appearance" value="dark" '+((profile&&profile.appearance||'dark')==='dark'?'checked':'')+'>Black</label><label><input type="radio" name="appearance" value="light" '+(profile&&profile.appearance==='light'?'checked':'')+'>White</label></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save appearance</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var mode=s.querySelector('input:checked').value;sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({appearance:mode});applyAppearance(mode);sheetFeedback(s,'Appearance saved.',false)})}})},
   edit:function(){sheet('<h2>Edit profile</h2><form class="profile-edit"><label for="profileName">Name</label><input class="field" id="profileName" maxlength="80" required value="'+esc(displayName())+'"><label for="profileEmail">Email</label><input class="field" id="profileEmail" type="email" value="'+esc(user.email||'')+'" disabled><p class="profile-settings-note">Your sign-in email stays unchanged.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save profile</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var name=s.querySelector('#profileName').value.trim();if(!name){sheetFeedback(s,'Enter your name.',true);return}sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({display_name:name});renderProfile();sheetFeedback(s,'Profile saved.',false)})}})},
-  currency:function(){
-    var codes=typeof Intl.supportedValuesOf==='function'?Intl.supportedValuesOf('currency'):['USD','EUR','GBP','ILS','CAD','AUD','JPY','INR'];var names=new Intl.DisplayNames([navigator.language||'en'],{type:'currency'});
-    sheet('<h2>Currency</h2><form id="currencyForm"><label class="sr" for="currencyChoice">Payment currency</label><select class="currency-select" id="currencyChoice"><option value="auto">Automatic — local currency at checkout</option>'+codes.map(function(c){return '<option value="'+c+'"'+(currencyPreference()===c?' selected':'')+'>'+esc(c+' — '+names.of(c))+'</option>'}).join('')+'</select><p class="profile-settings-note">Only currencies available for Sailor payments can be charged. Stripe confirms the exact total before you pay.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save currency</button></form>',function(s){s.querySelector('#currencyChoice').value=currencyPreference();s.querySelector('form').onsubmit=function(e){e.preventDefault();sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({currency:s.querySelector('select').value});sheetFeedback(s,'Currency saved.',false);if(route.name==='credits')renderCredits()})}});
-  },
   bug:function(){
     var images=[],busyUpload=false;
     sheet('<h2>Report a bug</h2><form class="profile-edit" id="bugForm"><label for="bugDescription">What went wrong?</label><textarea class="field" id="bugDescription" maxlength="10000" required placeholder="What happened, and what did you expect?"></textarea><button class="btn btn-quiet publish-action" id="bugAttach" type="button">'+icon('image')+'Add screenshots</button><input id="bugImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><div class="image-rail" id="bugRail"></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="bugSubmit" type="submit">Send report</button></form>',function(s){
@@ -1536,7 +1544,7 @@ function editAddress(g){
   var timer=null,pollTimer=null,revision=0,channel=null,saving=false;
   var s=sheet('<h2>Edit game address</h2><form class="address-edit" id="addressForm"><label for="addressName">Game name</label><div class="address-field"><input id="addressName" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" value="'+esc(g.slug||'')+'"><span>.sailor.games</span></div><div class="address-status" id="addressState" role="status" aria-live="polite"></div><button class="btn btn-primary publish-action" id="addressSave" type="submit" disabled>'+icon('check')+'Save address</button></form><button class="btn btn-quiet publish-action" data-close>Cancel</button>',function(s){
     var input=s.querySelector('#addressName'),state=s.querySelector('#addressState'),save=s.querySelector('#addressSave');
-    var check=async function(){if(saving)return;var rev=++revision,name=input.value.trim().toLowerCase();save.disabled=true;state.className='address-status';if(!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(name)){state.textContent='Use 3–40 letters, numbers or dashes';return}state.textContent='Checking…';try{var r=await publishRequest(function(signal){return sb.rpc('game_slug_available',{_slug:name,_game:g.id}).abortSignal(signal)});if(rev!==revision||!s.isConnected)return;if(r.error)throw r.error;state.classList.add(r.data?'ok':'bad');state.textContent=name===g.slug?'Your current address':r.data?'Available':'Already taken';save.disabled=!r.data||name===g.slug}catch(err){if(rev===revision&&s.isConnected)state.textContent='Could not check. Please try again.'}};
+    var check=async function(){if(saving)return;var rev=++revision,name=input.value.trim().toLowerCase();save.disabled=true;state.className='address-status';if(!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(name)){state.textContent='Use 3–40 letters, numbers or dashes';return}state.textContent='Checking…';try{var r=await publishRequest(function(signal){return sb.rpc('game_slug_available',{_slug:name,_game:g.id}).abortSignal(signal)});if(rev!==revision||!s.isConnected)return;if(r.error)throw r.error;state.classList.add(r.data?'ok':'bad');state.textContent=name===g.slug?'Your current address':r.data?'\u2713 Available!':'Already taken';save.disabled=!r.data||name===g.slug}catch(err){if(rev===revision&&s.isConnected)state.textContent='Could not check. Please try again.'}};
     input.oninput=function(){revision++;save.disabled=true;state.textContent='Checking…';clearTimeout(timer);timer=setTimeout(check,200)};
     channel=sb.channel('address-'+g.id+'-'+Date.now()).on('postgres_changes',{event:'*',schema:'public',table:'game_addresses'},function(){clearTimeout(timer);check()}).subscribe();
     pollTimer=setInterval(function(){if(document.visibilityState==='visible')check()},2500);
