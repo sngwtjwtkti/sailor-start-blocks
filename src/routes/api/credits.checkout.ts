@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 // Creates a Stripe Checkout page for a credit pack, using the creator's own Stripe account.
-const Body = z.object({ pack: z.string().max(40), origin: z.string().url().max(300), currency: z.string().regex(/^(auto|[A-Z]{3})$/).default('auto') });
+const Body = z.object({ pack: z.string().max(40), origin: z.string().url().max(300), method: z.enum(['wallet','link','card']).default('card') });
 
 export const Route = createFileRoute("/api/credits/checkout")({
   server: {
@@ -33,7 +33,6 @@ export const Route = createFileRoute("/api/credits/checkout")({
           "metadata[pack]": p.id,
           "metadata[credits]": String(p.credits),
           "metadata[base_price_usd]": String(p.price_usd),
-          "adaptive_pricing[enabled]": parsed.data.currency==='auto'?'true':'false',
           "line_items[0][quantity]": "1",
           "line_items[0][price_data][currency]": "usd",
           "line_items[0][price_data][unit_amount]": String(Math.round(Number(p.price_usd) * 100)),
@@ -44,16 +43,7 @@ export const Route = createFileRoute("/api/credits/checkout")({
           "payment_intent_data[metadata][pack]": p.id,
           "payment_intent_data[metadata][credits]": String(p.credits),
         });
-        if(parsed.data.currency!=='auto'&&parsed.data.currency!=='USD'){
-          if(!p.price_id)return Response.json({error:'That currency is not configured yet. Choose Automatic or USD.'},{status:409});
-          const priceResult=await fetch('https://api.stripe.com/v1/prices/'+encodeURIComponent(p.price_id)+'?expand[]=currency_options',{headers:{authorization:`Bearer ${key}`}});
-          if(!priceResult.ok)return Response.json({error:'Could not verify this currency.'},{status:503});
-          const price=await priceResult.json() as {active?:boolean;currency_options?:Record<string,{unit_amount?:number}>};
-          const code=parsed.data.currency.toLowerCase(),amount=price.currency_options?.[code]?.unit_amount;
-          if(!price.active||typeof amount!=='number')return Response.json({error:'That currency is not configured yet. Choose Automatic or USD.'},{status:409});
-          for(const name of [...f.keys()])if(name.startsWith('line_items[0][price_data]'))f.delete(name);
-          f.set('line_items[0][price]',p.price_id);f.set('currency',code);
-        }
+        f.append('payment_method_types[]','card');if(parsed.data.method==='link')f.append('payment_method_types[]','link');
         // A real Stripe Customer is required to save the card for later automatic charges.
         if(!prof?.stripe_customer_id)f.set('customer_creation','always');
         if (prof?.stripe_customer_id) f.set("customer", prof.stripe_customer_id);

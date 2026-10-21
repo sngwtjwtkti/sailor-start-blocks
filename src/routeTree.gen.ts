@@ -20,6 +20,7 @@ import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
 import { Route as ApiCreatorBugsRouteImport } from './routes/api/creator.bugs'
 import { Route as ApiCreatorBuildsRouteImport } from './routes/api/creator.builds'
 import { Route as ApiCreatorImagesRouteImport } from './routes/api/creator.images'
+import { Route as ApiCreatorSubscribeRouteImport } from './routes/api/creator.subscribe'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
 import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
 import { Route as ApiCreditsPricesRouteImport } from './routes/api/credits.prices'
@@ -85,6 +86,11 @@ const ApiCreatorImagesRoute = ApiCreatorImagesRouteImport.update({
   path: '/api/creator/images',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCreatorSubscribeRoute = ApiCreatorSubscribeRouteImport.update({
+  id: '/api/creator/subscribe',
+  path: '/api/creator/subscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCreditsAutoTopupRoute = ApiCreditsAutoTopupRouteImport.update({
   id: '/api/credits/auto-topup',
   path: '/api/credits/auto-topup',
@@ -138,6 +144,7 @@ export interface FileRoutesByFullPath {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/credits/prices': typeof ApiCreditsPricesRoute
@@ -159,6 +166,7 @@ export interface FileRoutesByTo {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/credits/prices': typeof ApiCreditsPricesRoute
@@ -181,6 +189,7 @@ export interface FileRoutesById {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
   '/api/credits/prices': typeof ApiCreditsPricesRoute
@@ -204,6 +213,7 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/subscribe'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
     | '/api/credits/prices'
@@ -225,6 +235,7 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/subscribe'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
     | '/api/credits/prices'
@@ -246,6 +257,7 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/subscribe'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
     | '/api/credits/prices'
@@ -268,6 +280,7 @@ export interface RootRouteChildren {
   ApiCreatorBugsRoute: typeof ApiCreatorBugsRoute
   ApiCreatorBuildsRoute: typeof ApiCreatorBuildsRoute
   ApiCreatorImagesRoute: typeof ApiCreatorImagesRoute
+  ApiCreatorSubscribeRoute: typeof ApiCreatorSubscribeRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
   ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
   ApiCreditsPricesRoute: typeof ApiCreditsPricesRoute
@@ -357,6 +370,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCreatorImagesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/creator/subscribe': {
+      id: '/api/creator/subscribe'
+      path: '/api/creator/subscribe'
+      fullPath: '/api/creator/subscribe'
+      preLoaderRoute: typeof ApiCreatorSubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/credits/auto-topup': {
       id: '/api/credits/auto-topup'
       path: '/api/credits/auto-topup'
@@ -428,6 +448,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCreatorBugsRoute: ApiCreatorBugsRoute,
   ApiCreatorBuildsRoute: ApiCreatorBuildsRoute,
   ApiCreatorImagesRoute: ApiCreatorImagesRoute,
+  ApiCreatorSubscribeRoute: ApiCreatorSubscribeRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
   ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,
   ApiCreditsPricesRoute: ApiCreditsPricesRoute,
