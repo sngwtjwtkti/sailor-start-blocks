@@ -26,7 +26,7 @@ export const Route = createFileRoute("/api/creator/subscribe")({
 
         const f = new URLSearchParams({
           mode: "subscription",
-          success_url: `${origin}/#/profile?creator=1`,
+          success_url: `${origin}/#/profile`,
           cancel_url: `${origin}/#/profile`,
           client_reference_id: u.user.id,
           "metadata[user_id]": u.user.id,
