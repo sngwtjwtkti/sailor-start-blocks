@@ -3,6 +3,6 @@
   "main": "game-domains.mjs",
   "compatibility_date": "2026-10-20",
   "workers_dev": false,
-  "routes": [{ "pattern": "*.sailor.games/*", "zone_name": "sailor.games" }],
-  "vars": { "APP_ORIGIN": "https://sailor.games", "GAME_ROOT": "sailor.games" }
+  "routes": [{ "pattern": "*sailor.games/*", "zone_name": "sailor.games" }],
+  "vars": { "APP_ORIGIN": "https://sailor.build", "GAME_ROOT": "sailor.games" }
 }
