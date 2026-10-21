@@ -1,4 +1,5 @@
 import { VAPID_PUBLIC_KEY } from "@/lib/push";
+import { withStoreLayer } from "@/lib/store-layer";
 
 // Shared by every public way to open a game: /play/:id, /g/:slug, slug.<root> and custom domains.
 
@@ -40,6 +41,7 @@ export async function serveGame(id: string, bundlePath: string, watermark: boole
     .replace(/connect-src ([^;"]*)/, "connect-src 'self' $1")
     .replace(/(http-equiv="Content-Security-Policy" content="[^"]*)/, "$1; worker-src 'self'")
     .replace("connect-src 'self' 'none'", "connect-src 'self'");
+  html = withStoreLayer(html);
   const extra = (watermark ? BADGE : "") + pushScript(id);
   html = html.includes("</body>") ? html.replace("</body>", extra + "</body>") : html + extra;
   return new Response(html, {
