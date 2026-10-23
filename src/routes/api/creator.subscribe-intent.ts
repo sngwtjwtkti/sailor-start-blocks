@@ -25,7 +25,7 @@ export const Route = createFileRoute("/api/creator/subscribe-intent")({
           const r = await fetch(`https://api.stripe.com/v1/${path}`, {
             method: method ?? (f ? "POST" : "GET"),
             headers: { authorization: `Bearer ${key}`, ...(f ? { "content-type": "application/x-www-form-urlencoded" } : {}) },
-            body: f ?? undefined,
+            body: f ?? null,
           });
           const j = (await r.json()) as any;
           if (!r.ok) throw new Error(j.error?.message ?? "Stripe error");
@@ -61,6 +61,7 @@ export const Route = createFileRoute("/api/creator/subscribe-intent")({
             }));
             priceId = price.id;
           }
+          if (!priceId) throw new Error("Could not set up the plan price");
           const sub = await stripe("subscriptions", new URLSearchParams({
             customer: customer!,
             "items[0][price]": priceId,
