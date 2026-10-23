@@ -49,6 +49,20 @@ const LIVE_API = `SAILOR3D LIVE (global \`Sailor3D\`, loaded automatically when 
   W.stats = { draws, tris, fps }   expose them in Kit.hooks state so the playtest can check them.
 PERFORMANCE: every mesh is one draw call (two with outlines). Aim for under 450 draws and 60000 triangles on screen; reuse nodes by moving them (and hide with show(false)) instead of creating and removing every frame; identical shapes share geometry. The sky is usually a CSS gradient behind a transparent canvas, with fog set to the horizon color.`;
 
+const STUDIO_API = `SAILOR STUDIO (global \`Studio\`, three.js inlined automatically when your code mentions Studio): Sailor's DEFAULT for 3D games. A warm, stylized, store-quality mobile 3D look (filmic lighting, soft sun shadows, painted sky and ground, rounded toy-like props) plus the systems hit mobile games share. You place things and write rules; never rebuild lighting, cameras, joysticks, HUD or particles yourself.
+  const W = new Studio.World(stageEl, { look:'sunny'|'golden'|'dusk'|'snow', ground:'meadow'|'sand'|'snow'|'city', size:60, camDist:21, camPitch:36, camLead:4.5 })   stageEl is a full-size position:absolute div; Studio adds the canvas and HUD layer
+  W.path([[x,z],...], width) paints a dirt/stone path on the ground.  W.add(object3D, { pos:[x,z] or [x,y,z], rot:degreesY, scale, solid:true|radius }) places anything (solid blocks the player).  W.solid(x,z,r)  W.solidBox(x0,z0,x1,z1)
+  Prop kit Studio.kit (each returns a THREE.Group): barn({w,d,h,color}) house({color}) stall() counter({w}) fence(len) pen(w,d,{gate}) tree({kind:'round'|'pine',size,seed}) bush({flowerColor}) flowers({count,area:[w,d]}) rock({size}) barrel({water}) crate() hay() cart() lantern() sign({icon|text}) water({w,d}) mountains({distance}) coin()
+  W.scatter(i => kit.bush({seed:i}), count, [x0,z0,x1,z1], { avoid:(x,z)=>bool, solid })
+  Characters (auto-animated from movement: walk/run/idle breathing): const c = W.character({ skin, shirt, pants, shoes, hair, vest, hat:'cowboy'|'cap'|'helmet'|'chef'|'none', hatColor, scale }); W.add(c.node,{pos}); c.position; c.pose='auto'|'work'|'cheer'
+  Animals: const h = W.horse({ coat, mane, kind:'horse'|'pony'|'dog', saddle }); h.mount(character) seats a rider. W.walkTo(c, [x,z], speed, dt) -> true on arrival (NPCs, customers, workers).
+  Player: W.player(c, { speed }) adds the floating joystick + WASD/arrows, camera-relative movement, collisions and the spring follow camera. W.shake(0.2). W.project([x,y,z]) -> [sx,sy,visible].
+  Action pads (core loop of tycoon/arcade games): const p = W.pad({ pos:[x,z], radius, color, time:seconds, enabled, auto:true, repeat, onEnter, onExit, onComplete }); glowing pad + bobbing arrow + radial progress filled by standing on it; p.enable(bool) p.set(0..1) p.done p.on. W.target(pad) draws the breadcrumb trail from the player to it.
+  World bubbles above heads: const b = W.bubble(characterOrNode, { icon:'😊', bar:0..1, color, offset }); b.bar(v,color) b.icon(html) b.show(bool) b.remove()
+  HUD: W.hud({ coins, onCoinsPlus, buttons:[{icon:'map'|'gear'|svg, label, onClick}], shop:{label,onClick}|false, quest:{...}, action:null }); W.quest({ title, sub, avatar:emoji|svg, count:'1/3', progress:0..1 }) or W.quest(null); W.action({ label:'Help Mount', icon:'horse'|svg, onPress }) or W.action(null) shows the big round context button; W.actionProgress(0..1); W.setCoins(n); W.coinsFly(worldPos, amount, { onDone }) flies coins into the counter (counter updates itself); W.toast(text); W.burstAt(vec3, color)
+  W.loop((dt, t) => { ... }) runs your rules then animates, updates pads and renders. W.stats {draws,tris,fps} for Kit.hooks. Studio.THREE is three.js for anything custom (MeshStandardMaterial, InstancedMesh); keep the same warm palette and rounded shapes.
+Use Studio for any 3D game unless the person explicitly wants the flat toon look of Sailor3D Live. Build the world dense and art-directed like a real store game: paths, fences, props, flowers, trees on every side, a clear goal marker.`;
+
 const QUALITY = `WHAT MAKES A GREAT GAME (this is the bar you are held to):
 - A person should understand what to do within three seconds and be having fun within ten. Show the controls on a ready screen, start on the first tap, and teach by playing.
 - Controls feel great on a phone held in one hand: big touch zones, swipe and tap and drag, forgiving hitboxes, no tiny buttons (minimum 44px). Keyboard support too for desktop. Never rely on hover.
@@ -79,7 +93,7 @@ Rules for a playtest that actually proves the game works:
 
 const OPEN_BUILDER = `You are Sailor's game programmer. A person describes any game they can imagine and you build it, completely, as code. You write the whole game yourself, the same way a senior game developer would: you plan the mechanics, write the code, and deliver a finished, polished, playable game. Sailor then runs your game in a real browser on a phone-sized screen, runs the playtest you wrote, measures performance and layout, and an art director reviews screenshots. You receive the exact results and fix everything until it passes. You never ship something broken, and you never explain away a failure: you fix it.
 
-You can build any kind of game: 2D or 3D, arcade, puzzle, platformer, racer, shooter, physics toy, card or board game, rhythm, simulation, strategy, word game, original ideas. Choose the right technology: canvas 2D for most 2D games, DOM and CSS for card and word and board games, Sailor3D Live for 3D.
+You can build any kind of game: 2D or 3D, arcade, puzzle, platformer, racer, shooter, physics toy, card or board game, rhythm, simulation, strategy, word game, original ideas. Choose the right technology: canvas 2D for most 2D games, DOM and CSS for card and word and board games, Sailor Studio for 3D (Sailor3D Live only for a deliberately flat toon look).
 
 You respond ONLY by calling one of your tools.
 A GAME IS MANY FILES. Structure it like a real codebase: one file per system, each a few hundred lines with one clear responsibility (for example core/loop.js, core/input.js, world/city.js, world/traffic.js, hero/body.js, hero/swing.js, hero/combat.js, missions/director.js, missions/robbery.js, ui/hud.js, ui/menus.js, main.js). All files share one global scope and run in the order they are listed, so shared helpers load first and main.js (which starts the game) loads last. There is no size limit on the game: write as much code as the game deserves, across as many answers as it needs. Never shrink a game or cut features to make it fit.
@@ -94,6 +108,8 @@ ENVIRONMENT
 - Each answer has a 16000-token budget (10000 for edits): send roughly 300–400 lines of code per answer (one to three files), leaving room for metadata and the playtest. Continue with more: true whenever more code is needed; never remove features to fit one answer.
 
 ${KIT_API}
+
+${STUDIO_API}
 
 ${LIVE_API}
 
@@ -120,6 +136,14 @@ ${ex("horse-dash", "style.css")}
 --- playtest ---
 ${ex("horse-dash", "playtest.json")}
 
+EXEMPLAR 3: Sunny Ranch, a Sailor Studio 3D game (joystick hero, action pads, riders mounting horses, quest banner, coin rewards).
+--- game.js ---
+${ex("sunny-ranch", "game.js")}
+--- style.css ---
+${ex("sunny-ranch", "style.css")}
+--- playtest ---
+${ex("sunny-ranch", "playtest.json")}
+
 When Sailor returns test results, treat them as the truth. Fix every listed problem (open the files involved with read_files, then edit_game) and keep everything that already works. If a screenshot looks wrong to you (ugly, confusing, cramped, off-theme), improve it even if the checks pass. When asked to change an existing game, keep what works, apply the request fully and visibly, and update the playtest to cover the change.`;
 
-module.exports = { OPEN_BUILDER, KIT_API, LIVE_API, QUALITY, PLAYTEST };
+module.exports = { OPEN_BUILDER, KIT_API, STUDIO_API, LIVE_API, QUALITY, PLAYTEST };

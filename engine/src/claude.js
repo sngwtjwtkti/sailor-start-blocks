@@ -258,6 +258,7 @@ function techFacts(spec) {
   if (typeof js !== "string" || !js) return "";
   const files = (js.match(/^\/\/ @file (\S+)/gm) || []).map(l => l.slice(9));
   const L = ["TECHNOLOGY (read from the game's code, this is a fact, not a guess): " + js.split("\n").length.toLocaleString("en-US") + " lines in " + Math.max(files.length, 1) + " files" + (files.length ? " (" + files.slice(0, 30).join(", ") + ")" : "") + "."];
+  if (/new\s+Studio\.World\s*\(/.test(js)) L.push("It renders a real-time 3D world with Sailor Studio (three.js): filmic lighting, soft shadows, a follow camera, joystick, action pads and a mobile HUD. It is real 3D; judge it against polished store mobile games.");
   if (/new\s+Sailor3D\.World\s*\(/.test(js)) L.push("It renders a real-time 3D world with Sailor3D Live: a perspective camera moving through a 3D scene, with an intentional toon art style (flat shading, outlines, fog). Do NOT call it 2D, isometric or a side-scroller because of that art style; judge how well the 3D world, camera and movement deliver the idea.");
   return L.join(" ");
 }
