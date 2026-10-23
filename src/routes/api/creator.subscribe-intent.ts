@@ -49,7 +49,7 @@ export const Route = createFileRoute("/api/creator/subscribe-intent")({
           }
           // Reuse the plan's price across calls instead of creating a new one every time.
           let priceId: string | undefined;
-          const existing = await stripe("prices?lookup_key=sailor_creator_monthly&active=true&limit=1");
+          const existing = await stripe("prices?lookup_keys[]=sailor_creator_monthly&active=true&limit=1");
           priceId = existing.data?.[0]?.id;
           if (!priceId) {
             const price = await stripe("prices", new URLSearchParams({
