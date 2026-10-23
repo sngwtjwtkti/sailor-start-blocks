@@ -7,7 +7,7 @@ const A = require("../src/asset-library.js");
 let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) { pass++; console.log("  ok  ", n); } else { fail++; console.log("  FAIL", n, d === undefined ? "" : d); } };
 (async () => {
   const c = A.catalog();
-  const prop = Object.keys(c.models).find(k => !c.models[k].anims);
+  const prop = process.env.PROP || Object.keys(c.models).find(k => !c.models[k].anims);
   const hero = Object.keys(c.models).find(k => c.models[k].anims && c.models[k].anims.some(n => /idle/i.test(n)));
   const snd = Object.keys(c.sounds)[0];
   if (!prop || !hero) { console.log("  skip: asset library not installed (run node scripts/fetch-assets.js)"); process.exit(0); }
