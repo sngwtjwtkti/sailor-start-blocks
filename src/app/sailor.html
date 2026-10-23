@@ -217,6 +217,8 @@ body.view-play #chatForm{display:none}
 .gmanage{flex:none;align-self:center;width:44px;height:44px;border-radius:14px;border:1.5px solid var(--line);background:var(--surface);display:grid;place-items:center;color:var(--ink)}
 .gmanage:hover{border-color:var(--sea)}
 .gmanage svg{width:19px;height:19px}
+.gacts{display:flex;gap:6px;flex:none;align-self:center}
+.status.paused{color:var(--muted)}
 .btn-danger{background:#c0392b;color:#fff}
 .grow:hover{border-color:var(--sea)}
 .thumb{width:60px;height:60px;border-radius:13px;flex:none;display:grid;place-items:center;background:var(--surface-2)}
@@ -1292,35 +1294,65 @@ async function loadThumbnails(){
   if(user&&user.id===owner&&route.name==='games')renderGames();
 }
 function ago(ts){var s=(Date.now()-new Date(ts).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+' min ago';if(s<86400)return Math.floor(s/3600)+' h ago';return Math.floor(s/86400)+' d ago'}
+var buildState={};
 async function loadGames(){
   var ul=$('#glist');
   if(!games.length)ul.innerHTML='<li class="empty">Loading your games…</li>';
   else renderGames();
   var r=await sb.from('games').select('*').order('created_at',{ascending:false});
   if(r.error){ul.innerHTML='<li class="empty">Could not load your games: '+esc(r.error.message)+'</li>';return}
-  games=r.data;if(route.name==='games'){renderGames();loadThumbnails()}
+  games=r.data;
+  // The latest build decides the real status: a paused build never shows as "Building".
+  var ids=games.map(function(g){return g.id});
+  if(ids.length){var b=await sb.from('builds').select('game_id,status,created_at').in('game_id',ids).order('created_at',{ascending:false}).limit(500);
+    if(!b.error){buildState={};b.data.forEach(function(x){if(!(x.game_id in buildState))buildState[x.game_id]=x.status})}}
+  if(route.name==='games'){renderGames();loadThumbnails()}
 }
+function gameStatus(g){var b=buildState[g.id];if(b==='paused'&&g.status!=='ready')return ['paused','Paused'];if(b==='queued'||b==='running')return ['building','Building'];if(g.status==='ready')return ['ready','Ready'];if(g.status==='failed'||b==='failed')return ['failed','Needs a retry'];if(b==='paused')return ['paused','Paused'];return ['building','Building']}
 function renderGames(){
   var ul=$('#glist');
   if(!games.length){ul.innerHTML='<li class="empty">No games yet. Describe one and Sailor will build it.<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';return}
   ul.innerHTML=games.map(function(g){
     var path=g.thumbnail_path,cached=path&&thumbnailUrls[path],thumb=cached&&cached.until>Date.now()?'<img src="'+esc(cached.url)+'" alt="'+esc(g.title)+' game screenshot" decoding="async">':'';
-    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button><button class="gmanage" type="button" data-manage="'+g.id+'" aria-label="Manage '+esc(g.title)+'">'+icon('dashboard')+'</button></li>';
+    var st=gameStatus(g);
+    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+st[0]+'">'+st[1]+'</span></button><div class="gacts"><button class="gmanage" type="button" data-manage="'+g.id+'" aria-label="Studio for '+esc(g.title)+'">'+icon('dashboard')+'</button><button class="gmanage" type="button" data-more="'+g.id+'" aria-label="More for '+esc(g.title)+'">'+icon('more')+'</button></div></li>';
   }).join('');
   $$('.thumb img',ul).forEach(function(img){var done=function(){img.classList.add('in');img.parentNode.classList.remove('skel')};if(img.complete&&img.naturalWidth)done();else img.addEventListener('load',done,{once:true});img.addEventListener('error',function(){img.remove()},{once:true})});
   $$('[data-open]',ul).forEach(function(b){b.addEventListener('click',function(){go('#/chat/'+b.getAttribute('data-open'))})});
   $$('[data-manage]',ul).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.getAttribute('data-manage'));if(g)gameSheet(g)})});
+  $$('[data-more]',ul).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.getAttribute('data-more'));if(g)moreSheet(g)})});
 }
 /* Game management studio: open, publish, or delete the game */
 function gameSheet(g){
   sheet('<div class="sicon">'+icon('dashboard')+'</div><h2>'+esc(g.title)+'</h2><p>'+esc(g.status==='ready'?'Ready to play and share.':g.status==='failed'?'The last build needs a retry.':'Sailor is still building it.')+'</p>'+
     '<div class="sheet-feedback" data-feedback hidden></div>'+
     '<button class="btn btn-primary publish-action" id="gsOpen" type="button">'+icon('play')+'Open project</button>'+
-    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>'+
-    '<button class="btn btn-quiet publish-action" id="gsDel" type="button">'+icon('trash')+'Delete game</button>',function(s){
+    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>',function(s){
     s.querySelector('#gsOpen').addEventListener('click',function(){closeSheet();go('#/chat/'+g.id)});
     s.querySelector('#gsPub').addEventListener('click',function(){closeSheet();publishSheet(g)});
-    s.querySelector('#gsDel').addEventListener('click',function(){
+  });
+}
+function moreSheet(g){
+  sheet('<h2>'+esc(g.title)+'</h2>'+
+    '<button class="btn btn-quiet publish-action" id="gmRen" type="button">'+icon('pencil')+'Rename</button>'+
+    '<button class="btn btn-quiet publish-action" id="gmCopy" type="button">'+icon('link')+'Copy link</button>'+
+    '<button class="btn btn-quiet publish-action" id="gmDel" type="button">'+icon('trash')+'Delete game</button>'+
+    '<button class="btn btn-quiet" data-close type="button">Close</button>',function(s){
+    s.querySelector('#gmRen').addEventListener('click',function(){
+      sheet('<h2>Rename game</h2><input class="field" id="gmName" maxlength="60" value="'+esc(g.title)+'"><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="gmSave" type="button">Save</button><button class="btn btn-quiet" data-close type="button">Cancel</button>',function(s2){
+        var inp=s2.querySelector('#gmName');inp.focus();inp.select();
+        s2.querySelector('#gmSave').addEventListener('click',function(){
+          sheetAction(s2,this,'Saving…',async function(){
+            var t=inp.value.trim();if(!t)throw new Error('Give your game a name.');
+            var r=await sb.from('games').update({title:t}).eq('id',g.id).select('id,title').maybeSingle();
+            if(r.error)throw r.error;if(!r.data)throw new Error('Could not rename this game.');
+            g.title=r.data.title;closeSheet();renderGames();toast('Renamed');
+          });
+        });
+      });
+    });
+    s.querySelector('#gmCopy').addEventListener('click',function(){var u=gameAddress(g);try{navigator.clipboard.writeText(u).then(function(){toast('Link copied')},function(){toast(u)})}catch(e){toast(u)}closeSheet()});
+    s.querySelector('#gmDel').addEventListener('click',function(){
       sheet('<div class="sicon">'+icon('trash')+'</div><h2>Delete "'+esc(g.title)+'"?</h2><p>This erases the game, its builds, players, scores and address forever. It cannot be undone.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-danger publish-action" id="gsYes" type="button">Delete forever</button><button class="btn btn-quiet" data-close type="button">Keep it</button>',function(s2){
         s2.querySelector('#gsYes').addEventListener('click',function(){
           sheetAction(s2,this,'Deleting…',async function(){
