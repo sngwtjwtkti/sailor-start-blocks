@@ -1156,8 +1156,8 @@ function showHomeReply(t){
 function showChatReply(g,t){
   var th=$('#thread');if(!th)return;
   var r=sailorReply(t),d=document.createElement('div');
-  d.className='msg sailor';
-  d.innerHTML='<div class="bubble"><p>'+esc(r.text)+'</p></div>';
+  d.className='sailor';
+  d.innerHTML='<div class="who">'+BOAT_SVG+'Sailor</div><p class="stext">'+esc(r.text)+'</p>';
   th.appendChild(d);th.scrollTop=th.scrollHeight;
 }
 
