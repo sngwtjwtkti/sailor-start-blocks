@@ -72,7 +72,13 @@
     sunny: { skyTop: "#5fb4f0", skyHorizon: "#d8eefa", sun: "#fff3dc", sunI: 3.1, hemiSky: "#cfe8ff", hemiGround: "#8a7a4a", hemiI: 1.25, fog: "#cfe6f2", exposure: 1.05 },
     golden: { skyTop: "#6aa8e0", skyHorizon: "#ffe2b8", sun: "#ffd9a0", sunI: 3.2, hemiSky: "#ffe8cc", hemiGround: "#7a6038", hemiI: 1.15, fog: "#f3dcc0", exposure: 1.08 },
     dusk: { skyTop: "#3b4f8f", skyHorizon: "#f6a57a", sun: "#ffb480", sunI: 2.4, hemiSky: "#a7a8d8", hemiGround: "#4a3a3a", hemiI: 1.0, fog: "#d79a88", exposure: 1.1 },
-    snow: { skyTop: "#7cb6e6", skyHorizon: "#eef6fb", sun: "#ffffff", sunI: 2.8, hemiSky: "#e6f2ff", hemiGround: "#b0b8c8", hemiI: 1.4, fog: "#e4eef6", exposure: 1.0 }
+    snow: { skyTop: "#7cb6e6", skyHorizon: "#eef6fb", sun: "#ffffff", sunI: 2.8, hemiSky: "#e6f2ff", hemiGround: "#b0b8c8", hemiI: 1.4, fog: "#e4eef6", exposure: 1.0 },
+    // cinematic moods
+    warm: { skyTop: "#5aa6e8", skyHorizon: "#ffe6c4", sun: "#ffe2b0", sunI: 3.3, hemiSky: "#ffe9d2", hemiGround: "#8a6a40", hemiI: 1.2, fog: "#f2e0c6", exposure: 1.12 },
+    daylight: { skyTop: "#4f9fe6", skyHorizon: "#e2f0fb", sun: "#ffffff", sunI: 3.0, hemiSky: "#dcecff", hemiGround: "#7d8a60", hemiI: 1.3, fog: "#d8e8f4", exposure: 1.05 },
+    sunset: { skyTop: "#2f3f7a", skyHorizon: "#ff9a5a", sun: "#ffa060", sunI: 2.9, hemiSky: "#c09ad0", hemiGround: "#4a2e2a", hemiI: 0.9, fog: "#e08a70", exposure: 1.18, sunOffset: [-30, 12, 14] },
+    dungeon: { skyTop: "#0c0e1c", skyHorizon: "#2a2440", sun: "#ffb46a", sunI: 2.2, hemiSky: "#5a5aa0", hemiGround: "#1a1420", hemiI: 0.55, fog: "#1a1828", exposure: 1.25, fogNear: 18, fogFar: 70 },
+    neon: { skyTop: "#08061a", skyHorizon: "#3a1050", sun: "#9ae6ff", sunI: 1.8, hemiSky: "#ff4fd8", hemiGround: "#1030a0", hemiI: 0.9, fog: "#1c0a30", exposure: 1.2, fogNear: 25, fogFar: 95, rim: "#ff3fd0" }
   };
   var GROUNDS = {
     meadow: { base: "#7fbf4d", dark: "#5a9a36", light: "#a6d65f", path: "#d9b583", pathDark: "#b8905e", tuft: ["#5f9f35", "#79b944", "#94cc55"] },
@@ -84,7 +90,8 @@
   function World(stage, opt) {
     if (!(this instanceof World)) return new World(stage, opt);
     opt = opt || {};
-    var self = this; this.stage = stage; this.look = LOOKS[opt.look] || LOOKS.sunny; this.groundStyle = GROUNDS[opt.ground] || GROUNDS.meadow;
+    var self = this; this.stage = stage; this.look = LOOKS[opt.mood] || LOOKS[opt.look] || LOOKS.sunny; this.groundStyle = GROUNDS[opt.ground] || GROUNDS.meadow;
+    if (!opt.fogNear && this.look.fogNear) opt.fogNear = this.look.fogNear; if (!opt.fogFar && this.look.fogFar) opt.fogFar = this.look.fogFar;
     this.size = opt.size || 60; this.solids = []; this.pads = []; this.bubbles = []; this.chars = []; this.updaters = []; this.assetModels = []; this.coins = 0;
     if (getComputedStyle(stage).position === "static") stage.style.position = "relative";
     stage.classList.add("st-stage");
