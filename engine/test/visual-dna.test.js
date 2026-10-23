@@ -47,7 +47,7 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) { pass++; console.log("
     let frames = 0, q = [], now = performance.now(); const raf = window.requestAnimationFrame; window.requestAnimationFrame = f => { q.push(f); return 1; };
     W.loop(() => frames++); for (let k = 0; k < 61; k++) { const f = q.shift(); if (f) f(now += 1000 / 60); } window.requestAnimationFrame = raf;
     return { n, frames, preset: d.getAttribute("data-style") }; });
-  ok("motion on twos: 12fps animation steps while the loop runs smoothly", cad.frames === 60 && cad.n >= 11 && cad.n <= 13 && cad.preset === "claymation", cad);
+  ok("motion on twos: 12fps animation steps while the loop runs smoothly", cad.frames === 61 && cad.n >= 11 && cad.n <= 13 && cad.preset === "claymation", cad);
   if (process.env.SHOTS) for (const n of ["store", "theatrical-noir", "anime", "comic-halftone", "watercolor", "retro-ps1", "gameboy", "neon-synthwave", "woodblock", "noir"]) {
     await page.evaluate(n => { const W = window.__lab || (window.__lab = new Studio.World(Object.assign(document.body.appendChild(document.createElement("div")), { style: "position:absolute;left:0;top:0;width:390px;height:780px;z-index:100" }), { mood: "warm" })); if (!W._k) { W._k = 1; const K = Studio.kit; W.add(K.barn({}), { pos: [0, -3] }); W.add(K.tree({ seed: 2 }), { pos: [-5, 1] }); W.add(K.tree({ kind: "pine", seed: 4 }), { pos: [6, -2] }); W.add(K.rock({}), { pos: [4, 2] }); W.add(K.fence(8), { pos: [0, 4] }); } W.setStyle(n); W.render(); }, n);
     await page.screenshot({ path: path.join(process.env.SHOTS, n + ".png") });

@@ -676,7 +676,7 @@
   function tickAssets(world, dt) {
     // motion cadence: animate characters "on twos" (stepped fps) while camera and physics stay smooth
     var fps = world.dna && world.dna.motion.fps, step = 0; world._stepped = false;
-    if (fps) { world._stepAcc = (world._stepAcc || 0) + dt; var q = 1 / fps; if (world._stepAcc >= q) { step = world._stepAcc; world._stepAcc = 0; world._stepped = true; } }
+    if (fps) { world._stepAcc = (world._stepAcc || 0) + dt; var q = 1 / fps; if (world._stepAcc >= q - 1e-6) { step = q; world._stepAcc = Math.min(q, world._stepAcc - q); world._stepped = true; } }
     for (var i = world.assetModels.length - 1; i >= 0; i--) {
       var g = world.assetModels[i], parent = g;
       while (parent && parent !== world.scene) parent = parent.parent;
