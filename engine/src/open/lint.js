@@ -8,7 +8,7 @@ const RULES = [
   [/\bfetch\s*\(/, "network calls are blocked: games run fully offline"],
   [/\b(XMLHttpRequest|WebSocket|EventSource|sendBeacon|RTCPeerConnection)\b/, "network APIs are blocked: games run fully offline"],
   [/\beval\s*\(|\bnew\s+Function\b|\b(setTimeout|setInterval)\s*\(\s*["'`]/, "running code from strings is blocked; pass real functions instead"],
-  [/\bimport\s*\(|\bimportScripts\b|\brequire\s*\(|^\s*import\s.+from\s/, "modules and imports are not available; everything is in this one script (Kit and Sailor3D are already loaded as globals)"],
+  [/\bimport\s*\(|\bimportScripts\b|\brequire\s*\(|^\s*import\s.+from\s/, "modules and imports are not available; everything is in this one script (Kit, Studio, THREE and Sailor3D are already loaded as globals)"],
   [/document\.cookie|\b(localStorage|sessionStorage|indexedDB)\b/, "use Kit.store(key).get() and .set(obj) for saving, not browser storage directly"],
   [/\bwindow\.(top|parent)\b|\bpostMessage\b|\bparent\.postMessage/, "talking to the page around the game is not allowed (use Kit.bridge.track for analytics)"],
   [/\b(alert|confirm|prompt)\s*\(/, "browser dialogs are blocked; use Kit.modal and Kit.toast"],

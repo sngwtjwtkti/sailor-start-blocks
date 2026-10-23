@@ -1,0 +1,16 @@
+[
+ { "do": "wait", "ms": 800 },
+ { "do": "shot", "name": "ranch" },
+ { "do": "assert", "expr": "state.mode==='play' && state.mounted===0", "msg": "starts with no riders mounted" },
+ { "do": "hold", "key": "ArrowUp", "ms": 600 },
+ { "do": "assert", "expr": "state.z < 5", "msg": "the arrow key walks the hero forward", "within": 3000 },
+ { "do": "act", "name": "toPad" },
+ { "do": "assert", "expr": "state.mounted===1", "msg": "standing on the pad mounts the first rider", "within": 6000 },
+ { "do": "assert", "expr": "state.coins>=60", "msg": "mounting a rider pays 20 coins", "within": 4000 },
+ { "do": "shot", "name": "first rider" },
+ { "do": "act", "name": "toPad" },
+ { "do": "assert", "expr": "state.mounted===2 && state.mode==='won'", "msg": "the second pad finishes the quest", "within": 6000 },
+ { "do": "assert", "expr": "!!q('.st-quest') && !!q('.st-coins')", "msg": "quest banner and coin counter are on screen" },
+ { "do": "assert", "expr": "state.draws>0 && state.draws<400", "msg": "the 3D scene renders within budget" },
+ { "do": "shot", "name": "done" }
+]

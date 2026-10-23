@@ -36,7 +36,7 @@ function usedIcons(spec, extra) {
 
 // Open games: the author's own files plus the kit and (when used) the 3D engine, inside a locked-down page.
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-let S3D = null;
+let S3D = null, STUDIO = null;
 // Published builds may talk to Sailor's game backend (players, saves, leaderboards) and nothing else.
 const PUBLIC_KEY_DEFAULT = "sb_publishable_bdBx6s5Np7XzhOwOS9ZwRA_xDs0sv2I";
 function backendFor(opts) {
@@ -48,6 +48,9 @@ function assembleOpen(spec, opts = {}) {
   const p = spec.theme.palette, d = derivedColors(p), font = spec.theme.font, f = spec.game.files;
   S3D = S3D || read("shared", "sailor3d.js");
   const uses3d = /Sailor3D/.test(f.js);
+  // Studio: the warm stylized mobile 3D chassis on three.js, inlined so games stay fully offline.
+  const usesStudio = /\bStudio\.|\bnew\s+Studio\b/.test(f.js);
+  if (usesStudio && !STUDIO) STUDIO = { three: read("vendor", "three.iife.js"), js: read("shared", "studio.js"), css: read("shared", "studio.css") };
   const vars = `:root{--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${d.muted};--line:${d.line};--accent:${p.accent};--accent-ink:${d.accentInk};--c1:${p.art1};--c2:${p.art2};--c3:${p.art3};--scene:${p.scene};--font:"${font}",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}`;
   const api = backendFor(opts);
   const csp = api ? CSP.replace("connect-src 'none'", "connect-src " + api.url) : CSP;
@@ -67,14 +70,14 @@ function assembleOpen(spec, opts = {}) {
 <style>${vars}</style>
 <style>${KIT_CSS}</style>
 <style>${FEEL_CSS}</style>
-<style>${f.css || ""}</style>
+${usesStudio ? "<style>" + STUDIO.css + "</style>\n" : ""}<style>${f.css || ""}</style>
 </head>
 <body>
 ${body}
 <script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};${apiTag(backendFor(opts))}</script>
 <script>${KIT_JS}</script>
 <script>${FEEL_JS}</script>
-${uses3d ? "<script>" + S3D + "</script>\n" : ""}<script>${f.js}</script>
+${uses3d ? "<script>" + S3D + "</script>\n" : ""}${usesStudio ? "<script>" + STUDIO.three + "</script>\n<script>" + STUDIO.js + "</script>\n" : ""}<script>${f.js}</script>
 <script>Feel.attach(document.getElementById("app"));</script>
 </body>
 </html>`;
