@@ -365,10 +365,10 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     } else {
       cur = candidate;
       await step(3, "Round " + r + ": assembling " + paths(cur.game.files.js).length + " files");
-      const { html } = assemble(prep.spec, { qa: true });
+      const { html, assetErrors } = assemble(prep.spec, { qa: true });
       await step(4, "Round " + r + ": playing it on 3 screen sizes");
       let qa;
-      try { qa = await open.qa(browser, html, prep.spec, say); }
+      try { qa = assetErrors && assetErrors.length ? { passed: false, failures: assetErrors, screenshots: [], perf: {} } : await open.qa(browser, html, prep.spec, say); }
       catch (e) { throw pause(e, turn); }
       log.info("open round", r, qa.passed ? "qa passed" : qa.failures.length + " failures", JSON.stringify(qa.perf || {}));
       if (!qa.passed) {

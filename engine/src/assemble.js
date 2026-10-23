@@ -55,6 +55,7 @@ function assembleOpen(spec, opts = {}) {
   if (usesStudio && !STUDIO) STUDIO = { three: read("vendor", "three.iife.js"), gltf: read("vendor", "three-gltf.iife.js"), js: read("shared", "studio.js"), css: read("shared", "studio.css") };
   // Asset library: only the models/sounds/textures this game names are inlined (base64), so it stays offline.
   const lib = usesStudio ? ASSETS.inline(f.js) : null;
+  const assetErrors = lib ? lib.missing.map(v => "Library asset " + v.id + ": " + v.reason + ". Choose a smaller available asset or remove its reference; do not rebuild unrelated game files.") : [];
   const libTag = lib && lib.count ? "<script>window.__SAILOR_ASSETS__=" + JSON.stringify(lib.data) + ";</script>\n<script>" + STUDIO.gltf + "</script>\n" : "";
   const vars = `:root{--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${d.muted};--line:${d.line};--accent:${p.accent};--accent-ink:${d.accentInk};--c1:${p.art1};--c2:${p.art2};--c3:${p.art3};--scene:${p.scene};--font:"${font}",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}`;
   const api = backendFor(opts);
@@ -86,7 +87,7 @@ ${uses3d ? "<script>" + S3D + "</script>\n" : ""}${usesStudio ? "<script>" + STU
 <script>Feel.attach(document.getElementById("app"));</script>
 </body>
 </html>`;
-  return { html };
+  return { html, assetErrors };
 }
 
 function assemble(spec, opts = {}) {
