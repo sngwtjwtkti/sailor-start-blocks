@@ -1195,13 +1195,20 @@ async function addImages(kind,files){
 ['home','chat'].forEach(function(kind){$('#'+kind+'Attach').onclick=function(){$('#'+kind+'Images').click()};$('#'+kind+'Images').onchange=function(){addImages(kind,this.files);this.value=''}});
 async function showMessageImages(el,ids){if(!ids||!ids.length)return;var rail=document.createElement('div');rail.className='image-rail';el.appendChild(rail);var r=await sb.from('creator_images').select('id,path,name').in('id',ids);for(var image of r.data||[]){var cached=imageUrls[image.id];if(!cached||cached.until<Date.now()){var u=await sb.storage.from('creator-uploads').createSignedUrl(image.path,900);if(u.error||!u.data)continue;cached={url:u.data.signedUrl,until:Date.now()+840000};imageUrls[image.id]=cached}if(!el.isConnected)return;var img=document.createElement('img');img.src=cached.url;img.alt=image.name;var item=document.createElement('div');item.className='image-item';item.appendChild(img);rail.appendChild(item)}}
 /* ---------- Conversation filter: greetings and questions never start a paid build ---------- */
-var GAME_WORDS=/\b(build|make|create|design|code|game|play|level|player|enemy|boss|score|add|change|fix|improve|polish|update|upgrade|remake|clone|remix|character|world|map|sound|music|leaderboard|publish)\b/i;
+var GAME_WORDS=/\b(game|level|player|enemy|boss|score|character|world|map|sound|music|leaderboard|quest|puzzle|racer|runner|shooter|tycoon|arcade|platformer)\b/i;
+var BUILD_VERBS=/\b(build|make|create|design|add|change|fix|improve|polish|remake|clone|remix|update|code)\b/i;
+var QUESTION=/^(what|what'?s|whats|how|how'?s|why|when|where|who|who'?s|which|are|is|am|can|could|do|does|did|will|would|should|shall|have|has|tell me)\b/i;
 function isGameRequest(t,hasImages){
   if(hasImages)return true;
   t=String(t||'').trim();
   if(!t)return false;
+  // A clear instruction to build or change a game always builds.
+  if(BUILD_VERBS.test(t))return true;
+  // Questions and chat about Sailor, credits or anything else are conversation — never a paid build.
+  if(QUESTION.test(t)||/\?\s*$/.test(t))return false;
+  // A statement that talks about a game ("a cozy café game with recipes") builds.
   if(GAME_WORDS.test(t))return true;
-  if(t.length>=40)return true;
+  // Anything ambiguous stays free conversation; the reply guides toward describing a game.
   return false;
 }
 function sailorReply(t){
@@ -1966,7 +1973,7 @@ $('#paneSwitch').addEventListener('click',function(){setPane(paneIndex===0?1:0)}
     if(!tracking)return;tracking=false;
     var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
     if(Math.abs(dx)<64||Math.abs(dx)<Math.abs(dy)*1.4)return;
-    if(dx>0&&paneIndex===0)setPane(1);else if(dx<0&&paneIndex===1)setPane(0);
+    if(dx<0&&paneIndex===0)setPane(1);else if(dx>0&&paneIndex===1)setPane(0);
   },{passive:true});
 })();
 
