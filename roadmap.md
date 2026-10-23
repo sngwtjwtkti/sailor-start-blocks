@@ -75,3 +75,8 @@
 - [ ] Additional gated asset sources: Quaternius has no verified unattended download; Freesound requires account key and per-file licensing; no marketplace-wide CC0 assumption or gated import implemented
 - [ ] Full monolithic pipeline regression stability: 58/62 passed on second full run, four revision assertions passed when isolated; earlier custom-art section also passed isolated (9 checks), indicating software-browser timing instability rather than a reproduced library failure
 - [ ] Activate expanded asset library in real builds: latest Railway engine image must be deployed separately; no paid builds or owner-stopped games will be resumed here
+- [ ] Conversational filter: greetings/questions get instant Sailor reply, never start a paid build
+- [ ] Creator upgrade entry points: home top-left button + centered project-header pill; remove circle play button
+- [ ] Swipe-right full-screen game preview pane on project screen (Lovable-style)
+- [ ] Embedded Stripe checkout in-sheet (Apple Pay/Google Pay/Link/card via Payment Element); needs STRIPE_PUBLISHABLE_KEY secret from owner; Apple Pay domain association file pending
+- [ ] Delete games: owner-only delete_game RPC + management sheet with layout-dashboard studio icon in My Games

@@ -1264,6 +1264,7 @@ export type Database = {
         }
         Returns: number
       }
+      delete_game: { Args: { _game: string }; Returns: Json }
       ensure_wallet: { Args: { _user: string }; Returns: undefined }
       game_slug_available: {
         Args: { _game: string; _slug: string }
