@@ -1189,6 +1189,8 @@ function renderHome(){
 }
 $('#homeForm').addEventListener('submit',async function(e){
   e.preventDefault();var p=homeInput.value.trim()||(selectedImages.home.length?'Build a game inspired by these reference images.':'');if(!p||creating||imagePending('home'))return;
+  // Greetings and questions get an instant free answer — they never start a paid build.
+  if(!isGameRequest(p,selectedImages.home.length)){homeInput.value='';syncHome();showHomeReply(p);track('chat_reply',{where:'home'});return}
   creating=true;syncHome();
   var gi=await sb.from('games').insert({prompt:p}).select().single();
   if(gi.error){creating=false;syncHome();toast('Could not start your game: '+gi.error.message);return}
@@ -1721,6 +1723,15 @@ chatSend.addEventListener('click',async function(e){
 $('#chatForm').addEventListener('submit',async function(e){
   e.preventDefault();var g=current(),t=chatInput.value.trim()||(selectedImages.chat.length?'Apply these reference images to my game.':'');if(!g||!t||sending||imagePending('chat'))return;
   if(g.status==='building'){toast('Sailor is still building, one moment');return}
+  // Greetings and questions get an instant free answer — they never start a paid build.
+  if(!isGameRequest(t,selectedImages.chat.length)){
+    sending=true;syncChat();
+    var ci=await sb.from('messages').insert({game_id:g.id,content:t,image_ids:[]}).select().single();
+    if(!ci.error&&ci.data)msgs[g.id].push(ci.data);
+    chatInput.value='';clearImages('chat');$('#chatImageState').hidden=true;
+    lastKey='';renderChat();showChatReply(g,t);track('chat_reply',{where:'chat'});
+    sending=false;syncChat();return;
+  }
   sending=true;syncChat();
   var r=await sb.from('messages').insert({game_id:g.id,content:t,image_ids:selectedImages.chat.map(function(x){return x.image.id})}).select().single();
   if(r.error){sending=false;syncChat();toast('Could not send: '+r.error.message);return}
