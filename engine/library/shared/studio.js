@@ -581,6 +581,7 @@
     g.dispose = function () {
       g._disposed = true; clearOnce();
       if (g._actorTick && g._assetWorld) { var i = g._assetWorld.updaters.indexOf(g._actorTick); if (i >= 0) g._assetWorld.updaters.splice(i, 1); }
+      if (g._assetWorld) { var at = g._assetWorld.assetModels.indexOf(g); if (at >= 0) g._assetWorld.assetModels.splice(at, 1); }
       if (g.mixer) { g.mixer.stopAllAction(); g.mixer.uncacheRoot(g.mixer.getRoot()); }
       if (g._collider && g._assetWorld) { var j = g._assetWorld.solids.indexOf(g._collider); if (j >= 0) g._assetWorld.solids.splice(j, 1); }
       g.removeFromParent(); return g;
