@@ -149,14 +149,18 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 /* Upgrade entry points: centered pill in the project header, top-left button on home */
 .hdr-mid{position:absolute;left:50%;top:0;bottom:0;transform:translateX(-50%);display:flex;align-items:center;opacity:0;pointer-events:none;transition:opacity .3s ease}
 body.view-chat .hdr-mid{opacity:1;pointer-events:auto;transition-delay:.75s}
-.pill.up{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pill.up{position:relative;overflow:hidden;background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .pill.up svg{color:var(--buoy)}
+.pill.up::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.45) 50%,transparent 65%);transform:translateX(-130%);animation:upshine 2.6s ease-in-out infinite;pointer-events:none}
+@keyframes upshine{0%{transform:translateX(-130%)}55%,100%{transform:translateX(130%)}}
+@media(prefers-reduced-motion:reduce){.pill.up::after{animation:none}}
 .homeup{position:absolute;top:50%;left:14px;transform:translateY(-50%);z-index:5;opacity:0;pointer-events:none;transition:opacity .3s ease}
 body.view-home .homeup{opacity:1;pointer-events:auto}
-/* Project screen pager: chat pane, swipe right for the full-screen game preview */
-.pager{display:flex;width:200%;transition:transform .32s cubic-bezier(.3,.7,.3,1);will-change:transform}
-.pager.playing{transform:translateX(-50%)}
-.pane{width:50%;min-width:0}
+/* Project screen pager: chat pane, swipe left for the full-screen game preview */
+section[data-view="chat"]{overflow-x:clip}
+.pager{display:flex;width:100%;transition:transform .32s cubic-bezier(.3,.7,.3,1);will-change:transform}
+.pager.playing{transform:translateX(-100%)}
+.pane{flex:0 0 100%;min-width:0}
 .pane-play{position:relative}
 .playstage{position:sticky;top:calc(var(--hdr) + 8px);height:calc(100dvh - var(--hdr) - 16px);border-radius:18px;overflow:hidden;background:var(--surface);border:1.5px solid var(--line)}
 .playstage iframe{width:100%;height:100%;border:0;display:block}
@@ -513,7 +517,7 @@ body.view-play #chatForm{display:none}
     <button id="hboat" data-pos="center" aria-label="Sailor home" type="button">
       <svg class="boat" viewBox="0 0 64 56"><g class="flip"><g class="heel"><g class="bob" data-boatg></g></g></g></svg>
     </button>
-    <button class="pill up homeup" id="homeUp" type="button" hidden data-icon-l="star">Upgrade</button>
+    <button class="pill up homeup" id="homeUp" type="button" hidden data-icon-l="zap">Upgrade</button>
     <div class="hdr-left">
       <button class="pill" id="modeBtn" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modeLabel">Preview</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
       <div class="menu" id="modeMenu" role="menu" hidden>
@@ -522,7 +526,7 @@ body.view-play #chatForm{display:none}
       </div>
     </div>
     <div class="hdr-mid">
-      <button class="pill up" id="upBtn" type="button" hidden data-icon-l="star">Upgrade</button>
+      <button class="pill up" id="upBtn" type="button" hidden data-icon-l="zap">Upgrade</button>
     </div>
     <div class="hdr-right">
       <button class="pill cred" id="credBtn" type="button" aria-label="Your credits"><svg class="boat mini" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><span id="credVal">…</span></button>
@@ -788,6 +792,7 @@ var ICONS={
   out:'<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   star:'<path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.8L12 17.6 6 21l1.3-6.8-5-4.7 6.8-.8z"/>',
+  zap:'<path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/>',
   crown:'<path d="M3 18h18M4 18l-1.5-9L9 13l3-8 3 8 6.5-4L20 18z"/>',
   dashboard:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   trash:'<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l1 13h9l1-13"/>'
@@ -1190,13 +1195,22 @@ async function addImages(kind,files){
 ['home','chat'].forEach(function(kind){$('#'+kind+'Attach').onclick=function(){$('#'+kind+'Images').click()};$('#'+kind+'Images').onchange=function(){addImages(kind,this.files);this.value=''}});
 async function showMessageImages(el,ids){if(!ids||!ids.length)return;var rail=document.createElement('div');rail.className='image-rail';el.appendChild(rail);var r=await sb.from('creator_images').select('id,path,name').in('id',ids);for(var image of r.data||[]){var cached=imageUrls[image.id];if(!cached||cached.until<Date.now()){var u=await sb.storage.from('creator-uploads').createSignedUrl(image.path,900);if(u.error||!u.data)continue;cached={url:u.data.signedUrl,until:Date.now()+840000};imageUrls[image.id]=cached}if(!el.isConnected)return;var img=document.createElement('img');img.src=cached.url;img.alt=image.name;var item=document.createElement('div');item.className='image-item';item.appendChild(img);rail.appendChild(item)}}
 /* ---------- Conversation filter: greetings and questions never start a paid build ---------- */
-var GAME_WORDS=/\b(build|make|create|design|code|game|play|level|player|enemy|boss|score|add|change|fix|improve|polish|update|upgrade|remake|clone|remix|character|world|map|sound|music|leaderboard|publish)\b/i;
+var GAME_WORDS=/\b(game|level|player|enemy|boss|score|character|world|map|sound|music|leaderboard|quest|puzzle|racer|runner|shooter|tycoon|arcade|platformer)\b/i;
+var BUILD_VERBS=/\b(build|make|create|design|add|change|fix|improve|polish|remake|clone|remix|update|code)\b/i;
+var QUESTION=/^(what|what'?s|whats|how|how'?s|why|when|where|who|who'?s|which|are|is|am|can|could|do|does|did|will|would|should|shall|have|has|tell me)\b/i;
 function isGameRequest(t,hasImages){
   if(hasImages)return true;
   t=String(t||'').trim();
   if(!t)return false;
+  // Questions and chat are conversation — never a paid build — unless they are a direct
+  // build order phrased as a request ("can you build me a game?").
+  if(QUESTION.test(t)||/\?\s*$/.test(t))
+    return /^(can|could) you (build|make|create|design|add|fix|change|remake|clone)\b/i.test(t);
+  // A clear instruction to build or change a game always builds.
+  if(BUILD_VERBS.test(t))return true;
+  // A statement that talks about a game ("a cozy café game with recipes") builds.
   if(GAME_WORDS.test(t))return true;
-  if(t.length>=40)return true;
+  // Anything ambiguous stays free conversation; the reply guides toward describing a game.
   return false;
 }
 function sailorReply(t){
@@ -1961,7 +1975,7 @@ $('#paneSwitch').addEventListener('click',function(){setPane(paneIndex===0?1:0)}
     if(!tracking)return;tracking=false;
     var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
     if(Math.abs(dx)<64||Math.abs(dx)<Math.abs(dy)*1.4)return;
-    if(dx>0&&paneIndex===0)setPane(1);else if(dx<0&&paneIndex===1)setPane(0);
+    if(dx<0&&paneIndex===0)setPane(1);else if(dx>0&&paneIndex===1)setPane(0);
   },{passive:true});
 })();
 
