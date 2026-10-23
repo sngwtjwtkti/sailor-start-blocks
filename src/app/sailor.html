@@ -263,7 +263,6 @@ body.view-play #chatForm{display:none}
 .pcard{margin-top:14px;border:1.5px solid var(--line);border-radius:22px;background:var(--surface);overflow:hidden;box-shadow:var(--shadow);animation:wordin .45s ease both}
 .pframe{position:relative;background:var(--surface-2);height:min(72vh,640px)}
 .pframe iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--surface-2)}
-.playover .stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .log .detail{display:block;font-size:.82rem;color:var(--muted);margin-top:1px}
 .log li.now{align-items:flex-start}
 .log li.now .dot{margin-top:3px}
@@ -281,10 +280,6 @@ body.view-play #chatForm{display:none}
 .composer textarea{flex:1;border:0;background:transparent;resize:none;outline:none;padding:9px 0;max-height:140px;line-height:1.4}
 .composer .send{width:40px;height:40px}
 
-.playover{position:fixed;inset:0;z-index:50;background:var(--bg);padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
-.playover .stage{position:relative;max-width:520px;height:100%;margin:0 auto}
-@media (orientation:landscape){.playover .stage{max-width:none}}
-.playover .close{position:absolute;top:10px;right:10px;z-index:3;background:var(--surface)}
 
 .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(10px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:.9rem;font-weight:500;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:80;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -413,7 +408,7 @@ body.view-play #chatForm{display:none}
 .admin-stat b{display:block;font-size:1.8rem;font-variant-numeric:tabular-nums}.admin-stat span,.admin small{color:var(--muted)}
 .admin-row{padding:14px 0;border-bottom:1px solid var(--wave);overflow-wrap:anywhere}.admin-row p{margin:6px 0}.admin-row small{display:block}.admin-row summary{cursor:pointer}
 .admin .field{border-radius:8px}.admin textarea{min-height:200px;resize:vertical;font-family:ui-monospace,monospace;font-size:.85rem}.admin label{display:block;margin-bottom:6px}.admin-report{white-space:pre-wrap;overflow-wrap:anywhere}.admin-tools{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.view-home .hdr-right{opacity:1;pointer-events:auto}.view-home #homeBtn,.view-home #playBtn{display:none}
+.view-home .hdr-right{opacity:1;pointer-events:auto}.view-home #homeBtn{display:none}
 .live-status{min-height:3.3em}
 /* Profile preferences and creator images */
 .preference-options{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}
@@ -695,11 +690,6 @@ body.view-play #chatForm{display:none}
   </div>
 </nav>
 
-<div class="playover" id="playover" hidden>
-  <div class="stage" id="stage">
-    <button class="ibtn close" id="closePlay" type="button" aria-label="Close game" data-icon="x"></button>
-  </div>
-</div>
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
