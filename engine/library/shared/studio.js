@@ -867,7 +867,8 @@
     "  vec2 uv = vUv; vec2 px = 1./res;",
     "  if (inkJit > 0.) uv += (vec2(noise(uv*40.+stepT), noise(uv*40.-stepT))-.5)*px*inkJit*2.;",
     "  vec3 c = texture2D(tCol, uv).rgb;",
-    "  if (chroma > 0.) { vec2 o = (uv-.5)*px*chroma*6.; c.r = texture2D(tCol, uv+o).r; c.b = texture2D(tCol, uv-o).b; }",
+    "  #ifdef TONE_MAPPING\n  c = toneMapping(c);\n  #endif",
+    "  if (chroma > 0.) { vec2 o = (uv-.5)*px*chroma*6.; vec3 cr = texture2D(tCol, uv+o).rgb, cb = texture2D(tCol, uv-o).rgb;\n  #ifdef TONE_MAPPING\n  cr = toneMapping(cr); cb = toneMapping(cb);\n  #endif\n  c.r = cr.r; c.b = cb.b; }",
     "  float l = dot(c, vec3(.2126,.7152,.0722));",
     "  if (split > 0.) { c = mix(c, c*mix(shTint, vec3(1.), smoothstep(0.,.5,l)), split*.8); c = mix(c, c + hiTint*.35*smoothstep(.5,1.,l), split); }",
     "  c += bri; c = (c-.5)*con+.5; l = dot(c, vec3(.2126,.7152,.0722)); c = mix(vec3(l), c, sat);",
@@ -878,7 +879,7 @@
     "  if (ink > 0) { float d0 = lin(texture2D(tDep, uv).x); float e = 0.;",
     "    float dx = lin(texture2D(tDep, uv+vec2(px.x,0)).x) - lin(texture2D(tDep, uv-vec2(px.x,0)).x); float dy = lin(texture2D(tDep, uv+vec2(0,px.y)).x) - lin(texture2D(tDep, uv-vec2(0,px.y)).x);",
     "    e = smoothstep(inkTh*.5, inkTh, length(vec2(dx,dy))/max(d0*.05,.001));",
-    "    vec3 cx = texture2D(tCol, uv+vec2(px.x,0)).rgb - texture2D(tCol, uv-vec2(px.x,0)).rgb; vec3 cy = texture2D(tCol, uv+vec2(0,px.y)).rgb - texture2D(tCol, uv-vec2(0,px.y)).rgb; e = max(e, smoothstep(inkTh, inkTh*2.2, length(cx)+length(cy)));",
+    "    vec3 cx = texture2D(tCol, uv+vec2(px.x,0)).rgb - texture2D(tCol, uv-vec2(px.x,0)).rgb; vec3 cy = texture2D(tCol, uv+vec2(0,px.y)).rgb - texture2D(tCol, uv-vec2(0,px.y)).rgb; e = max(e, smoothstep(inkTh, inkTh*2.2, length(cx/(1.+cx))+length(cy/(1.+cy))));",
     "    if (ink == 2) e *= .55 + .45*noise(gl_FragCoord.xy*.35 + stepT);",
     "    c = mix(c, inkCol, clamp(e,0.,1.)); }",
     "  if (paper > 0.) { float n = noise(gl_FragCoord.xy*.08)*.6 + noise(gl_FragCoord.xy*.5)*.4; c *= mix(1., .86 + n*.22, paper); c = mix(c, c*vec3(1.,.97,.9)+.03, paper*.5); }",
@@ -922,7 +923,7 @@
     if (!this._postOn) { r.render(this.scene, this.camera); return; }
     var P = this._pp; P.mat.uniforms.time.value = this.time || 0; if (this._stepped) P.mat.uniforms.stepT.value = Math.floor((this.time || 0) * (d.motion.fps || 8)) * 1.37;
     r.setRenderTarget(P.rt); r.render(this.scene, this.camera); r.setRenderTarget(null);
-    var tm = r.toneMapping; r.toneMapping = T.NoToneMapping; r.render(P.scene, P.cam); r.toneMapping = tm;
+    r.render(P.scene, P.cam);
   };
   // world.setStyle('anime' | { preset, lighting, outline, color, surface, motion }) switches the whole art direction live
   W.setStyle = function (dna) {
@@ -932,8 +933,6 @@
     if (d.lighting.exposure) r.toneMappingExposure = d.lighting.exposure;
     if (d.lighting.model === "flat" || d.lighting.model === "cel") { this.hemi.intensity = this.look.hemiI * (d.lighting.model === "flat" ? 1 : 1.1); }
     this._postOn = needsPost(d); if (this._postOn) this._post();
-    // tone mapping of the post pass happens inside the scene render, so the HalfFloat target stores display-ready color
-    if (this._postOn) { this.scene.traverse(function () {}); }
     this.stage.setAttribute("data-style", d.preset || "custom"); return this;
   };
   W.style = function () { return this.dna ? JSON.parse(JSON.stringify(this.dna)) : style({}); };
