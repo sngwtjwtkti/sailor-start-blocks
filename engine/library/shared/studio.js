@@ -606,6 +606,20 @@
     return (TXC[key] = t);
   }
   W.model = function (id, o) { o = o || {}; var g = model(id, o); this.add(g, o); if (o.solid === true) { var self = this; g.ready.then(function () { g.updateMatrixWorld(true); var b = new T.Box3().setFromObject(g); self.solids.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z }); }); } return g; };
+  // An animated library character that behaves like W.character: works with W.player, W.walkTo, bubbles and mounts,
+  // and switches idle / walk / run clips from its real movement speed (override with a.busy = true while playing a.once).
+  W.actor = function (id, o) {
+    o = o || {}; var g = this.model(id, o), last = new T.Vector3(), sp = 0, cl = o.clips || {}, mode = "";
+    g.node = g; g.last = last; last.copy(g.position);
+    this.updaters.push(function (dt) {
+      if (!g.mixer || !g.parent) { last.copy(g.position); return; }
+      var dx = g.position.x - last.x, dz = g.position.z - last.z; last.copy(g.position);
+      sp = damp(sp, dt > 0 ? Math.min(12, Math.sqrt(dx * dx + dz * dz) / dt) : 0, 10, dt); g.speed = sp;
+      if (g.busy) return; var m = sp > (o.runAt || 3.6) ? (cl.run || "run") : sp > .35 ? (cl.walk || "walk") : (cl.idle || "idle");
+      if (m !== mode) { mode = m; g.play(m); }
+    });
+    return g;
+  };
   var _loop = W.loop; W.loop = function (fn) { return _loop.call(this, function (dt, t) { tickAssets(dt); if (fn) fn(dt, t); }); };
   var assets = {
     has: function (id) { return !!(LIB.models[id] || LIB.sounds[id] || LIB.textures[id]); },
