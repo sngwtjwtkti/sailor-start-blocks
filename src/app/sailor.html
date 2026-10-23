@@ -866,8 +866,10 @@ function onRoute(){
   if(name==='history')renderHistory();
   if(name==='admin')renderAdmin();
   if(name!=='chat')clearImages('chat');
-  if(name==='chat'){if(previousGame!==id)clearImages('chat');openChat(id);}
+  if(name==='chat'){if(previousGame!==id)clearImages('chat');setPane(0,true);openChat(id);}
+  $('#paneSwitch').hidden=name!=='chat';
   if(name!=='chat'){window.scrollTo(0,0);if(chan){sb.removeChannel(chan);chan=null}clearInterval(pollT)}
+  syncUpgradeButtons();
   firstRoute=false;
 }
 window.addEventListener('hashchange',onRoute);
@@ -1203,7 +1205,11 @@ async function renderProfile(){
   pb.textContent=plan==='free'?'Free plan':'Creator plan';
   pb.classList.toggle('creator',plan!=='free');
   $('#planRow').hidden=plan!=='free';
+  syncUpgradeButtons();
 }
+function syncUpgradeButtons(){var hide=isCreator()||!user;$('#upBtn').hidden=hide;$('#homeUp').hidden=hide}
+$('#upBtn').addEventListener('click',function(){openSheet('creator')});
+$('#homeUp').addEventListener('click',function(){openSheet('creator')});
 $('#adminRow').addEventListener('click',function(){go('#/admin')});
 $('#planRow').addEventListener('click',function(){openSheet('creator')});
 
