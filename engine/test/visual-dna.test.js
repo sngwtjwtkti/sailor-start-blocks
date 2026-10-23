@@ -25,7 +25,7 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) { pass++; console.log("
     const base = res.store.px, dist = {}; for (const n of names) dist[n] = Math.round(diff(base, res[n].px) * 10) / 10;
     let minPair = 1e9, pair = ""; for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) { const v = diff(res[names[i]].px, res[names[j]].px); if (v < minPair) { minPair = v; pair = names[i] + "~" + names[j]; } }
     // custom DNA from a reference image, with junk values that must be sanitized
-    W.setStyle({ lighting: { model: "cel", bands: 99 }, outline: { mode: "hull", width: 5, color: "nope" }, color: { palette: ["#3d5a54", "#ff2a4b", "bad", "#16181b"], lock: 7, posterize: -3 }, surface: { grain: 9, pixel: 50 }, motion: { fps: 1000 } });
+    W.setStyle({ lighting: { model: "cel", bands: 99 }, outline: { mode: "hull", width: 5, color: "nope" }, color: { palette: ["#3d5a54", "#ff2a4b", "nope", "#16181b"], lock: 7, posterize: -3 }, surface: { grain: 9, pixel: 50 }, motion: { fps: 1000 } });
     const s = W.style();
     // stepped cadence: mixers only advance on steps
     W.setStyle({ preset: "claymation" }); let steps = 0; const fake = { mixer: { update: () => steps++ }, parent: W.scene, _assetWorld: W }; W.assetModels.push(fake); W.scene.children.push(fake);
@@ -44,7 +44,7 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) { pass++; console.log("
   ok("junk custom DNA is clamped", r.s.lighting.bands === 8 && r.s.outline.width === .2 && r.s.outline.color === "#16181b" && r.s.color.palette.length === 3 && r.s.color.lock === 1 && r.s.color.posterize === 2 && r.s.surface.grain === 1 && r.s.surface.pixel === 8 && r.s.motion.fps === 60, r.s);
   const cad = await page.evaluate(() => { const d = document.createElement("div"); d.style.cssText = "position:absolute;width:100px;height:100px"; document.body.appendChild(d);
     const W = new Studio.World(d, { style: "claymation", tufts: 0 }); let n = 0; const g = new Studio.THREE.Group(); g.mixer = { update: () => n++ }; g._assetWorld = W; W.scene.add(g); W.assetModels.push(g);
-    W.loop(); return new Promise(res => setTimeout(() => { cancelAnimationFrame(W._raf); res({ n, preset: d.getAttribute("data-style") }); }, 1000)); });
+    let frames = 0; W.loop(() => frames++); return new Promise(res => setTimeout(() => { cancelAnimationFrame(W._raf); res({ n, frames, preset: d.getAttribute("data-style"), hidden: document.hidden, paused: !!(window.Kit && Kit.paused) }); }, 1000)); });
   ok("motion on twos: 12fps animation steps while the loop runs smoothly", cad.n >= 6 && cad.n <= 14 && cad.preset === "claymation", cad);
   if (process.env.SHOTS) for (const n of ["store", "theatrical-noir", "anime", "comic-halftone", "watercolor", "retro-ps1", "gameboy", "neon-synthwave", "woodblock", "noir"]) {
     await page.evaluate(n => { const W = window.__lab || (window.__lab = new Studio.World(Object.assign(document.body.appendChild(document.createElement("div")), { style: "position:absolute;left:0;top:0;width:390px;height:780px;z-index:100" }), { mood: "warm" })); if (!W._k) { W._k = 1; const K = Studio.kit; W.add(K.barn({}), { pos: [0, -3] }); W.add(K.tree({ seed: 2 }), { pos: [-5, 1] }); W.add(K.tree({ kind: "pine", seed: 4 }), { pos: [6, -2] }); W.add(K.rock({}), { pos: [4, 2] }); W.add(K.fence(8), { pos: [0, 4] }); } W.setStyle(n); W.render(); }, n);

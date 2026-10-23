@@ -833,7 +833,7 @@
   function outlineMaterial(d, skinned) {
     var O = d.outline, key = O.color + ":" + O.width + ":" + (skinned ? 1 : 0); if (hullMat[key]) return hullMat[key];
     var m = new T.MeshBasicMaterial({ color: col(O.color), side: T.BackSide, fog: true }); m.userData.styleSkip = true;
-    m.onBeforeCompile = function (s) { s.uniforms.uW = { value: O.width }; s.vertexShader = "uniform float uW;\n" + s.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = vec3( position ) + normalize( objectNormal ) * uW;"); };
+    m.onBeforeCompile = function (s) { s.uniforms.uW = { value: O.width }; s.vertexShader = "uniform float uW;\n" + s.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = vec3( position ) + normalize( normal ) * uW;"); };
     m.customProgramCacheKey = function () { return "hull" + key; };
     return hullMat[key] = m;
   }
