@@ -9,7 +9,9 @@ test('wildcard maps to public game, not creator credentials',async()=>{
     assert.equal(seen.url,'https://sailor.build/g/abc123?level=2');
     assert.equal(seen.options.headers.get('cookie'),null);assert.equal(seen.options.headers.get('authorization'),null);
     assert.equal(await r.text(),'game');assert.equal(r.headers.get('cache-control'),'no-store');
-    assert.equal((await worker.fetch(new Request('https://other.example/'),{})).status,404);
+    await worker.fetch(new Request('https://play.example.com/'),{});
+    assert.equal(seen.url,'https://sailor.build/d/play.example.com');
+    assert.equal((await worker.fetch(new Request('https://play.example.com/.well-known/assetlinks.json'),{})).status,404);
     assert.equal((await worker.fetch(new Request('https://www.sailor.games/'),{})).status,301);
     assert.equal((await worker.fetch(new Request('https://abc123.sailor.games/api/sailor-admin'),{})).status,404);
     assert.equal((await worker.fetch(new Request('https://abc123.sailor.games/',{method:'POST'}),{})).status,405);
