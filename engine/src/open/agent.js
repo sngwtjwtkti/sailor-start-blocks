@@ -9,6 +9,7 @@ const { assemble } = require("../assemble.js");
 const open = require("../genres/open.js");
 const N = require("./narrate.js");
 const F = require("./files.js");
+const ASSETS = require("../asset-library.js");
 
 const MORE = { type: "boolean", description: "true if more files (or more of a file) follow in the next answer; false when the game is complete." };
 const FILES = { type: "array", description: "Game files in load order, each a few hundred lines with one clear responsibility (e.g. engine/input.js, world/city.js, hero/swing.js, missions/robbery.js, ui/hud.js, main.js). All files share one global scope and run in order.",
@@ -104,11 +105,12 @@ function appendPart(cur, input) {
   return next;
 }
 function readFiles(cur, input) {
-  const js = cur.game.files.js, out = [], missing = [];
+  const js = cur ? cur.game.files.js : "", out = [], missing = [];
   (input.paths || []).forEach(p => {
     const k = String(p).trim().toLowerCase();
     if (k === "css" || k === "style.css") out.push(F.show("css", cur.game.files.css || ""));
     else if (k === "html" || k === "body.html") out.push(F.show("html", cur.game.files.html || ""));
+    else if (k.startsWith("assets/") && F.get(js, p) === null) { const l = ASSETS.listPack(k); if (l) out.push(l); else missing.push(p + " (asset packs: " + Object.keys(ASSETS.catalog().packs).join(", ") + ")"); }
     else { const c = F.get(js, p); if (c === null) missing.push(p); else out.push(F.show(F.cleanPath(p), c)); }
   });
   return "FILE CONTENTS (exact current code)\n" + out.join("\n") + (missing.length ? "\n\nNot found: " + missing.join(", ") + ". The files are:\n" + F.index(js) : "");
@@ -309,7 +311,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       reads++; const ps = (input.paths || []).map(String); touched = touched.concat(ps.map(F.cleanPath));
       say("Read " + ps.slice(0, 4).join(", ") + (ps.length > 4 ? " and " + (ps.length - 4) + " more" : ""));
       compact(messages, roundStart);
-      messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: [{ type: "text", text: cur ? readFiles(cur, input) : "There is no game yet." }] }] });
+      messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: [{ type: "text", text: cur || (input.paths || []).every(x => /^assets\//i.test(String(x).trim())) ? readFiles(cur, input) : "There is no game yet." }] }] });
       r--; continue;
     }
     // While a game is still being written, a fix inside an existing file is applied right away and writing carries on.

@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { MODEL_API } = require("../assets/prompts.js");
 const { FONT_IDS } = require("../spec.js");
+const ASSET_LIB = require("../asset-library.js");
 const ex = (d, f) => fs.readFileSync(path.join(__dirname, "..", "..", "library", "examples", d, f), "utf8").trim();
 
 const KIT_API = `THE SAILOR KIT (global \`Kit\`, always loaded before your game files)
@@ -61,6 +62,13 @@ const STUDIO_API = `SAILOR STUDIO (global \`Studio\`, three.js inlined automatic
   World bubbles above heads: const b = W.bubble(characterOrNode, { icon:'😊', bar:0..1, color, offset }); b.bar(v,color) b.icon(html) b.show(bool) b.remove()
   HUD: W.hud({ coins, onCoinsPlus, buttons:[{icon:'map'|'gear'|svg, label, onClick}], shop:{label,onClick}|false, quest:{...}, action:null }); W.quest({ title, sub, avatar:emoji|svg, count:'1/3', progress:0..1 }) or W.quest(null); W.action({ label:'Help Mount', icon:'horse'|svg, onPress }) or W.action(null) shows the big round context button; W.actionProgress(0..1); W.setCoins(n); W.coinsFly(worldPos, amount, { onDone }) flies coins into the counter (counter updates itself); W.toast(text); W.burstAt(vec3, color)
   W.loop((dt, t) => { ... }) runs your rules then animates, updates pads and renders. W.stats {draws,tris,fps} for Kit.hooks. Studio.THREE is three.js for anything custom (MeshStandardMaterial, InstancedMesh); keep the same warm palette and rounded shapes.
+ASSET LIBRARY (real, professionally made CC0 models, animated characters, sounds and textures; prefer them over building shapes by hand):
+  const m = W.model('kenney-castle-kit/tower-square', { pos:[x,z], rot, height:4 | size:3, scale, anim:'Idle', tint:'#hex', solid:true }) places a library model (returns a THREE.Group immediately; the mesh appears a moment later; m.ready is a promise). Studio.model(id, opts) makes one without placing it (attach to anything).
+  Animated models: m.anims lists clip names; m.play('Run') loops a clip with a smooth blend; m.once('Attack', 'Idle') plays once then returns. Studio animates them every frame. For heroes, enemies and NPCs use const a = W.actor(id, { pos, height:1.8, clips:{ idle:'Idle', walk:'Walking_A', run:'Running_A' } }): it switches idle/walk/run from its real speed and works everywhere a W.character does (W.player(a, { speed }), W.walkTo(a, ...), W.bubble(a), h.mount(a)). Set a.busy = true while a.once('Attack', ...) plays, then false.
+  Studio.sound('kenney-interface-sounds/click-001', { volume, loop, rate }) plays a library sound. Studio.texture('polyhaven-textures/<name>', { repeat:[4,4] }) returns a THREE texture for MeshStandardMaterial({ map }).
+  Studio.assets.has(id); await Studio.assets.ready() before relying on model sizes. Only quote exact ids; Sailor inlines every id your code mentions, so the game stays offline. Each pack's full list of ids (with sizes in meters and animation clips) is free to open: read_files with paths like "assets/kenney-castle-kit".
+  Packs:
+${ASSET_LIB.summary() || "(the library is still being installed on this engine; use the Studio kit)"}
 Use Studio for any 3D game unless the person explicitly wants the flat toon look of Sailor3D Live. Build the world dense and art-directed like a real store game: paths, fences, props, flowers, trees on every side, a clear goal marker.`;
 
 const QUALITY = `WHAT MAKES A GREAT GAME (this is the bar you are held to):

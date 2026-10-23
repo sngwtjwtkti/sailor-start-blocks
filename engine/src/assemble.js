@@ -35,8 +35,10 @@ function usedIcons(spec, extra) {
 
 
 // Open games: the author's own files plus the kit and (when used) the 3D engine, inside a locked-down page.
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+// connect-src allows only in-page data:/blob: (the model loader decodes inlined assets that way); never the network.
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 let S3D = null, STUDIO = null;
+const ASSETS = require("./asset-library.js");
 // Published builds may talk to Sailor's game backend (players, saves, leaderboards) and nothing else.
 const PUBLIC_KEY_DEFAULT = "sb_publishable_bdBx6s5Np7XzhOwOS9ZwRA_xDs0sv2I";
 function backendFor(opts) {
@@ -50,10 +52,13 @@ function assembleOpen(spec, opts = {}) {
   const uses3d = /Sailor3D/.test(f.js);
   // Studio: the warm stylized mobile 3D chassis on three.js, inlined so games stay fully offline.
   const usesStudio = /\bStudio\.|\bnew\s+Studio\b/.test(f.js);
-  if (usesStudio && !STUDIO) STUDIO = { three: read("vendor", "three.iife.js"), js: read("shared", "studio.js"), css: read("shared", "studio.css") };
+  if (usesStudio && !STUDIO) STUDIO = { three: read("vendor", "three.iife.js"), gltf: read("vendor", "three-gltf.iife.js"), js: read("shared", "studio.js"), css: read("shared", "studio.css") };
+  // Asset library: only the models/sounds/textures this game names are inlined (base64), so it stays offline.
+  const lib = usesStudio ? ASSETS.inline(f.js) : null;
+  const libTag = lib && lib.count ? "<script>window.__SAILOR_ASSETS__=" + JSON.stringify(lib.data) + ";</script>\n<script>" + STUDIO.gltf + "</script>\n" : "";
   const vars = `:root{--bg:${p.bg};--surface:${p.surface};--ink:${p.ink};--muted:${d.muted};--line:${d.line};--accent:${p.accent};--accent-ink:${d.accentInk};--c1:${p.art1};--c2:${p.art2};--c3:${p.art3};--scene:${p.scene};--font:"${font}",ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:light}`;
   const api = backendFor(opts);
-  const csp = api ? CSP.replace("connect-src 'none'", "connect-src " + api.url) : CSP;
+  const csp = api ? CSP.replace("connect-src data: blob:", "connect-src data: blob: " + api.url) : CSP;
   const body = (f.html && f.html.trim()) ? f.html : '<div id="app"></div>';
   const html = `<!doctype html>
 <html lang="en">
@@ -77,7 +82,7 @@ ${body}
 <script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};${apiTag(backendFor(opts))}</script>
 <script>${KIT_JS}</script>
 <script>${FEEL_JS}</script>
-${uses3d ? "<script>" + S3D + "</script>\n" : ""}${usesStudio ? "<script>" + STUDIO.three + "</script>\n<script>" + STUDIO.js + "</script>\n" : ""}<script>${f.js}</script>
+${uses3d ? "<script>" + S3D + "</script>\n" : ""}${usesStudio ? "<script>" + STUDIO.three + "</script>\n" + libTag + "<script>" + STUDIO.js + "</script>\n" : ""}<script>${f.js}</script>
 <script>Feel.attach(document.getElementById("app"));</script>
 </body>
 </html>`;
