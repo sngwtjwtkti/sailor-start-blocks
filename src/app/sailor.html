@@ -166,6 +166,18 @@ section[data-view="chat"]{overflow-x:clip}
 .paneswitch{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:15;display:inline-flex;align-items:center;gap:7px;border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:8px 16px;font-weight:600;font-size:.85rem;box-shadow:var(--shadow);color:var(--ink)}
 .paneswitch svg{width:15px;height:15px}
 body.view-play #chatForm{display:none}
+/* Preview never scrolls vertically: the page is locked and the stage is pinned to the screen */
+html:has(body.view-play),body.view-play{overflow:hidden;overscroll-behavior:none;height:100%}
+body.view-play .playstage{height:calc(100dvh - var(--hdr) - 16px - env(safe-area-inset-bottom,0px))}
+body.view-play .pane-chat{height:0;overflow:hidden}
+.swipe-edge{position:fixed;top:var(--hdr);bottom:0;left:0;width:22px;z-index:12;touch-action:none;display:none}
+body.view-play .swipe-edge{display:block}
+.gcap{display:flex;align-items:center;gap:14px;width:100%;min-width:0;border:1.5px solid var(--line);background:var(--surface);border-radius:18px;padding:10px}
+.gcap .meta{min-width:0;flex:1}
+.gcap strong{display:block;font-family:var(--display);font-weight:700;font-size:1.08rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gcap .meta span{display:block;color:var(--muted);font-size:.86rem}
+.gcap .gplay{flex:none;min-height:44px;gap:6px}
+.gcap .gplay svg{width:16px;height:16px}
 /* Conversational reply (greetings and questions never start a paid build) */
 .sailor-reply{margin:14px 0 0;background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:14px 16px;font-size:.95rem;line-height:1.5}
 .sailor-reply .sr-who{display:flex;align-items:center;gap:7px;font-weight:700;margin-bottom:6px}
@@ -671,6 +683,7 @@ body.view-play #chatForm{display:none}
     </div>
   </div>
 </section>
+<div class="swipe-edge" aria-hidden="true"></div>
 <button class="paneswitch" id="paneSwitch" type="button" hidden></button>
 <form class="composer" id="chatForm" hidden>
   <div class="suggestion-rail" aria-label="Improve your game">
@@ -876,7 +889,7 @@ function onRoute(){
   if(name==='history')renderHistory();
   if(name==='admin')renderAdmin();
   if(name!=='chat')clearImages('chat');
-  if(name==='chat'){if(previousGame!==id)clearImages('chat');setPane(0,true);openChat(id);}
+  if(name==='chat'){if(previousGame!==id)clearImages('chat');setPane(0,true);openChat(id);}else{document.body.classList.remove('view-play');paneIndex=0;var pg=document.getElementById('chatPager');if(pg)pg.classList.remove('playing')}
   $('#paneSwitch').hidden=name!=='chat';
   if(name!=='chat'){window.scrollTo(0,0);if(chan){sb.removeChannel(chan);chan=null}clearInterval(pollT)}
   syncUpgradeButtons();
@@ -1703,10 +1716,8 @@ function renderMsg(g,m,isLast){
 }
 function renderCard(g){
   var c=document.createElement('div');c.className='pcard';
-  var frame=document.createElement('div');frame.className='pframe';
-  if(modes[g.id]==='code'&&isCreator())frame.appendChild(codeView(g));
-  else frame.appendChild(gameFrame(g));
-  c.appendChild(frame);
+  if(modes[g.id]==='code'&&isCreator()){var frame=document.createElement('div');frame.className='pframe';frame.appendChild(codeView(g));c.appendChild(frame)}
+  else c.appendChild(gameCapsule(g));
   var f=document.createElement('div');f.className='pfoot';
   f.innerHTML='<button class="ibtn" data-act="rebuild" aria-label="Rebuild game">'+icon('redo')+'</button>'+
     '<button class="ibtn'+(g.liked?' on':'')+'" data-act="like" aria-label="Like this build" aria-pressed="'+g.liked+'">'+icon('thumb')+'</button>'+
@@ -1976,7 +1987,7 @@ var paneIndex=0;
 function setPane(i,silent){
   paneIndex=i;var g=current();
   $('#chatPager').classList.toggle('playing',i===1);
-  document.body.classList.toggle('view-play',i===1);
+  document.body.classList.toggle('view-play',i===1);if(i===1)window.scrollTo(0,0);
   var sw=$('#paneSwitch');
   sw.hidden=route.name!=='chat';
   sw.innerHTML=(i===0?icon('play')+'Preview':icon('back')+'Back to chat');
@@ -1991,16 +2002,34 @@ function setPane(i,silent){
   if(!silent)track('preview_pane',{open:i===1});
 }
 $('#paneSwitch').addEventListener('click',function(){setPane(paneIndex===0?1:0)});
+function gameCapsule(g){
+  var row=document.createElement('div');row.className='gcap';
+  row.innerHTML='<span class="thumb skel"></span><span class="meta"><strong>'+esc(g.title)+'</strong><span>Version '+g.version+'</span></span><button class="btn btn-primary gplay" type="button">'+icon('play')+'Play</button>';
+  row.querySelector('.gplay').addEventListener('click',function(){setPane(1)});
+  var th=row.querySelector('.thumb'),path=g.thumbnail_path;
+  function put(url){var im=new Image();im.alt=g.title+' game screenshot';im.decoding='async';im.onload=function(){th.classList.remove('skel');im.classList.add('in')};im.src=url;th.appendChild(im)}
+  var cached=path&&thumbnailUrls[path];
+  if(cached&&cached.until>Date.now())put(cached.url);
+  else if(path&&user)sb.storage.from('game-builds').createSignedUrl(path,3600).then(function(r){if(!r.error&&r.data&&r.data.signedUrl){thumbnailUrls[path]={url:r.data.signedUrl,until:Date.now()+3500000};put(r.data.signedUrl)}});
+  return row;
+}
 (function(){
-  var sx=0,sy=0,tracking=false;
-  var sec=document.querySelector('[data-view="chat"]');
-  sec.addEventListener('touchstart',function(e){if(e.touches.length!==1)return;sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true},{passive:true});
-  sec.addEventListener('touchend',function(e){
-    if(!tracking)return;tracking=false;
-    var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
-    if(Math.abs(dx)<64||Math.abs(dx)<Math.abs(dy)*1.4)return;
+  // Swipes are tracked on the whole document so they still work over the game frame edge strip.
+  var sx=0,sy=0,tracking=false,decided=false,horiz=false;
+  function inChat(){return route.name==='chat'}
+  document.addEventListener('touchstart',function(e){if(!inChat()||e.touches.length!==1){tracking=false;return}sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true;decided=false;horiz=false},{passive:true});
+  document.addEventListener('touchmove',function(e){
+    if(!tracking)return;var dx=e.touches[0].clientX-sx,dy=e.touches[0].clientY-sy;
+    if(!decided&&(Math.abs(dx)>10||Math.abs(dy)>10)){decided=true;horiz=Math.abs(dx)>Math.abs(dy)*1.2}
+    if(decided&&horiz&&e.cancelable)e.preventDefault();
+  },{passive:false});
+  document.addEventListener('touchend',function(e){
+    if(!tracking)return;tracking=false;if(!horiz)return;
+    var dx=e.changedTouches[0].clientX-sx;
+    if(Math.abs(dx)<45)return;
     if(dx<0&&paneIndex===0)setPane(1);else if(dx>0&&paneIndex===1)setPane(0);
   },{passive:true});
+  document.addEventListener('touchcancel',function(){tracking=false},{passive:true});
 })();
 
 /* ---------- Boot ---------- */
