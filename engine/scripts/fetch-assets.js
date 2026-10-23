@@ -119,7 +119,7 @@ const want = id => !ONLY.length || ONLY.some(o => id.includes(o));
 async function kenney() {
   const list = [];
   // Kenney classifies UI as 2D, not a UI category. These explicit CC0 packs keep UI discovery reliable.
-  const uiPacks = ["ui-pack", "ui-pack-pixel-adventure", "ui-pack-space-expansion", "game-icons", "input-prompts"];
+  const uiPacks = ["ui-pack", "ui-pack-pixel-adventure", "game-icons", "input-prompts"];
   const namedOnly = ONLY.length > 0 && ONLY.every(o => !o.startsWith("kenney") || uiPacks.some(s => o === "kenney-" + s));
   for (const cat of namedOnly ? [] : ["3D", "Audio"]) for (let pg = 1; pg <= 8; pg++) {
     let h; try { h = await get("https://kenney.nl/assets/category:" + cat + (pg > 1 ? "/page:" + pg : "")); } catch (_) { break; }
@@ -136,7 +136,7 @@ async function kenney() {
       const evidence = archiveLicense(files);
       addPack(id, { source: "Kenney", url: "https://kenney.nl/assets/" + s, license: "CC0", evidence, kind: cat === "Audio" ? "sound" : cat === "UI" ? "image" : "model" });
       if (cat === "Audio") files.filter(f => /\.ogg$/i.test(f)).forEach(f => addSound(id, f));
-      else if (cat === "UI") files.filter(f => /\.png$/i.test(f) && /[\\/]PNG[\\/]/i.test(f)).forEach(f => {
+      else if (cat === "UI") files.filter(f => /\.png$/i.test(f) && !/(?:^|[\\/])(?:preview|sample|spritesheets?)[^\\/]*(?:[\\/]|\.png$)/i.test(path.relative(dir, f))).forEach(f => {
         const name = slug(path.relative(dir, f).replace(/^PNG[\\/]/i, "")), b = fs.readFileSync(f);
         if (b.length > MAX_FILE) return;
         fs.writeFileSync(path.join(active.dir, name + ".png"), b);

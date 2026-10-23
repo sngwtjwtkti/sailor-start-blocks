@@ -8,7 +8,7 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) { pass++; console.log("
 (async () => {
   const c = A.catalog();
   const prop = process.env.PROP || Object.keys(c.models).find(k => !c.models[k].anims);
-  const hero = Object.keys(c.models).find(k => c.models[k].anims && c.models[k].anims.some(n => /idle/i.test(n)));
+  const hero = process.env.HERO || Object.keys(c.models).find(k => c.models[k].anims && c.models[k].anims.some(n => /idle/i.test(n)));
   const snd = Object.keys(c.sounds)[0];
   const tex = Object.keys(c.textures).find(k => c.textures[k].maps && c.textures[k].maps.normal) || Object.keys(c.textures)[0];
   const img = Object.keys(c.images)[0];
