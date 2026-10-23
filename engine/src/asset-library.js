@@ -3,51 +3,59 @@
 // Games name assets by id ("kenney-castle-kit/tower-square"); assembly inlines only the ids a game mentions.
 const fs = require("fs");
 const path = require("path");
+const { KINDS, emptyCatalog, normalizeCatalog, safePath } = require("./asset-ingestion.js");
 
 const DIR = path.join(__dirname, "..", "library", "assets");
 const MAX_INLINE = 40 * 1024 * 1024; // safety: a game never balloons past this
 let CAT = null;
 function catalog() {
   if (CAT) return CAT;
-  try { CAT = JSON.parse(fs.readFileSync(path.join(DIR, "catalog.json"), "utf8")); }
-  catch (_) { CAT = { packs: {}, models: {}, sounds: {}, textures: {} }; }
+  try { CAT = normalizeCatalog(JSON.parse(fs.readFileSync(path.join(DIR, "catalog.json"), "utf8"))); }
+  catch (_) { CAT = emptyCatalog(); }
   return CAT;
 }
 function reset() { CAT = null; }
 
 // Every catalog id quoted in the game code, grouped by kind.
-function referenced(js) {
-  const c = catalog(), out = { models: [], sounds: [], textures: [] };
+function referenced(js, c = catalog()) {
+  const out = Object.fromEntries(KINDS.map(k => [k, []]));
   const seen = new Set();
   for (const m of String(js || "").matchAll(/["'`]([a-z0-9-]+\/[a-z0-9-]+)["'`]/g)) {
     const id = m[1]; if (seen.has(id)) continue; seen.add(id);
-    if (c.models[id]) out.models.push(id); else if (c.sounds[id]) out.sounds.push(id); else if (c.textures[id]) out.textures.push(id);
+    const kind = KINDS.find(k => c[k] && c[k][id]); if (kind) out[kind].push(id);
+  }
+  // Material maps are selected together with their color texture, not guessed by the model.
+  for (const id of out.textures.slice()) for (const dep of Object.values(c.textures[id].maps || {})) {
+    if (!out.textures.includes(dep) && c.textures[dep]) out.textures.push(dep);
   }
   return out;
 }
 
 // The base64 payload a game needs: { models:{id:b64}, sounds:{id:b64}, textures:{id:b64}, missing:[] }
-function inline(js) {
-  const c = catalog(), ref = referenced(js), data = { models: {}, sounds: {}, textures: {} };
+function inline(js, opts = {}) {
+  const c = normalizeCatalog(opts.catalog || catalog()), ref = referenced(js, c), data = Object.fromEntries(KINDS.map(k => [k, {}]));
+  const missing = [], meta = {}, limit = opts.maxBytes === undefined ? MAX_INLINE : opts.maxBytes;
   let total = 0;
-  for (const kind of ["models", "sounds", "textures"]) for (const id of ref[kind]) {
+  for (const kind of KINDS) for (const id of ref[kind]) {
     try {
-      const b = fs.readFileSync(path.join(DIR, c[kind][id].file));
-      if (total + b.length > MAX_INLINE) continue;
+      const b = fs.readFileSync(safePath(opts.dir || DIR, c[kind][id].file));
+      if (total + b.length > limit) { missing.push({ id, reason: "package budget exceeded" }); continue; }
       total += b.length; data[kind][id] = b.toString("base64");
-    } catch (_) {}
+      meta[id] = { mime: c[kind][id].mime, maps: c[kind][id].maps, role: c[kind][id].role };
+    } catch (_) { missing.push({ id, reason: "asset file unavailable" }); }
   }
-  return { data, count: Object.keys(data.models).length + Object.keys(data.sounds).length + Object.keys(data.textures).length, bytes: total };
+  data.meta = meta;
+  return { data, missing, count: KINDS.reduce((n, k) => n + Object.keys(data[k]).length, 0), bytes: total };
 }
 
 // Compact pack list for the game writer's instructions (stable text, so it stays prompt-cached).
 function summary() {
   const c = catalog(), lines = [];
   for (const [id, p] of Object.entries(c.packs)) {
-    const kind = p.kind === "sound" ? "sounds" : p.kind === "texture" ? "textures" : "models";
+    const kind = p.kind === "sound" ? "sounds" : p.kind === "texture" ? "textures" : p.kind === "image" ? "images" : "models";
     const names = Object.keys(c[kind]).filter(k => k.startsWith(id + "/")).map(k => k.slice(id.length + 1));
     const rig = kind === "models" && Object.keys(c.models).some(k => k.startsWith(id + "/") && c.models[k].anims) ? ", animated" : "";
-    lines.push(id + " (" + names.length + " " + kind + rig + "): " + names.slice(0, 12).join(", ") + (names.length > 12 ? ", ..." : ""));
+    lines.push(id + " (" + names.length + " " + kind + rig + "): " + names.slice(0, 8).join(", ") + (names.length > 8 ? ", ..." : ""));
   }
   return lines.join("\n");
 }
@@ -57,11 +65,11 @@ function listPack(pack) {
   const c = catalog(); pack = String(pack).replace(/^assets\//, "").replace(/\/$/, "").trim();
   if (!c.packs[pack]) return null;
   const rows = [];
-  for (const kind of ["models", "sounds", "textures"]) for (const [id, v] of Object.entries(c[kind])) {
+  for (const kind of KINDS) for (const [id, v] of Object.entries(c[kind])) {
     if (!id.startsWith(pack + "/")) continue;
-    rows.push(id + (v.size ? "  size " + v.size.join("x") : "") + (v.anims ? "  anims: " + v.anims.join(", ") : "") + (v.tags ? "  " + v.tags.join(", ") : ""));
+    rows.push(id + (v.size ? "  size " + v.size.join("x") : "") + (v.anims ? "  anims: " + v.anims.join(", ") : "") + (v.tags ? "  " + v.tags.join(", ") : "") + (v.maps ? "  material maps: " + Object.keys(v.maps).join(", ") : ""));
   }
   return "ASSET PACK " + pack + " (" + c.packs[pack].source + ", " + c.packs[pack].license + ")\n" + rows.join("\n");
 }
 
-module.exports = { catalog, referenced, inline, summary, listPack, reset, DIR };
+module.exports = { catalog, referenced, inline, summary, listPack, reset, DIR, MAX_INLINE };

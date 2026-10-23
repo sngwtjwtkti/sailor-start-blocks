@@ -4,6 +4,7 @@ const claude = require("../src/claude.js");
 const { buildOpenGame } = require("../src/open/agent.js");
 const open = require("../src/genres/open.js");
 const fs = require("fs");
+const A = require("../src/asset-library.js");
 
 (async () => {
   const fetchBefore = global.fetch, keyBefore = process.env.ANTHROPIC_API_KEY;
@@ -65,5 +66,20 @@ const fs = require("fs");
     } });
     assert.ok(reviewedPrompt.includes("actual 3d open world and fully 3d"), "final reviewer must judge the user's revision, not only the original prompt");
   } finally { open.qa = qaBefore; }
-  console.log("Revision continuation: no automatic paid replay, saved code and revision review passed");
+  const inlineBefore = A.inline;
+  let qaCalls = 0, repairPrompt = "", assetCalls = 0;
+  open.qa = async () => { qaCalls++; return { passed: true, failures: [], warnings: [], checks: [], screenshots: [] }; };
+  A.inline = () => ({count:0, data:{}, missing:[{id:"test-pack/hero",reason:"package budget exceeded"}]});
+  try {
+    await assert.rejects(buildOpenGame({prompt:"Saved game", prevSpec:prev, gameId:"g", rounds:2, claude:{converse:async ({messages})=>{
+      assetCalls++;
+      if (assetCalls === 1) return {use:{type:"tool_use",id:"asset-edit",name:"edit_game",input:{edits:[{file:"main.js",find:"const saved = 1;",replace:"const saved = 2; const art = Studio.model('test-pack/hero');"}]}},usage:{}};
+      repairPrompt=messages.at(-1).content[0].content[0].text;
+      const e=new Error("end mock after exact repair feedback"); e.code="STOPPED"; throw e;
+    }}}), e=>e.code==="STOPPED");
+    assert.equal(qaCalls,0,"Asset assembly failures must not run a broken game in QA");
+    assert.match(repairPrompt,/test-pack\/hero.*package budget exceeded/,"Repair feedback must identify the exact omitted asset");
+    assert.match(repairPrompt,/do not rebuild unrelated game files/,"Asset errors must preserve paid code rather than request a rewrite");
+  } finally { A.inline=inlineBefore; open.qa=qaBefore; }
+  console.log("Revision continuation: no automatic paid replay, saved code, revision review and targeted asset repair passed");
 })().catch(e => { console.error(e); process.exit(1); });

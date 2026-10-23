@@ -85,7 +85,7 @@
     if (!(this instanceof World)) return new World(stage, opt);
     opt = opt || {};
     var self = this; this.stage = stage; this.look = LOOKS[opt.look] || LOOKS.sunny; this.groundStyle = GROUNDS[opt.ground] || GROUNDS.meadow;
-    this.size = opt.size || 60; this.solids = []; this.pads = []; this.bubbles = []; this.chars = []; this.updaters = []; this.coins = 0;
+    this.size = opt.size || 60; this.solids = []; this.pads = []; this.bubbles = []; this.chars = []; this.updaters = []; this.assetModels = []; this.coins = 0;
     if (getComputedStyle(stage).position === "static") stage.style.position = "relative";
     stage.classList.add("st-stage");
     var canvas = el("canvas", "st-canvas"); stage.appendChild(canvas); this.canvas = canvas;
@@ -175,6 +175,7 @@
     o = o || {}; var p = o.pos || [0, 0, 0]; if (p.length === 2) p = [p[0], 0, p[1]];
     obj.position.set(p[0], p[1], p[2]); if (o.rot) obj.rotation.y = o.rot * D2R; if (o.scale) obj.scale.setScalar(o.scale);
     this.scene.add(obj);
+    var self = this; obj.traverse(function (node) { if (node.__studioAsset) { node._assetWorld = self; if (self.assetModels.indexOf(node) < 0) self.assetModels.push(node); } });
     if (o.solid) { obj.updateMatrixWorld(true); var b = new T.Box3().setFromObject(obj); if (typeof o.solid === "number") this.solids.push({ c: true, x: p[0], z: p[2], r: o.solid }); else this.solids.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z }); }
     return obj;
   };
@@ -470,12 +471,12 @@
     var self = this, last = performance.now(), fA = 0, fN = 0;
     function frame(now) {
       self._raf = requestAnimationFrame(frame);
-      if (document.hidden) { last = now; return; }
+      if (document.hidden || (root.Kit && Kit.paused)) { last = now; return; }
       var dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; if (root.Feel && Feel.dt) dt = Feel.dt(dt);
       self.time = (self.time || 0) + dt; var t = self.time;
       for (var i = self.updaters.length - 1; i >= 0; i--) if (self.updaters[i]) self.updaters[i](dt, t);
       if (fn) fn(dt, t);
-      self._animate(dt, t); self._pads(dt, t); self.step(dt, t);
+      tickAssets(self, dt); self._animate(dt, t); self._pads(dt, t); self.step(dt, t);
       fA += dt; fN++; if (fA > .5) { self.stats.fps = Math.round(fN / fA); fA = 0; fN = 0; }
     }
     this._raf = requestAnimationFrame(frame); return this;
@@ -550,7 +551,11 @@
   W.scatter = function (make, n, area, o) { o = o || {}; var r = rng(o.seed || 21), out = []; for (var i = 0; i < n; i++) { var x = area[0] + r() * (area[2] - area[0]), z = area[1] + r() * (area[3] - area[1]); if (o.avoid && o.avoid(x, z)) continue; out.push(this.add(make(i, r), { pos: [x, z], rot: r() * 360, scale: (o.scale || 1) * (.8 + r() * .4), solid: o.solid })); } return out; };
 
   /* ---------- asset library: real CC0 models, sounds and textures, inlined by Sailor when the game names them ---------- */
-  var LIB = root.__SAILOR_ASSETS__ || { models: {}, sounds: {}, textures: {} }, ADD = root.THREE_ADDONS || null, GL = {}, LIVE = [], PEND = [];
+  var LIB = root.__SAILOR_ASSETS__ || { models: {}, sounds: {}, textures: {}, images: {}, meta: {} }, ADD = root.THREE_ADDONS || null, GL = {}, PEND = new Set(), ERRORS = [];
+  LIB.images = LIB.images || {}; LIB.meta = LIB.meta || {};
+  function trackAsset(promise) {
+    PEND.add(promise); promise.then(function () { PEND.delete(promise); }, function (e) { PEND.delete(promise); ERRORS.push(e.message); }); return promise;
+  }
   function b64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
   function gltf(id) {
     if (GL[id]) return GL[id];
@@ -565,15 +570,25 @@
   }
   // Studio.model(id, { height, size, scale, anim, tint }) -> THREE.Group right away; the mesh streams in (g.ready).
   function model(id, o) {
-    o = o || {}; var g = new T.Group(), cur = null; g.name = id; g.actions = {}; g.anims = []; g.mixer = null;
+    o = o || {}; var g = new T.Group(), cur = null, onceDone = null; g.name = id; g.actions = {}; g.anims = []; g.mixer = null; g.__studioAsset = true;
+    function clearOnce() { if (onceDone && g.mixer) g.mixer.removeEventListener("finished", onceDone); onceDone = null; }
     g.play = function (name, fade) {
       g._want = name; if (!g.mixer) return g; var a = findClip(g.actions, name); if (!a || a === cur) return g;
-      var f = fade == null ? .2 : fade; a.reset(); a.setLoop(o.once && o.once.test && o.once.test(name) ? T.LoopOnce : T.LoopRepeat); a.clampWhenFinished = true; a.fadeIn(f).play(); if (cur) cur.fadeOut(f); cur = a; return g;
+      clearOnce(); var f = fade == null ? .2 : fade; a.reset(); a.setLoop(T.LoopRepeat); a.clampWhenFinished = true; a.fadeIn(f).play(); if (cur) cur.fadeOut(f); cur = a; return g;
     };
-    g.once = function (name, then) { var a = findClip(g.actions, name); if (!a) return g; var back = then || g._want; a.reset(); a.setLoop(T.LoopOnce); a.clampWhenFinished = true; a.fadeIn(.1).play(); if (cur && cur !== a) cur.fadeOut(.1); var prev = cur; cur = a;
-      var done = function (e) { if (e.action !== a) return; g.mixer.removeEventListener("finished", done); cur = null; g.play(back || (prev && prev.getClip().name)); }; g.mixer.addEventListener("finished", done); return g; };
+    g.once = function (name, then) { var a = findClip(g.actions, name); if (!a) return g; clearOnce(); var back = then || g._want; a.reset(); a.setLoop(T.LoopOnce); a.clampWhenFinished = true; a.fadeIn(.1).play(); if (cur && cur !== a) cur.fadeOut(.1); var prev = cur; cur = a;
+      onceDone = function (e) { if (e.action !== a) return; clearOnce(); cur = null; g.play(back || (prev && prev.getClip().name)); }; g.mixer.addEventListener("finished", onceDone); return g; };
+    g.dispose = function () {
+      g._disposed = true; clearOnce();
+      if (g._actorTick && g._assetWorld) { var i = g._assetWorld.updaters.indexOf(g._actorTick); if (i >= 0) g._assetWorld.updaters.splice(i, 1); }
+      if (g._assetWorld) { var at = g._assetWorld.assetModels.indexOf(g); if (at >= 0) g._assetWorld.assetModels.splice(at, 1); }
+      if (g.mixer) { g.mixer.stopAllAction(); g.mixer.uncacheRoot(g.mixer.getRoot()); }
+      if (g._collider && g._assetWorld) { var j = g._assetWorld.solids.indexOf(g._collider); if (j >= 0) g._assetWorld.solids.splice(j, 1); }
+      g.removeFromParent(); return g;
+    };
     g.ready = gltf(id).then(function (gl) {
       var s = ADD.SkeletonUtils.clone(gl.scene);
+      if (g._disposed) return g;
       s.traverse(function (m) { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; if (o.tint && m.material) { m.material = m.material.clone(); m.material.color = col(o.tint); } } });
       var bx = new T.Box3().setFromObject(s), sz = bx.getSize(new T.Vector3()), k = 1;
       if (o.height && sz.y > 0) k = o.height / sz.y; else if (o.size) k = o.size / Math.max(sz.x, sz.y, sz.z, 1e-3);
@@ -582,51 +597,89 @@
       g.add(s);
       if (gl.animations && gl.animations.length) {
         g.mixer = new T.AnimationMixer(s); gl.animations.forEach(function (cl) { g.actions[cl.name] = g.mixer.clipAction(cl); }); g.anims = Object.keys(g.actions);
-        var want = g._want || o.anim || (findClip(g.actions, "idle") ? "idle" : g.anims[0]); g._want = null; g.play(want); LIVE.push(g);
+        var want = g._want || o.anim || (findClip(g.actions, "idle") ? "idle" : g.anims[0]); g._want = null; g.play(want);
       }
       return g;
-    }, function (e) { if (root.console) console.warn(e.message); return g; });
-    PEND.push(g.ready); return g;
+    });
+    trackAsset(g.ready); return g;
   }
-  function tickAssets(dt) { for (var i = 0; i < LIVE.length; i++) LIVE[i].mixer.update(dt); }
+  function tickAssets(world, dt) {
+    for (var i = world.assetModels.length - 1; i >= 0; i--) {
+      var g = world.assetModels[i], parent = g;
+      while (parent && parent !== world.scene) parent = parent.parent;
+      if (!parent || g._disposed || g._assetWorld !== world) { world.assetModels.splice(i, 1); continue; }
+      if (g.mixer) g.mixer.update(dt);
+    }
+  }
   var SND = {};
+  function syncSound() {
+    var settings = root.Feel && Feel.settings, muted = document.hidden || (root.Kit && !Kit.soundOn()) || (settings && settings.muted);
+    Object.keys(SND).forEach(function (id) { SND[id].forEach(function (a) {
+      a.muted = !!muted; a.volume = Math.min(1, Math.max(0, a._volume * (settings ? settings.sfx : 1)));
+      if (document.hidden && !a.paused) { a._resumeLoop = a.loop; a.pause(); }
+      else if (!document.hidden && a._resumeLoop) { a._resumeLoop = false; var p = a.play(); if (p && p.catch) p.catch(function () {}); }
+    }); });
+  }
+  if (root.Kit) { var setSound = Kit.setSound; Kit.setSound = function (v) { setSound(v); syncSound(); }; }
+  if (root.Feel) { var applySettings = Feel.applySettings; Feel.applySettings = function () { applySettings(); syncSound(); }; }
+  document.addEventListener("visibilitychange", syncSound);
   function sound(id, o) {
-    o = o || {}; if (!LIB.sounds[id]) return null;
+    o = o || {}; if (!LIB.sounds[id] || document.hidden || (root.Kit && !Kit.soundOn()) || (root.Feel && Feel.settings.sfx <= 0)) return null;
     try { var pool = SND[id] || (SND[id] = []), a = null; for (var i = 0; i < pool.length; i++) if (pool[i].paused || pool[i].ended) { a = pool[i]; break; }
       if (!a) { if (pool.length >= 6) a = pool[0]; else { a = new Audio("data:audio/ogg;base64," + LIB.sounds[id]); pool.push(a); } }
-      a.volume = o.volume == null ? .8 : o.volume; a.loop = !!o.loop; a.playbackRate = o.rate || 1; a.currentTime = 0; var p = a.play(); if (p && p.catch) p.catch(function () {}); return a;
+      a._volume = o.volume == null ? .8 : o.volume; a.loop = !!o.loop; a._resumeLoop = false; a.playbackRate = Math.min(4, Math.max(.25, o.rate || 1)); a.currentTime = 0; syncSound(); var p = a.play(); if (p && p.catch) p.catch(function () {}); return a;
     } catch (_) { return null; }
   }
   var TXC = {};
   function texture(id, o) {
     o = o || {}; if (!LIB.textures[id]) return null; var key = id + "|" + (o.repeat || "");
     if (TXC[key]) return TXC[key];
-    var t = new T.TextureLoader().load("data:image/jpeg;base64," + LIB.textures[id]); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
-    if (o.repeat) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(o.repeat[0] || o.repeat, o.repeat[1] || o.repeat); }
+    var meta = LIB.meta[id] || {}, resolve, reject;
+    var ready = new Promise(function (a, b) { resolve = a; reject = b; });
+    var t = new T.TextureLoader().load("data:" + (meta.mime || "image/jpeg") + ";base64," + LIB.textures[id], function () { resolve(t); }, undefined, function () { reject(new Error("Texture failed: " + id)); });
+    t.ready = trackAsset(ready); t.colorSpace = meta.role && meta.role !== "color" ? T.NoColorSpace : T.SRGBColorSpace; t.anisotropy = 4;
+    if (o.repeat) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(Array.isArray(o.repeat) ? o.repeat[0] : o.repeat, Array.isArray(o.repeat) ? o.repeat[1] : o.repeat); }
     return (TXC[key] = t);
   }
-  W.model = function (id, o) { o = o || {}; var g = model(id, o); this.add(g, o); if (o.solid === true) { var self = this; g.ready.then(function () { g.updateMatrixWorld(true); var b = new T.Box3().setFromObject(g); self.solids.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z }); }); } return g; };
+  function material(id, o) {
+    o = o || {}; var maps = (LIB.meta[id] || {}).maps || {}, m = new T.MeshStandardMaterial({ map: texture(id, o), roughness: o.roughness == null ? 1 : o.roughness, metalness: o.metalness || 0 });
+    if (maps.normal) m.normalMap = texture(maps.normal, o);
+    if (maps.roughness) m.roughnessMap = texture(maps.roughness, o);
+    if (maps.metalness) { m.metalnessMap = texture(maps.metalness, o); m.metalness = o.metalness == null ? 1 : o.metalness; }
+    return m;
+  }
+  var IMAGES = {};
+  function image(id) {
+    if (IMAGES[id]) return IMAGES[id]; if (!LIB.images[id]) return null;
+    var img = new Image();
+    img.ready = trackAsset(new Promise(function (resolve, reject) { img.onload = function () { resolve(img); }; img.onerror = function () { reject(new Error("Image failed: " + id)); }; }));
+    img.src = "data:" + ((LIB.meta[id] || {}).mime || "image/png") + ";base64," + LIB.images[id]; return (IMAGES[id] = img);
+  }
+  W.model = function (id, o) { o = o || {}; var g = model(id, o); this.add(g, { pos: o.pos, rot: o.rot, solid: typeof o.solid === "number" ? o.solid : false }); if (o.solid === true) { var self = this; g.ready.then(function () {
+    if (g._disposed) return; g.updateMatrixWorld(true); var b = new T.Box3().setFromObject(g); g._collider = { x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z }; self.solids.push(g._collider);
+  }).catch(function () {}); } return g; };
   // An animated library character that behaves like W.character: works with W.player, W.walkTo, bubbles and mounts,
   // and switches idle / walk / run clips from its real movement speed (override with a.busy = true while playing a.once).
   W.actor = function (id, o) {
     o = o || {}; var g = this.model(id, o), last = new T.Vector3(), sp = 0, cl = o.clips || {}, mode = "";
-    g.node = g; g.last = last; last.copy(g.position);
-    this.updaters.push(function (dt) {
-      if (!g.mixer || !g.parent) { last.copy(g.position); return; }
+    g.node = g; g.last = last; g.radius = o.radius || .4; last.copy(g.position);
+    var self = this; g._actorTick = function (dt) {
+      if (!g.parent || g._disposed) { var i = self.updaters.indexOf(g._actorTick); if (i >= 0) self.updaters.splice(i, 1); return; }
+      if (!g.mixer) { last.copy(g.position); return; }
       var dx = g.position.x - last.x, dz = g.position.z - last.z; last.copy(g.position);
       sp = damp(sp, dt > 0 ? Math.min(12, Math.sqrt(dx * dx + dz * dz) / dt) : 0, 10, dt); g.speed = sp;
       if (g.busy) return; var m = sp > (o.runAt || 3.6) ? (cl.run || "run") : sp > .35 ? (cl.walk || "walk") : (cl.idle || "idle");
       if (m !== mode) { mode = m; g.play(m); }
-    });
+    }; this.updaters.push(g._actorTick);
     return g;
   };
-  var _loop = W.loop; W.loop = function (fn) { return _loop.call(this, function (dt, t) { tickAssets(dt); if (fn) fn(dt, t); }); };
   var assets = {
-    has: function (id) { return !!(LIB.models[id] || LIB.sounds[id] || LIB.textures[id]); },
-    list: function () { return { models: Object.keys(LIB.models), sounds: Object.keys(LIB.sounds), textures: Object.keys(LIB.textures) }; },
-    ready: function () { return Promise.all(PEND.slice()); },
-    pending: function () { return PEND.length; }
+    has: function (id) { return !!(LIB.models[id] || LIB.sounds[id] || LIB.textures[id] || LIB.images[id]); },
+    list: function () { return { models: Object.keys(LIB.models), sounds: Object.keys(LIB.sounds), textures: Object.keys(LIB.textures), images: Object.keys(LIB.images) }; },
+    ready: function () { return Promise.all(Array.from(PEND)); },
+    pending: function () { return PEND.size; },
+    errors: function () { return ERRORS.slice(); }
   };
 
-  root.Studio = { World: World, kit: K, THREE: T, rng: rng, LOOKS: LOOKS, GROUNDS: GROUNDS, ICONS: ICONS, model: model, sound: sound, texture: texture, assets: assets, version: "1.1.0" };
+  root.Studio = { World: World, kit: K, THREE: T, rng: rng, LOOKS: LOOKS, GROUNDS: GROUNDS, ICONS: ICONS, model: model, sound: sound, texture: texture, material: material, image: image, assets: assets, version: "1.2.0" };
 })(typeof window !== "undefined" ? window : this);
