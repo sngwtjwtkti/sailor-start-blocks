@@ -146,12 +146,10 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .ibtn:hover{background:var(--surface-2)}
 .ibtn svg{width:21px;height:21px}
 .ibtn.solid{background:var(--ink);color:var(--bg)}
-/* Upgrade entry points: centered pill in the project header, top-left button on home */
-.hdr-mid{position:absolute;left:50%;top:0;bottom:0;transform:translateX(-50%);display:flex;align-items:center;opacity:0;pointer-events:none;transition:opacity .3s ease}
-body.view-chat .hdr-mid{opacity:1;pointer-events:auto;transition-delay:.75s}
-.pill.up{position:relative;overflow:hidden;background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.pill.up svg{color:var(--buoy)}
-.pill.up::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.45) 50%,transparent 65%);transform:translateX(-130%);animation:upshine 2.6s ease-in-out infinite;pointer-events:none}
+/* Upgrade entry points: inline pill next to the boat in the project header, top-left button on home */
+.pill.up{position:relative;overflow:hidden;background:var(--surface);color:var(--ink);border-color:var(--line)}
+.pill.up svg{color:var(--ink)}
+.pill.up::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(0,0,0,.09) 50%,transparent 65%);transform:translateX(-130%);animation:upshine 2.6s ease-in-out infinite;pointer-events:none}
 @keyframes upshine{0%{transform:translateX(-130%)}55%,100%{transform:translateX(130%)}}
 @media(prefers-reduced-motion:reduce){.pill.up::after{animation:none}}
 .homeup{position:absolute;top:50%;left:14px;transform:translateY(-50%);z-index:5;opacity:0;pointer-events:none;transition:opacity .3s ease}
@@ -404,7 +402,9 @@ body.view-play #chatForm{display:none}
 .suggestion-rail .chip{flex:none;white-space:nowrap;background:var(--surface-2);border-color:var(--wave);padding:7px 14px;font-family:var(--body);font-size:.85rem;letter-spacing:0}
 .home .suggestion-rail{margin-top:10px}
 .composer>.suggestion-rail{max-width:560px;margin:0 auto;padding-top:0}
-.view-chat .app{padding-bottom:170px}
+.view-chat .app{padding-bottom:170px;padding-left:0;padding-right:0}
+.pane{padding:0 18px}
+@media(max-width:560px){#modeBtn{display:none}}
 .live-status{font-size:1rem;line-height:1.65;overflow-wrap:anywhere;margin:4px 0 0}
 .shimmer{color:var(--muted);background:linear-gradient(100deg,var(--muted) 25%,var(--ink) 48%,var(--muted) 65%);background-size:240% 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;animation:status-shimmer 2s linear infinite}
 @keyframes status-shimmer{to{background-position:-240% 0}}
