@@ -1298,10 +1298,36 @@ function renderGames(){
   if(!games.length){ul.innerHTML='<li class="empty">No games yet. Describe one and Sailor will build it.<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';return}
   ul.innerHTML=games.map(function(g){
     var path=g.thumbnail_path,cached=path&&thumbnailUrls[path],thumb=cached&&cached.until>Date.now()?'<img src="'+esc(cached.url)+'" alt="'+esc(g.title)+' game screenshot" decoding="async">':'';
-    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button></li>';
+    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button><button class="gmanage" type="button" data-manage="'+g.id+'" aria-label="Manage '+esc(g.title)+'">'+icon('dashboard')+'</button></li>';
   }).join('');
   $$('.thumb img',ul).forEach(function(img){var done=function(){img.classList.add('in');img.parentNode.classList.remove('skel')};if(img.complete&&img.naturalWidth)done();else img.addEventListener('load',done,{once:true});img.addEventListener('error',function(){img.remove()},{once:true})});
   $$('[data-open]',ul).forEach(function(b){b.addEventListener('click',function(){go('#/chat/'+b.getAttribute('data-open'))})});
+  $$('[data-manage]',ul).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.getAttribute('data-manage'));if(g)gameSheet(g)})});
+}
+/* Game management studio: open, publish, or delete the game */
+function gameSheet(g){
+  sheet('<div class="sicon">'+icon('dashboard')+'</div><h2>'+esc(g.title)+'</h2><p>'+esc(g.status==='ready'?'Ready to play and share.':g.status==='failed'?'The last build needs a retry.':'Sailor is still building it.')+'</p>'+
+    '<div class="sheet-feedback" data-feedback hidden></div>'+
+    '<button class="btn btn-primary publish-action" id="gsOpen" type="button">'+icon('play')+'Open project</button>'+
+    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>'+
+    '<button class="btn btn-quiet publish-action" id="gsDel" type="button">'+icon('trash')+'Delete game</button>',function(s){
+    s.querySelector('#gsOpen').addEventListener('click',function(){closeSheet();go('#/chat/'+g.id)});
+    s.querySelector('#gsPub').addEventListener('click',function(){closeSheet();publishSheet(g)});
+    s.querySelector('#gsDel').addEventListener('click',function(){
+      sheet('<div class="sicon">'+icon('trash')+'</div><h2>Delete "'+esc(g.title)+'"?</h2><p>This erases the game, its builds, players, scores and address forever. It cannot be undone.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-danger publish-action" id="gsYes" type="button">Delete forever</button><button class="btn btn-quiet" data-close type="button">Keep it</button>',function(s2){
+        s2.querySelector('#gsYes').addEventListener('click',function(){
+          sheetAction(s2,this,'Deleting…',async function(){
+            var r=await sb.rpc('delete_game',{_game:g.id});
+            if(r.error)throw r.error;
+            if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.reason==='NOT_OWNER'?'Only the owner can delete this game.':'Could not delete this game.');
+            games=games.filter(function(x){return x.id!==g.id});delete msgs[g.id];
+            track('game_deleted',{game:g.id});
+            closeSheet();renderGames();toast('"'+g.title+'" deleted');
+          });
+        });
+      });
+    });
+  });
 }
 
 /* ---------- Profile ---------- */
