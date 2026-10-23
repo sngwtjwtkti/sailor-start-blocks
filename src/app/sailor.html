@@ -209,8 +209,12 @@ body.view-play #chatForm{display:none}
 
 .pagetitle{font-family:var(--display);font-weight:800;font-size:2rem;letter-spacing:-.03em;margin:18px 0 16px}
 .glist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.glist li{min-width:0}
-.grow{display:flex;align-items:center;gap:14px;width:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:18px;padding:10px;text-align:left}
+.glist li{min-width:0;display:flex;gap:8px;align-items:stretch}
+.grow{display:flex;align-items:center;gap:14px;width:100%;min-width:0;border:1.5px solid var(--line);background:var(--surface);border-radius:18px;padding:10px;text-align:left}
+.gmanage{flex:none;align-self:center;width:44px;height:44px;border-radius:14px;border:1.5px solid var(--line);background:var(--surface);display:grid;place-items:center;color:var(--ink)}
+.gmanage:hover{border-color:var(--sea)}
+.gmanage svg{width:19px;height:19px}
+.btn-danger{background:#c0392b;color:#fff}
 .grow:hover{border-color:var(--sea)}
 .thumb{width:60px;height:60px;border-radius:13px;flex:none;display:grid;place-items:center;background:var(--surface-2)}
 .thumb svg{width:38px;height:34px}
