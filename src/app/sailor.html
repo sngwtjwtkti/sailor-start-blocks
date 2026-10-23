@@ -168,7 +168,7 @@ section[data-view="chat"]{overflow-x:clip}
 body.view-play #chatForm{display:none}
 /* Preview never scrolls vertically: the page is locked and the stage is pinned to the screen */
 html:has(body.view-play),body.view-play{overflow:hidden;overscroll-behavior:none;height:100%}
-body.view-play .playstage{position:fixed;left:8px;right:8px;top:calc(var(--hdr) + 8px);bottom:calc(8px + env(safe-area-inset-bottom,0px));height:auto;touch-action:none}
+body.view-play .playstage{height:calc(100dvh - var(--hdr) - 16px - env(safe-area-inset-bottom,0px))}
 body.view-play .pane-chat{height:0;overflow:hidden}
 .swipe-edge{position:fixed;top:var(--hdr);bottom:0;left:0;width:22px;z-index:12;touch-action:none;display:none}
 body.view-play .swipe-edge{display:block}
@@ -680,10 +680,10 @@ body.view-play .swipe-edge{display:block}
     </div>
     <div class="pane pane-play">
       <div class="playstage" id="playStage"></div>
-      <div class="swipe-edge" aria-hidden="true"></div>
     </div>
   </div>
 </section>
+<div class="swipe-edge" aria-hidden="true"></div>
 <button class="paneswitch" id="paneSwitch" type="button" hidden></button>
 <form class="composer" id="chatForm" hidden>
   <div class="suggestion-rail" aria-label="Improve your game">
@@ -1987,7 +1987,7 @@ var paneIndex=0;
 function setPane(i,silent){
   paneIndex=i;var g=current();
   $('#chatPager').classList.toggle('playing',i===1);
-  document.body.classList.toggle('view-play',i===1);
+  document.body.classList.toggle('view-play',i===1);if(i===1)window.scrollTo(0,0);
   var sw=$('#paneSwitch');
   sw.hidden=route.name!=='chat';
   sw.innerHTML=(i===0?icon('play')+'Preview':icon('back')+'Back to chat');
