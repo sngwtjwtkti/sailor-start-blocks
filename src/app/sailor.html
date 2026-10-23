@@ -889,7 +889,7 @@ function onRoute(){
   if(name==='history')renderHistory();
   if(name==='admin')renderAdmin();
   if(name!=='chat')clearImages('chat');
-  if(name==='chat'){if(previousGame!==id)clearImages('chat');setPane(0,true);openChat(id);}
+  if(name==='chat'){if(previousGame!==id)clearImages('chat');setPane(0,true);openChat(id);}else{document.body.classList.remove('view-play');paneIndex=0;var pg=document.getElementById('chatPager');if(pg)pg.classList.remove('playing')}
   $('#paneSwitch').hidden=name!=='chat';
   if(name!=='chat'){window.scrollTo(0,0);if(chan){sb.removeChannel(chan);chan=null}clearInterval(pollT)}
   syncUpgradeButtons();
