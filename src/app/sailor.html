@@ -1778,17 +1778,37 @@ async function androidSheet(g,knownApp){
 $('#pubBtn').addEventListener('click',function(){var g=current();if(g)publishSheet(g)});
 $('#homeBtn').addEventListener('click',function(){go('#/home')});
 $('#hboat').addEventListener('click',function(){if(user)go('#/home')});
-$('#playBtn').addEventListener('click',function(){
-  var g=current();if(!g)return;
-  if(g.status!=='ready'){toast('Your game is still being built');return}
-  $('#stage').appendChild(gameFrame(g));var po=$('#playover');po.hidden=false;document.body.style.overflow='hidden';
-  try{if(po.requestFullscreen)po.requestFullscreen().catch(function(){})}catch(e){}
-});
-$('#closePlay').addEventListener('click',function(){
-  $('#playover').hidden=true;document.body.style.overflow='';
-  try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
-  if(route.name==='chat'){lastKey='';renderChat()}
-});
+/* ---------- Project screen pager: chat pane, swipe right for the full-screen preview ---------- */
+var paneIndex=0;
+function setPane(i,silent){
+  paneIndex=i;var g=current();
+  $('#chatPager').classList.toggle('playing',i===1);
+  document.body.classList.toggle('view-play',i===1);
+  var sw=$('#paneSwitch');
+  sw.hidden=route.name!=='chat';
+  sw.innerHTML=(i===0?icon('play')+'Preview':icon('back')+'Back to chat');
+  if(i===1&&g){
+    var stage=$('#playStage');
+    if(g.status==='ready'&&g.version){
+      if(!stage.querySelector('iframe')){stage.innerHTML='';stage.appendChild(gameFrame(g))}
+    }else{
+      stage.innerHTML='<div class="play-empty"><div><b>'+(g.status==='failed'?'This build needs a retry':'Sailor is still building this game')+'</b><br>'+(g.status==='failed'?'Tap Continue in the chat and Sailor picks up where it stopped.':'As soon as it passes its tests, the playable game appears here.')+'</div></div>';
+    }
+  }
+  if(!silent)track('preview_pane',{open:i===1});
+}
+$('#paneSwitch').addEventListener('click',function(){setPane(paneIndex===0?1:0)});
+(function(){
+  var sx=0,sy=0,tracking=false;
+  var sec=document.querySelector('[data-view="chat"]');
+  sec.addEventListener('touchstart',function(e){if(e.touches.length!==1)return;sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true},{passive:true});
+  sec.addEventListener('touchend',function(e){
+    if(!tracking)return;tracking=false;
+    var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+    if(Math.abs(dx)<64||Math.abs(dx)<Math.abs(dy)*1.4)return;
+    if(dx<0&&paneIndex===0)setPane(1);else if(dx>0&&paneIndex===1)setPane(0);
+  },{passive:true});
+})();
 
 /* ---------- Boot ---------- */
 async function boot(){
