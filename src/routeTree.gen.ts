@@ -21,11 +21,14 @@ import { Route as ApiCreatorBugsRouteImport } from './routes/api/creator.bugs'
 import { Route as ApiCreatorBuildsRouteImport } from './routes/api/creator.builds'
 import { Route as ApiCreatorImagesRouteImport } from './routes/api/creator.images'
 import { Route as ApiCreatorSubscribeRouteImport } from './routes/api/creator.subscribe'
+import { Route as ApiCreatorSubscribeIntentRouteImport } from './routes/api/creator.subscribe-intent'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
 import { Route as ApiCreditsCheckoutRouteImport } from './routes/api/credits.checkout'
+import { Route as ApiCreditsIntentRouteImport } from './routes/api/credits.intent'
 import { Route as ApiCreditsPricesRouteImport } from './routes/api/credits.prices'
 import { Route as ApiPublicAuthEmailRouteImport } from './routes/api/public/auth-email'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
+import { Route as ApiStripeConfigRouteImport } from './routes/api/stripe.config'
 import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public/assetlinks.$slug'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe.webhook'
@@ -91,6 +94,12 @@ const ApiCreatorSubscribeRoute = ApiCreatorSubscribeRouteImport.update({
   path: '/api/creator/subscribe',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCreatorSubscribeIntentRoute =
+  ApiCreatorSubscribeIntentRouteImport.update({
+    id: '/api/creator/subscribe-intent',
+    path: '/api/creator/subscribe-intent',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiCreditsAutoTopupRoute = ApiCreditsAutoTopupRouteImport.update({
   id: '/api/credits/auto-topup',
   path: '/api/credits/auto-topup',
@@ -99,6 +108,11 @@ const ApiCreditsAutoTopupRoute = ApiCreditsAutoTopupRouteImport.update({
 const ApiCreditsCheckoutRoute = ApiCreditsCheckoutRouteImport.update({
   id: '/api/credits/checkout',
   path: '/api/credits/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCreditsIntentRoute = ApiCreditsIntentRouteImport.update({
+  id: '/api/credits/intent',
+  path: '/api/credits/intent',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCreditsPricesRoute = ApiCreditsPricesRouteImport.update({
@@ -114,6 +128,11 @@ const ApiPublicAuthEmailRoute = ApiPublicAuthEmailRouteImport.update({
 const ApiPushBroadcastRoute = ApiPushBroadcastRouteImport.update({
   id: '/api/push/broadcast',
   path: '/api/push/broadcast',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStripeConfigRoute = ApiStripeConfigRouteImport.update({
+  id: '/api/stripe/config',
+  path: '/api/stripe/config',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicAssetlinksSlugRoute = ApiPublicAssetlinksSlugRouteImport.update({
@@ -145,11 +164,14 @@ export interface FileRoutesByFullPath {
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
+  '/api/creator/subscribe-intent': typeof ApiCreatorSubscribeIntentRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/intent': typeof ApiCreditsIntentRoute
   '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
+  '/api/stripe/config': typeof ApiStripeConfigRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -167,11 +189,14 @@ export interface FileRoutesByTo {
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
+  '/api/creator/subscribe-intent': typeof ApiCreatorSubscribeIntentRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/intent': typeof ApiCreditsIntentRoute
   '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
+  '/api/stripe/config': typeof ApiStripeConfigRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -190,11 +215,14 @@ export interface FileRoutesById {
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
   '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
+  '/api/creator/subscribe-intent': typeof ApiCreatorSubscribeIntentRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
   '/api/credits/checkout': typeof ApiCreditsCheckoutRoute
+  '/api/credits/intent': typeof ApiCreditsIntentRoute
   '/api/credits/prices': typeof ApiCreditsPricesRoute
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
+  '/api/stripe/config': typeof ApiStripeConfigRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -214,11 +242,14 @@ export interface FileRouteTypes {
     | '/api/creator/builds'
     | '/api/creator/images'
     | '/api/creator/subscribe'
+    | '/api/creator/subscribe-intent'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/intent'
     | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
+    | '/api/stripe/config'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -236,11 +267,14 @@ export interface FileRouteTypes {
     | '/api/creator/builds'
     | '/api/creator/images'
     | '/api/creator/subscribe'
+    | '/api/creator/subscribe-intent'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/intent'
     | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
+    | '/api/stripe/config'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -258,11 +292,14 @@ export interface FileRouteTypes {
     | '/api/creator/builds'
     | '/api/creator/images'
     | '/api/creator/subscribe'
+    | '/api/creator/subscribe-intent'
     | '/api/credits/auto-topup'
     | '/api/credits/checkout'
+    | '/api/credits/intent'
     | '/api/credits/prices'
     | '/api/public/auth-email'
     | '/api/push/broadcast'
+    | '/api/stripe/config'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -281,11 +318,14 @@ export interface RootRouteChildren {
   ApiCreatorBuildsRoute: typeof ApiCreatorBuildsRoute
   ApiCreatorImagesRoute: typeof ApiCreatorImagesRoute
   ApiCreatorSubscribeRoute: typeof ApiCreatorSubscribeRoute
+  ApiCreatorSubscribeIntentRoute: typeof ApiCreatorSubscribeIntentRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
   ApiCreditsCheckoutRoute: typeof ApiCreditsCheckoutRoute
+  ApiCreditsIntentRoute: typeof ApiCreditsIntentRoute
   ApiCreditsPricesRoute: typeof ApiCreditsPricesRoute
   ApiPublicAuthEmailRoute: typeof ApiPublicAuthEmailRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
+  ApiStripeConfigRoute: typeof ApiStripeConfigRoute
   ApiPublicAssetlinksSlugRoute: typeof ApiPublicAssetlinksSlugRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
@@ -377,6 +417,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCreatorSubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/creator/subscribe-intent': {
+      id: '/api/creator/subscribe-intent'
+      path: '/api/creator/subscribe-intent'
+      fullPath: '/api/creator/subscribe-intent'
+      preLoaderRoute: typeof ApiCreatorSubscribeIntentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/credits/auto-topup': {
       id: '/api/credits/auto-topup'
       path: '/api/credits/auto-topup'
@@ -389,6 +436,13 @@ declare module '@tanstack/react-router' {
       path: '/api/credits/checkout'
       fullPath: '/api/credits/checkout'
       preLoaderRoute: typeof ApiCreditsCheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/credits/intent': {
+      id: '/api/credits/intent'
+      path: '/api/credits/intent'
+      fullPath: '/api/credits/intent'
+      preLoaderRoute: typeof ApiCreditsIntentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/credits/prices': {
@@ -410,6 +464,13 @@ declare module '@tanstack/react-router' {
       path: '/api/push/broadcast'
       fullPath: '/api/push/broadcast'
       preLoaderRoute: typeof ApiPushBroadcastRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/stripe/config': {
+      id: '/api/stripe/config'
+      path: '/api/stripe/config'
+      fullPath: '/api/stripe/config'
+      preLoaderRoute: typeof ApiStripeConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/assetlinks/$slug': {
@@ -449,11 +510,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCreatorBuildsRoute: ApiCreatorBuildsRoute,
   ApiCreatorImagesRoute: ApiCreatorImagesRoute,
   ApiCreatorSubscribeRoute: ApiCreatorSubscribeRoute,
+  ApiCreatorSubscribeIntentRoute: ApiCreatorSubscribeIntentRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,
   ApiCreditsCheckoutRoute: ApiCreditsCheckoutRoute,
+  ApiCreditsIntentRoute: ApiCreditsIntentRoute,
   ApiCreditsPricesRoute: ApiCreditsPricesRoute,
   ApiPublicAuthEmailRoute: ApiPublicAuthEmailRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
+  ApiStripeConfigRoute: ApiStripeConfigRoute,
   ApiPublicAssetlinksSlugRoute: ApiPublicAssetlinksSlugRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,

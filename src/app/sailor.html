@@ -146,6 +146,35 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .ibtn:hover{background:var(--surface-2)}
 .ibtn svg{width:21px;height:21px}
 .ibtn.solid{background:var(--ink);color:var(--bg)}
+/* Upgrade entry points: centered pill in the project header, top-left button on home */
+.hdr-mid{position:absolute;left:50%;top:0;bottom:0;transform:translateX(-50%);display:flex;align-items:center;opacity:0;pointer-events:none;transition:opacity .3s ease}
+body.view-chat .hdr-mid,body.view-home .hdr-mid{opacity:1;pointer-events:auto;transition-delay:.75s}
+.pill.up{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pill.up svg{color:var(--buoy)}
+.homeup{position:absolute;top:calc(var(--hdr) + 4px);left:18px;z-index:5}
+/* Project screen pager: chat pane, swipe right for the full-screen game preview */
+.pager{display:flex;width:200%;transition:transform .32s cubic-bezier(.3,.7,.3,1);will-change:transform}
+.pager.playing{transform:translateX(-50%)}
+.pane{width:50%;min-width:0}
+.pane-play{position:relative}
+.playstage{position:sticky;top:calc(var(--hdr) + 8px);height:calc(100dvh - var(--hdr) - 16px);border-radius:18px;overflow:hidden;background:var(--surface);border:1.5px solid var(--line)}
+.playstage iframe{width:100%;height:100%;border:0;display:block}
+.playstage .play-empty{display:grid;place-items:center;height:100%;text-align:center;padding:24px;color:var(--muted);font-size:.95rem}
+.paneswitch{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:15;display:inline-flex;align-items:center;gap:7px;border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:8px 16px;font-weight:600;font-size:.85rem;box-shadow:var(--shadow);color:var(--ink)}
+.paneswitch svg{width:15px;height:15px}
+body.view-play #chatForm{display:none}
+/* Conversational reply (greetings and questions never start a paid build) */
+.sailor-reply{margin:14px 0 0;background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:14px 16px;font-size:.95rem;line-height:1.5}
+.sailor-reply .sr-who{display:flex;align-items:center;gap:7px;font-weight:700;margin-bottom:6px}
+.sailor-reply .sr-who svg{width:18px;height:18px}
+.sailor-reply .chip{margin:8px 8px 0 0}
+/* In-sheet Stripe payment element */
+.pay-element{margin:14px 0 4px;min-height:44px}
+.pay-element .StripeElement{font:inherit}
+.pay-express{margin-top:14px}
+.pay-divider{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.8rem;margin:14px 0 4px}
+.pay-divider::before,.pay-divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.pay-submit{width:100%;margin-top:12px}
 .menu{position:absolute;top:calc(100% - 6px);left:0;background:var(--surface);border:1.5px solid var(--line);border-radius:14px;padding:6px;min-width:150px;box-shadow:var(--shadow)}
 .menu button{display:flex;width:100%;align-items:center;justify-content:space-between;border:0;background:none;padding:10px 12px;border-radius:9px;font-weight:500;text-align:left}
 .menu button:hover{background:var(--surface-2)}
@@ -180,8 +209,12 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 
 .pagetitle{font-family:var(--display);font-weight:800;font-size:2rem;letter-spacing:-.03em;margin:18px 0 16px}
 .glist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.glist li{min-width:0}
-.grow{display:flex;align-items:center;gap:14px;width:100%;border:1.5px solid var(--line);background:var(--surface);border-radius:18px;padding:10px;text-align:left}
+.glist li{min-width:0;display:flex;gap:8px;align-items:stretch}
+.grow{display:flex;align-items:center;gap:14px;width:100%;min-width:0;border:1.5px solid var(--line);background:var(--surface);border-radius:18px;padding:10px;text-align:left}
+.gmanage{flex:none;align-self:center;width:44px;height:44px;border-radius:14px;border:1.5px solid var(--line);background:var(--surface);display:grid;place-items:center;color:var(--ink)}
+.gmanage:hover{border-color:var(--sea)}
+.gmanage svg{width:19px;height:19px}
+.btn-danger{background:#c0392b;color:#fff}
 .grow:hover{border-color:var(--sea)}
 .thumb{width:60px;height:60px;border-radius:13px;flex:none;display:grid;place-items:center;background:var(--surface-2)}
 .thumb svg{width:38px;height:34px}
@@ -234,7 +267,6 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .pcard{margin-top:14px;border:1.5px solid var(--line);border-radius:22px;background:var(--surface);overflow:hidden;box-shadow:var(--shadow);animation:wordin .45s ease both}
 .pframe{position:relative;background:var(--surface-2);height:min(72vh,640px)}
 .pframe iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--surface-2)}
-.playover .stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .log .detail{display:block;font-size:.82rem;color:var(--muted);margin-top:1px}
 .log li.now{align-items:flex-start}
 .log li.now .dot{margin-top:3px}
@@ -252,10 +284,6 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .composer textarea{flex:1;border:0;background:transparent;resize:none;outline:none;padding:9px 0;max-height:140px;line-height:1.4}
 .composer .send{width:40px;height:40px}
 
-.playover{position:fixed;inset:0;z-index:50;background:var(--bg);padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
-.playover .stage{position:relative;max-width:520px;height:100%;margin:0 auto}
-@media (orientation:landscape){.playover .stage{max-width:none}}
-.playover .close{position:absolute;top:10px;right:10px;z-index:3;background:var(--surface)}
 
 .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(10px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:.9rem;font-weight:500;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:80;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -384,7 +412,7 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .admin-stat b{display:block;font-size:1.8rem;font-variant-numeric:tabular-nums}.admin-stat span,.admin small{color:var(--muted)}
 .admin-row{padding:14px 0;border-bottom:1px solid var(--wave);overflow-wrap:anywhere}.admin-row p{margin:6px 0}.admin-row small{display:block}.admin-row summary{cursor:pointer}
 .admin .field{border-radius:8px}.admin textarea{min-height:200px;resize:vertical;font-family:ui-monospace,monospace;font-size:.85rem}.admin label{display:block;margin-bottom:6px}.admin-report{white-space:pre-wrap;overflow-wrap:anywhere}.admin-tools{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.view-home .hdr-right{opacity:1;pointer-events:auto}.view-home #homeBtn,.view-home #playBtn{display:none}
+.view-home .hdr-right{opacity:1;pointer-events:auto}.view-home #homeBtn{display:none}
 .live-status{min-height:3.3em}
 /* Profile preferences and creator images */
 .preference-options{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}
@@ -491,17 +519,20 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
         <button role="menuitemradio" data-mode="code" aria-checked="false">Code</button>
       </div>
     </div>
+    <div class="hdr-mid">
+      <button class="pill up" id="upBtn" type="button" hidden data-icon-l="star">Upgrade</button>
+    </div>
     <div class="hdr-right">
       <button class="pill cred" id="credBtn" type="button" aria-label="Your credits"><svg class="boat mini" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><span id="credVal">…</span></button>
       <button class="pill pub" id="pubBtn" type="button" hidden data-icon-l="rocket">Publish</button>
       <button class="ibtn" id="homeBtn" type="button" aria-label="Back to home" data-icon="home"></button>
-      <button class="ibtn solid" id="playBtn" type="button" aria-label="Play full screen" data-icon="play"></button>
     </div>
   </div>
 </header>
 
 <!-- Home -->
 <section data-view="home" class="app home" hidden>
+  <button class="pill up homeup" id="homeUp" type="button" hidden data-icon-l="star">Upgrade</button>
   <h1 id="homeTitle">What's the play?</h1>
   <form class="prompt" id="homeForm">
     <label class="sr" for="homeInput">Describe your game</label>
@@ -624,10 +655,18 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   <ul class="ledger" id="ledger"></ul>
 </section>
 
-<!-- Chat -->
+<!-- Chat: pane 1 is the build conversation; swipe right for the full-screen game preview -->
 <section data-view="chat" class="app" hidden>
-  <div class="thread" id="thread" aria-live="polite"></div>
+  <div class="pager" id="chatPager">
+    <div class="pane pane-chat">
+      <div class="thread" id="thread" aria-live="polite"></div>
+    </div>
+    <div class="pane pane-play">
+      <div class="playstage" id="playStage"></div>
+    </div>
+  </div>
 </section>
+<button class="paneswitch" id="paneSwitch" type="button" hidden></button>
 <form class="composer" id="chatForm" hidden>
   <div class="suggestion-rail" aria-label="Improve your game">
     <button class="chip" type="button" data-improve="Add a challenging boss battle that fits this game, with clear attack patterns and rewarding loot">Add a boss battle</button>
@@ -655,11 +694,6 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
   </div>
 </nav>
 
-<div class="playover" id="playover" hidden>
-  <div class="stage" id="stage">
-    <button class="ibtn close" id="closePlay" type="button" aria-label="Close game" data-icon="x"></button>
-  </div>
-</div>
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -753,7 +787,9 @@ var ICONS={
   out:'<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   star:'<path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.8L12 17.6 6 21l1.3-6.8-5-4.7 6.8-.8z"/>',
-  crown:'<path d="M3 18h18M4 18l-1.5-9L9 13l3-8 3 8 6.5-4L20 18z"/>'
+  crown:'<path d="M3 18h18M4 18l-1.5-9L9 13l3-8 3 8 6.5-4L20 18z"/>',
+  dashboard:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+  trash:'<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l1 13h9l1-13"/>'
 };
 function icon(n){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICONS[n]+'</svg>'}
 $$('[data-icon]').forEach(function(el){el.innerHTML=icon(el.getAttribute('data-icon'))});
@@ -834,8 +870,10 @@ function onRoute(){
   if(name==='history')renderHistory();
   if(name==='admin')renderAdmin();
   if(name!=='chat')clearImages('chat');
-  if(name==='chat'){if(previousGame!==id)clearImages('chat');openChat(id);}
+  if(name==='chat'){if(previousGame!==id)clearImages('chat');setPane(0,true);openChat(id);}
+  $('#paneSwitch').hidden=name!=='chat';
   if(name!=='chat'){window.scrollTo(0,0);if(chan){sb.removeChannel(chan);chan=null}clearInterval(pollT)}
+  syncUpgradeButtons();
   firstRoute=false;
 }
 window.addEventListener('hashchange',onRoute);
@@ -941,7 +979,7 @@ async function renderCredits(){
  try{var r=await fetch('/api/credits/prices',{signal:AbortSignal.timeout(20000)});var result=await r.json();if(!r.ok)throw new Error(result.error||'Could not load prices');
   $('#priceState').textContent='';
   $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+esc(Number(k.price_usd).toFixed(2))+'</em></button>'}).join('');
-  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){var k=result.packs.find(function(x){return x.id===b.getAttribute('data-pack')});checkoutSheet({title:fmtCred(k.credits)+' credits',price:'$'+Number(k.price_usd).toFixed(2),once:true,pay:function(m){return buyPack(k.id,m)}})})});renderAutoTop(result.packs);
+  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){var k=result.packs.find(function(x){return x.id===b.getAttribute('data-pack')});checkoutSheet({title:fmtCred(k.credits)+' credits',price:'$'+Number(k.price_usd).toFixed(2),once:true,intent:function(){return payIntent('/api/credits/intent',{pack:k.id})},pay:function(m){return buyPack(k.id,m)}})})});renderAutoTop(result.packs);
  }catch(e){$('#packs').innerHTML='';$('#priceState').textContent=e.message;}
 }
 /* ---------- Auto top-up ---------- */
@@ -999,11 +1037,75 @@ async function stripeRedirect(path,body){
 }
 function buyPack(id,method){track('checkout_started',{pack:id,method:method});return stripeRedirect('/api/credits/checkout',{pack:id,method:method})}
 var STRIPE_S='<svg class="stripe-word" viewBox="0 0 60 25" aria-label="Stripe" role="img"><path fill="#635BFF" d="M59.6 14.3c0-4.2-2-7.5-6-7.5s-6.4 3.3-6.4 7.4c0 4.9 2.8 7.4 6.7 7.4 2 0 3.4-.4 4.5-1v-3.3c-1.1.6-2.4.9-4 .9-1.6 0-3-.6-3.2-2.5h8.3l.1-1.4zm-8.4-1.6c0-1.9 1.1-2.6 2.2-2.6s2 .8 2 2.6h-4.2zM40.4 6.8c-1.7 0-2.7.8-3.3 1.3l-.2-1h-3.7v19.6l4.2-.9v-4.8c.6.4 1.5 1 3 1 3 0 5.8-2.4 5.8-7.8 0-4.9-2.8-7.4-5.8-7.4zm-1 11.6c-1 0-1.6-.4-2-.8v-6.3c.4-.5 1-.9 2-.9 1.5 0 2.6 1.7 2.6 4 0 2.3-1 4-2.6 4zM27.4 5.8l4.2-.9V1.5l-4.2.9zM27.4 7.1h4.2v14.7h-4.2zM22.9 8.4l-.3-1.3H19v14.7h4.2v-10c1-1.3 2.7-1 3.2-.9V7.1c-.5-.2-2.4-.5-3.5 1.3zM14.5 3.5l-4.1.9v13.5c0 2.5 1.9 4.3 4.4 4.3 1.4 0 2.4-.3 3-.6v-3.4c-.5.2-3.2 1-3.2-1.5v-6h3.2V7.1h-3.2zM3.3 11.4c0-.7.5-.9 1.4-.9 1.3 0 2.9.4 4.2 1.1V7.7c-1.4-.6-2.8-.8-4.2-.8C1.3 6.9-1 8.7-1 11.7c0 4.7 6.4 3.9 6.4 6 0 .8-.7 1-1.6 1-1.4 0-3.2-.6-4.6-1.4v4c1.6.7 3.1 1 4.6 1 3.5 0 5.9-1.7 5.9-4.8 0-5-6.4-4.2-6.4-6.1z"/></svg>';
+/* ---------- In-sheet Stripe checkout: Apple Pay / Google Pay / Link / card, without leaving Sailor ---------- */
+var stripeJs=null,stripeKey=null;
+function loadStripe(key){
+  if(stripeJs)return Promise.resolve(stripeJs);
+  return new Promise(function(res,rej){
+    var s=document.createElement('script');s.src='https://js.stripe.com/v3';s.async=true;
+    s.onload=function(){try{stripeJs=window.Stripe(key);res(stripeJs)}catch(e){rej(e)}};
+    s.onerror=function(){rej(new Error('Could not load the secure payment layer.'))};
+    document.head.appendChild(s);
+  });
+}
+async function payIntent(path,body){
+  var ss=await sb.auth.getSession();var tk=ss.data.session&&ss.data.session.access_token;
+  if(!tk){closeSheet();go('#/auth');throw new Error('Please sign in')}
+  var r=await fetch(path,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify(body||{}),signal:AbortSignal.timeout(25000)});
+  var j=await r.json().catch(function(){return {}});
+  if(!r.ok||!j.client_secret)throw new Error(j.error||'Could not start the payment');
+  return j.client_secret;
+}
 function checkoutSheet(o){
   var legal=o.once?'By paying you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a>. This is a one-time charge of '+esc(o.price)+'; credits are added right after payment.':'By subscribing you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a> and authorize '+esc(o.price)+' to be charged every month until you cancel. Cancel any time.';
-  sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="pay-opts"><button class="pay-cap" data-m="wallet" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.8-3-.8C7 7.4 5.6 8.3 4.8 9.7c-1.7 2.9-.4 7.1 1.2 9.5.8 1.1 1.7 2.4 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.6-1-2.6-4zM14.1 5.8c.6-.8 1.1-1.9 1-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.3z"/></svg>Google Pay / Apple Pay</button><button class="pay-cap" data-m="link" type="button"><span class="link-dot">\u203a</span>Pay with Link</button><button class="pay-cap" data-m="card" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Card</button></div><div class="sheet-feedback" data-feedback hidden></div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>',function(s){
-    $$('.pay-cap',s).forEach(function(b){b.addEventListener('click',function(){sheetAction(s,b,'Opening secure checkout…',function(){return o.pay(b.getAttribute('data-m'))})})});
-  });
+  var s=sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="sheet-feedback" data-feedback hidden></div><div class="pay-host"><p class="fine">Loading secure checkout…</p></div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>');
+  function fallback(host){
+    host.innerHTML='<div class="pay-opts"><button class="pay-cap" data-m="wallet" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.8-3-.8C7 7.4 5.6 8.3 4.8 9.7c-1.7 2.9-.4 7.1 1.2 9.5.8 1.1 1.7 2.4 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.6-1-2.6-4zM14.1 5.8c.6-.8 1.1-1.9 1-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.3z"/></svg>Google Pay / Apple Pay</button><button class="pay-cap" data-m="link" type="button"><span class="link-dot">\u203a</span>Pay with Link</button><button class="pay-cap" data-m="card" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Card</button></div>';
+    $$('.pay-cap',host).forEach(function(b){b.addEventListener('click',function(){sheetAction(s,b,'Opening secure checkout…',function(){return o.pay(b.getAttribute('data-m'))})})});
+  }
+  (async function(){
+    var host=s.querySelector('.pay-host');
+    try{
+      if(!stripeKey){var cfg=await fetch('/api/stripe/config').then(function(r){return r.json()});stripeKey=cfg.key||null}
+      if(!stripeKey)throw new Error('no-key');
+      var secret=await o.intent();
+      var stripe=await loadStripe(stripeKey);
+      if(!sheetIsOpen(s))return;
+      var elements=stripe.elements({clientSecret:secret,appearance:{variables:{fontFamily:'inherit',borderRadius:'12px'}}});
+      host.innerHTML='';
+      var exHost=document.createElement('div');exHost.className='pay-express';host.appendChild(exHost);
+      var express=elements.create('expressCheckout',{buttonHeight:46,paymentMethods:{applePay:'auto',googlePay:'auto',link:'auto'},paymentMethodOrder:['apple_pay','google_pay','link']});
+      express.on('ready',function(ev){if(!ev.availablePaymentMethods)exHost.remove()});
+      var paid=function(){
+        host.innerHTML='<p class="pay-price">Payment received.</p><p>'+(o.once?'Your credits land in your wallet in a few seconds.':'Your Creator plan switches on in a few seconds.')+'</p>';
+        track(o.once?'checkout_paid':'subscribed',{inapp:true});
+        setTimeout(function(){closeSheet();loadProfile().catch(function(){});if(route.name==='credits')renderCredits()},2600);
+      };
+      express.on('confirm',async function(ev){
+        var r=await stripe.confirmPayment({elements:elements,confirmParams:{return_url:location.origin+'/#/credits?paid=1'},redirect:'if_required'});
+        if(r.error){try{ev.paymentFailed({reason:'fail'})}catch(e){}sheetFeedback(s,r.error.message||'Payment failed.',true)}else paid();
+      });
+      express.on('cancel',function(){sheetFeedback(s,'Payment cancelled.',false)});
+      express.mount(exHost);
+      var div=document.createElement('div');div.className='pay-divider';div.textContent='or pay with card';host.appendChild(div);
+      var peHost=document.createElement('div');peHost.className='pay-element';host.appendChild(peHost);
+      var payment=elements.create('payment',{fields:{billingDetails:{email:'auto'}}});
+      payment.mount(peHost);
+      var btn=document.createElement('button');btn.className='btn btn-primary pay-submit';btn.type='button';btn.textContent='Pay '+o.price;host.appendChild(btn);
+      btn.addEventListener('click',async function(){
+        if(btn.disabled)return;btn.disabled=true;sheetFeedback(s,'Confirming payment…',false);
+        var sub=await elements.submit();
+        if(sub.error){sheetFeedback(s,sub.error.message,true);btn.disabled=false;return}
+        var r=await stripe.confirmPayment({elements:elements,confirmParams:{return_url:location.origin+'/#/credits?paid=1'},redirect:'if_required'});
+        if(r.error){sheetFeedback(s,r.error.message||'Payment failed.',true);btn.disabled=false;return}
+        paid();
+      });
+    }catch(e){
+      if(!sheetIsOpen(s))return;
+      if(e&&e.message&&e.message!=='no-key')sheetFeedback(s,e.message,true);
+      fallback(host);
+    }
+  })();
 }
 async function resumeBuild(g,m,silent){
   var b=await sb.from('builds').select('id').eq('message_id',m.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
@@ -1086,6 +1188,47 @@ async function addImages(kind,files){
 }
 ['home','chat'].forEach(function(kind){$('#'+kind+'Attach').onclick=function(){$('#'+kind+'Images').click()};$('#'+kind+'Images').onchange=function(){addImages(kind,this.files);this.value=''}});
 async function showMessageImages(el,ids){if(!ids||!ids.length)return;var rail=document.createElement('div');rail.className='image-rail';el.appendChild(rail);var r=await sb.from('creator_images').select('id,path,name').in('id',ids);for(var image of r.data||[]){var cached=imageUrls[image.id];if(!cached||cached.until<Date.now()){var u=await sb.storage.from('creator-uploads').createSignedUrl(image.path,900);if(u.error||!u.data)continue;cached={url:u.data.signedUrl,until:Date.now()+840000};imageUrls[image.id]=cached}if(!el.isConnected)return;var img=document.createElement('img');img.src=cached.url;img.alt=image.name;var item=document.createElement('div');item.className='image-item';item.appendChild(img);rail.appendChild(item)}}
+/* ---------- Conversation filter: greetings and questions never start a paid build ---------- */
+var GAME_WORDS=/\b(build|make|create|design|code|game|play|level|player|enemy|boss|score|add|change|fix|improve|polish|update|upgrade|remake|clone|remix|character|world|map|sound|music|leaderboard|publish)\b/i;
+function isGameRequest(t,hasImages){
+  if(hasImages)return true;
+  t=String(t||'').trim();
+  if(!t)return false;
+  if(GAME_WORDS.test(t))return true;
+  if(t.length>=40)return true;
+  return false;
+}
+function sailorReply(t){
+  t=String(t||'').trim();
+  if(/^(hi+|hey+|hello|yo|sup|hiya|howdy|good\s?(morning|afternoon|evening)|what'?s up|whats up|hola)\b/.test(t.toLowerCase()))
+    return {text:'Hey! Tell me the game you want to play — one sentence is enough — and I\'ll build it, test it in a real browser, and ship it.'};
+  if(/\b(credit|credits|pay|payment|price|cost|money|bill)\b/i.test(t))
+    return {text:'Every account starts with free credits. When you run low, tap the boat balance at the top to top up — or upgrade to Creator for 100 fresh credits every month.'};
+  if(/\b(publish|share|domain|link|online)\b/i.test(t))
+    return {text:'When your game passes its tests, tap Publish in the project header. You get your own address to share, and Creator can connect a custom domain.'};
+  if(/\b(who|what) are you\b|\bwhat is sailor\b/i.test(t))
+    return {text:'I\'m Sailor — describe any game in one sentence and I design it, write it, playtest it in a real browser, fix what\'s broken, and ship it live.'};
+  if(/\?$/.test(t))
+    return {text:'Good question — the short answer: describe the game you want and I\'ll handle the rest. Try one of these to see:'};
+  return {text:'Tell me the game you want to play — a sentence is enough. For example:'};
+}
+function replyChips(){return '<button class="chip" type="button" data-fill="Build a rooftop parkour game with wall-running, daring jumps and a neon city skyline">Rooftop parkour</button><button class="chip" type="button" data-fill="Build a cozy café game with recipes, expressive customers and a café I can customize">My dream café</button>'}
+function bindReplyChips(el){$$('[data-fill]',el).forEach(function(b){b.addEventListener('click',function(){homeInput.value=b.getAttribute('data-fill');syncHome();homeInput.focus()})})}
+function showHomeReply(t){
+  var old=$('#homeReply');if(old)old.remove();
+  var r=sailorReply(t),d=document.createElement('div');
+  d.className='sailor-reply';d.id='homeReply';
+  d.innerHTML='<div class="sr-who">'+BOAT_SVG+'Sailor</div><p>'+esc(r.text)+'</p><div>'+replyChips()+'</div>';
+  $('#homeForm').after(d);bindReplyChips(d);
+}
+function showChatReply(g,t){
+  var th=$('#thread');if(!th)return;
+  var r=sailorReply(t),d=document.createElement('div');
+  d.className='sailor';
+  d.innerHTML='<div class="who">'+BOAT_SVG+'Sailor</div><p class="stext">'+esc(r.text)+'</p>';
+  th.appendChild(d);th.scrollTop=th.scrollHeight;
+}
+
 /* ---------- Home ---------- */
 var homeInput=$('#homeInput'),homeSend=$('#homeForm .send'),creating=false;
 function syncHome(){homeSend.disabled=creating||imagePending('home')||(!homeInput.value.trim()&&!selectedImages.home.length)}
@@ -1114,6 +1257,8 @@ function renderHome(){
 }
 $('#homeForm').addEventListener('submit',async function(e){
   e.preventDefault();var p=homeInput.value.trim()||(selectedImages.home.length?'Build a game inspired by these reference images.':'');if(!p||creating||imagePending('home'))return;
+  // Greetings and questions get an instant free answer — they never start a paid build.
+  if(!isGameRequest(p,selectedImages.home.length)){homeInput.value='';syncHome();showHomeReply(p);track('chat_reply',{where:'home'});return}
   creating=true;syncHome();
   var gi=await sb.from('games').insert({prompt:p}).select().single();
   if(gi.error){creating=false;syncHome();toast('Could not start your game: '+gi.error.message);return}
@@ -1153,10 +1298,36 @@ function renderGames(){
   if(!games.length){ul.innerHTML='<li class="empty">No games yet. Describe one and Sailor will build it.<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';return}
   ul.innerHTML=games.map(function(g){
     var path=g.thumbnail_path,cached=path&&thumbnailUrls[path],thumb=cached&&cached.until>Date.now()?'<img src="'+esc(cached.url)+'" alt="'+esc(g.title)+' game screenshot" decoding="async">':'';
-    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button></li>';
+    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button><button class="gmanage" type="button" data-manage="'+g.id+'" aria-label="Manage '+esc(g.title)+'">'+icon('dashboard')+'</button></li>';
   }).join('');
   $$('.thumb img',ul).forEach(function(img){var done=function(){img.classList.add('in');img.parentNode.classList.remove('skel')};if(img.complete&&img.naturalWidth)done();else img.addEventListener('load',done,{once:true});img.addEventListener('error',function(){img.remove()},{once:true})});
   $$('[data-open]',ul).forEach(function(b){b.addEventListener('click',function(){go('#/chat/'+b.getAttribute('data-open'))})});
+  $$('[data-manage]',ul).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.getAttribute('data-manage'));if(g)gameSheet(g)})});
+}
+/* Game management studio: open, publish, or delete the game */
+function gameSheet(g){
+  sheet('<div class="sicon">'+icon('dashboard')+'</div><h2>'+esc(g.title)+'</h2><p>'+esc(g.status==='ready'?'Ready to play and share.':g.status==='failed'?'The last build needs a retry.':'Sailor is still building it.')+'</p>'+
+    '<div class="sheet-feedback" data-feedback hidden></div>'+
+    '<button class="btn btn-primary publish-action" id="gsOpen" type="button">'+icon('play')+'Open project</button>'+
+    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>'+
+    '<button class="btn btn-quiet publish-action" id="gsDel" type="button">'+icon('trash')+'Delete game</button>',function(s){
+    s.querySelector('#gsOpen').addEventListener('click',function(){closeSheet();go('#/chat/'+g.id)});
+    s.querySelector('#gsPub').addEventListener('click',function(){closeSheet();publishSheet(g)});
+    s.querySelector('#gsDel').addEventListener('click',function(){
+      sheet('<div class="sicon">'+icon('trash')+'</div><h2>Delete "'+esc(g.title)+'"?</h2><p>This erases the game, its builds, players, scores and address forever. It cannot be undone.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-danger publish-action" id="gsYes" type="button">Delete forever</button><button class="btn btn-quiet" data-close type="button">Keep it</button>',function(s2){
+        s2.querySelector('#gsYes').addEventListener('click',function(){
+          sheetAction(s2,this,'Deleting…',async function(){
+            var r=await sb.rpc('delete_game',{_game:g.id});
+            if(r.error)throw r.error;
+            if(!r.data||!r.data.ok)throw new Error(r.data&&r.data.reason==='NOT_OWNER'?'Only the owner can delete this game.':'Could not delete this game.');
+            games=games.filter(function(x){return x.id!==g.id});delete msgs[g.id];
+            track('game_deleted',{game:g.id});
+            closeSheet();renderGames();toast('"'+g.title+'" deleted');
+          });
+        });
+      });
+    });
+  });
 }
 
 /* ---------- Profile ---------- */
@@ -1171,7 +1342,11 @@ async function renderProfile(){
   pb.textContent=plan==='free'?'Free plan':'Creator plan';
   pb.classList.toggle('creator',plan!=='free');
   $('#planRow').hidden=plan!=='free';
+  syncUpgradeButtons();
 }
+function syncUpgradeButtons(){var hide=isCreator()||!user;$('#upBtn').hidden=hide;$('#homeUp').hidden=hide}
+$('#upBtn').addEventListener('click',function(){openSheet('creator')});
+$('#homeUp').addEventListener('click',function(){openSheet('creator')});
 $('#adminRow').addEventListener('click',function(){go('#/admin')});
 $('#planRow').addEventListener('click',function(){openSheet('creator')});
 
@@ -1257,7 +1432,7 @@ function openSheet(kind,data){
   sheet(inner,function(s){
     $$('[data-boat]',s).forEach(function(el){el.innerHTML='<svg class="boat" viewBox="0 0 64 56" aria-hidden="true">'+BOATG+'</svg>'});
     var no=s.querySelector('#sheetNo');if(no)no.addEventListener('click',function(){closeSheet()});
-    var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){sheetAction(s,go2,'Loading…',async function(){var r=await fetch('/api/credits/prices');var j=await r.json();if(!j.creator_monthly_usd)throw new Error('The Creator plan opens for sale very soon.');var price='$'+Number(j.creator_monthly_usd).toFixed(2)+' / month';closeSheet(true);checkoutSheet({title:'Sailor Creator',price:price,once:false,pay:function(m){track('subscribe_started',{method:m});return stripeRedirect('/api/creator/subscribe',{method:m})}})})});
+    var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){sheetAction(s,go2,'Loading…',async function(){var r=await fetch('/api/credits/prices');var j=await r.json();if(!j.creator_monthly_usd)throw new Error('The Creator plan opens for sale very soon.');var price='$'+Number(j.creator_monthly_usd).toFixed(2)+' / month';closeSheet(true);checkoutSheet({title:'Sailor Creator',price:price,once:false,intent:function(){track('subscribe_started',{method:'inapp'});return payIntent('/api/creator/subscribe-intent',{})},pay:function(m){track('subscribe_started',{method:m});return stripeRedirect('/api/creator/subscribe',{method:m})}})})});
   });
   track('upsell_shown',{kind:kind});
 }
@@ -1642,6 +1817,15 @@ chatSend.addEventListener('click',async function(e){
 $('#chatForm').addEventListener('submit',async function(e){
   e.preventDefault();var g=current(),t=chatInput.value.trim()||(selectedImages.chat.length?'Apply these reference images to my game.':'');if(!g||!t||sending||imagePending('chat'))return;
   if(g.status==='building'){toast('Sailor is still building, one moment');return}
+  // Greetings and questions get an instant free answer — they never start a paid build.
+  if(!isGameRequest(t,selectedImages.chat.length)){
+    sending=true;syncChat();
+    var ci=await sb.from('messages').insert({game_id:g.id,content:t,image_ids:[]}).select().single();
+    if(!ci.error&&ci.data)msgs[g.id].push(ci.data);
+    chatInput.value='';clearImages('chat');$('#chatImageState').hidden=true;
+    lastKey='';renderChat();showChatReply(g,t);track('chat_reply',{where:'chat'});
+    sending=false;syncChat();return;
+  }
   sending=true;syncChat();
   var r=await sb.from('messages').insert({game_id:g.id,content:t,image_ids:selectedImages.chat.map(function(x){return x.image.id})}).select().single();
   if(r.error){sending=false;syncChat();toast('Could not send: '+r.error.message);return}
@@ -1748,17 +1932,37 @@ async function androidSheet(g,knownApp){
 $('#pubBtn').addEventListener('click',function(){var g=current();if(g)publishSheet(g)});
 $('#homeBtn').addEventListener('click',function(){go('#/home')});
 $('#hboat').addEventListener('click',function(){if(user)go('#/home')});
-$('#playBtn').addEventListener('click',function(){
-  var g=current();if(!g)return;
-  if(g.status!=='ready'){toast('Your game is still being built');return}
-  $('#stage').appendChild(gameFrame(g));var po=$('#playover');po.hidden=false;document.body.style.overflow='hidden';
-  try{if(po.requestFullscreen)po.requestFullscreen().catch(function(){})}catch(e){}
-});
-$('#closePlay').addEventListener('click',function(){
-  $('#playover').hidden=true;document.body.style.overflow='';
-  try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}
-  if(route.name==='chat'){lastKey='';renderChat()}
-});
+/* ---------- Project screen pager: chat pane, swipe right for the full-screen preview ---------- */
+var paneIndex=0;
+function setPane(i,silent){
+  paneIndex=i;var g=current();
+  $('#chatPager').classList.toggle('playing',i===1);
+  document.body.classList.toggle('view-play',i===1);
+  var sw=$('#paneSwitch');
+  sw.hidden=route.name!=='chat';
+  sw.innerHTML=(i===0?icon('play')+'Preview':icon('back')+'Back to chat');
+  if(i===1&&g){
+    var stage=$('#playStage');
+    if(g.status==='ready'&&g.version){
+      if(!stage.querySelector('iframe')){stage.innerHTML='';stage.appendChild(gameFrame(g))}
+    }else{
+      stage.innerHTML='<div class="play-empty"><div><b>'+(g.status==='failed'?'This build needs a retry':'Sailor is still building this game')+'</b><br>'+(g.status==='failed'?'Tap Continue in the chat and Sailor picks up where it stopped.':'As soon as it passes its tests, the playable game appears here.')+'</div></div>';
+    }
+  }
+  if(!silent)track('preview_pane',{open:i===1});
+}
+$('#paneSwitch').addEventListener('click',function(){setPane(paneIndex===0?1:0)});
+(function(){
+  var sx=0,sy=0,tracking=false;
+  var sec=document.querySelector('[data-view="chat"]');
+  sec.addEventListener('touchstart',function(e){if(e.touches.length!==1)return;sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true},{passive:true});
+  sec.addEventListener('touchend',function(e){
+    if(!tracking)return;tracking=false;
+    var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+    if(Math.abs(dx)<64||Math.abs(dx)<Math.abs(dy)*1.4)return;
+    if(dx>0&&paneIndex===0)setPane(1);else if(dx<0&&paneIndex===1)setPane(0);
+  },{passive:true});
+})();
 
 /* ---------- Boot ---------- */
 async function boot(){

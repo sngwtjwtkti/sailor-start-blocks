@@ -66,18 +66,19 @@ export const Route = createFileRoute("/api/public/stripe/webhook")({
           const payment=await supabaseAdmin.from('credit_ledger').update({payment_currency:details?.presentment_currency||s.currency,payment_amount_minor:details?.presentment_amount??s.amount_total}).eq('ref','stripe:'+s.id);
           if(payment.error)return new Response('retry',{status:500});
         }
-        // Auto top-up charges come in as bare PaymentIntents (no checkout session).
+        // Bare PaymentIntents: auto top-ups (metadata.auto=1) and in-sheet pack purchases (metadata.pack).
         if (ev.type === "payment_intent.succeeded") {
           const pi = ev.data.object;
           const userId = pi.metadata?.user_id, credits = Number(pi.metadata?.credits);
-          if (!userId || !(credits > 0) || pi.metadata?.auto !== "1") return new Response("ok");
-          if(pi.currency!=='usd')return new Response('Cannot reconcile auto top-up currency',{status:500});
+          const auto = pi.metadata?.auto === "1", inSheet = !!pi.metadata?.pack;
+          if (!userId || !(credits > 0) || (!auto && !inSheet)) return new Response("ok");
+          if(pi.currency!=='usd')return new Response('Cannot reconcile payment currency',{status:500});
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const { error } = await (supabaseAdmin as any).rpc("grant_credits", {
             _user: userId, _credits: credits, _kind: "purchase", _ref: "stripe:" + pi.id,
-            _price_usd: usdPaymentAmount(pi.currency,pi.amount), _note: "Auto top-up",
+            _price_usd: usdPaymentAmount(pi.currency,pi.amount), _note: auto ? "Auto top-up" : "Credits bought",
           });
-          if (error) return new Response("retry", { status: 500 });
+          if (error && !/duplicate|unique/i.test(error.message)) return new Response("retry", { status: 500 });
           const payment=await supabaseAdmin.from('credit_ledger').update({payment_currency:pi.presentment_details?.presentment_currency||pi.currency,payment_amount_minor:pi.presentment_details?.presentment_amount??pi.amount}).eq('ref','stripe:'+pi.id);
           if(payment.error)return new Response('retry',{status:500});
         }
