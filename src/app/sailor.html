@@ -1325,11 +1325,32 @@ function gameSheet(g){
   sheet('<div class="sicon">'+icon('dashboard')+'</div><h2>'+esc(g.title)+'</h2><p>'+esc(g.status==='ready'?'Ready to play and share.':g.status==='failed'?'The last build needs a retry.':'Sailor is still building it.')+'</p>'+
     '<div class="sheet-feedback" data-feedback hidden></div>'+
     '<button class="btn btn-primary publish-action" id="gsOpen" type="button">'+icon('play')+'Open project</button>'+
-    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>'+
-    '<button class="btn btn-quiet publish-action" id="gsDel" type="button">'+icon('trash')+'Delete game</button>',function(s){
+    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>',function(s){
     s.querySelector('#gsOpen').addEventListener('click',function(){closeSheet();go('#/chat/'+g.id)});
     s.querySelector('#gsPub').addEventListener('click',function(){closeSheet();publishSheet(g)});
-    s.querySelector('#gsDel').addEventListener('click',function(){
+  });
+}
+function moreSheet(g){
+  sheet('<h2>'+esc(g.title)+'</h2>'+
+    '<button class="btn btn-quiet publish-action" id="gmRen" type="button">'+icon('pencil')+'Rename</button>'+
+    '<button class="btn btn-quiet publish-action" id="gmCopy" type="button">'+icon('copy')+'Copy link</button>'+
+    '<button class="btn btn-quiet publish-action" id="gmDel" type="button">'+icon('trash')+'Delete game</button>'+
+    '<button class="btn btn-quiet" data-close type="button">Close</button>',function(s){
+    s.querySelector('#gmRen').addEventListener('click',function(){
+      sheet('<h2>Rename game</h2><input class="field" id="gmName" maxlength="60" value="'+esc(g.title)+'"><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="gmSave" type="button">Save</button><button class="btn btn-quiet" data-close type="button">Cancel</button>',function(s2){
+        var inp=s2.querySelector('#gmName');inp.focus();inp.select();
+        s2.querySelector('#gmSave').addEventListener('click',function(){
+          sheetAction(s2,this,'Saving…',async function(){
+            var t=inp.value.trim();if(!t)throw new Error('Give your game a name.');
+            var r=await sb.from('games').update({title:t}).eq('id',g.id).select('id,title').maybeSingle();
+            if(r.error)throw r.error;if(!r.data)throw new Error('Could not rename this game.');
+            g.title=r.data.title;closeSheet();renderGames();toast('Renamed');
+          });
+        });
+      });
+    });
+    s.querySelector('#gmCopy').addEventListener('click',function(){var u=gameAddress(g);try{navigator.clipboard.writeText(u).then(function(){toast('Link copied')},function(){toast(u)})}catch(e){toast(u)}closeSheet()});
+    s.querySelector('#gmDel').addEventListener('click',function(){
       sheet('<div class="sicon">'+icon('trash')+'</div><h2>Delete "'+esc(g.title)+'"?</h2><p>This erases the game, its builds, players, scores and address forever. It cannot be undone.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-danger publish-action" id="gsYes" type="button">Delete forever</button><button class="btn btn-quiet" data-close type="button">Keep it</button>',function(s2){
         s2.querySelector('#gsYes').addEventListener('click',function(){
           sheetAction(s2,this,'Deleting…',async function(){
