@@ -44,8 +44,10 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) { pass++; console.log("
   ok("junk custom DNA is clamped", r.s.lighting.bands === 8 && r.s.outline.width === .2 && r.s.outline.color === "#16181b" && r.s.color.palette.length === 3 && r.s.color.lock === 1 && r.s.color.posterize === 2 && r.s.surface.grain === 1 && r.s.surface.pixel === 8 && r.s.motion.fps === 60, r.s);
   const cad = await page.evaluate(() => { const d = document.createElement("div"); d.style.cssText = "position:absolute;width:100px;height:100px"; document.body.appendChild(d);
     const W = new Studio.World(d, { style: "claymation", tufts: 0 }); let n = 0; const g = new Studio.THREE.Group(); g.mixer = { update: () => n++ }; g._assetWorld = W; W.scene.add(g); W.assetModels.push(g);
-    let frames = 0; W.loop(() => frames++); return new Promise(res => setTimeout(() => { cancelAnimationFrame(W._raf); res({ n, frames, preset: d.getAttribute("data-style"), hidden: document.hidden, paused: !!(window.Kit && Kit.paused) }); }, 1000)); });
-  ok("motion on twos: 12fps animation steps while the loop runs smoothly", cad.n >= 6 && cad.n <= 14 && cad.preset === "claymation", cad);
+    let frames = 0, q = [], now = performance.now(); const raf = window.requestAnimationFrame; window.requestAnimationFrame = f => { q.push(f); return 1; };
+    W.loop(() => frames++); for (let k = 0; k < 61; k++) { const f = q.shift(); if (f) f(now += 1000 / 60); } window.requestAnimationFrame = raf;
+    return { n, frames, preset: d.getAttribute("data-style") }; });
+  ok("motion on twos: 12fps animation steps while the loop runs smoothly", cad.frames === 60 && cad.n >= 11 && cad.n <= 13 && cad.preset === "claymation", cad);
   if (process.env.SHOTS) for (const n of ["store", "theatrical-noir", "anime", "comic-halftone", "watercolor", "retro-ps1", "gameboy", "neon-synthwave", "woodblock", "noir"]) {
     await page.evaluate(n => { const W = window.__lab || (window.__lab = new Studio.World(Object.assign(document.body.appendChild(document.createElement("div")), { style: "position:absolute;left:0;top:0;width:390px;height:780px;z-index:100" }), { mood: "warm" })); if (!W._k) { W._k = 1; const K = Studio.kit; W.add(K.barn({}), { pos: [0, -3] }); W.add(K.tree({ seed: 2 }), { pos: [-5, 1] }); W.add(K.tree({ kind: "pine", seed: 4 }), { pos: [6, -2] }); W.add(K.rock({}), { pos: [4, 2] }); W.add(K.fence(8), { pos: [0, 4] }); } W.setStyle(n); W.render(); }, n);
     await page.screenshot({ path: path.join(process.env.SHOTS, n + ".png") });
