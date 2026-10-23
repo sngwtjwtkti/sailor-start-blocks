@@ -1202,10 +1202,12 @@ function isGameRequest(t,hasImages){
   if(hasImages)return true;
   t=String(t||'').trim();
   if(!t)return false;
+  // Questions and chat are conversation — never a paid build — unless they are a direct
+  // build order phrased as a request ("can you build me a game?").
+  if(QUESTION.test(t)||/\?\s*$/.test(t))
+    return /^(can|could) you (build|make|create|design|add|fix|change|remake|clone)\b/i.test(t);
   // A clear instruction to build or change a game always builds.
   if(BUILD_VERBS.test(t))return true;
-  // Questions and chat about Sailor, credits or anything else are conversation — never a paid build.
-  if(QUESTION.test(t)||/\?\s*$/.test(t))return false;
   // A statement that talks about a game ("a cozy café game with recipes") builds.
   if(GAME_WORDS.test(t))return true;
   // Anything ambiguous stays free conversation; the reply guides toward describing a game.
