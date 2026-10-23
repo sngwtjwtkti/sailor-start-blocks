@@ -8,6 +8,7 @@ function sourceRelease(root = path.resolve(__dirname, "..")) {
   const hash = crypto.createHash("sha256");
   const walk = dir => fs.readdirSync(path.join(root, dir)).sort().forEach(name => {
     const file = path.posix.join(dir, name);
+    if (file === "library/assets") return; // downloaded CC0 data, not code: fetched per image build
     if (fs.statSync(path.join(root, file)).isDirectory()) walk(file);
     else { hash.update(file + "\0"); hash.update(fs.readFileSync(path.join(root, file))); hash.update("\0"); }
   });
