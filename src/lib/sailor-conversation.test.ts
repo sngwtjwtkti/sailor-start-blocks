@@ -31,6 +31,18 @@ describe('Conversation filter (free replies, never a paid build)', () => {
     }
   });
 
+  it('never turns a long question or casual chat into a paid build', () => {
+    for (const m of [
+      "What's going on sailor are you thinking well today?",
+      'can we play?',
+      'what games can you make?',
+      'play with me',
+      'how are you feeling today sailor, thinking about anything interesting?',
+    ]) {
+      expect(isGameRequest(m, 0), m).toBe(false);
+    }
+  });
+
   it('treats real game ideas and change requests as builds', () => {
     for (const b of [
       'Build a rooftop parkour game in a neon city',
