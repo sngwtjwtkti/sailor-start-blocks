@@ -148,10 +148,11 @@ body.view-chat .hdr-left,body.view-chat .hdr-right{opacity:1;pointer-events:auto
 .ibtn.solid{background:var(--ink);color:var(--bg)}
 /* Upgrade entry points: centered pill in the project header, top-left button on home */
 .hdr-mid{position:absolute;left:50%;top:0;bottom:0;transform:translateX(-50%);display:flex;align-items:center;opacity:0;pointer-events:none;transition:opacity .3s ease}
-body.view-chat .hdr-mid,body.view-home .hdr-mid{opacity:1;pointer-events:auto;transition-delay:.75s}
+body.view-chat .hdr-mid{opacity:1;pointer-events:auto;transition-delay:.75s}
 .pill.up{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .pill.up svg{color:var(--buoy)}
-.homeup{position:absolute;top:calc(var(--hdr) + 4px);left:18px;z-index:5}
+.homeup{position:absolute;top:50%;left:14px;transform:translateY(-50%);z-index:5;opacity:0;pointer-events:none;transition:opacity .3s ease}
+body.view-home .homeup{opacity:1;pointer-events:auto}
 /* Project screen pager: chat pane, swipe right for the full-screen game preview */
 .pager{display:flex;width:200%;transition:transform .32s cubic-bezier(.3,.7,.3,1);will-change:transform}
 .pager.playing{transform:translateX(-50%)}
@@ -512,6 +513,7 @@ body.view-play #chatForm{display:none}
     <button id="hboat" data-pos="center" aria-label="Sailor home" type="button">
       <svg class="boat" viewBox="0 0 64 56"><g class="flip"><g class="heel"><g class="bob" data-boatg></g></g></g></svg>
     </button>
+    <button class="pill up homeup" id="homeUp" type="button" hidden data-icon-l="star">Upgrade</button>
     <div class="hdr-left">
       <button class="pill" id="modeBtn" type="button" aria-haspopup="menu" aria-expanded="false"><span id="modeLabel">Preview</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
       <div class="menu" id="modeMenu" role="menu" hidden>
@@ -532,7 +534,6 @@ body.view-play #chatForm{display:none}
 
 <!-- Home -->
 <section data-view="home" class="app home" hidden>
-  <button class="pill up homeup" id="homeUp" type="button" hidden data-icon-l="star">Upgrade</button>
   <h1 id="homeTitle">What's the play?</h1>
   <form class="prompt" id="homeForm">
     <label class="sr" for="homeInput">Describe your game</label>
