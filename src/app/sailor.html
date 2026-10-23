@@ -520,17 +520,20 @@ body.view-play #chatForm{display:none}
         <button role="menuitemradio" data-mode="code" aria-checked="false">Code</button>
       </div>
     </div>
+    <div class="hdr-mid">
+      <button class="pill up" id="upBtn" type="button" hidden data-icon-l="star">Upgrade</button>
+    </div>
     <div class="hdr-right">
       <button class="pill cred" id="credBtn" type="button" aria-label="Your credits"><svg class="boat mini" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><span id="credVal">…</span></button>
       <button class="pill pub" id="pubBtn" type="button" hidden data-icon-l="rocket">Publish</button>
       <button class="ibtn" id="homeBtn" type="button" aria-label="Back to home" data-icon="home"></button>
-      <button class="ibtn solid" id="playBtn" type="button" aria-label="Play full screen" data-icon="play"></button>
     </div>
   </div>
 </header>
 
 <!-- Home -->
 <section data-view="home" class="app home" hidden>
+  <button class="pill up homeup" id="homeUp" type="button" hidden data-icon-l="star">Upgrade</button>
   <h1 id="homeTitle">What's the play?</h1>
   <form class="prompt" id="homeForm">
     <label class="sr" for="homeInput">Describe your game</label>
