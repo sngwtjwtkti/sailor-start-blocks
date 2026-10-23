@@ -975,7 +975,7 @@ async function renderCredits(){
  try{var r=await fetch('/api/credits/prices',{signal:AbortSignal.timeout(20000)});var result=await r.json();if(!r.ok)throw new Error(result.error||'Could not load prices');
   $('#priceState').textContent='';
   $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+esc(Number(k.price_usd).toFixed(2))+'</em></button>'}).join('');
-  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){var k=result.packs.find(function(x){return x.id===b.getAttribute('data-pack')});checkoutSheet({title:fmtCred(k.credits)+' credits',price:'$'+Number(k.price_usd).toFixed(2),once:true,pay:function(m){return buyPack(k.id,m)}})})});renderAutoTop(result.packs);
+  $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){var k=result.packs.find(function(x){return x.id===b.getAttribute('data-pack')});checkoutSheet({title:fmtCred(k.credits)+' credits',price:'$'+Number(k.price_usd).toFixed(2),once:true,intent:function(){return payIntent('/api/credits/intent',{pack:k.id})},pay:function(m){return buyPack(k.id,m)}})})});renderAutoTop(result.packs);
  }catch(e){$('#packs').innerHTML='';$('#priceState').textContent=e.message;}
 }
 /* ---------- Auto top-up ---------- */
@@ -1402,7 +1402,7 @@ function openSheet(kind,data){
   sheet(inner,function(s){
     $$('[data-boat]',s).forEach(function(el){el.innerHTML='<svg class="boat" viewBox="0 0 64 56" aria-hidden="true">'+BOATG+'</svg>'});
     var no=s.querySelector('#sheetNo');if(no)no.addEventListener('click',function(){closeSheet()});
-    var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){sheetAction(s,go2,'Loading…',async function(){var r=await fetch('/api/credits/prices');var j=await r.json();if(!j.creator_monthly_usd)throw new Error('The Creator plan opens for sale very soon.');var price='$'+Number(j.creator_monthly_usd).toFixed(2)+' / month';closeSheet(true);checkoutSheet({title:'Sailor Creator',price:price,once:false,pay:function(m){track('subscribe_started',{method:m});return stripeRedirect('/api/creator/subscribe',{method:m})}})})});
+    var go2=s.querySelector('#sheetGo');if(go2)go2.addEventListener('click',function(){sheetAction(s,go2,'Loading…',async function(){var r=await fetch('/api/credits/prices');var j=await r.json();if(!j.creator_monthly_usd)throw new Error('The Creator plan opens for sale very soon.');var price='$'+Number(j.creator_monthly_usd).toFixed(2)+' / month';closeSheet(true);checkoutSheet({title:'Sailor Creator',price:price,once:false,intent:function(){track('subscribe_started',{method:'inapp'});return payIntent('/api/creator/subscribe-intent',{})},pay:function(m){track('subscribe_started',{method:m});return stripeRedirect('/api/creator/subscribe',{method:m})}})})});
   });
   track('upsell_shown',{kind:kind});
 }
