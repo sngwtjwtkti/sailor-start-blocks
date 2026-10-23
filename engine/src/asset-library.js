@@ -35,6 +35,10 @@ function referenced(js, c = catalog()) {
 function inline(js, opts = {}) {
   const c = normalizeCatalog(opts.catalog || catalog()), ref = referenced(js, c), data = Object.fromEntries(KINDS.map(k => [k, {}]));
   const missing = [], meta = {}, limit = opts.maxBytes === undefined ? MAX_INLINE : opts.maxBytes;
+  for (const m of String(js || "").matchAll(/["'`]((?:kenney|kaykit|polyhaven|ambientcg)-[a-z0-9-]+\/[a-z0-9-]+)["'`]/g)) {
+    const id = m[1];
+    if (!KINDS.some(k => c[k][id]) && !missing.some(v => v.id === id)) missing.push({ id, reason: "unknown catalog id; open the pack listing for exact available ids" });
+  }
   let total = 0;
   for (const kind of KINDS) for (const id of ref[kind]) {
     try {
@@ -61,15 +65,23 @@ function summary() {
 }
 
 // Full listing of one pack (what read_files("assets/<pack>") returns).
-function listPack(pack) {
-  const c = catalog(); pack = String(pack).replace(/^assets\//, "").replace(/\/$/, "").trim();
+function listPack(pack, c = catalog()) {
+  const [name, query = ""] = String(pack).trim().split("?"), params = new URLSearchParams(query);
+  pack = name.replace(/^assets\//, "").replace(/\/$/, "");
   if (!c.packs[pack]) return null;
+  const q = (params.get("q") || "").toLowerCase();
+  const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(params.get("limit")) || 60)));
   const rows = [];
   for (const kind of KINDS) for (const [id, v] of Object.entries(c[kind])) {
     if (!id.startsWith(pack + "/")) continue;
+    if (q && !(id + " " + (v.tags || []).join(" ") + " " + (v.anims || []).join(" ")).toLowerCase().includes(q)) continue;
     rows.push(id + (v.size ? "  size " + v.size.join("x") : "") + (v.anims ? "  anims: " + v.anims.join(", ") : "") + (v.tags ? "  " + v.tags.join(", ") : "") + (v.maps ? "  material maps: " + Object.keys(v.maps).join(", ") : ""));
   }
-  return "ASSET PACK " + pack + " (" + c.packs[pack].source + ", " + c.packs[pack].license + ")\n" + rows.join("\n");
+  const page = rows.slice(offset, offset + limit), next = offset + page.length;
+  return "ASSET PACK " + pack + " (" + c.packs[pack].source + ", " + c.packs[pack].license + ") — " + rows.length + " matches, " + page.length + " shown\n" + page.join("\n") +
+    (next < rows.length ? "\nNext: assets/" + pack + "?q=" + encodeURIComponent(q) + "&offset=" + next + "&limit=" + limit : "") +
+    "\nSearch: assets/" + pack + "?q=<name-or-tag>&limit=60. Listings never load asset bytes or call a provider.";
 }
 
 module.exports = { catalog, referenced, inline, summary, listPack, reset, DIR, MAX_INLINE };

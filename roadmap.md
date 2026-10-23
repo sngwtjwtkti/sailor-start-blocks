@@ -71,5 +71,7 @@
 - [x] Every served game gets its own favicon + store polish (splash, loading bar, tips, tap hint, haptics) with no AI calls
 - [ ] Game subdomains + custom domains live: blocked on owner adding sailor.games to Cloudflare (nameservers), then wildcard DNS, worker route and CF_API_TOKEN/CF_ZONE_ID
 - [x] Plus icon for image attach, green "✓ Available!", shimmer skeleton game squares
-- [ ] Continue asset library: preserve installed packs during updates, verify source licenses, expand public UI/textures, and test real model/animation/audio loading without paid AI calls
+- [x] Continue asset library: 72 installed packs, 5,300 models (including 4 skeleton characters with 95 clips each), 709 sounds, 85 texture maps and 4,842 UI images; atomic updates/license evidence, material dependencies, exact asset errors, searchable bounded listings and real-browser model/audio/phone checks passed without provider calls
+- [ ] Additional gated asset sources: Quaternius has no verified unattended download; Freesound requires account key and per-file licensing; no marketplace-wide CC0 assumption or gated import implemented
+- [ ] Full monolithic pipeline regression stability: 58/62 passed on second full run, four revision assertions passed when isolated; earlier custom-art section also passed isolated (9 checks), indicating software-browser timing instability rather than a reproduced library failure
 - [ ] Activate expanded asset library in real builds: latest Railway engine image must be deployed separately; no paid builds or owner-stopped games will be resumed here

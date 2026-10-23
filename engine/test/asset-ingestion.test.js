@@ -37,5 +37,15 @@ try {
   catalog.models["test-pack/missing"] = { file: "test-pack/absent.glb" };
   const missing = A.inline("Studio.model('test-pack/missing')", { catalog, dir: root });
   assert.deepEqual(missing.missing, [{ id: "test-pack/missing", reason: "asset file unavailable" }]);
+  assert.equal(A.inline("Studio.model('kenney-castle-kit/does-not-exist')", { catalog, dir: root }).missing[0].id, "kenney-castle-kit/does-not-exist", "Typos in provider asset ids must not silently ship");
+  catalog.packs["ui-test"] = { source: "Verified", license: "CC0" };
+  for (let i=0;i<180;i++) catalog.images["ui-test/keyboard-"+i] = {file:"unused.png"};
+  const first = A.listPack("assets/ui-test",catalog);
+  assert.match(first,/180 matches, 60 shown/); assert.match(first,/offset=60/);
+  assert.equal((first.match(/^ui-test\//gm)||[]).length,60,"Huge packs must not flood the model's paid context");
+  const filtered = A.listPack("assets/ui-test?q=keyboard-179",catalog);
+  assert.match(filtered,/1 matches, 1 shown/); assert.match(filtered,/ui-test\/keyboard-179/);
+  const second = A.listPack("assets/ui-test?offset=60&limit=10",catalog);
+  assert.match(second,/180 matches, 10 shown/); assert.match(second,/offset=70/);
   console.log("Asset ingestion rules passed: CC0 evidence, safe paths, atomic pack replacement, legacy catalogs, material dependencies, explicit missing and over-budget assets");
 } finally { fs.rmSync(root, { recursive: true, force: true }); }
