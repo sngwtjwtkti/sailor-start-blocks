@@ -813,7 +813,7 @@
   function bandMap(n, soft) {
     var key = n + ":" + soft; if (gradCache[key]) return gradCache[key];
     var w = 256, data = new Uint8Array(w * 4);
-    for (var i = 0; i < w; i++) { var x = i / (w - 1), b = Math.min(n - 1, Math.floor(x * n)), f = x * n - b, s = soft > 0 ? Math.min(1, Math.max(0, (f - (1 - soft)) / soft)) : 0, v = (b + s) / (n - 1); v = .18 + v * .82; var c = Math.round(Math.min(1, v) * 255); data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = c; data[i * 4 + 3] = 255; }
+    for (var i = 0; i < w; i++) { var x = i / (w - 1), b = Math.min(n - 1, Math.floor(x * n)), f = x * n - b, s = soft > 0 ? Math.min(1, Math.max(0, (f - (1 - soft)) / soft)) : 0, v = (b + s) / (n - 1); v = .5 + v * .6; var c = Math.round(Math.min(1, v) * 255); data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = c; data[i * 4 + 3] = 255; }
     var t = new T.DataTexture(data, w, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return gradCache[key] = t;
   }
   var COPY = ["color", "map", "alphaMap", "emissive", "emissiveMap", "emissiveIntensity", "normalMap", "transparent", "opacity", "side", "alphaTest", "vertexColors", "depthWrite", "fog"];
