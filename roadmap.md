@@ -71,3 +71,5 @@
 - [x] Every served game gets its own favicon + store polish (splash, loading bar, tips, tap hint, haptics) with no AI calls
 - [ ] Game subdomains + custom domains live: blocked on owner adding sailor.games to Cloudflare (nameservers), then wildcard DNS, worker route and CF_API_TOKEN/CF_ZONE_ID
 - [x] Plus icon for image attach, green "✓ Available!", shimmer skeleton game squares
+- [ ] Continue asset library: preserve installed packs during updates, verify source licenses, expand public UI/textures, and test real model/animation/audio loading without paid AI calls
+- [ ] Activate expanded asset library in real builds: latest Railway engine image must be deployed separately; no paid builds or owner-stopped games will be resumed here
