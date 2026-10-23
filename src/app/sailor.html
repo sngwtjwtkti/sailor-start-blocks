@@ -1063,15 +1063,12 @@ async function payIntent(path,body){
 function checkoutSheet(o){
   var legal=o.once?'By paying you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a>. This is a one-time charge of '+esc(o.price)+'; credits are added right after payment.':'By subscribing you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a> and authorize '+esc(o.price)+' to be charged every month until you cancel. Cancel any time.';
   var s=sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="sheet-feedback" data-feedback hidden></div><div class="pay-host"><p class="fine">Loading secure checkout…</p></div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>');
-  function fallback(host){
-    host.innerHTML='<div class="pay-opts"><button class="pay-cap" data-m="wallet" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.8-3-.8C7 7.4 5.6 8.3 4.8 9.7c-1.7 2.9-.4 7.1 1.2 9.5.8 1.1 1.7 2.4 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.6-1-2.6-4zM14.1 5.8c.6-.8 1.1-1.9 1-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.3z"/></svg>Google Pay / Apple Pay</button><button class="pay-cap" data-m="link" type="button"><span class="link-dot">\u203a</span>Pay with Link</button><button class="pay-cap" data-m="card" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Card</button></div>';
-    $$('.pay-cap',host).forEach(function(b){b.addEventListener('click',function(){sheetAction(s,b,'Opening secure checkout…',function(){return o.pay(b.getAttribute('data-m'))})})});
-  }
-  (async function(){
+  async function start(){
     var host=s.querySelector('.pay-host');
+    host.innerHTML='<p class="fine">Loading secure checkout…</p>';
     try{
       if(!stripeKey){var cfg=await fetch('/api/stripe/config').then(function(r){return r.json()});stripeKey=cfg.key||null}
-      if(!stripeKey)throw new Error('no-key');
+      if(!stripeKey)throw new Error('Secure checkout is not configured yet. Please try again in a little while.');
       var secret=await o.intent();
       var stripe=await loadStripe(stripeKey);
       if(!sheetIsOpen(s))return;
