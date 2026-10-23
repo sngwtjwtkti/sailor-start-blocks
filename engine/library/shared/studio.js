@@ -549,5 +549,70 @@
   // Scatter props around (decor): kind fn, count, area {x0,z0,x1,z1}, avoid fn(x,z)->bool
   W.scatter = function (make, n, area, o) { o = o || {}; var r = rng(o.seed || 21), out = []; for (var i = 0; i < n; i++) { var x = area[0] + r() * (area[2] - area[0]), z = area[1] + r() * (area[3] - area[1]); if (o.avoid && o.avoid(x, z)) continue; out.push(this.add(make(i, r), { pos: [x, z], rot: r() * 360, scale: (o.scale || 1) * (.8 + r() * .4), solid: o.solid })); } return out; };
 
-  root.Studio = { World: World, kit: K, THREE: T, rng: rng, LOOKS: LOOKS, GROUNDS: GROUNDS, ICONS: ICONS, version: "1.0.0" };
+  /* ---------- asset library: real CC0 models, sounds and textures, inlined by Sailor when the game names them ---------- */
+  var LIB = root.__SAILOR_ASSETS__ || { models: {}, sounds: {}, textures: {} }, ADD = root.THREE_ADDONS || null, GL = {}, LIVE = [], PEND = [];
+  function b64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+  function gltf(id) {
+    if (GL[id]) return GL[id];
+    if (!LIB.models[id] || !ADD) return Promise.reject(new Error("Studio asset not available: " + id));
+    return (GL[id] = new Promise(function (res, rej) { new ADD.GLTFLoader().parse(b64(LIB.models[id]), "", res, rej); }));
+  }
+  function findClip(actions, name) {
+    if (!name) return null; if (actions[name]) return actions[name]; var n = String(name).toLowerCase(), k = Object.keys(actions);
+    for (var i = 0; i < k.length; i++) if (k[i].toLowerCase() === n) return actions[k[i]];
+    for (i = 0; i < k.length; i++) if (k[i].toLowerCase().indexOf(n) >= 0) return actions[k[i]];
+    return null;
+  }
+  // Studio.model(id, { height, size, scale, anim, tint }) -> THREE.Group right away; the mesh streams in (g.ready).
+  function model(id, o) {
+    o = o || {}; var g = new T.Group(), cur = null; g.name = id; g.actions = {}; g.anims = []; g.mixer = null;
+    g.play = function (name, fade) {
+      g._want = name; if (!g.mixer) return g; var a = findClip(g.actions, name); if (!a || a === cur) return g;
+      var f = fade == null ? .2 : fade; a.reset(); a.setLoop(o.once && o.once.test && o.once.test(name) ? T.LoopOnce : T.LoopRepeat); a.clampWhenFinished = true; a.fadeIn(f).play(); if (cur) cur.fadeOut(f); cur = a; return g;
+    };
+    g.once = function (name, then) { var a = findClip(g.actions, name); if (!a) return g; var back = then || g._want; a.reset(); a.setLoop(T.LoopOnce); a.clampWhenFinished = true; a.fadeIn(.1).play(); if (cur && cur !== a) cur.fadeOut(.1); var prev = cur; cur = a;
+      var done = function (e) { if (e.action !== a) return; g.mixer.removeEventListener("finished", done); cur = null; g.play(back || (prev && prev.getClip().name)); }; g.mixer.addEventListener("finished", done); return g; };
+    g.ready = gltf(id).then(function (gl) {
+      var s = ADD.SkeletonUtils.clone(gl.scene);
+      s.traverse(function (m) { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; if (o.tint && m.material) { m.material = m.material.clone(); m.material.color = col(o.tint); } } });
+      var bx = new T.Box3().setFromObject(s), sz = bx.getSize(new T.Vector3()), k = 1;
+      if (o.height && sz.y > 0) k = o.height / sz.y; else if (o.size) k = o.size / Math.max(sz.x, sz.y, sz.z, 1e-3);
+      k *= o.scale || 1; s.scale.multiplyScalar(k);
+      if (o.center !== false) { var c = bx.getCenter(new T.Vector3()); s.position.set(-c.x * k, -bx.min.y * k, -c.z * k); }
+      g.add(s);
+      if (gl.animations && gl.animations.length) {
+        g.mixer = new T.AnimationMixer(s); gl.animations.forEach(function (cl) { g.actions[cl.name] = g.mixer.clipAction(cl); }); g.anims = Object.keys(g.actions);
+        var want = g._want || o.anim || (findClip(g.actions, "idle") ? "idle" : g.anims[0]); g._want = null; g.play(want); LIVE.push(g);
+      }
+      return g;
+    }, function (e) { if (root.console) console.warn(e.message); return g; });
+    PEND.push(g.ready); return g;
+  }
+  function tickAssets(dt) { for (var i = 0; i < LIVE.length; i++) LIVE[i].mixer.update(dt); }
+  var SND = {};
+  function sound(id, o) {
+    o = o || {}; if (!LIB.sounds[id]) return null;
+    try { var pool = SND[id] || (SND[id] = []), a = null; for (var i = 0; i < pool.length; i++) if (pool[i].paused || pool[i].ended) { a = pool[i]; break; }
+      if (!a) { if (pool.length >= 6) a = pool[0]; else { a = new Audio("data:audio/ogg;base64," + LIB.sounds[id]); pool.push(a); } }
+      a.volume = o.volume == null ? .8 : o.volume; a.loop = !!o.loop; a.playbackRate = o.rate || 1; a.currentTime = 0; var p = a.play(); if (p && p.catch) p.catch(function () {}); return a;
+    } catch (_) { return null; }
+  }
+  var TXC = {};
+  function texture(id, o) {
+    o = o || {}; if (!LIB.textures[id]) return null; var key = id + "|" + (o.repeat || "");
+    if (TXC[key]) return TXC[key];
+    var t = new T.TextureLoader().load("data:image/jpeg;base64," + LIB.textures[id]); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+    if (o.repeat) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(o.repeat[0] || o.repeat, o.repeat[1] || o.repeat); }
+    return (TXC[key] = t);
+  }
+  W.model = function (id, o) { o = o || {}; var g = model(id, o); this.add(g, o); if (o.solid === true) { var self = this; g.ready.then(function () { g.updateMatrixWorld(true); var b = new T.Box3().setFromObject(g); self.solids.push({ x0: b.min.x, x1: b.max.x, z0: b.min.z, z1: b.max.z }); }); } return g; };
+  var _loop = W.loop; W.loop = function (fn) { return _loop.call(this, function (dt, t) { tickAssets(dt); if (fn) fn(dt, t); }); };
+  var assets = {
+    has: function (id) { return !!(LIB.models[id] || LIB.sounds[id] || LIB.textures[id]); },
+    list: function () { return { models: Object.keys(LIB.models), sounds: Object.keys(LIB.sounds), textures: Object.keys(LIB.textures) }; },
+    ready: function () { return Promise.all(PEND.slice()); },
+    pending: function () { return PEND.length; }
+  };
+
+  root.Studio = { World: World, kit: K, THREE: T, rng: rng, LOOKS: LOOKS, GROUNDS: GROUNDS, ICONS: ICONS, model: model, sound: sound, texture: texture, assets: assets, version: "1.1.0" };
 })(typeof window !== "undefined" ? window : this);
