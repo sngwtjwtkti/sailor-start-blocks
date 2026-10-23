@@ -27,7 +27,7 @@
   padding-bottom:env(safe-area-inset-bottom,0px);
 }
 @media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]){
+  :root[data-theme="system-dark"]{
     --bg:#0D0D0D;--surface:#0D0D0D;--surface-2:#1B1B1B;--ink:#F5F5F2;--muted:#A8A8A4;--line:#F5F5F2;
     --buoy:#F5F5F2;--foam:#F5F5F2;--sea:#F5F5F2;--on-buoy:#0D0D0D;--wave:#262626;
     --shadow:none;
@@ -821,8 +821,8 @@ var store={
 };
 var user=null,profile=null,isOwner=false;
 function applyAppearance(mode){document.documentElement.dataset.theme=mode==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):mode==='light'?'light':'dark';store.set('sailor.appearance',mode)}
-applyAppearance(store.get('sailor.appearance','dark'));
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){if(store.get('sailor.appearance','dark')==='system')applyAppearance('system')});
+applyAppearance(store.get('sailor.appearance','light'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){if(store.get('sailor.appearance','light')==='system')applyAppearance('system')});
 var games=[],msgs={},modes={};
 var pendingIdea='',route={name:'',id:null};
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -959,7 +959,7 @@ async function loadProfile(){
   if(!user){profile=null;return}
   var r=await sb.from('profiles').select('*').eq('id',user.id).maybeSingle();
   profile=r.data||null;
-  if(profile)applyAppearance(profile.appearance||'dark');
+  if(profile)applyAppearance(profile.appearance||'light');
   var ownerResult=await sb.rpc('is_sailor_owner');isOwner=!ownerResult.error&&ownerResult.data===true;
   $('#adminRow').hidden=!isOwner;
   try{if(window.posthog&&posthog.identify)posthog.identify(user.id,{email:user.email,plan:profile&&profile.plan})}catch(e){}
@@ -1543,7 +1543,7 @@ async function historyItems(n){
 function historyHTML(items){return items.length?items.map(function(x){return '<li><span><b>'+esc(x.what)+'</b><small>'+ago(x.ts)+'</small></span>'+(x.delta!=null?'<span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span>':'')+'</li>'}).join(''):'<li class="empty">Nothing yet. Your activity will show up here.</li>'}
 async function savePreferences(patch){if(!user)throw new Error('Please sign in again.');var r=await publishRequest(function(signal){return sb.from('profiles').update(patch).eq('id',user.id).select('display_name,appearance,currency').single().abortSignal(signal)});if(r.error)throw new Error(publishError(r.error));if(!r.data)throw new Error('Could not confirm your changes.');profile=Object.assign({},profile,r.data);return r.data}
 var PSHEETS={
-  appearance:function(){sheet('<h2>Appearance</h2><form id="appearanceForm"><div class="preference-options"><label><input type="radio" name="appearance" value="dark" '+((profile&&profile.appearance||'dark')==='dark'?'checked':'')+'>Black</label><label><input type="radio" name="appearance" value="light" '+(profile&&profile.appearance==='light'?'checked':'')+'>White</label></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save appearance</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var mode=s.querySelector('input:checked').value;sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({appearance:mode});applyAppearance(mode);sheetFeedback(s,'Appearance saved.',false)})}})},
+  appearance:function(){sheet('<h2>Appearance</h2><form id="appearanceForm"><div class="preference-options"><label><input type="radio" name="appearance" value="dark" '+(profile&&profile.appearance==='dark'?'checked':'')+'>Black</label><label><input type="radio" name="appearance" value="light" '+((profile&&profile.appearance||'light')==='light'?'checked':'')+'>White</label></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save appearance</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var mode=s.querySelector('input:checked').value;sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({appearance:mode});applyAppearance(mode);sheetFeedback(s,'Appearance saved.',false)})}})},
   edit:function(){sheet('<h2>Edit profile</h2><form class="profile-edit"><label for="profileName">Name</label><input class="field" id="profileName" maxlength="80" required value="'+esc(displayName())+'"><label for="profileEmail">Email</label><input class="field" id="profileEmail" type="email" value="'+esc(user.email||'')+'" disabled><p class="profile-settings-note">Your sign-in email stays unchanged.</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" type="submit">Save profile</button></form>',function(s){s.querySelector('form').onsubmit=function(e){e.preventDefault();var name=s.querySelector('#profileName').value.trim();if(!name){sheetFeedback(s,'Enter your name.',true);return}sheetAction(s,s.querySelector('button[type=submit]'),'Saving…',async function(){await savePreferences({display_name:name});renderProfile();sheetFeedback(s,'Profile saved.',false)})}})},
   bug:function(){
     var images=[],busyUpload=false;
