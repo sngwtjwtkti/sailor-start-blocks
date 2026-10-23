@@ -41,8 +41,21 @@ function writeGlb(json, bin) {
   const ch = (t, d) => { const x = Buffer.alloc(8); x.writeUInt32LE(d.length, 0); x.writeUInt32LE(t, 4); return Buffer.concat([x, d]); };
   return Buffer.concat([h, ch(0x4e4f534a, j), ...(bn.length ? [ch(0x004e4942, bn)] : [])]);
 }
+// .gltf + .bin files -> one in-memory GLB (buffers merged, offsets shifted).
+function gltfToGlb(file) {
+  const j = JSON.parse(fs.readFileSync(file, "utf8")); let bin = Buffer.alloc(0); const base = [];
+  for (const b of j.buffers || []) {
+    while (bin.length % 4) bin = Buffer.concat([bin, Buffer.alloc(1)]);
+    base.push(bin.length);
+    const data = b.uri && b.uri.startsWith("data:") ? Buffer.from(b.uri.split(",")[1], "base64") : fs.readFileSync(path.join(path.dirname(file), decodeURIComponent(b.uri)));
+    bin = Buffer.concat([bin, data]);
+  }
+  for (const v of j.bufferViews || []) { v.byteOffset = (v.byteOffset || 0) + (base[v.buffer || 0] || 0); v.buffer = 0; }
+  j.buffers = bin.length ? [{ byteLength: bin.length }] : [];
+  return writeGlb(j, bin);
+}
 function embed(file) {
-  const g = readGlb(fs.readFileSync(file)), j = g.json; let bin = g.bin;
+  const g = readGlb(/\.gltf$/i.test(file) ? gltfToGlb(file) : fs.readFileSync(file)), j = g.json; let bin = g.bin;
   for (const img of j.images || []) {
     if (!img.uri || img.uri.startsWith("data:")) continue;
     const cands = [path.join(path.dirname(file), decodeURIComponent(img.uri)), path.join(path.dirname(file), "..", decodeURIComponent(img.uri)), path.join(path.dirname(file), "Textures", path.basename(img.uri))];
@@ -108,7 +121,7 @@ async function kaykit() {
     try {
       const dir = unzip(await get("https://codeload.github.com/" + r.full_name + "/zip/refs/heads/" + (r.default_branch || "main"), "buf"));
       addPack(id, { source: "KayKit", url: r.html_url, license: "CC0", kind: "model" });
-      walk(dir).filter(f => /\.glb$/i.test(f)).forEach(f => addModel(id, f));
+      const all = walk(dir), glb = all.filter(f => /\.glb$/i.test(f)); (glb.length ? glb : all.filter(f => /\.gltf$/i.test(f))).forEach(f => addModel(id, f));
       fs.rmSync(path.dirname(dir), { recursive: true, force: true });
       console.log(id, catalog.packs[id].models);
     } catch (e) { console.warn("skip", id, e.message); }
