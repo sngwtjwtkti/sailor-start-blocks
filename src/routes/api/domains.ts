@@ -10,16 +10,22 @@ const Body = z.object({
   value: z.string().trim().toLowerCase().max(253).optional(),
 });
 
-const CF = "https://api.cloudflare.com/client/v4";
+// Calls go through the connected Cloudflare account (sailor.games zone).
+const GATEWAY = (process.env["CONNECTOR_GATEWAY_BASE_URL"] ?? "https://connector-gateway.lovable.dev").replace(/\/$/, "") + "/cloudflare/client/v4";
 
 async function cf(path: string, init?: RequestInit) {
-  const token = process.env["CF_API_TOKEN"], zone = process.env["CF_ZONE_ID"];
-  if (!token || !zone) return null;
-  const r = await fetch(`${CF}/zones/${zone}${path}`, {
+  const lk = process.env["LOVABLE_API_KEY"], ck = process.env["CLOUDFLARE_API_KEY"];
+  const zone = process.env["CF_ZONE_ID"] ?? "31810708c09173719e43eaf217674cc0";
+  if (!lk || !ck) return null;
+  const r = await fetch(`${GATEWAY}/zones/${zone}${path}`, {
     ...init,
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${lk}`, "x-connection-api-key": ck, "content-type": "application/json" },
   });
-  return (await r.json()) as { success: boolean; errors?: { message: string }[]; result?: Record<string, unknown> };
+  const body = (await r.json().catch(() => ({ success: false, errors: [{ message: `Cloudflare ${r.status}` }] }))) as { success: boolean; errors?: { code?: number; message: string }[]; result?: Record<string, unknown> };
+  if (!r.ok || !body.success) console.error(`Cloudflare ${path} failed [${r.status}]`, JSON.stringify(body.errors));
+  if (r.status === 403 || body.errors?.some((e) => e.code === 10000))
+    body.errors = [{ message: "Custom domains need one more Cloudflare permission (SSL and Certificates: Edit). The owner has been asked to add it." }];
+  return body;
 }
 
 export const Route = createFileRoute("/api/domains")({

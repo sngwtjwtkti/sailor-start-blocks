@@ -3,14 +3,17 @@ export default {
   async fetch(request, env) {
     const incoming = new URL(request.url), root = env.GAME_ROOT || 'sailor.games';
     if (incoming.hostname === root || incoming.hostname === 'www.' + root) return Response.redirect('https://sailor.build/', 301);
-    if (!incoming.hostname.endsWith('.' + root)) return new Response('Unknown game address', { status:404 });
-    const slug = incoming.hostname.slice(0, -root.length - 1).toLowerCase();
-    if (!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(slug) || ['www','api','app','play','admin','domains','mail'].includes(slug)) return new Response('Unknown game address', { status:404 });
+    const host = incoming.hostname.toLowerCase();
+    // Creator-owned domains arrive here through Cloudflare custom hostnames (fallback origin domains.<root>).
+    const custom = !host.endsWith('.' + root);
+    const slug = custom ? '' : host.slice(0, -root.length - 1);
+    if (custom ? !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(host) : (!/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/.test(slug) || ['www','api','app','play','admin','domains','mail'].includes(slug))) return new Response('Unknown game address', { status:404 });
+    if (custom && incoming.pathname === '/.well-known/assetlinks.json') return new Response('Not found', { status:404 });
     const push = incoming.pathname === '/api/public/push/subscribe';
     const links = incoming.pathname === '/.well-known/assetlinks.json';
     if (!links && !['/','/sw.js','/favicon.ico','/api/public/push/subscribe'].includes(incoming.pathname)) return new Response('Not found', { status:404 });
     if (!(push ? request.method === 'POST' : ['GET','HEAD'].includes(request.method))) return new Response('Method not allowed', { status:405 });
-    const destination = new URL(incoming.pathname === '/' ? '/g/' + slug : links ? '/api/public/assetlinks/' + slug : incoming.pathname, env.APP_ORIGIN || 'https://sailor.build');
+    const destination = new URL(incoming.pathname === '/' ? (custom ? '/d/' + host : '/g/' + slug) : links ? '/api/public/assetlinks/' + slug : incoming.pathname, env.APP_ORIGIN || 'https://sailor.build');
     destination.search = incoming.search;
     const headers = new Headers(request.headers);
     ['host','x-forwarded-host','cookie','authorization','origin','referer'].forEach(k => headers.delete(k));

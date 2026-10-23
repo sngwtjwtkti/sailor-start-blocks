@@ -15,6 +15,7 @@ import { Route as TermsRouteImport } from './routes/Terms'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiSailorAdminRouteImport } from './routes/api/sailor-admin'
+import { Route as DDomainRouteImport } from './routes/d.$domain'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
 import { Route as ApiCreatorBugsRouteImport } from './routes/api/creator.bugs'
@@ -62,6 +63,11 @@ const ApiDomainsRoute = ApiDomainsRouteImport.update({
 const ApiSailorAdminRoute = ApiSailorAdminRouteImport.update({
   id: '/api/sailor-admin',
   path: '/api/sailor-admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DDomainRoute = DDomainRouteImport.update({
+  id: '/d/$domain',
+  path: '/d/$domain',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GSlugRoute = GSlugRouteImport.update({
@@ -158,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
+  '/d/$domain': typeof DDomainRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
@@ -183,6 +190,7 @@ export interface FileRoutesByTo {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
+  '/d/$domain': typeof DDomainRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
@@ -209,6 +217,7 @@ export interface FileRoutesById {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
+  '/d/$domain': typeof DDomainRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
@@ -236,6 +245,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/domains'
     | '/api/sailor-admin'
+    | '/d/$domain'
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/creator/bugs'
@@ -261,6 +271,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/domains'
     | '/api/sailor-admin'
+    | '/d/$domain'
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/creator/bugs'
@@ -286,6 +297,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/domains'
     | '/api/sailor-admin'
+    | '/d/$domain'
     | '/g/$slug'
     | '/play/$gameId'
     | '/api/creator/bugs'
@@ -312,6 +324,7 @@ export interface RootRouteChildren {
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
   ApiSailorAdminRoute: typeof ApiSailorAdminRoute
+  DDomainRoute: typeof DDomainRoute
   GSlugRoute: typeof GSlugRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
   ApiCreatorBugsRoute: typeof ApiCreatorBugsRoute
@@ -373,6 +386,13 @@ declare module '@tanstack/react-router' {
       path: '/api/sailor-admin'
       fullPath: '/api/sailor-admin'
       preLoaderRoute: typeof ApiSailorAdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/d/$domain': {
+      id: '/d/$domain'
+      path: '/d/$domain'
+      fullPath: '/d/$domain'
+      preLoaderRoute: typeof DDomainRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/g/$slug': {
@@ -504,6 +524,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiDomainsRoute: ApiDomainsRoute,
   ApiSailorAdminRoute: ApiSailorAdminRoute,
+  DDomainRoute: DDomainRoute,
   GSlugRoute: GSlugRoute,
   PlayGameIdRoute: PlayGameIdRoute,
   ApiCreatorBugsRoute: ApiCreatorBugsRoute,
