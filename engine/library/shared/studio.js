@@ -132,6 +132,7 @@
     root.addEventListener("keydown", function (e) { self._keys[e.key.toLowerCase()] = 1; });
     root.addEventListener("keyup", function (e) { self._keys[e.key.toLowerCase()] = 0; });
     this._snapCamera();
+    if (opt.style) this.setStyle(opt.style);
   }
   var W = World.prototype;
   // switch cinematic mood live: world.setMood('warm'|'daylight'|'sunset'|'dungeon'|'neon'|'sunny'|'golden'|'dusk'|'snow')
@@ -559,7 +560,7 @@
     this.sun.position.copy(c.target).add(this.sunOffset); this.sun.target.position.copy(c.target); this.sky.position.copy(this.camera.position);
     if (this.rim) { this.rim.position.set(c.target.x - this.sunOffset.x, c.target.y + 10, c.target.z - this.sunOffset.z); this.rim.target.position.copy(c.target); }
     this._bubbles();
-    this.renderer.render(this.scene, this.camera);
+    this._present();
     var info = this.renderer.info.render; this.stats.draws = info.calls; this.stats.tris = info.triangles;
   };
   W.render = function () { this.step(0, this.time || 0); };
@@ -673,11 +674,14 @@
     trackAsset(g.ready); return g;
   }
   function tickAssets(world, dt) {
+    // motion cadence: animate characters "on twos" (stepped fps) while camera and physics stay smooth
+    var fps = world.dna && world.dna.motion.fps, step = 0; world._stepped = false;
+    if (fps) { world._stepAcc = (world._stepAcc || 0) + dt; var q = 1 / fps; if (world._stepAcc >= q) { step = world._stepAcc; world._stepAcc = 0; world._stepped = true; } }
     for (var i = world.assetModels.length - 1; i >= 0; i--) {
       var g = world.assetModels[i], parent = g;
       while (parent && parent !== world.scene) parent = parent.parent;
       if (!parent || g._disposed || g._assetWorld !== world) { world.assetModels.splice(i, 1); continue; }
-      if (g.mixer) g.mixer.update(dt);
+      if (g.mixer) { if (fps) { if (step) g.mixer.update(step); } else g.mixer.update(dt); }
     }
   }
   var SND = {};
@@ -750,5 +754,190 @@
     errors: function () { return ERRORS.slice(); }
   };
 
-  root.Studio = { World: World, kit: K, THREE: T, rng: rng, LOOKS: LOOKS, GROUNDS: GROUNDS, ICONS: ICONS, model: model, sound: sound, texture: texture, material: material, image: image, assets: assets, version: "1.2.0" };
+  /* ---------- Visual DNA: one parametric pipeline for any art direction ----------
+     5 axes: lighting (pbr|cel|wrap|flat), outline (none|hull|ink|sketch), color (palette lock, split tone,
+     posterize, LUT-like grading), surface (grain, halftone, dither, paper, scanlines, chroma, pixel, vignette),
+     motion (stepped animation fps, stop-motion jitter). Any style is a point in this space. */
+  var DNA_DEFAULT = {
+    lighting: { model: "pbr", bands: 3, softness: 0.08, exposure: null, tone: "aces" },
+    outline: { mode: "none", width: 0.03, color: "#16181b", threshold: 0.6, jitter: 0 },
+    color: { palette: [], lock: 0, shadow: null, highlight: null, split: 0, saturation: 1, contrast: 1, brightness: 0, posterize: 0, mood: null },
+    surface: { grain: 0, halftone: 0, halftoneSize: 6, dither: 0, paper: 0, scanlines: 0, chroma: 0, pixel: 1, vignette: 0 },
+    motion: { fps: 0, jitter: 0 }
+  };
+  var STYLES = {
+    store: {},
+    cinematic: { lighting: { model: "pbr" }, color: { contrast: 1.08, saturation: 1.05, split: .25, shadow: "#1d3a52", highlight: "#ffd9a8" }, surface: { vignette: .35, grain: .04 } },
+    "theatrical-noir": { lighting: { model: "cel", bands: 2, softness: .03 }, outline: { mode: "hull", width: .035, color: "#121417" }, color: { palette: ["#3d5a54", "#ff2a4b", "#16181b", "#b57758", "#f1d7c4"], lock: .55, split: .5, shadow: "#2e4a46", highlight: "#ff4a5e", contrast: 1.25, mood: "dusk" }, surface: { grain: .12, vignette: .45 } },
+    anime: { lighting: { model: "cel", bands: 2, softness: .02 }, outline: { mode: "hull", width: .025, color: "#2a2230" }, color: { saturation: 1.15, contrast: 1.05, split: .2, shadow: "#5a5aa0", highlight: "#fff3e0" } },
+    "comic-halftone": { lighting: { model: "cel", bands: 3 }, outline: { mode: "ink", threshold: .35, color: "#0d0d10" }, color: { saturation: 1.35, contrast: 1.2, posterize: 6 }, surface: { halftone: .6, halftoneSize: 5 }, motion: { fps: 12 } },
+    watercolor: { lighting: { model: "wrap" }, outline: { mode: "sketch", threshold: .5, color: "#4a3a30", jitter: .6 }, color: { saturation: .8, contrast: .9, brightness: .05, posterize: 10 }, surface: { paper: .55, grain: .05, vignette: .2 } },
+    claymation: { lighting: { model: "wrap" }, color: { saturation: 1.1, split: .2, shadow: "#3a2a28", highlight: "#ffe0b8" }, surface: { grain: .08, vignette: .3 }, motion: { fps: 12, jitter: .5 } },
+    "retro-ps1": { lighting: { model: "flat" }, color: { posterize: 24, contrast: 1.1, saturation: .9 }, surface: { pixel: 3, dither: .5, vignette: .3 }, motion: { fps: 15 } },
+    pixel: { lighting: { model: "cel", bands: 3 }, color: { posterize: 8, saturation: 1.2 }, surface: { pixel: 4, dither: .35 } },
+    gameboy: { lighting: { model: "cel", bands: 4 }, color: { palette: ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"], lock: 1 }, surface: { pixel: 4, dither: .4 }, motion: { fps: 20 } },
+    "neon-synthwave": { lighting: { model: "pbr" }, outline: { mode: "ink", threshold: .4, color: "#ff3fd0" }, color: { saturation: 1.4, contrast: 1.2, split: .5, shadow: "#2a0a5a", highlight: "#38f0ff", mood: "neon" }, surface: { scanlines: .35, chroma: .6, vignette: .4, grain: .05 } },
+    "paper-cutout": { lighting: { model: "flat" }, outline: { mode: "hull", width: .05, color: "#ffffff" }, color: { posterize: 8, saturation: 1.1 }, surface: { paper: .4 }, motion: { fps: 12 } },
+    "woodblock": { lighting: { model: "cel", bands: 2 }, outline: { mode: "ink", threshold: .3, color: "#1e1a18", jitter: .3 }, color: { palette: ["#e9dcc0", "#b23a2a", "#2b4a6a", "#1e1a18", "#d9a441"], lock: .7, saturation: .85 }, surface: { paper: .6, grain: .08 } },
+    noir: { lighting: { model: "cel", bands: 3 }, outline: { mode: "ink", threshold: .45 }, color: { saturation: 0, contrast: 1.45 }, surface: { grain: .18, vignette: .55 } },
+    sketch: { lighting: { model: "flat" }, outline: { mode: "sketch", threshold: .3, color: "#222", jitter: 1 }, color: { saturation: .1, brightness: .15 }, surface: { paper: .7 }, motion: { fps: 8 } },
+    "low-poly": { lighting: { model: "cel", bands: 4, softness: .15 }, color: { saturation: 1.1, contrast: 1.05 }, surface: { vignette: .2 } },
+    horror: { lighting: { model: "pbr" }, color: { saturation: .45, contrast: 1.3, split: .4, shadow: "#0a1a14", highlight: "#c8d8a0", brightness: -.06, mood: "dungeon" }, surface: { grain: .22, vignette: .7, chroma: .3, pixel: 2 } }
+  };
+  function clamp(v, a, b, d) { v = typeof v === "number" && isFinite(v) ? v : d; return Math.min(b, Math.max(a, v)); }
+  function hex(v) { return typeof v === "string" && /^#?[0-9a-f]{3,8}$/i.test(v) ? (v[0] === "#" ? v : "#" + v) : null; }
+  function mergeDNA(a, b) { var o = {}; Object.keys(DNA_DEFAULT).forEach(function (k) { o[k] = Object.assign({}, a[k] || {}, (b && b[k]) || {}); }); return o; }
+  // normalize any partial/odd DNA (from Claude or a preset name) into safe values; never throws
+  function style(dna) {
+    var base = DNA_DEFAULT, from = null;
+    if (typeof dna === "string") dna = { preset: dna };
+    dna = dna && typeof dna === "object" ? dna : {};
+    if (dna.preset && STYLES[dna.preset]) from = mergeDNA(base, STYLES[dna.preset]);
+    var d = mergeDNA(from || base, dna), L = d.lighting, O = d.outline, C = d.color, S = d.surface, M = d.motion;
+    L.model = ["pbr", "cel", "wrap", "flat"].indexOf(L.model) >= 0 ? L.model : "pbr";
+    L.bands = Math.round(clamp(L.bands, 2, 8, 3)); L.softness = clamp(L.softness, 0, .5, .08);
+    L.exposure = L.exposure == null ? null : clamp(L.exposure, .2, 3, 1); L.tone = ["aces", "neutral", "none"].indexOf(L.tone) >= 0 ? L.tone : "aces";
+    O.mode = ["none", "hull", "ink", "sketch"].indexOf(O.mode) >= 0 ? O.mode : "none";
+    O.width = clamp(O.width, .002, .2, .03); O.color = hex(O.color) || "#16181b"; O.threshold = clamp(O.threshold, .05, 1, .6); O.jitter = clamp(O.jitter, 0, 2, 0);
+    C.palette = (Array.isArray(C.palette) ? C.palette : []).map(hex).filter(Boolean).slice(0, 8); C.lock = C.palette.length ? clamp(C.lock, 0, 1, 0) : 0;
+    C.shadow = hex(C.shadow); C.highlight = hex(C.highlight); C.split = (C.shadow || C.highlight) ? clamp(C.split, 0, 1, .3) : 0;
+    C.saturation = clamp(C.saturation, 0, 2.5, 1); C.contrast = clamp(C.contrast, .3, 2.5, 1); C.brightness = clamp(C.brightness, -.5, .5, 0);
+    C.posterize = C.posterize ? Math.round(clamp(C.posterize, 2, 64, 0)) : 0; C.mood = C.mood && LOOKS[C.mood] ? C.mood : null;
+    ["grain", "halftone", "dither", "paper", "scanlines", "chroma", "vignette"].forEach(function (k) { S[k] = clamp(S[k], 0, 1, 0); });
+    S.halftoneSize = clamp(S.halftoneSize, 2, 24, 6); S.pixel = Math.round(clamp(S.pixel, 1, 8, 1));
+    M.fps = M.fps ? Math.round(clamp(M.fps, 4, 60, 0)) : 0; M.jitter = clamp(M.jitter, 0, 2, 0);
+    d.preset = dna.preset && STYLES[dna.preset] ? dna.preset : null; return d;
+  }
+  function needsPost(d) { var C = d.color, S = d.surface; return d.outline.mode === "ink" || d.outline.mode === "sketch" || C.lock > 0 || C.split > 0 || C.saturation !== 1 || C.contrast !== 1 || C.brightness !== 0 || C.posterize > 0 || S.grain || S.halftone || S.dither || S.paper || S.scanlines || S.chroma || S.vignette || S.pixel > 1; }
+  var gradCache = {};
+  function bandMap(n, soft) {
+    var key = n + ":" + soft; if (gradCache[key]) return gradCache[key];
+    var w = 256, data = new Uint8Array(w * 4);
+    for (var i = 0; i < w; i++) { var x = i / (w - 1), b = Math.min(n - 1, Math.floor(x * n)), f = x * n - b, s = soft > 0 ? Math.min(1, Math.max(0, (f - (1 - soft)) / soft)) : 0, v = (b + s) / (n - 1); v = .18 + v * .82; var c = Math.round(Math.min(1, v) * 255); data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = c; data[i * 4 + 3] = 255; }
+    var t = new T.DataTexture(data, w, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return gradCache[key] = t;
+  }
+  var COPY = ["color", "map", "alphaMap", "emissive", "emissiveMap", "emissiveIntensity", "normalMap", "transparent", "opacity", "side", "alphaTest", "vertexColors", "depthWrite", "fog"];
+  function restyleMaterial(orig, d) {
+    if (!orig || orig.isShaderMaterial || orig.isPointsMaterial || orig.isSpriteMaterial || orig.isLineBasicMaterial || orig.userData.styleSkip) return orig;
+    var L = d.lighting, m, key = L.model + ":" + L.bands + ":" + L.softness;
+    orig._styled = orig._styled || {}; if (orig._styled[key]) return orig._styled[key];
+    if (L.model === "pbr") return orig;
+    if (L.model === "cel") m = new T.MeshToonMaterial({ gradientMap: bandMap(L.bands, L.softness) });
+    else if (L.model === "wrap") m = new T.MeshLambertMaterial();
+    else m = new T.MeshBasicMaterial();
+    COPY.forEach(function (k) { if (orig[k] === undefined || m[k] === undefined) return; if (orig[k] && orig[k].isColor) m[k].copy(orig[k]); else m[k] = orig[k]; });
+    if (m.isMeshBasicMaterial && orig.emissive && orig.emissiveIntensity > 0) m.color.lerp(orig.emissive, Math.min(1, orig.emissiveIntensity * .5));
+    m.name = (orig.name || "") + "@" + L.model; m.userData.styledFrom = orig; return orig._styled[key] = m;
+  }
+  var hullMat = {};
+  function outlineMaterial(d, skinned) {
+    var O = d.outline, key = O.color + ":" + O.width + ":" + (skinned ? 1 : 0); if (hullMat[key]) return hullMat[key];
+    var m = new T.MeshBasicMaterial({ color: col(O.color), side: T.BackSide, fog: true }); m.userData.styleSkip = true;
+    m.onBeforeCompile = function (s) { s.uniforms.uW = { value: O.width }; s.vertexShader = "uniform float uW;\n" + s.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = vec3( position ) + normalize( objectNormal ) * uW;"); };
+    m.customProgramCacheKey = function () { return "hull" + key; };
+    return hullMat[key] = m;
+  }
+  // apply lighting + hull outline to every mesh, idempotently; new meshes get styled as they appear
+  W._styleScene = function () {
+    var d = this.dna; if (!d) return; var self = this, sig = this._dnaSig, hull = d.outline.mode === "hull";
+    this.scene.traverse(function (o) {
+      if (!o.isMesh || o === self.sky || o.userData.styleSkip || o.userData.isHull) return;
+      if (o.userData.dnaSig === sig) return; o.userData.dnaSig = sig;
+      if (!o.userData.origMat) o.userData.origMat = o.material;
+      var om = o.userData.origMat; o.material = Array.isArray(om) ? om.map(function (m) { return restyleMaterial(m, d); }) : restyleMaterial(om, d);
+      var h = o.userData.hull;
+      if (hull && o !== self.groundMesh && o.geometry && o.geometry.attributes.normal && !(o.material && o.material.transparent)) {
+        if (!h) { h = o.isSkinnedMesh ? new T.SkinnedMesh(o.geometry, outlineMaterial(d, true)) : new T.Mesh(o.geometry, outlineMaterial(d, false)); if (o.isSkinnedMesh) h.bind(o.skeleton, o.bindMatrix); h.userData.isHull = true; h.castShadow = false; h.receiveShadow = false; h.raycast = function () {}; o.add(h); o.userData.hull = h; }
+        h.material = outlineMaterial(d, o.isSkinnedMesh); h.visible = true;
+      } else if (h) h.visible = false;
+    });
+  };
+  var POST_VS = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }";
+  var POST_FS = [
+    "uniform sampler2D tCol; uniform sampler2D tDep; uniform vec2 res; uniform float time; uniform float cnear; uniform float cfar;",
+    "uniform vec3 pal[8]; uniform int palN; uniform float lock; uniform vec3 shTint; uniform vec3 hiTint; uniform float split;",
+    "uniform float sat; uniform float con; uniform float bri; uniform float post; uniform int ink; uniform vec3 inkCol; uniform float inkTh; uniform float inkJit;",
+    "uniform float grain; uniform float halftone; uniform float htSize; uniform float dither; uniform float paper; uniform float scan; uniform float chroma; uniform float vign; uniform float stepT;",
+    "varying vec2 vUv;",
+    "float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }",
+    "float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }",
+    "float lin(float z){ return (cnear*cfar)/(cfar - z*(cfar-cnear)); }",
+    "float bayer(vec2 p){ vec2 q = mod(floor(p),4.); int x=int(q.x), y=int(q.y); int i = x + y*4; float m[16]; m[0]=0.;m[1]=8.;m[2]=2.;m[3]=10.;m[4]=12.;m[5]=4.;m[6]=14.;m[7]=6.;m[8]=3.;m[9]=11.;m[10]=1.;m[11]=9.;m[12]=15.;m[13]=7.;m[14]=13.;m[15]=5.; for(int k=0;k<16;k++){ if(k==i) return m[k]/16.-.5; } return 0.; }",
+    "void main(){",
+    "  vec2 uv = vUv; vec2 px = 1./res;",
+    "  if (inkJit > 0.) uv += (vec2(noise(uv*40.+stepT), noise(uv*40.-stepT))-.5)*px*inkJit*2.;",
+    "  vec3 c = texture2D(tCol, uv).rgb;",
+    "  if (chroma > 0.) { vec2 o = (uv-.5)*px*chroma*6.; c.r = texture2D(tCol, uv+o).r; c.b = texture2D(tCol, uv-o).b; }",
+    "  float l = dot(c, vec3(.2126,.7152,.0722));",
+    "  if (split > 0.) { c = mix(c, c*mix(shTint, vec3(1.), smoothstep(0.,.5,l)), split*.8); c = mix(c, c + hiTint*.35*smoothstep(.5,1.,l), split); }",
+    "  c += bri; c = (c-.5)*con+.5; l = dot(c, vec3(.2126,.7152,.0722)); c = mix(vec3(l), c, sat);",
+    "  if (dither > 0.) c += bayer(gl_FragCoord.xy) * dither * (post > 0. ? 1./post : .12);",
+    "  if (post > 0.) c = floor(clamp(c,0.,1.)*post + .5)/post;",
+    "  if (palN > 0 && lock > 0.) { vec3 best = pal[0]; float bd = 1e9; for (int i=0;i<8;i++){ if(i>=palN) break; vec3 d = c - pal[i]; float dd = dot(d*vec3(.3,.59,.11), d); if (dd<bd){bd=dd;best=pal[i];} } c = mix(c, best, lock); }",
+    "  if (halftone > 0.) { float a = .785; mat2 r = mat2(cos(a),-sin(a),sin(a),cos(a)); vec2 g = r*gl_FragCoord.xy/htSize; vec2 cell = fract(g)-.5; float lum = dot(c, vec3(.299,.587,.114)); float rad = sqrt(1.-clamp(lum,0.,1.))*.62; float dotm = 1.-smoothstep(rad-.08, rad+.08, length(cell)); c = mix(c, c*(1.-dotm*.85), halftone); }",
+    "  if (ink > 0) { float d0 = lin(texture2D(tDep, uv).x); float e = 0.;",
+    "    float dx = lin(texture2D(tDep, uv+vec2(px.x,0)).x) - lin(texture2D(tDep, uv-vec2(px.x,0)).x); float dy = lin(texture2D(tDep, uv+vec2(0,px.y)).x) - lin(texture2D(tDep, uv-vec2(0,px.y)).x);",
+    "    e = smoothstep(inkTh*.5, inkTh, length(vec2(dx,dy))/max(d0*.05,.001));",
+    "    vec3 cx = texture2D(tCol, uv+vec2(px.x,0)).rgb - texture2D(tCol, uv-vec2(px.x,0)).rgb; vec3 cy = texture2D(tCol, uv+vec2(0,px.y)).rgb - texture2D(tCol, uv-vec2(0,px.y)).rgb; e = max(e, smoothstep(inkTh, inkTh*2.2, length(cx)+length(cy)));",
+    "    if (ink == 2) e *= .55 + .45*noise(gl_FragCoord.xy*.35 + stepT);",
+    "    c = mix(c, inkCol, clamp(e,0.,1.)); }",
+    "  if (paper > 0.) { float n = noise(gl_FragCoord.xy*.08)*.6 + noise(gl_FragCoord.xy*.5)*.4; c *= mix(1., .86 + n*.22, paper); c = mix(c, c*vec3(1.,.97,.9)+.03, paper*.5); }",
+    "  if (scan > 0.) c *= 1. - scan*.35*(.5+.5*sin(gl_FragCoord.y*3.14159));",
+    "  if (grain > 0.) c += (h21(gl_FragCoord.xy + fract(time)*100.)-.5)*grain*.35;",
+    "  if (vign > 0.) { vec2 q = vUv-.5; c *= 1. - vign*smoothstep(.25,.85,length(q)*1.3); }",
+    "  gl_FragColor = vec4(clamp(c,0.,1.), 1.);",
+    "  #include <colorspace_fragment>",
+    "}"].join("\n");
+  W._post = function () {
+    var d = this.dna, r = this.renderer, P = this._pp, S = d.surface, O = d.outline, C = d.color, w = Math.max(1, this.canvas.width), h = Math.max(1, this.canvas.height);
+    var pw = Math.max(1, Math.floor(w / S.pixel)), ph = Math.max(1, Math.floor(h / S.pixel));
+    if (!P) {
+      var rt = new T.WebGLRenderTarget(pw, ph, { type: T.HalfFloatType, depthBuffer: true }); rt.depthTexture = new T.DepthTexture(pw, ph); rt.depthTexture.type = T.UnsignedIntType;
+      var pal = []; for (var i = 0; i < 8; i++) pal.push(new T.Vector3());
+      var mat = new T.ShaderMaterial({ vertexShader: POST_VS, fragmentShader: POST_FS, depthTest: false, depthWrite: false, uniforms: {
+        tCol: { value: rt.texture }, tDep: { value: rt.depthTexture }, res: { value: new T.Vector2(pw, ph) }, time: { value: 0 }, cnear: { value: .3 }, cfar: { value: 260 },
+        pal: { value: pal }, palN: { value: 0 }, lock: { value: 0 }, shTint: { value: new T.Vector3(1, 1, 1) }, hiTint: { value: new T.Vector3() }, split: { value: 0 },
+        sat: { value: 1 }, con: { value: 1 }, bri: { value: 0 }, post: { value: 0 }, ink: { value: 0 }, inkCol: { value: new T.Color() }, inkTh: { value: .5 }, inkJit: { value: 0 },
+        grain: { value: 0 }, halftone: { value: 0 }, htSize: { value: 6 }, dither: { value: 0 }, paper: { value: 0 }, scan: { value: 0 }, chroma: { value: 0 }, vign: { value: 0 }, stepT: { value: 0 } } });
+      var quad = new T.Mesh(new T.PlaneGeometry(2, 2), mat); quad.frustumCulled = false; var ps = new T.Scene(); ps.add(quad);
+      P = this._pp = { rt: rt, mat: mat, scene: ps, cam: new T.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+    }
+    if (P.rt.width !== pw || P.rt.height !== ph) { P.rt.setSize(pw, ph); P.mat.uniforms.res.value.set(pw, ph); }
+    var tex = P.rt.texture, f = S.pixel > 1 ? T.NearestFilter : T.LinearFilter; if (tex.magFilter !== f) { tex.magFilter = tex.minFilter = f; tex.needsUpdate = true; }
+    var u = P.mat.uniforms, lin = function (hx, v) { var c = col(hx); return v.set(c.r, c.g, c.b); };
+    u.palN.value = C.palette.length; C.palette.forEach(function (p, i) { var c = new T.Color(p); u.pal.value[i].set(c.r, c.g, c.b); }); u.lock.value = C.lock;
+    if (C.shadow) lin(C.shadow, u.shTint.value).multiplyScalar(1.6).clampScalar(0, 1.4); else u.shTint.value.set(1, 1, 1);
+    if (C.highlight) { var hc = new T.Color(C.highlight); u.hiTint.value.set(hc.r, hc.g, hc.b); } else u.hiTint.value.set(0, 0, 0);
+    u.split.value = C.split; u.sat.value = C.saturation; u.con.value = C.contrast; u.bri.value = C.brightness; u.post.value = C.posterize;
+    u.ink.value = O.mode === "ink" ? 1 : O.mode === "sketch" ? 2 : 0; u.inkCol.value.set(O.color); u.inkTh.value = O.threshold; u.inkJit.value = O.mode === "sketch" ? O.jitter : O.jitter * .5;
+    u.grain.value = S.grain; u.halftone.value = S.halftone; u.htSize.value = S.halftoneSize / S.pixel; u.dither.value = S.dither; u.paper.value = S.paper; u.scan.value = S.scanlines; u.chroma.value = S.chroma; u.vign.value = S.vignette;
+    u.cnear.value = this.camera.near; u.cfar.value = this.camera.far;
+  };
+  // the single present path: style newly added meshes, then render straight or through the post stack
+  W._present = function () {
+    var r = this.renderer, d = this.dna;
+    if (!d) { r.render(this.scene, this.camera); return; }
+    this._styleScene();
+    if (d.motion.jitter > 0 && this._stepped) { var j = d.motion.jitter * .0025; this.camera.rotation.z += (Math.random() - .5) * j; this.camera.position.x += (Math.random() - .5) * j * 4; }
+    if (!this._postOn) { r.render(this.scene, this.camera); return; }
+    var P = this._pp; P.mat.uniforms.time.value = this.time || 0; if (this._stepped) P.mat.uniforms.stepT.value = Math.floor((this.time || 0) * (d.motion.fps || 8)) * 1.37;
+    r.setRenderTarget(P.rt); r.render(this.scene, this.camera); r.setRenderTarget(null);
+    var tm = r.toneMapping; r.toneMapping = T.NoToneMapping; r.render(P.scene, P.cam); r.toneMapping = tm;
+  };
+  // world.setStyle('anime' | { preset, lighting, outline, color, surface, motion }) switches the whole art direction live
+  W.setStyle = function (dna) {
+    var d = this.dna = style(dna); this._dnaSig = (this._dnaSig || 0) + 1;
+    if (d.color.mood) this.setMood(d.color.mood);
+    var r = this.renderer; r.toneMapping = d.lighting.tone === "none" ? T.NoToneMapping : d.lighting.tone === "neutral" ? T.NeutralToneMapping : T.ACESFilmicToneMapping;
+    if (d.lighting.exposure) r.toneMappingExposure = d.lighting.exposure;
+    if (d.lighting.model === "flat" || d.lighting.model === "cel") { this.hemi.intensity = this.look.hemiI * (d.lighting.model === "flat" ? 1 : 1.1); }
+    this._postOn = needsPost(d); if (this._postOn) this._post();
+    // tone mapping of the post pass happens inside the scene render, so the HalfFloat target stores display-ready color
+    if (this._postOn) { this.scene.traverse(function () {}); }
+    this.stage.setAttribute("data-style", d.preset || "custom"); return this;
+  };
+  W.style = function () { return this.dna ? JSON.parse(JSON.stringify(this.dna)) : style({}); };
+  World.styles = function () { return Object.keys(STYLES); };
+
+  root.Studio = { World: World, style: style, STYLES: STYLES, kit: K, THREE: T, rng: rng, LOOKS: LOOKS, GROUNDS: GROUNDS, ICONS: ICONS, model: model, sound: sound, texture: texture, material: material, image: image, assets: assets, version: "1.3.0" };
 })(typeof window !== "undefined" ? window : this);
