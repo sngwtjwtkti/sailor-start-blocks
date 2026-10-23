@@ -35,8 +35,10 @@ function usedIcons(spec, extra) {
 
 
 // Open games: the author's own files plus the kit and (when used) the 3D engine, inside a locked-down page.
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+// connect-src allows only in-page data:/blob: (the model loader decodes inlined assets that way); never the network.
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 let S3D = null, STUDIO = null;
+const ASSETS = require("./asset-library.js");
 // Published builds may talk to Sailor's game backend (players, saves, leaderboards) and nothing else.
 const PUBLIC_KEY_DEFAULT = "sb_publishable_bdBx6s5Np7XzhOwOS9ZwRA_xDs0sv2I";
 function backendFor(opts) {
