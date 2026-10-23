@@ -11,6 +11,7 @@ const { execFileSync } = require("child_process");
 const { emptyCatalog, normalizeCatalog, safePath, licenseEvidence, putPack, KINDS } = require("../src/asset-ingestion.js");
 
 const INSTALLED = path.join(__dirname, "..", "library", "assets");
+fs.mkdirSync(path.dirname(INSTALLED), { recursive: true }); // Docker fetch runs before COPY library
 const OUT = fs.mkdtempSync(path.join(path.dirname(INSTALLED), ".assets-stage-"));
 if (fs.existsSync(INSTALLED)) fs.cpSync(INSTALLED, OUT, { recursive: true });
 const ONLY = (process.env.ASSET_PACKS || "").split(",").map(s => s.trim()).filter(Boolean); // optional subset for tests
@@ -119,7 +120,8 @@ async function kenney() {
   const list = [];
   // Kenney classifies UI as 2D, not a UI category. These explicit CC0 packs keep UI discovery reliable.
   const uiPacks = ["ui-pack", "ui-pack-pixel-adventure", "ui-pack-space-expansion", "game-icons", "input-prompts"];
-  for (const cat of ["3D", "Audio"]) for (let pg = 1; pg <= 8; pg++) {
+  const namedOnly = ONLY.length > 0 && ONLY.every(o => !o.startsWith("kenney") || uiPacks.some(s => o === "kenney-" + s));
+  for (const cat of namedOnly ? [] : ["3D", "Audio"]) for (let pg = 1; pg <= 8; pg++) {
     let h; try { h = await get("https://kenney.nl/assets/category:" + cat + (pg > 1 ? "/page:" + pg : "")); } catch (_) { break; }
     const found = [...h.matchAll(/href='https:\/\/kenney\.nl\/assets\/([a-z0-9-]+)'/g)].map(m => m[1]).filter((s, i, a) => a.indexOf(s) === i && !list.some(x => x.s === s));
     if (!found.length && pg > 1) break; found.forEach(s => list.push({ s, cat }));

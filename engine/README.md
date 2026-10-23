@@ -90,3 +90,14 @@ Generate the expected hash locally with `node -e 'console.log(require("./src/rel
 ## Test locally
 `npm install && npx playwright install chromium && npm test`
 Single genre in a real browser: `node test/run-genre.js match3` (also `runner`, `quiz`). Idle: `node test/run-local.js`.
+
+## Licensed asset library
+`node scripts/fetch-assets.js` refreshes Kenney 3D/audio and selected UI packs, KayKit GLB/glTF, Poly Haven diffuse textures and ambientCG material maps. Downloads are generated image data, not committed source. `ASSET_PACKS=kenney-ui-pack,ambientcg` updates only matching packs and retains the rest. `AMBIENTCG_COUNT` (default 12, maximum 60) and `POLYHAVEN_COUNT` select texture counts. Provider failures keep previously installed packs; a clean image with no successful downloads falls back to the built-in Studio prop kit. Refreshing a cold image cannot recover assets from an older image.
+
+Archive-based packs require explicit CC0 license text. Catalog pack metadata preserves source and license evidence/links. Never treat a marketplace as blanket CC0. Quaternius gated downloads, licensed marketplace purchases and provider API keys are separate imports, not silently scraped or included.
+
+Games reference exact ids exposed by `read_files` under `assets/<pack>`. `Studio.model`/`World.actor` load embedded GLB including skeletal clips; `Studio.image` returns decoded PNG art; `Studio.material` attaches bundled linear normal/roughness maps; `Studio.sound` respects game settings. Call `model.dispose()` when retiring actors or collision props. Models, maps and images expose ready promises and are covered by `Studio.assets.ready()`.
+
+Only selected assets are embedded in the final offline HTML, within a 40 MiB binary budget (base64 adds roughly one-third to delivery size). The library itself may be much larger. Missing/over-budget selected assets return precise assembly errors before browser QA rather than silently disappearing. This is a delivery constraint, not a game-code limit. Asset reuse makes no AI/provider calls; compute, image size and hosting still have real costs.
+
+`npm run test:assets` runs deterministic ingestion regressions plus real-browser asset checks; the browser test requires installed models and can skip if none exist. The release hash includes importer code, not downloaded files. Approve the resulting source release and deploy the latest Railway image before new builds use this version.

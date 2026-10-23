@@ -17,6 +17,14 @@ async function main() {
     assert.equal(sourceRelease(root), initial);
     fs.writeFileSync(path.join(root,"src","worker.js"), "old");
     assert.notEqual(sourceRelease(root), initial, "Changed worker source must change deployment identity");
+    fs.mkdirSync(path.join(root,"scripts")); fs.writeFileSync(path.join(root,"scripts","fetch-assets.js"), "fetch safely");
+    const withScript = sourceRelease(root);
+    fs.writeFileSync(path.join(root,"scripts","fetch-assets.js"), "unsafe importer");
+    assert.notEqual(sourceRelease(root), withScript, "Changed ingestion code must change deployment identity");
+    const beforeAssets = sourceRelease(root);
+    fs.mkdirSync(path.join(root,"library","assets")); fs.writeFileSync(path.join(root,"library","assets","model.glb"), "downloaded");
+    fs.mkdirSync(path.join(root,"library",".assets-stage-test")); fs.writeFileSync(path.join(root,"library",".assets-stage-test","model.glb"), "staging");
+    assert.equal(sourceRelease(root), beforeAssets, "Downloaded assets and update staging must not change source identity");
   } finally { fs.rmSync(root,{recursive:true,force:true}); }
   const original = global.fetch;
   try {
