@@ -1033,11 +1033,75 @@ async function stripeRedirect(path,body){
 }
 function buyPack(id,method){track('checkout_started',{pack:id,method:method});return stripeRedirect('/api/credits/checkout',{pack:id,method:method})}
 var STRIPE_S='<svg class="stripe-word" viewBox="0 0 60 25" aria-label="Stripe" role="img"><path fill="#635BFF" d="M59.6 14.3c0-4.2-2-7.5-6-7.5s-6.4 3.3-6.4 7.4c0 4.9 2.8 7.4 6.7 7.4 2 0 3.4-.4 4.5-1v-3.3c-1.1.6-2.4.9-4 .9-1.6 0-3-.6-3.2-2.5h8.3l.1-1.4zm-8.4-1.6c0-1.9 1.1-2.6 2.2-2.6s2 .8 2 2.6h-4.2zM40.4 6.8c-1.7 0-2.7.8-3.3 1.3l-.2-1h-3.7v19.6l4.2-.9v-4.8c.6.4 1.5 1 3 1 3 0 5.8-2.4 5.8-7.8 0-4.9-2.8-7.4-5.8-7.4zm-1 11.6c-1 0-1.6-.4-2-.8v-6.3c.4-.5 1-.9 2-.9 1.5 0 2.6 1.7 2.6 4 0 2.3-1 4-2.6 4zM27.4 5.8l4.2-.9V1.5l-4.2.9zM27.4 7.1h4.2v14.7h-4.2zM22.9 8.4l-.3-1.3H19v14.7h4.2v-10c1-1.3 2.7-1 3.2-.9V7.1c-.5-.2-2.4-.5-3.5 1.3zM14.5 3.5l-4.1.9v13.5c0 2.5 1.9 4.3 4.4 4.3 1.4 0 2.4-.3 3-.6v-3.4c-.5.2-3.2 1-3.2-1.5v-6h3.2V7.1h-3.2zM3.3 11.4c0-.7.5-.9 1.4-.9 1.3 0 2.9.4 4.2 1.1V7.7c-1.4-.6-2.8-.8-4.2-.8C1.3 6.9-1 8.7-1 11.7c0 4.7 6.4 3.9 6.4 6 0 .8-.7 1-1.6 1-1.4 0-3.2-.6-4.6-1.4v4c1.6.7 3.1 1 4.6 1 3.5 0 5.9-1.7 5.9-4.8 0-5-6.4-4.2-6.4-6.1z"/></svg>';
+/* ---------- In-sheet Stripe checkout: Apple Pay / Google Pay / Link / card, without leaving Sailor ---------- */
+var stripeJs=null,stripeKey=null;
+function loadStripe(key){
+  if(stripeJs)return Promise.resolve(stripeJs);
+  return new Promise(function(res,rej){
+    var s=document.createElement('script');s.src='https://js.stripe.com/v3';s.async=true;
+    s.onload=function(){try{stripeJs=window.Stripe(key);res(stripeJs)}catch(e){rej(e)}};
+    s.onerror=function(){rej(new Error('Could not load the secure payment layer.'))};
+    document.head.appendChild(s);
+  });
+}
+async function payIntent(path,body){
+  var ss=await sb.auth.getSession();var tk=ss.data.session&&ss.data.session.access_token;
+  if(!tk){closeSheet();go('#/auth');throw new Error('Please sign in')}
+  var r=await fetch(path,{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify(body||{}),signal:AbortSignal.timeout(25000)});
+  var j=await r.json().catch(function(){return {}});
+  if(!r.ok||!j.client_secret)throw new Error(j.error||'Could not start the payment');
+  return j.client_secret;
+}
 function checkoutSheet(o){
   var legal=o.once?'By paying you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a>. This is a one-time charge of '+esc(o.price)+'; credits are added right after payment.':'By subscribing you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a> and authorize '+esc(o.price)+' to be charged every month until you cancel. Cancel any time.';
-  sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="pay-opts"><button class="pay-cap" data-m="wallet" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.8-3-.8C7 7.4 5.6 8.3 4.8 9.7c-1.7 2.9-.4 7.1 1.2 9.5.8 1.1 1.7 2.4 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.6-1-2.6-4zM14.1 5.8c.6-.8 1.1-1.9 1-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.3z"/></svg>Google Pay / Apple Pay</button><button class="pay-cap" data-m="link" type="button"><span class="link-dot">\u203a</span>Pay with Link</button><button class="pay-cap" data-m="card" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Card</button></div><div class="sheet-feedback" data-feedback hidden></div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>',function(s){
-    $$('.pay-cap',s).forEach(function(b){b.addEventListener('click',function(){sheetAction(s,b,'Opening secure checkout…',function(){return o.pay(b.getAttribute('data-m'))})})});
-  });
+  var s=sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="sheet-feedback" data-feedback hidden></div><div class="pay-host"><p class="fine">Loading secure checkout…</p></div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>');
+  function fallback(host){
+    host.innerHTML='<div class="pay-opts"><button class="pay-cap" data-m="wallet" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.2-2.8.9-3.5.9s-1.8-.8-3-.8C7 7.4 5.6 8.3 4.8 9.7c-1.7 2.9-.4 7.1 1.2 9.5.8 1.1 1.7 2.4 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.6-1-2.6-4zM14.1 5.8c.6-.8 1.1-1.9 1-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1 .1 2.1-.5 2.7-1.3z"/></svg>Google Pay / Apple Pay</button><button class="pay-cap" data-m="link" type="button"><span class="link-dot">\u203a</span>Pay with Link</button><button class="pay-cap" data-m="card" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>Card</button></div>';
+    $$('.pay-cap',host).forEach(function(b){b.addEventListener('click',function(){sheetAction(s,b,'Opening secure checkout…',function(){return o.pay(b.getAttribute('data-m'))})})});
+  }
+  (async function(){
+    var host=s.querySelector('.pay-host');
+    try{
+      if(!stripeKey){var cfg=await fetch('/api/stripe/config').then(function(r){return r.json()});stripeKey=cfg.key||null}
+      if(!stripeKey)throw new Error('no-key');
+      var secret=await o.intent();
+      var stripe=await loadStripe(stripeKey);
+      if(!sheetIsOpen(s))return;
+      var elements=stripe.elements({clientSecret:secret,appearance:{variables:{fontFamily:'inherit',borderRadius:'12px'}}});
+      host.innerHTML='';
+      var exHost=document.createElement('div');exHost.className='pay-express';host.appendChild(exHost);
+      var express=elements.create('expressCheckout',{buttonHeight:46,paymentMethods:{applePay:'auto',googlePay:'auto',link:'auto'},paymentMethodOrder:['apple_pay','google_pay','link']});
+      express.on('ready',function(ev){if(!ev.availablePaymentMethods)exHost.remove()});
+      var paid=function(){
+        host.innerHTML='<p class="pay-price">Payment received.</p><p>'+(o.once?'Your credits land in your wallet in a few seconds.':'Your Creator plan switches on in a few seconds.')+'</p>';
+        track(o.once?'checkout_paid':'subscribed',{inapp:true});
+        setTimeout(function(){closeSheet();loadProfile().catch(function(){});if(route.name==='credits')renderCredits()},2600);
+      };
+      express.on('confirm',async function(ev){
+        var r=await stripe.confirmPayment({elements:elements,confirmParams:{return_url:location.origin+'/#/credits?paid=1'},redirect:'if_required'});
+        if(r.error){try{ev.paymentFailed({reason:'fail'})}catch(e){}sheetFeedback(s,r.error.message||'Payment failed.',true)}else paid();
+      });
+      express.on('cancel',function(){sheetFeedback(s,'Payment cancelled.',false)});
+      express.mount(exHost);
+      var div=document.createElement('div');div.className='pay-divider';div.textContent='or pay with card';host.appendChild(div);
+      var peHost=document.createElement('div');peHost.className='pay-element';host.appendChild(peHost);
+      var payment=elements.create('payment',{fields:{billingDetails:{email:'auto'}}});
+      payment.mount(peHost);
+      var btn=document.createElement('button');btn.className='btn btn-primary pay-submit';btn.type='button';btn.textContent='Pay '+o.price;host.appendChild(btn);
+      btn.addEventListener('click',async function(){
+        if(btn.disabled)return;btn.disabled=true;sheetFeedback(s,'Confirming payment…',false);
+        var sub=await elements.submit();
+        if(sub.error){sheetFeedback(s,sub.error.message,true);btn.disabled=false;return}
+        var r=await stripe.confirmPayment({elements:elements,confirmParams:{return_url:location.origin+'/#/credits?paid=1'},redirect:'if_required'});
+        if(r.error){sheetFeedback(s,r.error.message||'Payment failed.',true);btn.disabled=false;return}
+        paid();
+      });
+    }catch(e){
+      if(!sheetIsOpen(s))return;
+      if(e&&e.message&&e.message!=='no-key')sheetFeedback(s,e.message,true);
+      fallback(host);
+    }
+  })();
 }
 async function resumeBuild(g,m,silent){
   var b=await sb.from('builds').select('id').eq('message_id',m.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
