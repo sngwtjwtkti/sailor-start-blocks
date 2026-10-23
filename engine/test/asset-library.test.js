@@ -28,10 +28,10 @@ W.loop(() => {});
 window.__assetsTest = {W,k,t,scaled,${tex ? "surface," : ""}${img ? "uiImage," : ""}};
 Studio.assets.ready().then(() => { window.__done = { meshes: (() => { let n=0; W.scene.traverse(o => { if (o.isMesh) n++; }); return n; })(), anims: k.anims.length, playing: !!k.mixer, h: +new Studio.THREE.Box3().setFromObject(k).getSize(new Studio.THREE.Vector3()).y.toFixed(2) }; });`;
   const spec = { genre: "open", title: "Assets", theme: { font: Object.keys(require("../src/spec.js").FONTS)[0], palette: { bg: "#fff7e8", surface: "#ffffff", ink: "#2a2018", accent: "#2f8cff", art1: "#d8352f", art2: "#7fbf4d", art3: "#e8c45c", scene: "#cfe6f2" } }, game: { files: { js } } };
-  const { html } = assemble(spec, { qa: true });
   // Include one sound for the later real mute/playback interaction.
   spec.game.files.js += snd ? `\nwindow.__testSoundId='${snd}';` : "";
   const assembled = assemble(spec, { qa: true });
+  ok("assembly reports no omitted assets", assembled.assetErrors.length === 0, assembled.assetErrors);
   const inl = JSON.parse((assembled.html.match(/__SAILOR_ASSETS__=(\{.*?\});<\/script>/s) || [])[1] || "{}"), ids = Object.entries(inl).filter(([k]) => k !== "meta").flatMap(([,o]) => Object.keys(o)).sort();
   const expected = Object.values(A.referenced(spec.game.files.js)).flat().sort();
   ok("only named assets and required maps are inlined", JSON.stringify(ids) === JSON.stringify(expected), ids);
@@ -75,7 +75,7 @@ Studio.assets.ready().then(() => { window.__done = { meshes: (() => { let n=0; W
   ok("retired actors remove their updater and animation tracking", removal.removed&&removal.after===removal.before-1&&await page.evaluate(() => !window.__assetsTest.W.assetModels.includes(window.__assetsTest.k)),removal);
   await page.setViewportSize({width:390,height:780}); await page.waitForTimeout(150);
   ok("canvas stays framed on a phone", await page.evaluate(() => {const c=document.querySelector('.st-canvas');return c.clientWidth>0&&c.clientWidth<=390&&c.clientHeight>0;}));
-  if (process.env.SHOT) await page.screenshot({path:process.env.SHOT.replace(/\.png$/, "-phone.png")});
+  if (process.env.SHOT) { await page.evaluate(() => window.__assetsTest.W.scene.add(window.__assetsTest.k)); await page.screenshot({path:process.env.SHOT.replace(/\.png$/, "-phone.png")}); }
   ok("no network requests", net.length === 0, net.slice(0, 3));
   ok("no page errors", errs.length === 0, errs.slice(0, 3));
   ok("no hidden asset loading errors", await page.evaluate(() => Studio.assets.errors().length===0));
