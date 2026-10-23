@@ -11,7 +11,7 @@ const { execFileSync } = require("child_process");
 
 const OUT = path.join(__dirname, "..", "library", "assets");
 const ONLY = (process.env.ASSET_PACKS || "").split(",").map(s => s.trim()).filter(Boolean); // optional subset for tests
-const MAX_FILE = 600 * 1024; // keep games light on phones
+const MAX_FILE = 1200 * 1024, MAX_RIGGED = 4500 * 1024; // keep games light on phones; animated heroes carry their clips
 const UA = { "user-agent": "SailorAssetFetch/1.0 (+https://sailor.build)" };
 
 const slug = s => String(s).toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -62,7 +62,7 @@ const catalog = { version: 1, generated: new Date().toISOString(), packs: {}, mo
 function addPack(id, meta) { catalog.packs[id] = { ...meta, models: 0, sounds: 0, textures: 0 }; fs.mkdirSync(path.join(OUT, id), { recursive: true }); }
 function addModel(pack, file) {
   try {
-    const e = embed(file); if (e.glb.length > MAX_FILE) return;
+    const e = embed(file); if (e.glb.length > (e.rigged ? MAX_RIGGED : MAX_FILE)) return;
     const name = slug(path.basename(file)), id = pack + "/" + name; if (catalog.models[id]) return;
     fs.writeFileSync(path.join(OUT, pack, name + ".glb"), e.glb);
     catalog.models[id] = { file: pack + "/" + name + ".glb", bytes: e.glb.length, size: e.size, ...(e.rigged ? { rigged: true } : {}), ...(e.anims.length ? { anims: e.anims } : {}) };
@@ -81,7 +81,7 @@ async function kenney() {
   const list = [];
   for (const cat of ["3D", "Audio"]) for (let pg = 1; pg <= 8; pg++) {
     let h; try { h = await get("https://kenney.nl/assets/category:" + cat + (pg > 1 ? "/page:" + pg : "")); } catch (_) { break; }
-    const found = [...h.matchAll(/href='https:\/\/kenney\.nl\/assets\/([a-z0-9-]+)'/g)].map(m => m[1]).filter(s => !list.some(x => x.s === s));
+    const found = [...h.matchAll(/href='https:\/\/kenney\.nl\/assets\/([a-z0-9-]+)'/g)].map(m => m[1]).filter((s, i, a) => a.indexOf(s) === i && !list.some(x => x.s === s));
     if (!found.length && pg > 1) break; found.forEach(s => list.push({ s, cat }));
   }
   for (const { s, cat } of list) {
