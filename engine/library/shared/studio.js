@@ -118,6 +118,9 @@
     var sh = sun.shadow.camera; sh.left = -26; sh.right = 26; sh.top = 26; sh.bottom = -26; sh.near = 1; sh.far = 90;
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
     sc.add(sun); sc.add(sun.target); this.sunOffset = new T.Vector3(-14, 26, 12);
+    // back rim light: separates characters from the background like a lit film set
+    this.rim = new T.DirectionalLight("#ffffff", 0); sc.add(this.rim); sc.add(this.rim.target);
+    this.setMood(this.look);
     this._ground(opt);
     this.cam = { target: new T.Vector3(0, 0, 0), dist: opt.camDist || 21, pitch: opt.camPitch || 36, yaw: opt.camYaw || 0, lead: opt.camLead == null ? 4.5 : opt.camLead, follow: null, stiff: 5, pos: new T.Vector3() };
     this.stats = { draws: 0, tris: 0, fps: 60 };
