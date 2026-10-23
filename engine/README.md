@@ -97,6 +97,7 @@ Single genre in a real browser: `node test/run-genre.js match3` (also `runner`, 
 Archive-based packs require explicit CC0 license text. Catalog pack metadata preserves source and license evidence/links. Never treat a marketplace as blanket CC0. Quaternius gated downloads, licensed marketplace purchases and provider API keys are separate imports, not silently scraped or included.
 
 Games reference exact ids exposed by `read_files` under `assets/<pack>`. `Studio.model`/`World.actor` load embedded GLB including skeletal clips; `Studio.image` returns decoded PNG art; `Studio.material` attaches bundled linear normal/roughness maps; `Studio.sound` respects game settings. Call `model.dispose()` when retiring actors or collision props. Models, maps and images expose ready promises and are covered by `Studio.assets.ready()`.
+Asset listings are bounded (60 results by default, 100 maximum). `assets/<pack>?q=keyboard&offset=0&limit=60` filters by name, tags or clips; the response supplies a next-page path. Unknown quoted provider ids are explicit assembly errors, not invisible art.
 
 Only selected assets are embedded in the final offline HTML, within a 40 MiB binary budget (base64 adds roughly one-third to delivery size). The library itself may be much larger. Missing/over-budget selected assets return precise assembly errors before browser QA rather than silently disappearing. This is a delivery constraint, not a game-code limit. Asset reuse makes no AI/provider calls; compute, image size and hosting still have real costs.
 
