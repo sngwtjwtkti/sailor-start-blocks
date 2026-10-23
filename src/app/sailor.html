@@ -1703,10 +1703,8 @@ function renderMsg(g,m,isLast){
 }
 function renderCard(g){
   var c=document.createElement('div');c.className='pcard';
-  var frame=document.createElement('div');frame.className='pframe';
-  if(modes[g.id]==='code'&&isCreator())frame.appendChild(codeView(g));
-  else frame.appendChild(gameFrame(g));
-  c.appendChild(frame);
+  if(modes[g.id]==='code'&&isCreator()){var frame=document.createElement('div');frame.className='pframe';frame.appendChild(codeView(g));c.appendChild(frame)}
+  else c.appendChild(gameCapsule(g));
   var f=document.createElement('div');f.className='pfoot';
   f.innerHTML='<button class="ibtn" data-act="rebuild" aria-label="Rebuild game">'+icon('redo')+'</button>'+
     '<button class="ibtn'+(g.liked?' on':'')+'" data-act="like" aria-label="Like this build" aria-pressed="'+g.liked+'">'+icon('thumb')+'</button>'+
@@ -1991,16 +1989,34 @@ function setPane(i,silent){
   if(!silent)track('preview_pane',{open:i===1});
 }
 $('#paneSwitch').addEventListener('click',function(){setPane(paneIndex===0?1:0)});
+function gameCapsule(g){
+  var row=document.createElement('div');row.className='gcap';
+  row.innerHTML='<span class="thumb skel"></span><span class="meta"><strong>'+esc(g.title)+'</strong><span>Version '+g.version+'</span></span><button class="btn btn-primary gplay" type="button">'+icon('play')+'Play</button>';
+  row.querySelector('.gplay').addEventListener('click',function(){setPane(1)});
+  var th=row.querySelector('.thumb'),path=g.thumbnail_path;
+  function put(url){var im=new Image();im.alt=g.title+' game screenshot';im.decoding='async';im.onload=function(){th.classList.remove('skel');im.classList.add('in')};im.src=url;th.appendChild(im)}
+  var cached=path&&thumbnailUrls[path];
+  if(cached&&cached.until>Date.now())put(cached.url);
+  else if(path&&user)sb.storage.from('game-builds').createSignedUrl(path,3600).then(function(r){if(!r.error&&r.data&&r.data.signedUrl){thumbnailUrls[path]={url:r.data.signedUrl,until:Date.now()+3500000};put(r.data.signedUrl)}});
+  return row;
+}
 (function(){
-  var sx=0,sy=0,tracking=false;
-  var sec=document.querySelector('[data-view="chat"]');
-  sec.addEventListener('touchstart',function(e){if(e.touches.length!==1)return;sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true},{passive:true});
-  sec.addEventListener('touchend',function(e){
-    if(!tracking)return;tracking=false;
-    var dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
-    if(Math.abs(dx)<64||Math.abs(dx)<Math.abs(dy)*1.4)return;
+  // Swipes are tracked on the whole document so they still work over the game frame edge strip.
+  var sx=0,sy=0,tracking=false,decided=false,horiz=false;
+  function inChat(){return route.name==='chat'}
+  document.addEventListener('touchstart',function(e){if(!inChat()||e.touches.length!==1){tracking=false;return}sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true;decided=false;horiz=false},{passive:true});
+  document.addEventListener('touchmove',function(e){
+    if(!tracking)return;var dx=e.touches[0].clientX-sx,dy=e.touches[0].clientY-sy;
+    if(!decided&&(Math.abs(dx)>10||Math.abs(dy)>10)){decided=true;horiz=Math.abs(dx)>Math.abs(dy)*1.2}
+    if(decided&&horiz&&e.cancelable)e.preventDefault();
+  },{passive:false});
+  document.addEventListener('touchend',function(e){
+    if(!tracking)return;tracking=false;if(!horiz)return;
+    var dx=e.changedTouches[0].clientX-sx;
+    if(Math.abs(dx)<45)return;
     if(dx<0&&paneIndex===0)setPane(1);else if(dx>0&&paneIndex===1)setPane(0);
   },{passive:true});
+  document.addEventListener('touchcancel',function(){tracking=false},{passive:true});
 })();
 
 /* ---------- Boot ---------- */
