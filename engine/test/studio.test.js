@@ -21,6 +21,20 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) { pass++; console.log("
   ok("HUD shows coins and quest", s0.quest && s0.coins === "40", s0);
   const draws = await page.evaluate(() => { const c = document.querySelector(".st-canvas"); return c && c.width > 0; });
   ok("3D canvas renders", draws);
+  const fx = await page.evaluate(async () => {
+    const d = document.createElement("div"); d.style.cssText = "position:absolute;inset:0;width:300px;height:300px"; document.body.appendChild(d);
+    const W = new Studio.World(d, { mood: "dungeon", tufts: 0 }); const r = { exposure: W.renderer.toneMapping === THREE.ACESFilmicToneMapping && W.renderer.toneMappingExposure, soft: W.renderer.shadowMap.type === THREE.PCFSoftShadowMap };
+    W.setMood("neon"); r.neonRim = W.rim.intensity; r.neonFog = W.scene.fog.far;
+    const before = W.scene.children.length; ["dust", "sparks", "sparkles", "poof", "confetti", "hit"].forEach(k => W.vfx([0, 0], k)); r.spawned = W.scene.children.length - before;
+    W.shake(.8, .3); r.trauma0 = W._trauma;
+    for (let i = 0; i < 150; i++) { for (let j = W.updaters.length - 1; j >= 0; j--) W.updaters[j](1 / 60, i / 60); W.step(1 / 60, i / 60); }
+    r.left = W.scene.children.length - before; r.trauma1 = W._trauma; r.live = W._vfxLive; return r;
+  });
+  ok("dungeon mood uses filmic exposure 1.25 and soft shadows", fx.exposure === 1.25 && fx.soft, fx);
+  ok("neon mood switches live with rim light and fog", fx.neonRim === 1.6 && fx.neonFog === 95, fx);
+  ok("each VFX kind spawns particles", fx.spawned === 10 + 16 + 20 + 14 + 40 + 10, fx);
+  ok("VFX particles clean up after their life", fx.left === 0 && fx.live === 0, fx);
+  ok("shake decays to rest", fx.trauma0 === .8 && fx.trauma1 === 0, fx);
   ok("no page errors", errs.length === 0, errs.slice(0, 3));
   await b.close();
   console.log(pass + " passed, " + fail + " failed"); process.exit(fail ? 1 : 0);

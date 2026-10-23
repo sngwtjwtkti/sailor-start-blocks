@@ -72,7 +72,13 @@
     sunny: { skyTop: "#5fb4f0", skyHorizon: "#d8eefa", sun: "#fff3dc", sunI: 3.1, hemiSky: "#cfe8ff", hemiGround: "#8a7a4a", hemiI: 1.25, fog: "#cfe6f2", exposure: 1.05 },
     golden: { skyTop: "#6aa8e0", skyHorizon: "#ffe2b8", sun: "#ffd9a0", sunI: 3.2, hemiSky: "#ffe8cc", hemiGround: "#7a6038", hemiI: 1.15, fog: "#f3dcc0", exposure: 1.08 },
     dusk: { skyTop: "#3b4f8f", skyHorizon: "#f6a57a", sun: "#ffb480", sunI: 2.4, hemiSky: "#a7a8d8", hemiGround: "#4a3a3a", hemiI: 1.0, fog: "#d79a88", exposure: 1.1 },
-    snow: { skyTop: "#7cb6e6", skyHorizon: "#eef6fb", sun: "#ffffff", sunI: 2.8, hemiSky: "#e6f2ff", hemiGround: "#b0b8c8", hemiI: 1.4, fog: "#e4eef6", exposure: 1.0 }
+    snow: { skyTop: "#7cb6e6", skyHorizon: "#eef6fb", sun: "#ffffff", sunI: 2.8, hemiSky: "#e6f2ff", hemiGround: "#b0b8c8", hemiI: 1.4, fog: "#e4eef6", exposure: 1.0 },
+    // cinematic moods
+    warm: { skyTop: "#5aa6e8", skyHorizon: "#ffe6c4", sun: "#ffe2b0", sunI: 3.3, hemiSky: "#ffe9d2", hemiGround: "#8a6a40", hemiI: 1.2, fog: "#f2e0c6", exposure: 1.12 },
+    daylight: { skyTop: "#4f9fe6", skyHorizon: "#e2f0fb", sun: "#ffffff", sunI: 3.0, hemiSky: "#dcecff", hemiGround: "#7d8a60", hemiI: 1.3, fog: "#d8e8f4", exposure: 1.05 },
+    sunset: { skyTop: "#2f3f7a", skyHorizon: "#ff9a5a", sun: "#ffa060", sunI: 2.9, hemiSky: "#c09ad0", hemiGround: "#4a2e2a", hemiI: 0.9, fog: "#e08a70", exposure: 1.18, sunOffset: [-30, 12, 14] },
+    dungeon: { skyTop: "#0c0e1c", skyHorizon: "#2a2440", sun: "#ffb46a", sunI: 2.2, hemiSky: "#5a5aa0", hemiGround: "#1a1420", hemiI: 0.55, fog: "#1a1828", exposure: 1.25, fogNear: 18, fogFar: 70 },
+    neon: { skyTop: "#08061a", skyHorizon: "#3a1050", sun: "#9ae6ff", sunI: 1.8, hemiSky: "#ff4fd8", hemiGround: "#1030a0", hemiI: 0.9, fog: "#1c0a30", exposure: 1.2, fogNear: 25, fogFar: 95, rim: "#ff3fd0" }
   };
   var GROUNDS = {
     meadow: { base: "#7fbf4d", dark: "#5a9a36", light: "#a6d65f", path: "#d9b583", pathDark: "#b8905e", tuft: ["#5f9f35", "#79b944", "#94cc55"] },
@@ -84,7 +90,8 @@
   function World(stage, opt) {
     if (!(this instanceof World)) return new World(stage, opt);
     opt = opt || {};
-    var self = this; this.stage = stage; this.look = LOOKS[opt.look] || LOOKS.sunny; this.groundStyle = GROUNDS[opt.ground] || GROUNDS.meadow;
+    var self = this; this.stage = stage; this.look = LOOKS[opt.mood] || LOOKS[opt.look] || LOOKS.sunny; this.groundStyle = GROUNDS[opt.ground] || GROUNDS.meadow;
+    if (!opt.fogNear && this.look.fogNear) opt.fogNear = this.look.fogNear; if (!opt.fogFar && this.look.fogFar) opt.fogFar = this.look.fogFar;
     this.size = opt.size || 60; this.solids = []; this.pads = []; this.bubbles = []; this.chars = []; this.updaters = []; this.assetModels = []; this.coins = 0;
     if (getComputedStyle(stage).position === "static") stage.style.position = "relative";
     stage.classList.add("st-stage");
@@ -111,6 +118,9 @@
     var sh = sun.shadow.camera; sh.left = -26; sh.right = 26; sh.top = 26; sh.bottom = -26; sh.near = 1; sh.far = 90;
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
     sc.add(sun); sc.add(sun.target); this.sunOffset = new T.Vector3(-14, 26, 12);
+    // back rim light: separates characters from the background like a lit film set
+    this.rim = new T.DirectionalLight("#ffffff", 0); sc.add(this.rim); sc.add(this.rim.target);
+    this.setMood(this.look);
     this._ground(opt);
     this.cam = { target: new T.Vector3(0, 0, 0), dist: opt.camDist || 21, pitch: opt.camPitch || 36, yaw: opt.camYaw || 0, lead: opt.camLead == null ? 4.5 : opt.camLead, follow: null, stiff: 5, pos: new T.Vector3() };
     this.stats = { draws: 0, tris: 0, fps: 60 };
@@ -124,6 +134,18 @@
     this._snapCamera();
   }
   var W = World.prototype;
+  // switch cinematic mood live: world.setMood('warm'|'daylight'|'sunset'|'dungeon'|'neon'|'sunny'|'golden'|'dusk'|'snow')
+  W.setMood = function (m) {
+    var L = typeof m === "string" ? LOOKS[m] : m; if (!L) return this; this.look = L;
+    this.renderer.toneMappingExposure = L.exposure; this.scene.fog.color.set(L.fog);
+    if (L.fogNear) this.scene.fog.near = L.fogNear; if (L.fogFar) this.scene.fog.far = L.fogFar;
+    this.sky.material.uniforms.top.value.set(L.skyTop); this.sky.material.uniforms.hor.value.set(L.skyHorizon);
+    this.hemi.color.set(L.hemiSky); this.hemi.groundColor.set(L.hemiGround); this.hemi.intensity = L.hemiI;
+    this.sun.color.set(L.sun); this.sun.intensity = L.sunI; if (L.sunOffset) this.sunOffset.set(L.sunOffset[0], L.sunOffset[1], L.sunOffset[2]);
+    if (this.rim) { this.rim.color.set(L.rim || L.hemiSky); this.rim.intensity = L.rim ? 1.6 : 0.7; }
+    this.mood = typeof m === "string" ? m : null; return this;
+  };
+  World.moods = function () { return Object.keys(LOOKS); };
 
   W._ground = function (opt) {
     var gs = this.groundStyle, S = this.size, self = this;
@@ -196,7 +218,8 @@
   W._aim = function (out) { var c = this.cam, y = c.yaw * D2R; return out.set(c.target.x - Math.sin(y) * c.lead, c.target.y, c.target.z - Math.cos(y) * c.lead); };
   W._camPos = function (out) { var c = this.cam, p = c.pitch * D2R, y = c.yaw * D2R, a = this._aim(new T.Vector3()); return out.set(a.x + Math.sin(y) * Math.cos(p) * c.dist, a.y + Math.sin(p) * c.dist, a.z + Math.cos(y) * Math.cos(p) * c.dist); };
   W._snapCamera = function () { if (this.cam.follow) { this.cam.target.copy(this.cam.follow.position); this.cam.target.y += .6; } this._camPos(this.cam.pos); this.camera.position.copy(this.cam.pos); this.camera.lookAt(this._aim(new T.Vector3())); };
-  W.shake = function (amt) { this._shake = Math.max(this._shake || 0, amt || 0.3); };
+  // shake(intensity 0..1+, seconds): trauma model, stacks up to 1
+  W.shake = function (amt, dur) { amt = amt == null ? 0.3 : amt; this._shakeAmp = Math.max(1, amt); this._trauma = Math.min(1, (this._trauma || 0) + Math.min(1, amt)); this._shakeDur = dur || .4; return this; };
   // screen point of a world position (for HUD), [x, y, visible]
   W.project = function (v) { var p = (v.isVector3 ? v.clone() : new T.Vector3(v[0], v[1], v[2])).project(this.camera), w = this.stage.clientWidth, h = this.stage.clientHeight; return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h, p.z < 1 && p.z > -1]; };
 
@@ -392,6 +415,44 @@
   };
 
   /* ---------- particles (3D sparkle bursts) ---------- */
+  /* ---------- VFX: one-line pooled particle effects ---------- */
+  // world.vfx(pos, 'dust'|'sparks'|'sparkles'|'poof'|'confetti'|'hit', {color, count, scale})
+  var VFX = {
+    dust: { n: 10, col: ["#d9c29a", "#c8ae84"], sp: [1.2, 2], up: [.6, 1.4], g: 2, life: .7, size: .22, grow: 1.8, fade: true },
+    sparks: { n: 16, col: ["#fff2a8", "#ffb03a", "#ff7a1a"], sp: [5, 9], up: [1, 4], g: 18, life: .35, size: .07, glow: true, stretch: true },
+    sparkles: { n: 20, col: ["#fff6c0", "#ffd34d", "#ffffff"], sp: [1.5, 3.5], up: [3, 6], g: 6, life: .9, size: .1, glow: true, spin: true },
+    poof: { n: 14, col: ["#f2f2f2", "#d6d6dc", "#bfc0c8"], sp: [1.5, 3], up: [.5, 2], g: -1, life: .8, size: .35, grow: 2.2, fade: true },
+    confetti: { n: 40, col: ["#ff4d6d", "#ffd34d", "#4dd2ff", "#7ee36b", "#b26bff"], sp: [3, 6], up: [6, 10], g: 9, life: 1.8, size: .12, flat: true, spin: true, drag: 1.8 },
+    hit: { n: 10, col: ["#ffffff", "#ffe08a"], sp: [3, 6], up: [0, 2], g: 0, life: .22, size: .14, glow: true, grow: .2 }
+  };
+  var VFX_MAX = 600;
+  W.vfx = function (pos, kind, o) {
+    o = o || {}; var P = VFX[kind] || VFX.sparkles, self = this; if (!pos) return this;
+    var p = pos.isVector3 ? pos : pos.node ? pos.node.position : pos.position ? pos.position : new T.Vector3(pos[0], pos.length === 2 ? .3 : pos[1], pos.length === 2 ? pos[1] : pos[2]);
+    this._vfxLive = this._vfxLive || 0; var n = Math.min(o.count || P.n, VFX_MAX - this._vfxLive); if (n <= 0) return this;
+    var s = o.scale || 1, g = P.flat ? geo("vfxq", function () { return new T.PlaneGeometry(1, .6); }) : sph(.5, 6, 4), parts = [];
+    for (var i = 0; i < n; i++) {
+      var c = o.color || P.col[i % P.col.length], key = "vfx" + c + (P.glow ? "g" : "") + (P.fade ? "f" : "");
+      var mm = MATS[key] || (MATS[key] = new T.MeshBasicMaterial({ color: col(c), transparent: true, depthWrite: false, side: T.DoubleSide, blending: P.glow ? T.AdditiveBlending : T.NormalBlending, fog: !P.glow }));
+      var m = new T.Mesh(g, P.fade ? mm.clone() : mm), a = Math.random() * TAU, sp = (P.sp[0] + Math.random() * (P.sp[1] - P.sp[0])) * s;
+      m.position.set(p.x, (p.y || 0) + .3 * s, p.z); m.scale.setScalar(P.size * s * (.7 + Math.random() * .6)); m.userData.s0 = m.scale.x;
+      m.userData.v = new T.Vector3(Math.cos(a) * sp, (P.up[0] + Math.random() * (P.up[1] - P.up[0])) * s, Math.sin(a) * sp);
+      m.userData.w = new T.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10);
+      m.renderOrder = 5; this.scene.add(m); parts.push(m);
+    }
+    this._vfxLive += n; var life = 0, L = (o.life || P.life) * (.9 + Math.random() * .2);
+    this.updaters.push(function tick(dt) {
+      life += dt; var t = Math.min(1, life / L);
+      for (var j = 0; j < parts.length; j++) { var m = parts[j], v = m.userData.v; v.y -= P.g * dt; if (P.drag) v.multiplyScalar(Math.exp(-P.drag * dt)); m.position.addScaledVector(v, dt);
+        if (m.position.y < .02 && P.g > 0) { m.position.y = .02; v.y *= -.3; v.x *= .6; v.z *= .6; }
+        if (P.spin) { m.rotation.x += m.userData.w.x * dt; m.rotation.y += m.userData.w.y * dt; }
+        if (P.stretch) m.lookAt(m.position.x + v.x, m.position.y + v.y, m.position.z + v.z);
+        var sc = m.userData.s0 * (P.grow ? 1 + (P.grow - 1) * t : 1 - t * t); m.scale.setScalar(Math.max(.001, sc)); if (P.stretch) m.scale.z = sc * 4;
+        if (P.fade) m.material.opacity = 1 - t; }
+      if (t >= 1) { parts.forEach(function (m) { self.scene.remove(m); if (P.fade) m.material.dispose(); }); self._vfxLive -= parts.length; var ix = self.updaters.indexOf(tick); if (ix >= 0) self.updaters.splice(ix, 1); }
+    });
+    return this;
+  };
   W.burstAt = function (pos, color) {
     var self = this, n = 18, geo2 = sph(.09, 6, 4), mm = new T.MeshBasicMaterial({ color: col(color || "#ffd34d") }), parts = [];
     for (var i = 0; i < n; i++) { var m = new T.Mesh(geo2, mm), a = i / n * TAU; m.position.set(pos.x, .4, pos.z); m.v = new T.Vector3(Math.cos(a) * (2 + Math.random() * 2), 4 + Math.random() * 3, Math.sin(a) * (2 + Math.random() * 2)); this.scene.add(m); parts.push(m); }
@@ -486,9 +547,17 @@
     if (c.follow && c.target.distanceTo(c.follow.position) > 8) { this._snapCamera(); }
     if (c.follow) { c.target.x = damp(c.target.x, c.follow.position.x, c.stiff, dt); c.target.z = damp(c.target.z, c.follow.position.z, c.stiff, dt); c.target.y = damp(c.target.y, c.follow.position.y + .6, c.stiff, dt); }
     var want = this._camPos(new T.Vector3()); c.pos.lerp(want, 1 - Math.exp(-8 * dt)); this.camera.position.copy(c.pos);
-    if (this._shake > .001) { this.camera.position.x += (Math.random() - .5) * this._shake; this.camera.position.y += (Math.random() - .5) * this._shake; this._shake *= Math.exp(-10 * dt); }
-    this.camera.lookAt(this._aim(this._aimV || (this._aimV = new T.Vector3())));
+    // velocity look-ahead: the camera drifts toward where the hero is heading
+    if (c.follow && dt > 0) { var fp = c.follow.position, lp = this._lastFollow || (this._lastFollow = fp.clone()), lv = this._leadV || (this._leadV = new T.Vector3());
+      var vx = (fp.x - lp.x) / dt, vz = (fp.z - lp.z) / dt; lp.copy(fp); var k = Math.min(1, 1 - Math.exp(-3 * dt));
+      lv.x += (Math.max(-12, Math.min(12, vx)) * .18 - lv.x) * k; lv.z += (Math.max(-12, Math.min(12, vz)) * .18 - lv.z) * k;
+      this.camera.position.x += lv.x; this.camera.position.z += lv.z; }
+    var aim = this._aim(this._aimV || (this._aimV = new T.Vector3())); if (this._leadV && c.follow) { aim.x += this._leadV.x; aim.z += this._leadV.z; }
+    // trauma shake: quadratic falloff feels punchy, not jittery
+    if (this._trauma > 0.001) { var tr = this._trauma * this._trauma * (this._shakeAmp || 1); this.camera.position.x += (Math.random() - .5) * tr; this.camera.position.y += (Math.random() - .5) * tr; aim.x += (Math.random() - .5) * tr * .4; aim.y += (Math.random() - .5) * tr * .4; this._trauma = Math.max(0, this._trauma - dt / (this._shakeDur || .4)); }
+    this.camera.lookAt(aim);
     this.sun.position.copy(c.target).add(this.sunOffset); this.sun.target.position.copy(c.target); this.sky.position.copy(this.camera.position);
+    if (this.rim) { this.rim.position.set(c.target.x - this.sunOffset.x, c.target.y + 10, c.target.z - this.sunOffset.z); this.rim.target.position.copy(c.target); }
     this._bubbles();
     this.renderer.render(this.scene, this.camera);
     var info = this.renderer.info.render; this.stats.draws = info.calls; this.stats.tris = info.triangles;
