@@ -2,3 +2,5 @@ node_modules
 test
 *.md
 library/assets
+library/.assets-stage-*
+library/assets.previous

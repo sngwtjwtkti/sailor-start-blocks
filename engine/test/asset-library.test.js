@@ -51,7 +51,9 @@ Studio.assets.ready().then(() => { window.__done = { meshes: (() => { let n=0; W
   ok("model scale is applied exactly once", Math.abs(Math.max(...dimensions.scaled)-3)<.01, dimensions);
   ok("solid model adds exactly one finite collider", dimensions.colliders===1, dimensions);
   const z = await page.evaluate(() => window.__assetsTest.k.position.z);
-  await page.keyboard.down("s"); await page.waitForTimeout(650); await page.keyboard.up("s");
+  await page.keyboard.down("s");
+  await page.waitForFunction(before => Math.abs(window.__assetsTest.k.position.z-before)>.1, z, {timeout:8000}).catch(() => {});
+  await page.keyboard.up("s");
   const moved = await page.evaluate(() => {const a=window.__assetsTest; return {z:a.k.position.z,x:a.k.position.x,speed:a.k.speed};});
   ok("animated hero responds to keyboard without invalid collision positions", Number.isFinite(moved.x)&&Math.abs(moved.z-z)>.1, moved);
   if (tex) {

@@ -28,7 +28,7 @@ async function get(url, type = "text") {
     } catch (e) { if (i === 2) throw e; await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
   }
 }
-function walk(dir) { const o = []; for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); e.isDirectory() ? o.push(...walk(p)) : o.push(p); } return o; }
+function walk(dir) { const o = []; for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isSymbolicLink()) throw new Error("Archive contains a symlink"); e.isDirectory() ? o.push(...walk(p)) : o.push(p); } return o; }
 function unzip(buf) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "sa-")), z = path.join(d, "p.zip"), target = path.join(d, "x");
   try {
