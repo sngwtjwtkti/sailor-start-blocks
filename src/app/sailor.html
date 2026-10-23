@@ -656,10 +656,18 @@ body.view-play #chatForm{display:none}
   <ul class="ledger" id="ledger"></ul>
 </section>
 
-<!-- Chat -->
+<!-- Chat: pane 1 is the build conversation; swipe right for the full-screen game preview -->
 <section data-view="chat" class="app" hidden>
-  <div class="thread" id="thread" aria-live="polite"></div>
+  <div class="pager" id="chatPager">
+    <div class="pane pane-chat">
+      <div class="thread" id="thread" aria-live="polite"></div>
+    </div>
+    <div class="pane pane-play">
+      <div class="playstage" id="playStage"></div>
+    </div>
+  </div>
 </section>
+<button class="paneswitch" id="paneSwitch" type="button" hidden></button>
 <form class="composer" id="chatForm" hidden>
   <div class="suggestion-rail" aria-label="Improve your game">
     <button class="chip" type="button" data-improve="Add a challenging boss battle that fits this game, with clear attack patterns and rewarding loot">Add a boss battle</button>
