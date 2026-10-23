@@ -1103,10 +1103,14 @@ function checkoutSheet(o){
       });
     }catch(e){
       if(!sheetIsOpen(s))return;
-      if(e&&e.message&&e.message!=='no-key')sheetFeedback(s,e.message,true);
-      fallback(host);
+      host.innerHTML='';
+      sheetFeedback(s,e&&e.message?e.message:'Could not start the payment.',true);
+      var retry=document.createElement('button');retry.className='btn btn-primary pay-submit';retry.type='button';retry.textContent='Try again';
+      retry.addEventListener('click',function(){start()});
+      host.appendChild(retry);
     }
-  })();
+  }
+  start();
 }
 async function resumeBuild(g,m,silent){
   var b=await sb.from('builds').select('id').eq('message_id',m.id).order('created_at',{ascending:false}).limit(1).maybeSingle();
