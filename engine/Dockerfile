@@ -14,6 +14,7 @@ COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 # Asset library (CC0 Kenney, KayKit, Poly Haven): downloaded once per image into library/assets; failures skip a pack.
 COPY scripts ./scripts
+COPY src/asset-ingestion.js ./src/asset-ingestion.js
 RUN node scripts/fetch-assets.js
 COPY library ./library
 COPY src ./src
