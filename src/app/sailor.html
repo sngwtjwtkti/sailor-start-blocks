@@ -1292,24 +1292,33 @@ async function loadThumbnails(){
   if(user&&user.id===owner&&route.name==='games')renderGames();
 }
 function ago(ts){var s=(Date.now()-new Date(ts).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+' min ago';if(s<86400)return Math.floor(s/3600)+' h ago';return Math.floor(s/86400)+' d ago'}
+var buildState={};
 async function loadGames(){
   var ul=$('#glist');
   if(!games.length)ul.innerHTML='<li class="empty">Loading your games…</li>';
   else renderGames();
   var r=await sb.from('games').select('*').order('created_at',{ascending:false});
   if(r.error){ul.innerHTML='<li class="empty">Could not load your games: '+esc(r.error.message)+'</li>';return}
-  games=r.data;if(route.name==='games'){renderGames();loadThumbnails()}
+  games=r.data;
+  // The latest build decides the real status: a paused build never shows as "Building".
+  var ids=games.map(function(g){return g.id});
+  if(ids.length){var b=await sb.from('builds').select('game_id,status,created_at').in('game_id',ids).order('created_at',{ascending:false}).limit(500);
+    if(!b.error){buildState={};b.data.forEach(function(x){if(!(x.game_id in buildState))buildState[x.game_id]=x.status})}}
+  if(route.name==='games'){renderGames();loadThumbnails()}
 }
+function gameStatus(g){var b=buildState[g.id];if(b==='paused'&&g.status!=='ready')return ['paused','Paused'];if(b==='queued'||b==='running')return ['building','Building'];if(g.status==='ready')return ['ready','Ready'];if(g.status==='failed'||b==='failed')return ['failed','Needs a retry'];if(b==='paused')return ['paused','Paused'];return ['building','Building']}
 function renderGames(){
   var ul=$('#glist');
   if(!games.length){ul.innerHTML='<li class="empty">No games yet. Describe one and Sailor will build it.<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';return}
   ul.innerHTML=games.map(function(g){
     var path=g.thumbnail_path,cached=path&&thumbnailUrls[path],thumb=cached&&cached.until>Date.now()?'<img src="'+esc(cached.url)+'" alt="'+esc(g.title)+' game screenshot" decoding="async">':'';
-    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+g.status+'">'+(g.status==='ready'?'Ready':g.status==='failed'?'Needs a retry':'Building')+'</span></button><button class="gmanage" type="button" data-manage="'+g.id+'" aria-label="Manage '+esc(g.title)+'">'+icon('dashboard')+'</button></li>';
+    var st=gameStatus(g);
+    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+st[0]+'">'+st[1]+'</span></button><div class="gacts"><button class="gmanage" type="button" data-manage="'+g.id+'" aria-label="Studio for '+esc(g.title)+'">'+icon('dashboard')+'</button><button class="gmanage" type="button" data-more="'+g.id+'" aria-label="More for '+esc(g.title)+'">'+icon('more')+'</button></div></li>';
   }).join('');
   $$('.thumb img',ul).forEach(function(img){var done=function(){img.classList.add('in');img.parentNode.classList.remove('skel')};if(img.complete&&img.naturalWidth)done();else img.addEventListener('load',done,{once:true});img.addEventListener('error',function(){img.remove()},{once:true})});
   $$('[data-open]',ul).forEach(function(b){b.addEventListener('click',function(){go('#/chat/'+b.getAttribute('data-open'))})});
   $$('[data-manage]',ul).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.getAttribute('data-manage'));if(g)gameSheet(g)})});
+  $$('[data-more]',ul).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.getAttribute('data-more'));if(g)moreSheet(g)})});
 }
 /* Game management studio: open, publish, or delete the game */
 function gameSheet(g){
