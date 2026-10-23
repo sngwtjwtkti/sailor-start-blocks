@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 // Starts the monthly Creator plan without leaving Sailor: creates the Stripe
-// subscription and returns the first invoice's PaymentIntent client secret so the
-// in-app Payment Element can collect the payment. The webhook (invoice.paid)
-// switches the plan on and grants the monthly credits.
+// subscription and returns a client secret the in-app Payment Element can confirm.
+// Newer Stripe API versions put the secret on the invoice's confirmation_secret,
+// older ones on the invoice's PaymentIntent — both are expanded and either works.
+// The webhook (invoice.paid) switches the plan on and grants the monthly credits.
 export const Route = createFileRoute("/api/creator/subscribe-intent")({
   server: {
     handlers: {
@@ -20,11 +21,11 @@ export const Route = createFileRoute("/api/creator/subscribe-intent")({
         const { data: prof } = await (supabaseAdmin as any).from("profiles").select("plan,stripe_customer_id").eq("id", u.user.id).maybeSingle();
         if (prof?.plan && prof.plan !== "free") return Response.json({ error: "You already have the Creator plan" }, { status: 409 });
 
-        const stripe = async (path: string, f: URLSearchParams) => {
+        const stripe = async (path: string, f?: URLSearchParams | null, method?: string) => {
           const r = await fetch(`https://api.stripe.com/v1/${path}`, {
-            method: "POST",
-            headers: { authorization: `Bearer ${key}`, "content-type": "application/x-www-form-urlencoded" },
-            body: f,
+            method: method ?? (f ? "POST" : "GET"),
+            headers: { authorization: `Bearer ${key}`, ...(f ? { "content-type": "application/x-www-form-urlencoded" } : {}) },
+            body: f ?? null,
           });
           const j = (await r.json()) as any;
           if (!r.ok) throw new Error(j.error?.message ?? "Stripe error");
@@ -41,24 +42,44 @@ export const Route = createFileRoute("/api/creator/subscribe-intent")({
             customer = c.id;
             await (supabaseAdmin as any).from("profiles").update({ stripe_customer_id: customer }).eq("id", u.user.id);
           }
-          const price = await stripe("prices", new URLSearchParams({
-            currency: "usd",
-            unit_amount: String(Math.round(usd * 100)),
-            "recurring[interval]": "month",
-            "product_data[name]": "Sailor Creator plan",
-          }));
+          // Retries must not pile up abandoned incomplete subscriptions.
+          const stale = await stripe(`subscriptions?customer=${customer}&status=incomplete&limit=10`);
+          for (const old of stale.data ?? []) {
+            await stripe(`subscriptions/${old.id}`, null, "DELETE").catch(() => {});
+          }
+          // Reuse the plan's price across calls instead of creating a new one every time.
+          let priceId: string | undefined;
+          const existing = await stripe("prices?lookup_key=sailor_creator_monthly&active=true&limit=1");
+          priceId = existing.data?.[0]?.id;
+          if (!priceId) {
+            const price = await stripe("prices", new URLSearchParams({
+              currency: "usd",
+              unit_amount: String(Math.round(usd * 100)),
+              "recurring[interval]": "month",
+              "product_data[name]": "Sailor Creator plan",
+              lookup_key: "sailor_creator_monthly",
+            }));
+            priceId = price.id;
+          }
+          if (!priceId) throw new Error("Could not set up the plan price");
           const sub = await stripe("subscriptions", new URLSearchParams({
             customer: customer!,
-            "items[0][price]": price.id,
+            "items[0][price]": priceId,
             payment_behavior: "default_incomplete",
             "payment_settings[save_default_payment_method]": "on_subscription",
             "metadata[user_id]": u.user.id,
             "metadata[plan]": "creator",
-            "expand[]": "latest_invoice.payment_intent",
+            "expand[]": "latest_invoice.confirmation_secret",
           }));
-          const pi = sub.latest_invoice?.payment_intent;
-          if (!pi?.client_secret) return Response.json({ error: "Could not start the subscription payment" }, { status: 502 });
-          return Response.json({ client_secret: pi.client_secret, subscription: sub.id });
+          const invoice = sub.latest_invoice;
+          let secret: string | undefined = invoice?.confirmation_secret?.client_secret;
+          if (!secret && invoice?.id) {
+            // Older API versions: the invoice carries a PaymentIntent instead.
+            const inv = await stripe(`invoices/${invoice.id}?expand[]=payment_intent`);
+            secret = inv.payment_intent?.client_secret;
+          }
+          if (!secret) return Response.json({ error: "Could not start the subscription payment" }, { status: 502 });
+          return Response.json({ client_secret: secret, subscription: sub.id });
         } catch (e) {
           return Response.json({ error: e instanceof Error ? e.message : "Could not start the subscription" }, { status: 502 });
         }
