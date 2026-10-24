@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const html = readFileSync('src/app/sailor.html', 'utf8');
 const windows: JSDOM[] = [];
+type FixtureConfig = { mode: string; rewarded: boolean; interstitial: boolean; sailor_ready: boolean; byo_mask: string | null };
+type FixtureBody = { action: string; publisher?: string };
 function chunk(start: string, end: string) {
   const from = html.indexOf(start), to = html.indexOf(end, from);
   if (from < 0 || to < 0) throw new Error(`Missing ${start}`);
@@ -13,10 +15,10 @@ function harness() {
   const dom = new JSDOM(html, { url: 'https://sailor.test', runScripts: 'outside-only', pretendToBeVisual: true });
   windows.push(dom);
   const g = { id: 'game-1', title: 'Ranch', status: 'ready', version: 1 };
-  const config = { mode: 'off', rewarded: true, interstitial: true, sailor_ready: false, byo_mask: null };
-  const adsCall = vi.fn(async (_g, body) => {
+  const config: FixtureConfig = { mode: 'off', rewarded: true, interstitial: true, sailor_ready: false, byo_mask: null };
+  const adsCall = vi.fn(async (_g: typeof g, body: FixtureBody): Promise<FixtureConfig> => {
     if (body.action === 'sailor') config.mode = 'sailor';
-    if (body.action === 'byo') { config.mode = 'byo'; config.byo_mask = 'ca-pub-••••3456' as never; }
+    if (body.action === 'byo') { config.mode = 'byo'; config.byo_mask = 'ca-pub-••••3456'; }
     return { ...config };
   });
   const startBuild = vi.fn().mockResolvedValue(true);
@@ -100,11 +102,11 @@ describe('Composer connection actions', () => {
   it('never reopens a dismissed connector sheet after an enable request', async () => {
     const { dom, adsCall } = harness();
     await dom.window.eval('connectorsSheet(g)');
-    let resolve: (v: unknown) => void = () => {};
-    adsCall.mockImplementationOnce(() => new Promise(r => { resolve = r; }) as never);
+    let resolve: (v: FixtureConfig) => void = () => {};
+    adsCall.mockImplementationOnce(() => new Promise<FixtureConfig>(r => { resolve = r; }));
     dom.window.document.querySelector<HTMLButtonElement>('[data-connector="sailor"]')?.click();
     dom.window.eval('closeSheet(true)');
-    resolve({ mode: 'sailor', rewarded: true, interstitial: true, sailor_ready: false });
+    resolve({ mode: 'sailor', rewarded: true, interstitial: true, sailor_ready: false, byo_mask: null });
     await new Promise(r => setTimeout(r, 0));
     expect(dom.window.document.querySelector('#sheet')).toBeNull();
   });

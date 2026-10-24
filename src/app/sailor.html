@@ -2018,7 +2018,7 @@ async function connectorsSheet(g){
 }
 async function enableSailorConnector(s,b,g,request){
   if(request&&request.busy)return;
-  return sheetAction(s,b,'Enabling Sailor Ads…',async function(){var o=await adsCall(g,{action:'sailor'});track('ads_enabled',{game:g.id,mode:'sailor'});if(request){request.config=o;request.error=''}refreshConnectorPreview(g);if(!s.isConnected)return;if(s.id==='sheet')await adsSheet(g,'sailor',request);else updateConnectorRequest(g,request)},function(e){return e.message});
+  return sheetAction(s,b,'Enabling Sailor Ads…',async function(){var o=await adsCall(g,{action:'sailor'});track('ads_enabled',{game:g.id,mode:'sailor'});if(request){request.config=o;request.error='';updateConnectorRequest(g,request)}refreshConnectorPreview(g);if(s.id==='sheet'&&sheetIsOpen(s))await adsSheet(g,'sailor',request)},function(e){return e.message});
 }
 function refreshConnectorPreview(g){var frame=frames[g.id+':'+g.version];if(frame){delete frames[g.id+':'+g.version];frame.remove()}}
 function updateConnectorRequest(g,request){if(!request)return;if(connectorRequests[g.id]!==request)return;lastKey='';lastStructure='';if(current()&&current().id===g.id)renderChat()}
@@ -2197,7 +2197,7 @@ async function boot(){
     setTimeout(function(){
       if(event==='SIGNED_IN'&&!had){loadProfile().catch(function(){}).then(function(){go('#/home')});return}
       if(user&&!had){loadProfile().catch(function(){}).then(function(){onRoute()});return}
-      if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};thumbnailUrls={};imageUrls={};clearImages('home');clearImages('chat');go('#/')}
+      if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};connectorRequests={};thumbnailUrls={};imageUrls={};closeSheet(true);clearImages('home');clearImages('chat');go('#/')}
     },0);
   });
 }
