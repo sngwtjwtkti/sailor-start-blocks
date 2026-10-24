@@ -35,3 +35,4 @@
 - Signed-in writes to games, messages and profiles use column-level grants for only the fields the app edits — why: users must never be able to change plans, credits, build status or paid domains.
 - Creator uploads use decoded JPEG validation, rate-limited metadata and private immutable Storage; /api/creator/builds atomically queues exact source messages via service-only RPC — why: references cannot leak, change or bind by repeated text.
 - Checkout retains USD economics with Stripe Adaptive Pricing or configured currency prices; record actual payment currency separately — why: foreign minor units must never masquerade as USD or fabricated prices.
+- Game ad settings live in private Storage game-builds/ads/<game>.json via /api/ads (owner-verified); creator publisher IDs are AES-GCM encrypted with ADS_ENC_KEY and injected only when serving published games — why: no schema change, and credentials never reach the browser of the editor.
