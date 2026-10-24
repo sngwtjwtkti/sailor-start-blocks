@@ -1,4 +1,7 @@
 # Roadmap
+- [ ] Add Upload/Connectors plus menu and full-width Sailor Ads/BYO connector sheet with contextual chat setup, reusing encrypted owner-verified ad settings
+- [ ] Keep details accessible during active builds and refresh the open timeline
+- [ ] Isolate project recommendation scrolling from preview navigation; verify controls and gestures
 - [x] Consistent displayed/copied addresses, owner-checked live availability and atomic rename; installed Android launch aliases stay reserved and usable; live address uniqueness/release regression passed
 - [x] Profile appearance (black/white), edit name, persistent bug reports/screenshots and owner review; signed-in verification remains unavailable on external Supabase
 - [x] Private decoded JPEG references, bounded upload/report bodies, account upload quotas, exact source-message binding and image-matched checkpoints; owner isolation/idempotency rollback assertions passed, no paid provider calls
