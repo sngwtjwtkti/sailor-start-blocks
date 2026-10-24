@@ -1,6 +1,6 @@
 import { VAPID_PUBLIC_KEY } from "@/lib/push";
 import { withStoreLayer } from "@/lib/store-layer";
-import { adsRuntime, widenCsp } from "@/lib/ads";
+import { adsRuntime, adsSimulator, widenCsp } from "@/lib/ads";
 
 // Shared by every public way to open a game: /play/:id, /g/:slug, slug.<root> and custom domains.
 
@@ -45,8 +45,8 @@ export async function serveGame(id: string, bundlePath: string, watermark: boole
   html = withStoreLayer(html);
   const { servingPublisher } = await import("@/lib/ads.server");
   const ads = await servingPublisher(id);
-  if (ads) html = widenCsp(html);
-  const extra = (watermark ? BADGE : "") + pushScript(id) + (ads ? adsRuntime(ads.publisher, ads.cfg, id) : "");
+  if (ads?.publisher) html = widenCsp(html);
+  const extra = (watermark ? BADGE : "") + pushScript(id) + (ads ? (ads.publisher ? adsRuntime(ads.publisher, ads.cfg, id) : adsSimulator(ads.cfg)) : "");
   html = html.includes("</body>") ? html.replace("</body>", extra + "</body>") : html + extra;
   return new Response(html, {
     headers: {

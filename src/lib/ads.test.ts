@@ -20,3 +20,16 @@ describe("ads", () => {
     expect(out).not.toContain("frame-src 'none'");
   });
 });
+
+import { adsTxt as _adsTxt, adsSimulator as _sim } from "@/lib/ads";
+describe("ads.txt", () => {
+  it("lists each Google publisher once with Google's certification id", () => {
+    expect(_adsTxt(["ca-pub-1234567890123456", "ca-pub-1234567890123456"])).toBe("google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0\n");
+  });
+  it("appends partner lines and drops invalid publishers", () => {
+    expect(_adsTxt(["bad"], "monetizemore.com, 123, DIRECT\n\n")).toBe("monetizemore.com, 123, DIRECT\n");
+  });
+  it("test ads honour the 90 second interstitial cooldown", () => {
+    expect(_sim({ mode: "sailor", rewarded: true, interstitial: true })).toContain("90000");
+  });
+});

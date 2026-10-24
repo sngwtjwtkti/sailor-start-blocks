@@ -61,3 +61,24 @@ var N=window.SailorNative=window.SailorNative||{};if(!N.rewardedAd)N.rewardedAd=
 
 /** Stand-in used in Sailor's preview so creators can test ad moments without real ads or policy risk. */
 export const ADS_PREVIEW_NOTE = "Real ads appear in your published game.";
+
+/** Stand-in used while ads are on but Sailor's ad account is not approved yet: a short labelled test break, so reward buttons keep working. */
+export function adsSimulator(cfg: AdConfig): string {
+  return `<script>(function(){var R=${cfg.rewarded},I=${cfg.interstitial},lastI=0;
+function pause(){try{if(window.Kit)Kit.paused=true}catch(e){}}function resume(){try{if(window.Kit)Kit.paused=false}catch(e){}}
+function show(secs,cb){pause();var d=document.createElement("div");d.setAttribute("role","dialog");d.style.cssText="position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(8,16,24,.94);color:#fff;font:600 16px system-ui,sans-serif;text-align:center;padding:24px";
+d.innerHTML='<div style="font-size:13px;opacity:.7">Test ad</div><div>Real ads start once Sailor Ads are approved</div><div id="sl-ad-t" style="font-size:28px"></div>';document.body.appendChild(d);
+var t=secs,el=d.querySelector("#sl-ad-t");el.textContent=t;var iv=setInterval(function(){t--;el.textContent=t;if(t<=0){clearInterval(iv);d.remove();resume();cb()}},1000)}
+window.SailorAds={available:true,test:true,
+  reward:function(o){o=o||{};return new Promise(function(res){if(!R){res(false);return}show(3,function(){o.onReward&&o.onReward();res(true)})})},
+  interstitial:function(){return new Promise(function(res){if(!I||Date.now()-lastI<90000){res(false);return}lastI=Date.now();show(2,function(){res(true)})})}};
+var N=window.SailorNative=window.SailorNative||{};if(!N.rewardedAd)N.rewardedAd=function(){return SailorAds.reward({})};
+})();</script>`;
+}
+
+/** ads.txt body: Google line per publisher plus partner lines (e.g. MonetizeMore/PubGuru) pasted by the owner. */
+export function adsTxt(publishers: string[], extra = ""): string {
+  const lines = [...new Set(publishers.filter((p) => AD_PUB_RE.test(p)))].map((p) => `google.com, ${p.replace(/^ca-/, "")}, DIRECT, f08c47fec0942fa0`);
+  const partner = extra.split(/\r?\n|\\n/).map((l) => l.trim()).filter((l) => l && !/[<>]/.test(l));
+  return [...lines, ...partner].join("\n") + "\n";
+}
