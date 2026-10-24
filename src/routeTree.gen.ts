@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PrivacyRouteImport } from './routes/Privacy'
 import { Route as TermsRouteImport } from './routes/Terms'
+import { Route as AdsDottxtRouteImport } from './routes/ads[.]txt'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
 import { Route as ApiAdsRouteImport } from './routes/api/ads'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
@@ -49,6 +50,11 @@ const PrivacyRoute = PrivacyRouteImport.update({
 const TermsRoute = TermsRouteImport.update({
   id: '/Terms',
   path: '/Terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdsDottxtRoute = AdsDottxtRouteImport.update({
+  id: '/ads.txt',
+  path: '/ads.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DotwellKnownAssetlinksDotjsonRoute =
@@ -173,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/Privacy': typeof PrivacyRoute
   '/Terms': typeof TermsRoute
+  '/ads.txt': typeof AdsDottxtRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
@@ -201,6 +208,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/Privacy': typeof PrivacyRoute
   '/Terms': typeof TermsRoute
+  '/ads.txt': typeof AdsDottxtRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
@@ -230,6 +238,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/Privacy': typeof PrivacyRoute
   '/Terms': typeof TermsRoute
+  '/ads.txt': typeof AdsDottxtRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
@@ -260,6 +269,7 @@ export interface FileRouteTypes {
     | '/'
     | '/Privacy'
     | '/Terms'
+    | '/ads.txt'
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/domains'
@@ -288,6 +298,7 @@ export interface FileRouteTypes {
     | '/'
     | '/Privacy'
     | '/Terms'
+    | '/ads.txt'
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/domains'
@@ -316,6 +327,7 @@ export interface FileRouteTypes {
     | '/'
     | '/Privacy'
     | '/Terms'
+    | '/ads.txt'
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/domains'
@@ -345,6 +357,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   PrivacyRoute: typeof PrivacyRoute
   TermsRoute: typeof TermsRoute
+  AdsDottxtRoute: typeof AdsDottxtRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiAdsRoute: typeof ApiAdsRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
@@ -391,6 +404,13 @@ declare module '@tanstack/react-router' {
       path: '/Terms'
       fullPath: '/Terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ads.txt': {
+      id: '/ads.txt'
+      path: '/ads.txt'
+      fullPath: '/ads.txt'
+      preLoaderRoute: typeof AdsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/.well-known/assetlinks.json': {
@@ -561,6 +581,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   PrivacyRoute: PrivacyRoute,
   TermsRoute: TermsRoute,
+  AdsDottxtRoute: AdsDottxtRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiAdsRoute: ApiAdsRoute,
   ApiDomainsRoute: ApiDomainsRoute,
