@@ -352,7 +352,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       if (parts < MAX_PARTS) { r--; roundStart = messages.length; continue; }
       draft = false; messages.pop(); // forced finish: the acknowledgement is replaced by the test results below
     }
-    const prep = editErrors.length || !candidate ? { ok: false, errors: editErrors.length ? editErrors : ["Nothing was submitted."] } : open.prepare(candidate, gameId);
+    const prep = editErrors.length || !candidate ? { ok: false, errors: editErrors.length ? editErrors : ["Nothing was submitted."] } : open.prepare(candidate, gameId, { baseline: prev ? prev.game.files.js : "" });
     const where = s => candidate ? F.locate(candidate.game.files.js, s) : s;
     if (!prep.ok) {
       const errs = prep.errors.map(where);
