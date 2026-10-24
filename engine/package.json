@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/server.js",
     "pretest": "node test/asset-ingestion.test.js",
-    "test": "node test/assembly.test.js && node test/match3-logic.test.js && node test/runner-logic.test.js && node test/svg-validator.test.js && node test/live3d.test.js && node test/studio.test.js && node test/assets-studio.test.js && node test/asset-library.test.js && node test/open-qa.test.js && node test/open-edits.test.js && node test/open-parts.test.js && node test/revision-continuation.test.js && node test/no-wasted-answers.test.js && node test/never-fail.test.js && node test/recovery.test.js && node test/reference-images.test.js && node test/status.test.js && node test/android.test.js && node test/pipeline-test.js",
+    "test": "node test/assembly.test.js && node test/match3-logic.test.js && node test/runner-logic.test.js && node test/svg-validator.test.js && node test/live3d.test.js && node test/studio.test.js && node test/assets-studio.test.js && node test/asset-library.test.js && node test/open-qa.test.js && node test/open-edits.test.js && node test/open-parts.test.js && node test/revision-continuation.test.js && node test/no-wasted-answers.test.js && node test/cut-answers.test.js && node test/never-fail.test.js && node test/recovery.test.js && node test/reference-images.test.js && node test/status.test.js && node test/android.test.js && node test/pipeline-test.js",
     "test:genre": "node test/run-genre.js",
     "test:assets": "node test/asset-ingestion.test.js && node test/asset-library.test.js"
   },

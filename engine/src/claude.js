@@ -230,7 +230,12 @@ async function converse({ system, messages, tool, tools, accept, maxTokens, onDe
   const use = (body.content || []).find(c => c.type === "tool_use" && names.includes(c.name));
   if (use && body.stop_reason !== "max_tokens") return { use: { type: "tool_use", id: use.id, name: use.name, input: use.input }, usage };
   const saved = body.partial && names.includes(body.partial.name) ? salvage(body.partial) : null;
-  if (saved) return { use: saved.use, usage, salvaged: { files: saved.use.name === "write_files" ? saved.use.input.files.map(f => f.path) : Array.from(new Set(saved.use.input.edits.map(e => e.file))), cut: saved.cut, kind: saved.use.name } };
+  if (saved) {
+    const files = saved.use.name === "edit_game" ? Array.from(new Set(saved.use.input.edits.map(e => e.file))) : saved.use.input.files.map(f => f.path);
+    const salvaged = { files, cut: saved.cut, kind: saved.use.name };
+    if (saved.partial) salvaged.partial = { path: saved.partial.path, lines: saved.partial.lines, tail: saved.partial.tail };
+    return { use: saved.use, usage, salvaged };
+  }
   const err = new OutputLimitError("Claude's answer did not fit or contain a usable tool; continue with smaller files, not the same oversized answer"); err.usage = usage; throw err;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));

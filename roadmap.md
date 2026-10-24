@@ -1,4 +1,6 @@
 # Roadmap
+- [x] Climbing build wasted four cut-off 24k-token answers: cut submit_game/write_files answers now keep details, finished files and the cut file up to its last line (continued with append); asset browsing allowed before the first file; release 51734d18 approved
+- [ ] Deploy latest engine to Railway, then tap Continue on the paused climbing game
 - [x] Add Upload/Connectors plus menu and full-width Sailor Ads/BYO rows; contextual setup never starts paid work, deferred placements continue the exact saved request after confirmation
 - [x] Keep details accessible during active builds, refresh usage/timeline and clean up polling on exit
 - [x] Isolate recommendation scrolling from preview navigation; 49 regression checks and controlled phone/desktop flows passed with no console errors

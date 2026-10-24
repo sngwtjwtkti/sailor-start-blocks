@@ -45,7 +45,9 @@ function write(js, input) {
   (input.files || []).forEach(f => {
     if (!f || typeof f.code !== "string") { errors.push("each file needs a path and its code"); return; }
     const path = cleanPath(f.path), i = mods.findIndex(m => m.path === path);
-    if (i >= 0) mods[i].code = f.code;
+    // append: continue a file that was cut off at the end of an earlier answer, exactly where it stopped.
+    if (i >= 0 && f.append) mods[i].code = mods[i].code + (mods[i].code && !mods[i].code.endsWith("\n") ? "\n" : "") + f.code;
+    else if (i >= 0) mods[i].code = f.code;
     else {
       const b = f.before ? mods.findIndex(m => m.path === cleanPath(f.before)) : -1;
       if (b >= 0) mods.splice(b, 0, { path, code: f.code }); else mods.push({ path, code: f.code });
