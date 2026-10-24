@@ -16,7 +16,8 @@ const FILES = { type: "array", description: "Game files in load order, each a fe
   items: { type: "object", required: ["path", "code"], properties: {
     path: { type: "string", description: "File path ending in .js, e.g. world/city.js" },
     code: { type: "string", description: "The complete content of this file." },
-    before: { type: "string", description: "Optional: for a NEW file, the path of an existing file it must load before. New files load last otherwise." } } } };
+    before: { type: "string", description: "Optional: for a NEW file, the path of an existing file it must load before. New files load last otherwise." },
+    append: { type: "boolean", description: "Optional: true to continue an existing file exactly where it ends (used when Sailor tells you a file was cut off). code is then only the rest of that file." } } } };
 const baseGame = open.schema.properties.game;
 const submitSchema = JSON.parse(JSON.stringify(open.schema));
 submitSchema.required = submitSchema.required.concat(["files", "more"]);
@@ -108,8 +109,8 @@ function readFiles(cur, input) {
   const js = cur ? cur.game.files.js : "", out = [], missing = [];
   (input.paths || []).forEach(p => {
     const k = String(p).trim().toLowerCase();
-    if (k === "css" || k === "style.css") out.push(F.show("css", cur.game.files.css || ""));
-    else if (k === "html" || k === "body.html") out.push(F.show("html", cur.game.files.html || ""));
+    if (k === "css" || k === "style.css") out.push(F.show("css", cur ? cur.game.files.css || "" : ""));
+    else if (k === "html" || k === "body.html") out.push(F.show("html", cur ? cur.game.files.html || "" : ""));
     else if (k.startsWith("assets/") && F.get(js, p) === null) { const l = ASSETS.listPack(k); if (l) out.push(l); else missing.push(p + " (asset packs: " + Object.keys(ASSETS.catalog().packs).join(", ") + ")"); }
     else { const c = F.get(js, p); if (c === null) missing.push(p); else out.push(F.show(F.cleanPath(p), c)); }
   });
@@ -187,12 +188,13 @@ const failKey = list => JSON.stringify((list || []).slice(0, 14));
 const ALL = TOOLS.map(t => t.name);
 // The tools that make sense right now. read_files is free but bounded per round so Claude always gets to acting.
 function allowedTools(cur, draft, reads) {
-  if (!cur) return ["submit_game"];
+  // Before the game exists, the asset library can still be browsed (free) so the first files use real models.
+  if (!cur) return reads < MAX_READS ? ["submit_game", "read_files"] : ["submit_game"];
   const read = reads < MAX_READS ? ["read_files"] : [];
   return draft ? ["write_files", "add_code", "edit_game"].concat(read) : ["edit_game", "write_files"].concat(read);
 }
 function howTo(allowed) {
-  if (allowed.length === 1 && allowed[0] === "submit_game") return "Start the game with submit_game (a few files, more: true), then keep sending files with write_files.";
+  if (allowed[0] === "submit_game") return "Start the game with submit_game (one or two files of at most 300 lines each, more: true), then keep sending files with write_files." + (allowed.includes("read_files") ? " You may first browse asset packs with read_files (paths like \"assets/kenney-nature-kit?q=snow\")." : "");
   const L = [];
   if (allowed.includes("write_files")) L.push("write_files with ONE or TWO small files (at most 250 lines each) and more: true while more files follow");
   if (allowed.includes("edit_game")) L.push("edit_game with a few small exact replacements");
@@ -227,7 +229,9 @@ function submitAsWrite(input) {
 }
 const salvageNote = turn => {
   const s = turn && turn.salvaged; if (!s) return "";
-  const what = s.kind === "edit_game" ? "Its finished edits (in " + s.files.join(", ") + ") were applied" : "Its finished files (" + s.files.join(", ") + ") were saved";
+  const what = s.kind === "edit_game" ? "Its finished edits (in " + s.files.join(", ") + ") were applied" : "Everything it wrote was saved (" + s.files.join(", ") + ")";
+  if (s.partial) return "Your last answer was cut off because it was too long. " + what + ". " + s.partial.path + " was cut off mid-way: it is saved up to its line " + s.partial.lines + ", which ends with:\n" + s.partial.tail +
+    "\n\nDo NOT rewrite it. Continue it with write_files: { path: \"" + s.partial.path + "\", append: true, code: <only the rest of that file, starting from the next line> }, then carry on with the next files. Keep each file under 300 lines and each answer to at most two files from now on.\n\n";
   return "Your last answer was cut off because it was too long. " + what + (s.cut ? "; the part for " + s.cut + " was cut off mid-way and was NOT applied, so send it again in smaller pieces" : "") + ". Keep each answer to at most two files or a few edits from now on.\n\n";
 };
 const lastPath = json => { const m = String(json || "").match(/"path"\s*:\s*"([^"]{1,80})"(?![\s\S]*"path"\s*:)/); return m ? m[1] : ""; };
@@ -300,7 +304,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     let candidate = null, editErrors = [], draftEdited = false;
     if (!allowed.includes(name)) {
       misses++;
-      const why = name === "read_files" ? "You have already opened " + reads + " sets of files this round; act on them now." : !cur ? "There is no game yet." : name + " is not available right now.";
+      const why = name === "read_files" ? "You have already opened " + reads + " sets of files this round; act on them now." : !cur ? "There is no game yet, so start it with submit_game." : name + " is not available right now.";
       messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, is_error: true, content: [{ type: "text", text: why + " Nothing was lost. " + howTo(allowed) }] }] });
       if (misses > MAX_CUTS) { const e = new Error("Claude kept answering with a tool that does not fit this step"); e.code = "STUCK"; throw pause(e); }
       r--; continue;
