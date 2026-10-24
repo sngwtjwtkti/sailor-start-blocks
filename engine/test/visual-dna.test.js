@@ -37,7 +37,7 @@ let pass = 0, fail = 0; const ok = (n, c, d) => { if (c) { pass++; console.log("
   ok("no two presets look the same", r.minPair > 1.5, { min: r.minPair, pair: r.pair });
   ok("cel presets swap to toon shading", r.info.anime.mat === "MeshToonMaterial" && r.info["theatrical-noir"].mat === "MeshToonMaterial", r.info);
   ok("flat presets swap to unlit shading", r.info["retro-ps1"].mat === "MeshBasicMaterial", r.info["retro-ps1"]);
-  ok("pbr presets keep original materials", r.info.store.mat === "MeshStandardMaterial" && !r.info.store.post, r.info.store);
+  ok("pbr presets keep original materials (store adds only bloom + grading)", r.info.store.mat === "MeshStandardMaterial" && r.info.store.post && r.info.store.hulls === 0, r.info.store);
   ok("hull outlines attach to meshes", r.info.anime.hulls > 5 && r.info.store.hulls === 0, r.info);
   ok("gameboy palette lock collapses colors", r.gbUniq <= 12, r.gbUniq);
   { let gray = true; const p = r.noirSat; for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i] - p[i + 1]) > 6 || Math.abs(p[i + 1] - p[i + 2]) > 6) { gray = false; break; } ok("noir is fully desaturated", gray); }
