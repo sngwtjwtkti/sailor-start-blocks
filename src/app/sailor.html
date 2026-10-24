@@ -1240,6 +1240,16 @@ async function showMessageImages(el,ids){if(!ids||!ids.length)return;var rail=do
 var GAME_WORDS=/\b(game|level|player|enemy|boss|score|character|world|map|sound|music|leaderboard|quest|puzzle|racer|runner|shooter|tycoon|arcade|platformer)\b/i;
 var BUILD_VERBS=/\b(build|make|create|design|add|change|fix|improve|polish|remake|clone|remix|update|code)\b/i;
 var QUESTION=/^(what|what'?s|whats|how|how'?s|why|when|where|who|who'?s|which|are|is|am|can|could|do|does|did|will|would|should|shall|have|has|tell me)\b/i;
+function connectorIntent(t){
+  t=String(t||'').trim();var ads=/\b(ads?|adverts?|advertis\w*|admob|adsense|publisher\s*(id|account)|sailor ads)\b/i.test(t);
+  if(!ads)return /\bconnectors?\b/i.test(t)&&!BUILD_VERBS.test(t)?'setup':null;
+  if(/\b(build|create|design|clone|remake)\b.*\b(game|runner|shooter|tycoon|platformer)\b/i.test(t))return null;
+  var command=BUILD_VERBS.test(t)||/^(let|allow|show|put|offer|give|insert)\b/i.test(t);
+  var placement=/\b(extra life|reviv\w*|reward\w*|between rounds|after (each |every )?(round|level|game)|watch (an? |the )?ad|ad button|interstitial|double (the )?(coins|reward)|ad placement)\b/i.test(t);
+  if(placement&&command)return 'placement';
+  if(/\b(add|put|insert)\b.*\bads?\b.*\b(game|round|level)\b/i.test(t))return 'placement';
+  return 'setup';
+}
 function isGameRequest(t,hasImages){
   if(hasImages)return true;
   t=String(t||'').trim();
@@ -1987,31 +1997,74 @@ function publishSheet(g){
 /* ---------- Ads connectors: Sailor Ads (one click) or the creator's own Google account ---------- */
 async function adsCall(g,body){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await withTimeout(fetch('/api/ads',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify(Object.assign({game:g.id},body))}),15000);var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update ads');return o}
 function isAdsRequest(t){return /\b(ads?|adverts?|advertis\w*|monetiz\w*|admob|adsense)\b/i.test(t)}
-async function adsSheet(g){
-  var head='<div class="sicon">'+icon('zap')+'</div><h2>Ads</h2>';
-  var s=sheet(head+'<p class="shimmer">Checking ads for "'+esc(g.title)+'"…</p><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div>');
-  var o;try{o=await adsCall(g,{action:'info'})}catch(e){if(sheetIsOpen(s)){s.querySelector('.shimmer').hidden=true;sheetFeedback(s,e.message,true)}return}
-  if(!sheetIsOpen(s))return;closeSheet();
-  var on=o.mode!=='off',pct=Math.round(o.creator_share*100);
-  sheet(head+'<p>'+(o.mode==='sailor'?'Sailor Ads are on. You earn '+pct+'% of what your game makes.':o.mode==='byo'?'Ads are paid straight into your own Google account ('+esc(o.byo_mask||'')+').':'Earn money when people play "'+esc(g.title)+'". Pick one:')+'</p>'+
+var CONNECTORS=[{id:'sailor',name:'Sailor Ads',icon:'boat',setup:'Enable in one click'},{id:'byo',name:'My Google ad account',icon:'link',setup:'Bring your own · encrypted publisher ID'}];
+var connectorRequests={};
+function connectorStatus(c,o){if(!o)return c.setup;if(o.mode!==c.id)return c.setup;if(c.id==='sailor')return o.sailor_ready?'Enabled':'Enabled · test ads until approval';return 'Connected · '+(o.byo_mask||'')}
+function connectorRows(o){return CONNECTORS.map(function(c){return '<button class="connector-row" type="button" data-connector="'+c.id+'"><span class="connector-icon">'+(c.icon==='boat'?BOAT_SVG:icon(c.icon))+'</span><span class="connector-copy"><strong>'+esc(c.name)+'</strong><small>'+esc(connectorStatus(c,o))+'</small></span><span class="connector-tail">'+icon(o&&o.mode===c.id?'check':c.id==='sailor'?'plus':'link')+'</span></button>'}).join('')}
+function bindConnectorRows(s,g,o,request){
+  $$('[data-connector]',s).forEach(function(b){b.onclick=function(){var id=b.dataset.connector;if(id==='sailor'&&(!o||o.mode!=='sailor'))enableSailorConnector(s,b,g,request);else adsSheet(g,id,request)}});
+}
+async function connectorsSheet(g){
+  if(!g){
+    sheet('<h2>Connectors</h2><p class="connector-note">Choose a game to connect.</p><div class="connector-list">'+connectorRows(null)+'</div><div id="connectorGames" hidden></div>',function(s){
+      $$('[data-connector]',s).forEach(function(b){b.onclick=function(){var id=b.dataset.connector,list=s.querySelector('#connectorGames');list.hidden=false;list.innerHTML='<h3>Choose a game</h3>'+(games.length?games.map(function(game){return '<button class="connector-row" type="button" data-connect-game="'+esc(game.id)+'"><span class="connector-icon">'+icon('pad')+'</span><span class="connector-copy"><strong>'+esc(game.title||'Untitled game')+'</strong></span></button>'}).join(''):'<p class="connector-note">Create a game first, then connect it here.</p>');$$('[data-connect-game]',list).forEach(function(pick){pick.onclick=function(){var selected=findGame(pick.dataset.connectGame);if(selected)adsSheet(selected,id)}})}});
+    });return;
+  }
+  var head='<h2>Connectors</h2><p class="connector-note">'+esc(g.title)+'</p>';
+  var s=sheet(head+'<div class="connector-list">'+connectorRows(null)+'</div><p class="connector-note shimmer" data-loading>Checking connections…</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-quiet" type="button" data-retry hidden>'+icon('redo')+'Try again</button>');
+  var buttons=$$('[data-connector]',s);buttons.forEach(function(b){b.disabled=true});s.querySelector('[data-retry]').onclick=function(){connectorsSheet(g)};
+  try{var o=await adsCall(g,{action:'info'});if(!sheetIsOpen(s))return;s.querySelector('[data-loading]').remove();s.querySelector('.connector-list').innerHTML=connectorRows(o);bindConnectorRows(s,g,o,connectorRequests[g.id])}
+  catch(e){if(sheetIsOpen(s)){s.querySelector('[data-loading]').hidden=true;sheetFeedback(s,e.message,true);s.querySelector('[data-retry]').hidden=false}}
+}
+async function enableSailorConnector(s,b,g,request){
+  if(request&&request.busy)return;
+  return sheetAction(s,b,'Enabling Sailor Ads…',async function(){var o=await adsCall(g,{action:'sailor'});track('ads_enabled',{game:g.id,mode:'sailor'});if(request){request.config=o;request.error=''}refreshConnectorPreview(g);if(!s.isConnected)return;if(s.id==='sheet')await adsSheet(g,'sailor',request);else updateConnectorRequest(g,request)},function(e){return e.message});
+}
+function refreshConnectorPreview(g){var frame=frames[g.id+':'+g.version];if(frame){delete frames[g.id+':'+g.version];frame.remove()}}
+function updateConnectorRequest(g,request){if(!request)return;if(connectorRequests[g.id]!==request)return;lastKey='';lastStructure='';if(current()&&current().id===g.id)renderChat()}
+function connectorResult(o){return o.mode==='sailor'?(o.sailor_ready?'Sailor Ads enabled.':'Sailor Ads enabled in test mode. Real ads await account approval.'):o.mode==='byo'?'Your ad account is connected. Live ads depend on Google approval and availability.':'Ads are off.'}
+async function adsSheet(g,selected,request){
+  if(!selected){connectorsSheet(g);return}
+  var entry=CONNECTORS.find(function(c){return c.id===selected});if(!entry)return;
+  var head='<h2>'+esc(entry.name)+'</h2><p class="connector-note">'+esc(g.title)+'</p>';
+  var s=sheet(head+'<p class="shimmer" data-loading>Checking connection…</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-quiet" type="button" data-retry hidden>'+icon('redo')+'Try again</button>');
+  s.querySelector('[data-retry]').onclick=function(){adsSheet(g,selected,request)};
+  var o;try{o=await adsCall(g,{action:'info'})}catch(e){if(sheetIsOpen(s)){s.querySelector('[data-loading]').hidden=true;sheetFeedback(s,e.message,true);s.querySelector('[data-retry]').hidden=false}return}
+  if(!sheetIsOpen(s))return;
+  var on=o.mode===selected;
+  sheet(head+'<p class="connector-note">'+esc(on?connectorResult(o):selected==='sailor'?'Use Sailor’s ad connection. No publisher ID required.':'Connect your own Google AdSense publisher account.')+'</p>'+
     '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div>'+
-    '<button class="btn '+(o.mode==='sailor'?'btn-quiet':'btn-primary')+' publish-action" id="adSailor" type="button">'+icon(o.mode==='sailor'?'check':'zap')+(o.mode==='sailor'?'Sailor Ads are on':'Turn on Sailor Ads · no setup')+'</button>'+
-    '<p style="font-size:13px;opacity:.75;margin-top:-4px">Sailor runs the ads and pays you '+pct+'% of the earnings.</p>'+
-    '<form id="adByo"><div class="address-field"><input id="adPub" aria-label="Your Google publisher ID" placeholder="ca-pub-1234567890123456" autocomplete="off" spellcheck="false"></div><p style="font-size:13px;opacity:.75">Use your own Google AdSense account. Find the ID in AdSense, Account, Account information. Sailor keeps it encrypted, and 100% goes to you.</p><button class="btn btn-quiet publish-action" type="submit">'+icon('link')+(o.mode==='byo'?'Replace my ad account':'Connect my ad account')+'</button></form>'+
-    (on?'<label class="setting-row"><input type="checkbox" id="adRw"'+(o.rewarded?' checked':'')+'> Watch-an-ad rewards</label><label class="setting-row"><input type="checkbox" id="adIn"'+(o.interstitial?' checked':'')+'> Ads between rounds (at most every 90 seconds)</label><button class="btn btn-quiet publish-action" id="adOff" type="button">Turn ads off</button>':'')+
-    (o.mode==='sailor'&&!o.sailor_ready?'<p>Sailor Ads are saved for this game and start showing as soon as Sailor\'s ad account is approved.</p>':'')+
-    '<p style="font-size:13px;opacity:.75">Ads only show in your published game. Ask Sailor in the chat where to put them, like “let players watch an ad to get an extra life”.</p>',function(s){
-    s.querySelector('#adSailor').onclick=function(){if(o.mode==='sailor')return;sheetAction(s,this,'Turning on Sailor Ads…',async function(){await adsCall(g,{action:'sailor'});track('ads_enabled',{game:g.id,mode:'sailor'});adsSheet(g)})};
-    s.querySelector('#adByo').onsubmit=function(e){e.preventDefault();var v=s.querySelector('#adPub').value.trim();sheetAction(s,this.querySelector('button'),'Connecting your ad account…',async function(){await adsCall(g,{action:'byo',publisher:v});track('ads_enabled',{game:g.id,mode:'byo'});adsSheet(g)})};
-    var off=s.querySelector('#adOff');if(off)off.onclick=function(){sheetAction(s,this,'Turning ads off…',async function(){await adsCall(g,{action:'off'});adsSheet(g)})};
-    ['adRw','adIn'].forEach(function(id){var c=s.querySelector('#'+id);if(c)c.onchange=function(){adsCall(g,{action:'placements',rewarded:s.querySelector('#adRw').checked,interstitial:s.querySelector('#adIn').checked}).catch(function(e){sheetFeedback(s,e.message,true)})}});
+    (selected==='sailor'?'<button class="btn btn-primary publish-action" id="adSailor" type="button"'+(on?' disabled':'')+'>'+icon(on?'check':'zap')+(on?'Enabled':'Enable Sailor Ads')+'</button>':'<form id="adByo"><label class="connector-note" for="adPub">Google publisher ID</label><div class="address-field"><input id="adPub" aria-label="Your Google publisher ID" type="password" required maxlength="40" placeholder="ca-pub-…" autocomplete="off" spellcheck="false"></div><p class="connector-note">'+(o.byo_mask?'Saved account: '+esc(o.byo_mask)+'. ':'')+'Find your publisher ID in AdSense → Account → Account information. Sailor encrypts it before saving. Google pays your account directly.</p><button class="btn btn-primary publish-action" type="submit">'+icon('link')+(on?'Replace account':'Connect account')+'</button></form>')+
+    (on?'<div class="connector-placements"><label><input type="checkbox" id="adRw"'+(o.rewarded?' checked':'')+'>Watch-an-ad rewards</label><label><input type="checkbox" id="adIn"'+(o.interstitial?' checked':'')+'>Ads between rounds</label></div><button class="btn btn-quiet publish-action" id="adOff" type="button">'+icon('x')+'Turn off</button>':'')+
+    (request&&request.intent==='placement'&&on?'<button class="btn btn-primary publish-action" id="adContinue" type="button">'+icon('up')+'Continue my request</button><p class="connector-note">This continues the saved game change using build credits.</p>':'')+
+    '<button class="btn btn-quiet publish-action" id="adBack" type="button">'+icon('back')+'All connectors</button>',function(s){
+    if(request){request.config=o;updateConnectorRequest(g,request)}
+    var enable=s.querySelector('#adSailor');if(enable)enable.onclick=function(){enableSailorConnector(s,this,g,request)};
+    var form=s.querySelector('#adByo');if(form)form.onsubmit=function(e){e.preventDefault();var input=s.querySelector('#adPub'),v=input.value.trim();sheetAction(s,form.querySelector('button'),'Connecting your account…',async function(){var saved=await adsCall(g,{action:'byo',publisher:v});input.value='';track('ads_enabled',{game:g.id,mode:'byo'});if(request){request.config=saved;request.error='';updateConnectorRequest(g,request)}refreshConnectorPreview(g);if(sheetIsOpen(s))adsSheet(g,'byo',request)},function(e){return e.message})};
+    s.cleanup=function(){var input=s.querySelector('#adPub');if(input)input.value=''};
+    s.querySelector('#adBack').onclick=function(){connectorsSheet(g)};
+    var off=s.querySelector('#adOff');if(off)off.onclick=function(){sheetAction(s,this,'Turning ads off…',async function(){var saved=await adsCall(g,{action:'off'});if(request){request.config=saved;updateConnectorRequest(g,request)}refreshConnectorPreview(g);if(sheetIsOpen(s))adsSheet(g,selected,request)})};
+    var more=s.querySelector('#adContinue');if(more)more.onclick=function(){continueConnectorRequest(g,request)};
+    ['adRw','adIn'].forEach(function(id){var c=s.querySelector('#'+id);if(!c)return;c.onchange=async function(){var rw=s.querySelector('#adRw'),inter=s.querySelector('#adIn'),old={rewarded:o.rewarded,interstitial:o.interstitial};rw.disabled=true;inter.disabled=true;try{o=await adsCall(g,{action:'placements',rewarded:rw.checked,interstitial:inter.checked});if(request)request.config=o;sheetFeedback(s,'Ad moments saved.',false)}catch(e){rw.checked=old.rewarded;inter.checked=old.interstitial;sheetFeedback(s,e.message,true)}finally{rw.disabled=false;inter.disabled=false}}});
   });
 }
-function showAdsCard(g){var th=$('#thread');if(!th)return;var d=document.createElement('div');d.className='sailor';
-  d.innerHTML='<div class="who">'+BOAT_SVG+'Sailor</div><p class="stext">Earn money from your game. Turn on Sailor Ads in one tap with no setup, or connect your own Google ad account and keep 100%.</p><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" data-ad="sailor" type="button">'+icon('zap')+'Turn on Sailor Ads</button><button class="btn btn-quiet publish-action" data-ad="byo" type="button">'+icon('link')+'Connect my ad account</button>';
-  var fb=d.querySelector('[data-feedback]');
-  d.querySelector('[data-ad="sailor"]').onclick=async function(){var b=this;b.disabled=true;b.lastChild.textContent='Turning on…';try{await adsCall(g,{action:'sailor'});track('ads_enabled',{game:g.id,mode:'sailor',where:'chat'});b.innerHTML=icon('check')+'Sailor Ads are on';fb.hidden=false;fb.textContent='Done. Now tell Sailor where ads go, like “watch an ad for an extra life”.'}catch(e){b.disabled=false;b.innerHTML=icon('zap')+'Turn on Sailor Ads';fb.hidden=false;fb.textContent=e.message}};
-  d.querySelector('[data-ad="byo"]').onclick=function(){adsSheet(g)};th.appendChild(d);th.scrollTop=th.scrollHeight}
+function renderConnectorRequest(g,request){
+  var d=document.createElement('div');d.className='sailor connector-card';d.dataset.connectorRequest=g.id;
+  var o=request.config,connected=o&&o.mode!=='off';
+  d.innerHTML=who()+'<p class="stext">'+esc(connected?connectorResult(o):request.intent==='placement'?'Connect ads first, then I can add the ad moments you asked for.':'Choose an ad connection for this game.')+'</p>'+
+    '<div class="connector-list">'+connectorRows(o)+'</div><div class="sheet-feedback" data-feedback'+(request.error?'':' hidden')+'>'+esc(request.error||'')+'</div>'+
+    (request.intent==='placement'&&connected?'<button class="btn btn-primary" data-continue type="button"'+(request.busy?' disabled':'')+'>'+icon('up')+'Continue my request</button><p class="connector-note">Continue the saved game change using build credits.</p>':'');
+  bindConnectorRows(d,g,o,request);var next=d.querySelector('[data-continue]');if(next)next.onclick=function(){continueConnectorRequest(g,request)};
+  return d;
+}
+async function continueConnectorRequest(g,request){
+  if(!request||request.intent!=='placement'||request.busy||!request.config||request.config.mode==='off')return;
+  if(g.status==='building'){toast('Wait for the current build to finish.');return}
+  request.busy=true;request.error='';updateConnectorRequest(g,request);closeSheet(true);
+  try{var saved=await adsCall(g,{action:'info'});request.config=saved;if(saved.mode==='off')throw new Error('Connect ads before continuing.');var ok=await startBuild(g,request.text,request.message.id);if(ok){delete connectorRequests[g.id];lastKey='';lastStructure='';rerender(g)}else request.error='Your request is saved. Check your credits or retry.'}
+  catch(e){request.error=e.message}finally{request.busy=false;updateConnectorRequest(g,request)}
+}
+function showAdsCard(g){if(!connectorRequests[g.id])connectorRequests[g.id]={intent:'setup',config:null,error:'',busy:false};updateConnectorRequest(g,connectorRequests[g.id])}
 // Preview always uses a labelled test ad so creators can try reward buttons; real ads only run in the published game.
 var PREVIEW_ADS='<script>(function(){if(window.SailorAds)return;var lastI=0;function pause(){try{if(window.Kit)Kit.paused=true}catch(e){}}function resume(){try{if(window.Kit)Kit.paused=false}catch(e){}}function show(s,cb){pause();var d=document.createElement("div");d.style.cssText="position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(8,16,24,.94);color:#fff;font:600 16px system-ui,sans-serif;text-align:center;padding:24px";d.innerHTML="<div style=\\"font-size:13px;opacity:.7\\">Test ad</div><div>Real ads show in your published game</div><div style=\\"font-size:28px\\"></div>";document.body.appendChild(d);var t=s,el=d.lastChild;el.textContent=t;var iv=setInterval(function(){t--;el.textContent=t;if(t<=0){clearInterval(iv);d.remove();resume();cb()}},1000)}window.SailorAds={available:true,test:true,reward:function(o){o=o||{};return new Promise(function(r){show(3,function(){o.onReward&&o.onReward();r(true)})})},interstitial:function(){return new Promise(function(r){if(Date.now()-lastI<90000){r(false);return}lastI=Date.now();show(2,function(){r(true)})})}};var N=window.SailorNative=window.SailorNative||{};if(!N.rewardedAd)N.rewardedAd=function(){return SailorAds.reward({})}})();<\/script>';
 function withPreviewAds(html){return /<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,function(m){return m+PREVIEW_ADS}):PREVIEW_ADS+html}
@@ -2102,14 +2155,15 @@ function gameCapsule(g){
   // Swipes are tracked on the whole document so they still work over the game frame edge strip.
   var sx=0,sy=0,tracking=false,decided=false,horiz=false;
   function inChat(){return route.name==='chat'}
-  document.addEventListener('touchstart',function(e){if(!inChat()||e.touches.length!==1){tracking=false;return}sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true;decided=false;horiz=false},{passive:true});
+  function ownsGesture(target){return target instanceof Element&&!!target.closest('.suggestion-rail,.image-rail,.sheet,.dview,input,textarea,select,.pcode,.cbar,[data-no-pager]')}
+  document.addEventListener('touchstart',function(e){if(!inChat()||e.touches.length!==1||ownsGesture(e.target)){tracking=false;return}sx=e.touches[0].clientX;sy=e.touches[0].clientY;tracking=true;decided=false;horiz=false},{passive:true});
   document.addEventListener('touchmove',function(e){
-    if(!tracking)return;var dx=e.touches[0].clientX-sx,dy=e.touches[0].clientY-sy;
+    if(!tracking)return;if(e.touches.length!==1){tracking=false;return}var dx=e.touches[0].clientX-sx,dy=e.touches[0].clientY-sy;
     if(!decided&&(Math.abs(dx)>10||Math.abs(dy)>10)){decided=true;horiz=Math.abs(dx)>Math.abs(dy)*1.2}
     if(decided&&horiz&&e.cancelable)e.preventDefault();
   },{passive:false});
   document.addEventListener('touchend',function(e){
-    if(!tracking)return;tracking=false;if(!horiz)return;
+    if(!tracking)return;tracking=false;if(!horiz||!inChat()||!e.changedTouches.length)return;
     var dx=e.changedTouches[0].clientX-sx;
     if(Math.abs(dx)<45)return;
     if(dx<0&&paneIndex===0)setPane(1);else if(dx>0&&paneIndex===1)setPane(0);
