@@ -36,8 +36,8 @@ function usedIcons(spec, extra) {
 
 // Open games: the author's own files plus the kit and (when used) the 3D engine, inside a locked-down page.
 // connect-src allows only in-page data:/blob: (the model loader decodes inlined assets that way); never the network.
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-let S3D = null, STUDIO = null;
+const CSP = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data: blob:; media-src data: blob:; connect-src data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+let S3D = null, STUDIO = null, PHYS = null;
 const ASSETS = require("./asset-library.js");
 // Published builds may talk to Sailor's game backend (players, saves, leaderboards) and nothing else.
 const PUBLIC_KEY_DEFAULT = "sb_publishable_bdBx6s5Np7XzhOwOS9ZwRA_xDs0sv2I";
@@ -53,6 +53,9 @@ function assembleOpen(spec, opts = {}) {
   // Studio: the warm stylized mobile 3D chassis on three.js, inlined so games stay fully offline.
   const usesStudio = /\bStudio\.|\bnew\s+Studio\b/.test(f.js);
   if (usesStudio && !STUDIO) STUDIO = { three: read("vendor", "three.iife.js"), gltf: read("vendor", "three-gltf.iife.js"), js: read("shared", "studio.js"), css: read("shared", "studio.css") };
+  // Real rigid-body physics (Rapier WASM), inlined only when the game asks for Studio.physics.
+  const usesPhysics = usesStudio && /\bStudio\.physics\b/.test(f.js);
+  if (usesPhysics && !PHYS) PHYS = read("vendor", "rapier.iife.js") + "\n" + read("shared", "physics.js");
   // Asset library: only the models/sounds/textures this game names are inlined (base64), so it stays offline.
   const lib = usesStudio ? ASSETS.inline(f.js) : null;
   const assetErrors = lib ? lib.missing.map(v => "Library asset " + v.id + ": " + v.reason + ". Choose a smaller available asset or remove its reference; do not rebuild unrelated game files.") : [];
@@ -83,7 +86,7 @@ ${body}
 <script>window.__SPEC__=${safeJSON(spec)};window.__ART__=${safeJSON(usedIcons(spec, opts.art))};window.__SAILOR_QA__=${opts.qa ? "true" : "false"};${apiTag(backendFor(opts))}</script>
 <script>${KIT_JS}</script>
 <script>${FEEL_JS}</script>
-${uses3d ? "<script>" + S3D + "</script>\n" : ""}${usesStudio ? "<script>" + STUDIO.three + "</script>\n" + libTag + "<script>" + STUDIO.js + "</script>\n" : ""}<script>${f.js}</script>
+${uses3d ? "<script>" + S3D + "</script>\n" : ""}${usesStudio ? "<script>" + STUDIO.three + "</script>\n" + libTag + "<script>" + STUDIO.js + "</script>\n" + (usesPhysics ? "<script>" + PHYS + "</script>\n" : "") : ""}<script>${f.js}</script>
 <script>Feel.attach(document.getElementById("app"));</script>
 </body>
 </html>`;
