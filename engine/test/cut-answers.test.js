@@ -58,5 +58,16 @@ const cutJson = full.slice(0, full.indexOf("function ridge") + 18);
   assert.strictEqual(checkpoint.draft, true);
   assert.strictEqual(checkpoint.cur.title, "Summit Cup");
   assert.strictEqual(F.get(checkpoint.cur.game.files.js, "world/mountain.js"), "function peak() {\n  return 1;\n}\nfunction ridge() {\n  return 2;\n}");
+  // 5. Through the real Claude stream reader: a submit_game cut at the output limit is salvaged, not thrown away.
+  const claude = require("../src/claude.js"), fetchBefore = global.fetch, keyBefore = process.env.ANTHROPIC_API_KEY;
+  global.fetch = async () => new Response([{ type: "message_start", message: { usage: {} } }, { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "c1", name: "submit_game" } }, { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: cutJson } }, { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 24000 } }].map(e => "data: " + JSON.stringify(e) + "\n\n").join(""));
+  process.env.ANTHROPIC_API_KEY = "test-key";
+  try {
+    const tool = { name: "submit_game", input_schema: { type: "object" } };
+    const t = await claude.converse({ system: "test", messages: [{ role: "user", content: "go" }], tool, tools: [tool], accept: ["submit_game", "read_files"] });
+    assert.strictEqual(t.use.name, "submit_game");
+    assert.strictEqual(t.salvaged.partial.path, "world/mountain.js");
+    assert.strictEqual(t.use.input.files.length, 2);
+  } finally { global.fetch = fetchBefore; if (keyBefore === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keyBefore; }
   console.log("cut answers: all checks passed");
 })().catch(e => { console.error(e); process.exit(1); });
