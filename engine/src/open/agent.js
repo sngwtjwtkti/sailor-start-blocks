@@ -315,7 +315,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       reads++; const ps = (input.paths || []).map(String); touched = touched.concat(ps.map(F.cleanPath));
       say("Read " + ps.slice(0, 4).join(", ") + (ps.length > 4 ? " and " + (ps.length - 4) + " more" : ""));
       compact(messages, roundStart);
-      messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: [{ type: "text", text: cur || (input.paths || []).every(x => /^assets\//i.test(String(x).trim())) ? readFiles(cur, input) : "There is no game yet." }] }] });
+      messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, content: [{ type: "text", text: cur || (input.paths || []).every(x => /^assets\//i.test(String(x).trim())) ? readFiles(cur, input) : "There is no game yet: only asset packs (assets/...) can be opened. Start the game with submit_game." }] }] });
       r--; continue;
     }
     // While a game is still being written, a fix inside an existing file is applied right away and writing carries on.
