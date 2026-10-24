@@ -132,7 +132,8 @@
     root.addEventListener("keydown", function (e) { self._keys[e.key.toLowerCase()] = 1; });
     root.addEventListener("keyup", function (e) { self._keys[e.key.toLowerCase()] = 0; });
     this._snapCamera();
-    if (opt.style) this.setStyle(opt.style);
+    this._baseFov = opt.fov || 46;
+    if (opt.style || opt.polish !== false) this.setStyle(opt.style || "store");
   }
   var W = World.prototype;
   // switch cinematic mood live: world.setMood('warm'|'daylight'|'sunset'|'dungeon'|'neon'|'sunny'|'golden'|'dusk'|'snow')
@@ -220,6 +221,11 @@
   W._camPos = function (out) { var c = this.cam, p = c.pitch * D2R, y = c.yaw * D2R, a = this._aim(new T.Vector3()); return out.set(a.x + Math.sin(y) * Math.cos(p) * c.dist, a.y + Math.sin(p) * c.dist, a.z + Math.cos(y) * Math.cos(p) * c.dist); };
   W._snapCamera = function () { if (this.cam.follow) { this.cam.target.copy(this.cam.follow.position); this.cam.target.y += .6; } this._camPos(this.cam.pos); this.camera.position.copy(this.cam.pos); this.camera.lookAt(this._aim(new T.Vector3())); };
   // shake(intensity 0..1+, seconds): trauma model, stacks up to 1
+  function shakeScale() { var F = root.Feel; return F && F.settings ? (F.settings.reduce ? .3 : (F.settings.shake == null ? 1 : F.settings.shake)) : 1; }
+  // punch(deg): brief FOV zoom for boosts/impacts (negative zooms in). kick([x,y,z]): recoil push in world units
+  W.punch = function (deg) { this._fovPunch = (this._fovPunch || 0) + (deg == null ? 6 : deg); return this; };
+  W.kick = function (v) { this._kick = this._kick || new T.Vector3(); if (v) this._kick.add(v.isVector3 ? v : new T.Vector3(v[0] || 0, v[1] || 0, v[2] || 0)); return this; };
+  W.setFov = function (deg) { this._baseFov = deg; return this; };
   W.shake = function (amt, dur) { amt = amt == null ? 0.3 : amt; this._shakeAmp = Math.max(1, amt); this._trauma = Math.min(1, (this._trauma || 0) + Math.min(1, amt)); this._shakeDur = dur || .4; return this; };
   // screen point of a world position (for HUD), [x, y, visible]
   W.project = function (v) { var p = (v.isVector3 ? v.clone() : new T.Vector3(v[0], v[1], v[2])).project(this.camera), w = this.stage.clientWidth, h = this.stage.clientHeight; return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h, p.z < 1 && p.z > -1]; };
@@ -528,6 +534,36 @@
   };
   W.toast = function (text) { var t = el("div", "st-toast", text); this.ui.appendChild(t); setTimeout(function () { t.classList.add("out"); }, 1600); setTimeout(function () { t.remove(); }, 2100); };
 
+  /* ---------- juice: squash & stretch, jump/land, collect-to-HUD, impacts ---------- */
+  function sqState(self, obj) {
+    var q = obj.userData._sq; if (q) return q;
+    q = obj.userData._sq = { x: 0, v: 0, hold: 0, base: obj.scale.clone() };
+    if (!self._sqList) { self._sqList = []; self.updaters.push(function (dt) {
+      for (var i = self._sqList.length - 1; i >= 0; i--) { var o = self._sqList[i], s = o.userData._sq; if (!o.parent && !o.isScene) { self._sqList.splice(i, 1); continue; }
+        var h = Math.max(1e-4, dt); for (var n = 0; n < 2; n++) { var acc = -s.k * (s.x - s.hold) - s.c * s.v; s.v += acc * h / 2; s.x += s.v * h / 2; }
+        var y = Math.max(.35, 1 + s.x), xz = 1 / Math.sqrt(y); o.scale.set(s.base.x * xz, s.base.y * y, s.base.z * xz);
+        if (Math.abs(s.x - s.hold) < 1e-3 && Math.abs(s.v) < 1e-3 && !s.hold) { s.x = 0; s.v = 0; o.scale.copy(s.base); self._sqList.splice(i, 1); } } }); }
+    return q;
+  }
+  // squash(obj, amount): negative squashes (landing), positive stretches (launch). Volume is preserved; a spring overshoots and settles.
+  W.squash = function (obj, amt, o) { if (!obj) return this; o = o || {}; var s = sqState(this, obj); s.k = o.stiffness || 320; s.c = o.damping || 14; s.v += (amt == null ? -.3 : amt) * (o.snap || 18); if (this._sqList.indexOf(obj) < 0) this._sqList.push(obj); return this; };
+  // stretch(obj, vy): hold an airborne stretch from vertical speed every frame (0 to release)
+  W.stretch = function (obj, vy) { if (!obj) return this; var s = sqState(this, obj); s.k = s.k || 320; s.c = s.c || 14; s.hold = Math.max(-.25, Math.min(.3, (vy || 0) * .022)); if (this._sqList.indexOf(obj) < 0) this._sqList.push(obj); return this; };
+  // jump(obj, launch): crouch anticipation, then launch() with a stretch, sound and haptic tick
+  W.jump = function (obj, launch, o) { o = o || {}; var self = this, F = root.Feel; this.squash(obj, -.28); setTimeout(function () { self.squash(obj, .42); if (F) { F.sfx && F.sfx(o.sfx || "jump", { vol: .5 }); F.haptic && F.haptic("light"); } if (launch) launch(); }, o.anticipation == null ? 70 : o.anticipation); return this; };
+  // land(obj, impact 0..1+): squash, dust ring, camera thump for hard landings
+  W.land = function (obj, impact) { var k = Math.max(.15, Math.min(1.2, impact == null ? .5 : impact)), F = root.Feel; this.stretch(obj, 0); this.squash(obj, -.22 - k * .25); if (obj) this.vfx(obj.position, "dust", { count: Math.round(4 + k * 8) }); if (k > .6) { this.shake(k * .35, .25); this.kick([0, -k * .25, 0]); } if (F) { F.haptic && F.haptic(k > .6 ? "medium" : "light"); F.sfx && F.sfx("land", { vol: .3 + k * .3 }); } return this; };
+  // impact(pos, strength): hit-stop, shake, sparks, FOV punch, haptic — one call for any big hit
+  W.impact = function (pos, k, o) { o = o || {}; k = k == null ? .6 : k; var F = root.Feel; if (pos) this.vfx(pos, o.vfx || "hit", { color: o.color }); this.shake(k * .5, .3); this.punch(-k * 4); if (F) { F.hitStop && F.hitStop(40 + k * 60); F.haptic && F.haptic(k > .7 ? "heavy" : "medium"); F.sfx && F.sfx(o.sfx || "hit", { vol: .4 + k * .4 }); } return this; };
+  // screen point (px, relative to the Kit root/stage) of a world position
+  W.toScreen = function (pos) { var v = (pos.isVector3 ? pos.clone() : pos.position ? pos.position.clone() : new T.Vector3(pos[0], pos[1], pos[2])).project(this.camera), r = this.canvas.getBoundingClientRect(), b = (root.Kit && Kit.root ? Kit.root : this.stage).getBoundingClientRect(); return [r.left - b.left + (v.x * .5 + .5) * r.width, r.top - b.top + (-v.y * .5 + .5) * r.height]; };
+  // collect(pos, { to: hudEl, kind:'coin'|'gem', n, value, color, onDone }): sparkle burst in the world, items fly to the HUD on an elastic curve, HUD pops, haptic micro-ticks, +value floats
+  W.collect = function (pos, o) { o = o || {}; var F = root.Feel, p = pos && (pos.isVector3 ? pos : pos.position || pos), self = this; if (p) { this.vfx(p, "sparkles", { color: o.color, count: 8 }); if (pos.isObject3D) this.squash(pos, .35); }
+    var sp = p ? this.toScreen(p) : [0, 0]; if (F && F.float && o.value != null) F.float("+" + o.value, sp[0], sp[1] - 20, { color: o.color });
+    if (F && F.reward && o.to) F.reward({ n: Math.max(1, Math.min(o.n || 5, 12)), kind: o.kind || "coin", color: o.color }, sp, o.to, o.onDone);
+    else { if (F) { F.sfx && F.sfx(o.kind === "gem" ? "pickup" : "coin"); F.haptic && F.haptic("selection"); if (o.to && F.pop) F.pop(o.to); } if (o.onDone) setTimeout(o.onDone, 0); }
+    return this; };
+
   /* ---------- main loop ---------- */
   W.loop = function (fn) {
     var self = this, last = performance.now(), fA = 0, fN = 0;
@@ -555,7 +591,13 @@
       this.camera.position.x += lv.x; this.camera.position.z += lv.z; }
     var aim = this._aim(this._aimV || (this._aimV = new T.Vector3())); if (this._leadV && c.follow) { aim.x += this._leadV.x; aim.z += this._leadV.z; }
     // trauma shake: quadratic falloff feels punchy, not jittery
-    if (this._trauma > 0.001) { var tr = this._trauma * this._trauma * (this._shakeAmp || 1); this.camera.position.x += (Math.random() - .5) * tr; this.camera.position.y += (Math.random() - .5) * tr; aim.x += (Math.random() - .5) * tr * .4; aim.y += (Math.random() - .5) * tr * .4; this._trauma = Math.max(0, this._trauma - dt / (this._shakeDur || .4)); }
+    if (this._trauma > 0.001) { var tr = this._trauma * this._trauma * (this._shakeAmp || 1) * shakeScale(), st = (this.time || 0) * 32, nz = function (s) { return Math.sin(st * 1.13 + s) * .6 + Math.sin(st * 2.71 + s * 3.1) * .4; };
+      this.camera.position.x += nz(1) * tr * .5; this.camera.position.y += nz(7) * tr * .5; aim.x += nz(13) * tr * .2; aim.y += nz(19) * tr * .2; this._trauma = Math.max(0, this._trauma - dt / (this._shakeDur || .4)); }
+    // recoil kick: a sharp spring push that settles back
+    var kk = this._kick; if (kk && (kk.lengthSq() > 1e-6)) { this.camera.position.add(kk); aim.addScaledVector(kk, .3); kk.multiplyScalar(Math.exp(-14 * dt)); }
+    // FOV feel: widen with speed (sense of acceleration) plus decaying punches on impacts/boosts
+    if (c.fovKick !== 0) { var spd = this._leadV ? Math.hypot(this._leadV.x, this._leadV.z) / .18 : 0, want = this._baseFov + Math.min(spd, c.fovMaxSpeed || 14) * (c.fovKick == null ? .32 : c.fovKick) + (this._fovPunch || 0);
+      this._fovPunch = (this._fovPunch || 0) * Math.exp(-6 * dt); var nf = damp(this.camera.fov, want, 5, dt); if (Math.abs(nf - this.camera.fov) > .01) { this.camera.fov = nf; this.camera.updateProjectionMatrix(); } }
     this.camera.lookAt(aim);
     this.sun.position.copy(c.target).add(this.sunOffset); this.sun.target.position.copy(c.target); this.sky.position.copy(this.camera.position);
     if (this.rim) { this.rim.position.set(c.target.x - this.sunOffset.x, c.target.y + 10, c.target.z - this.sunOffset.z); this.rim.target.position.copy(c.target); }
@@ -759,14 +801,15 @@
      posterize, LUT-like grading), surface (grain, halftone, dither, paper, scanlines, chroma, pixel, vignette),
      motion (stepped animation fps, stop-motion jitter). Any style is a point in this space. */
   var DNA_DEFAULT = {
-    lighting: { model: "pbr", bands: 3, softness: 0.08, exposure: null, tone: "aces" },
+    lighting: { model: "pbr", bands: 3, softness: 0.08, exposure: null, tone: "aces", ao: 0.5 },
     outline: { mode: "none", width: 0.03, color: "#16181b", threshold: 0.6, jitter: 0 },
-    color: { palette: [], lock: 0, shadow: null, highlight: null, split: 0, saturation: 1, contrast: 1, brightness: 0, posterize: 0, mood: null },
+    color: { palette: [], lock: 0, shadow: null, highlight: null, split: 0, saturation: 1, contrast: 1, brightness: 0, posterize: 0, mood: null, grade: null, warmth: 0, lift: null, gamma: null, gain: null, lut: null },
     surface: { grain: 0, halftone: 0, halftoneSize: 6, dither: 0, paper: 0, scanlines: 0, chroma: 0, pixel: 1, vignette: 0 },
-    motion: { fps: 0, jitter: 0 }
+    motion: { fps: 0, jitter: 0 },
+    glow: { bloom: 0, threshold: 1, radius: 1 }
   };
   var STYLES = {
-    store: {},
+    store: { glow: { bloom: .55, threshold: .95 }, color: { grade: "warm", split: .18, shadow: "#3b4a7a", highlight: "#ffe4bc", saturation: 1.08 }, surface: { vignette: .18 } },
     cinematic: { lighting: { model: "pbr" }, color: { contrast: 1.08, saturation: 1.05, split: .25, shadow: "#1d3a52", highlight: "#ffd9a8" }, surface: { vignette: .35, grain: .04 } },
     "theatrical-noir": { lighting: { model: "cel", bands: 2, softness: .03 }, outline: { mode: "hull", width: .035, color: "#121417" }, color: { palette: ["#3d5a54", "#ff2a4b", "#16181b", "#b57758", "#f1d7c4"], lock: .55, split: .5, shadow: "#2e4a46", highlight: "#ff4a5e", contrast: 1.25, mood: "dusk" }, surface: { grain: .12, vignette: .45 } },
     anime: { lighting: { model: "cel", bands: 2, softness: .02 }, outline: { mode: "hull", width: .025, color: "#2a2230" }, color: { saturation: 1.15, contrast: 1.05, split: .2, shadow: "#5a5aa0", highlight: "#fff3e0" } },
@@ -784,6 +827,9 @@
     "low-poly": { lighting: { model: "cel", bands: 4, softness: .15 }, color: { saturation: 1.1, contrast: 1.05 }, surface: { vignette: .2 } },
     horror: { lighting: { model: "pbr" }, color: { saturation: .45, contrast: 1.3, split: .4, shadow: "#0a1a14", highlight: "#c8d8a0", brightness: -.06, mood: "dungeon" }, surface: { grain: .22, vignette: .7, chroma: .3, pixel: 2 } }
   };
+  var GRADES = { warm: { warmth: .45, gain: [1.04, 1, .95] }, cool: { warmth: -.45, lift: [0, .01, .03] }, "teal-orange": { warmth: .3, lift: [0, .03, .05], gain: [1.07, 1, .9] }, golden: { warmth: .6, gain: [1.08, 1.02, .86] },
+    dusk: { lift: [.04, 0, .06], gain: [1.05, .94, .9] }, vibrant: { gain: [1.03, 1.03, 1.03], gamma: [.95, .95, .95] }, bleach: { lift: [.03, .03, .03], gamma: [1.1, 1.1, 1.1] }, night: { warmth: -.6, lift: [0, .01, .05], gain: [.85, .92, 1.08] }, filmic: { lift: [.02, .015, .01], gamma: [1.03, 1, .98] } };
+  function v3arr(v, d) { return Array.isArray(v) && v.length === 3 && v.every(function (x) { return typeof x === "number" && isFinite(x); }) ? v.map(function (x) { return Math.min(3, Math.max(-1, x)); }) : d; }
   function clamp(v, a, b, d) { v = typeof v === "number" && isFinite(v) ? v : d; return Math.min(b, Math.max(a, v)); }
   function hex(v) { return typeof v === "string" && /^#?[0-9a-f]{3,8}$/i.test(v) ? (v[0] === "#" ? v : "#" + v) : null; }
   function mergeDNA(a, b) { var o = {}; Object.keys(DNA_DEFAULT).forEach(function (k) { o[k] = Object.assign({}, a[k] || {}, (b && b[k]) || {}); }); return o; }
@@ -805,10 +851,17 @@
     C.posterize = C.posterize ? Math.round(clamp(C.posterize, 2, 64, 0)) : 0; C.mood = C.mood && LOOKS[C.mood] ? C.mood : null;
     ["grain", "halftone", "dither", "paper", "scanlines", "chroma", "vignette"].forEach(function (k) { S[k] = clamp(S[k], 0, 1, 0); });
     S.halftoneSize = clamp(S.halftoneSize, 2, 24, 6); S.pixel = Math.round(clamp(S.pixel, 1, 8, 1));
+    L.ao = clamp(L.ao, 0, 1, .5);
+    var G = d.glow; G.bloom = clamp(G.bloom, 0, 3, 0); G.threshold = clamp(G.threshold, .1, 5, 1); G.radius = clamp(G.radius, .3, 3, 1);
+    var GR = C.grade && GRADES[C.grade] ? GRADES[C.grade] : {}; C.grade = C.grade && GRADES[C.grade] ? C.grade : null;
+    C.warmth = clamp(C.warmth != null && C.warmth !== 0 ? C.warmth : GR.warmth, -1, 1, 0);
+    C.lift = v3arr(C.lift, GR.lift || [0, 0, 0]); C.gamma = v3arr(C.gamma, GR.gamma || [1, 1, 1]).map(function (x) { return Math.max(.2, x); }); C.gain = v3arr(C.gain, GR.gain || [1, 1, 1]);
+    C.lut = typeof C.lut === "string" && C.lut ? C.lut : null;
     M.fps = M.fps ? Math.round(clamp(M.fps, 4, 60, 0)) : 0; M.jitter = clamp(M.jitter, 0, 2, 0);
     d.preset = dna.preset && STYLES[dna.preset] ? dna.preset : null; return d;
   }
-  function needsPost(d) { var C = d.color, S = d.surface; return d.outline.mode === "ink" || d.outline.mode === "sketch" || C.lock > 0 || C.split > 0 || C.saturation !== 1 || C.contrast !== 1 || C.brightness !== 0 || C.posterize > 0 || S.grain || S.halftone || S.dither || S.paper || S.scanlines || S.chroma || S.vignette || S.pixel > 1; }
+  function graded(C) { return C.warmth !== 0 || !!C.lut || C.lift.some(function (x) { return x !== 0; }) || C.gamma.some(function (x) { return x !== 1; }) || C.gain.some(function (x) { return x !== 1; }); }
+  function needsPost(d) { var C = d.color, S = d.surface; return d.glow.bloom > 0 || graded(C) || d.outline.mode === "ink" || d.outline.mode === "sketch" || C.lock > 0 || C.split > 0 || C.saturation !== 1 || C.contrast !== 1 || C.brightness !== 0 || C.posterize > 0 || S.grain || S.halftone || S.dither || S.paper || S.scanlines || S.chroma || S.vignette || S.pixel > 1; }
   var gradCache = {};
   function bandMap(n, soft) {
     var key = n + ":" + soft; if (gradCache[key]) return gradCache[key];
@@ -817,6 +870,25 @@
     var t = new T.DataTexture(data, w, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return gradCache[key] = t;
   }
   var COPY = ["color", "map", "alphaMap", "emissive", "emissiveMap", "emissiveIntensity", "normalMap", "transparent", "opacity", "side", "alphaTest", "vertexColors", "depthWrite", "fog"];
+  // Baked ambient occlusion: soft contact darkening, crevices and undersides baked once into vertex colors (free at runtime)
+  function bakeAO(g, k, m) {
+    if (!g || !g.attributes || !g.attributes.position || g.attributes.position.count > 60000) return false;
+    var mats = Array.isArray(m) ? m : [m]; if (mats.some(function (x) { return !x || x.transparent || x.isShaderMaterial || x.isMeshBasicMaterial && x.fog === false; })) return false;
+    if (g.attributes.color && !g.userData.aoBase && !mats.every(function (x) { return x.vertexColors; })) return false; // existing colors this material never used: leave alone
+    if (g.userData.aoK === k) return true;
+    var pos = g.attributes.position, nor = g.attributes.normal, n = pos.count, col = g.attributes.color;
+    if (!g.userData.aoBase) { var base = new Float32Array(n * 3); if (col) for (var j = 0; j < n; j++) { base[j * 3] = col.getX(j); base[j * 3 + 1] = col.getY(j); base[j * 3 + 2] = col.getZ(j); } else base.fill(1); g.userData.aoBase = base; }
+    if (!col || col.itemSize !== 3) { col = new T.BufferAttribute(new Float32Array(n * 3), 3); g.setAttribute("color", col); }
+    g.computeBoundingBox(); var bb = g.boundingBox, hgt = Math.max(1e-3, bb.max.y - bb.min.y), cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2, rr = Math.max(1e-3, Math.hypot(bb.max.x - cx, bb.max.z - cz)), b = g.userData.aoBase;
+    for (var i = 0; i < n; i++) {
+      var y = (pos.getY(i) - bb.min.y) / hgt, ny = nor ? nor.getY(i) : 0, rad = Math.min(1, Math.hypot(pos.getX(i) - cx, pos.getZ(i) - cz) / rr);
+      var foot = 1 - Math.min(1, y / .3); foot = foot * foot * (3 - 2 * foot);
+      var occ = foot * .55 + Math.max(0, -ny) * .4 + (1 - rad) * (1 - y) * .2 - Math.max(0, ny) * y * .08;
+      var a = Math.max(.32, Math.min(1.04, 1 - k * occ));
+      col.setXYZ(i, b[i * 3] * a, b[i * 3 + 1] * a, b[i * 3 + 2] * a);
+    }
+    col.needsUpdate = true; g.userData.aoK = k; return true;
+  }
   function restyleMaterial(orig, d) {
     if (!orig || orig.isShaderMaterial || orig.isPointsMaterial || orig.isSpriteMaterial || orig.isLineBasicMaterial || orig.userData.styleSkip) return orig;
     var L = d.lighting, m, key = L.model + ":" + L.bands + ":" + L.softness;
@@ -845,6 +917,7 @@
       if (o.userData.dnaSig === sig) return; o.userData.dnaSig = sig;
       if (!o.userData.origMat) o.userData.origMat = o.material;
       var om = o.userData.origMat; o.material = Array.isArray(om) ? om.map(function (m) { return restyleMaterial(m, d); }) : restyleMaterial(om, d);
+      if (d.lighting.ao > 0 && o !== self.groundMesh && !o.userData.noAO && bakeAO(o.geometry, d.lighting.ao, o.material)) { var vc = function (m) { if (m.vertexColors) return m; m = m.clone(); m.vertexColors = true; m.needsUpdate = true; return m; }; o.material = Array.isArray(o.material) ? o.material.map(vc) : vc(o.material); }
       var h = o.userData.hull;
       if (hull && o !== self.groundMesh && o.geometry && o.geometry.attributes.normal && !(o.material && o.material.transparent)) {
         if (!h) { h = o.isSkinnedMesh ? new T.SkinnedMesh(o.geometry, outlineMaterial(d, true)) : new T.Mesh(o.geometry, outlineMaterial(d, false)); if (o.isSkinnedMesh) h.bind(o.skeleton, o.bindMatrix); h.userData.isHull = true; h.castShadow = false; h.receiveShadow = false; h.raycast = function () {}; o.add(h); o.userData.hull = h; }
@@ -857,6 +930,7 @@
     "uniform sampler2D tCol; uniform sampler2D tDep; uniform vec2 res; uniform float time; uniform float cnear; uniform float cfar;",
     "uniform vec3 pal[8]; uniform int palN; uniform float lock; uniform vec3 shTint; uniform vec3 hiTint; uniform float split;",
     "uniform float sat; uniform float con; uniform float bri; uniform float post; uniform int ink; uniform vec3 inkCol; uniform float inkTh; uniform float inkJit;",
+    "uniform sampler2D tBloom; uniform float bloom; uniform vec3 lift; uniform vec3 gam; uniform vec3 gain; uniform float warmth; uniform sampler2D tLut; uniform float lutAmt;",
     "uniform float grain; uniform float halftone; uniform float htSize; uniform float dither; uniform float paper; uniform float scan; uniform float chroma; uniform float vign; uniform float stepT;",
     "varying vec2 vUv;",
     "float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }",
@@ -867,11 +941,15 @@
     "  vec2 uv = vUv; vec2 px = 1./res;",
     "  if (inkJit > 0.) uv += (vec2(noise(uv*40.+stepT), noise(uv*40.-stepT))-.5)*px*inkJit*2.;",
     "  vec3 c = texture2D(tCol, uv).rgb;",
+    "  if (bloom > 0.) c += texture2D(tBloom, vUv).rgb * bloom;",
     "  #ifdef TONE_MAPPING\n  c = toneMapping(c);\n  #endif",
     "  if (chroma > 0.) { vec2 o = (uv-.5)*px*chroma*6.; vec3 cr = texture2D(tCol, uv+o).rgb, cb = texture2D(tCol, uv-o).rgb;\n  #ifdef TONE_MAPPING\n  cr = toneMapping(cr); cb = toneMapping(cb);\n  #endif\n  c.r = cr.r; c.b = cb.b; }",
     "  float l = dot(c, vec3(.2126,.7152,.0722));",
     "  if (split > 0.) { c = mix(c, c*mix(shTint, vec3(1.), smoothstep(0.,.5,l)), split*.8); c = mix(c, c + hiTint*.35*smoothstep(.5,1.,l), split); }",
     "  c += bri; c = (c-.5)*con+.5; l = dot(c, vec3(.2126,.7152,.0722)); c = mix(vec3(l), c, sat);",
+    "  c = pow(max(c*gain + lift*(1.-c), 0.), 1./gam); c += warmth*vec3(.06,.012,-.06)*(.4+.6*(1.-l));",
+    "  if (lutAmt > 0.) { vec3 q = clamp(c,0.,1.); float b = q.b*15.; float b0 = floor(b), b1 = min(b0+1.,15.); float y = (q.g*15.+.5)/16.;",
+    "    vec3 l0 = texture2D(tLut, vec2((b0*16.+q.r*15.+.5)/256., y)).rgb, l1 = texture2D(tLut, vec2((b1*16.+q.r*15.+.5)/256., y)).rgb; c = mix(c, mix(l0,l1,fract(b)), lutAmt); }",
     "  if (dither > 0.) c += bayer(gl_FragCoord.xy) * dither * (post > 0. ? 1./post : .12);",
     "  if (post > 0.) c = floor(clamp(c,0.,1.)*post + .5)/post;",
     "  if (palN > 0 && lock > 0.) { vec3 best = pal[0]; float bd = 1e9; for (int i=0;i<8;i++){ if(i>=palN) break; vec3 d = c - pal[i]; float dd = dot(d*vec3(.3,.59,.11), d); if (dd<bd){bd=dd;best=pal[i];} } c = mix(c, best, lock); }",
@@ -889,6 +967,21 @@
     "  gl_FragColor = vec4(clamp(c,0.,1.), 1.);",
     "  #include <colorspace_fragment>",
     "}"].join("\n");
+  var BRIGHT_FS = "uniform sampler2D tCol; uniform vec2 px; uniform float th; varying vec2 vUv; vec3 s(vec2 o){ vec3 c = texture2D(tCol, vUv+o*px).rgb; float b = max(c.r,max(c.g,c.b)); float k = th*.5; float soft = clamp(b-th+k,0.,2.*k); soft = soft*soft/(4.*k+1e-4); return c*max(soft, b-th)/max(b,1e-4); } void main(){ gl_FragColor = vec4((s(vec2(-1,-1))+s(vec2(1,-1))+s(vec2(-1,1))+s(vec2(1,1)))*.25, 1.); }";
+  var BLUR_FS = "uniform sampler2D tCol; uniform vec2 dir; varying vec2 vUv; void main(){ vec3 c = texture2D(tCol, vUv).rgb*.227; c += (texture2D(tCol, vUv+dir*1.385).rgb + texture2D(tCol, vUv-dir*1.385).rgb)*.316; c += (texture2D(tCol, vUv+dir*3.231).rgb + texture2D(tCol, vUv-dir*3.231).rgb)*.07; gl_FragColor = vec4(c, 1.); }";
+  var BLACK_TEX = null;
+  W._bloom = function () {
+    var P = this._pp, r = this.renderer, G = this.dna.glow, w = Math.max(1, P.rt.width >> 2), h = Math.max(1, P.rt.height >> 2);
+    if (!P.b1) { var o = { type: T.HalfFloatType, depthBuffer: false }; P.b1 = new T.WebGLRenderTarget(w, h, o); P.b2 = new T.WebGLRenderTarget(w, h, o);
+      P.bright = new T.ShaderMaterial({ vertexShader: POST_VS, fragmentShader: BRIGHT_FS, depthTest: false, depthWrite: false, uniforms: { tCol: { value: null }, px: { value: new T.Vector2() }, th: { value: 1 } } });
+      P.blur = new T.ShaderMaterial({ vertexShader: POST_VS, fragmentShader: BLUR_FS, depthTest: false, depthWrite: false, uniforms: { tCol: { value: null }, dir: { value: new T.Vector2() } } });
+      P.bq = new T.Mesh(new T.PlaneGeometry(2, 2), P.bright); P.bq.frustumCulled = false; P.bs = new T.Scene(); P.bs.add(P.bq); }
+    if (P.b1.width !== w || P.b1.height !== h) { P.b1.setSize(w, h); P.b2.setSize(w, h); }
+    var pass = function (m, src, dst) { P.bq.material = m; m.uniforms.tCol.value = src.texture; r.setRenderTarget(dst); r.render(P.bs, P.cam); };
+    P.bright.uniforms.px.value.set(1 / P.rt.width, 1 / P.rt.height); P.bright.uniforms.th.value = G.threshold; pass(P.bright, P.rt, P.b1);
+    for (var i = 0; i < 2; i++) { var sp = (1 + i * 1.5) * G.radius; P.blur.uniforms.dir.value.set(sp / w, 0); pass(P.blur, P.b1, P.b2); P.blur.uniforms.dir.value.set(0, sp / h); pass(P.blur, P.b2, P.b1); }
+    P.mat.uniforms.tBloom.value = P.b1.texture;
+  };
   W._post = function () {
     var d = this.dna, r = this.renderer, P = this._pp, S = d.surface, O = d.outline, C = d.color, w = Math.max(1, this.canvas.width), h = Math.max(1, this.canvas.height);
     var pw = Math.max(1, Math.floor(w / S.pixel)), ph = Math.max(1, Math.floor(h / S.pixel));
@@ -899,6 +992,7 @@
         tCol: { value: rt.texture }, tDep: { value: rt.depthTexture }, res: { value: new T.Vector2(pw, ph) }, time: { value: 0 }, cnear: { value: .3 }, cfar: { value: 260 },
         pal: { value: pal }, palN: { value: 0 }, lock: { value: 0 }, shTint: { value: new T.Vector3(1, 1, 1) }, hiTint: { value: new T.Vector3() }, split: { value: 0 },
         sat: { value: 1 }, con: { value: 1 }, bri: { value: 0 }, post: { value: 0 }, ink: { value: 0 }, inkCol: { value: new T.Color() }, inkTh: { value: .5 }, inkJit: { value: 0 },
+        tBloom: { value: null }, bloom: { value: 0 }, lift: { value: new T.Vector3() }, gam: { value: new T.Vector3(1, 1, 1) }, gain: { value: new T.Vector3(1, 1, 1) }, warmth: { value: 0 }, tLut: { value: null }, lutAmt: { value: 0 },
         grain: { value: 0 }, halftone: { value: 0 }, htSize: { value: 6 }, dither: { value: 0 }, paper: { value: 0 }, scan: { value: 0 }, chroma: { value: 0 }, vign: { value: 0 }, stepT: { value: 0 } } });
       var quad = new T.Mesh(new T.PlaneGeometry(2, 2), mat); quad.frustumCulled = false; var ps = new T.Scene(); ps.add(quad);
       P = this._pp = { rt: rt, mat: mat, scene: ps, cam: new T.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
@@ -912,6 +1006,11 @@
     u.split.value = C.split; u.sat.value = C.saturation; u.con.value = C.contrast; u.bri.value = C.brightness; u.post.value = C.posterize;
     u.ink.value = O.mode === "ink" ? 1 : O.mode === "sketch" ? 2 : 0; u.inkCol.value.set(O.color); u.inkTh.value = O.threshold; u.inkJit.value = O.mode === "sketch" ? O.jitter : O.jitter * .5;
     u.grain.value = S.grain; u.halftone.value = S.halftone; u.htSize.value = S.halftoneSize / S.pixel; u.dither.value = S.dither; u.paper.value = S.paper; u.scan.value = S.scanlines; u.chroma.value = S.chroma; u.vign.value = S.vignette;
+    var G = d.glow; u.bloom.value = G.bloom; u.lift.value.fromArray(C.lift); u.gam.value.fromArray(C.gamma); u.gain.value.fromArray(C.gain); u.warmth.value = C.warmth;
+    if (!BLACK_TEX) { BLACK_TEX = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); BLACK_TEX.needsUpdate = true; }
+    if (!u.tBloom.value) u.tBloom.value = BLACK_TEX;
+    if (C.lut && C.lut !== P.lutUrl) { P.lutUrl = C.lut; u.lutAmt.value = 0; u.tLut.value = BLACK_TEX; var img = new Image(); img.crossOrigin = "anonymous"; img.onload = function () { var t = new T.Texture(img); t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = T.LinearFilter; t.colorSpace = T.NoColorSpace; t.needsUpdate = true; if (P.lutUrl === C.lut) { u.tLut.value = t; u.lutAmt.value = 1; } }; img.src = C.lut; }
+    else if (!C.lut) { P.lutUrl = null; u.lutAmt.value = 0; if (!u.tLut.value) u.tLut.value = BLACK_TEX; }
     u.cnear.value = this.camera.near; u.cfar.value = this.camera.far;
   };
   // the single present path: style newly added meshes, then render straight or through the post stack
@@ -922,7 +1021,8 @@
     if (d.motion.jitter > 0 && this._stepped) { var j = d.motion.jitter * .0025; this.camera.rotation.z += (Math.random() - .5) * j; this.camera.position.x += (Math.random() - .5) * j * 4; }
     if (!this._postOn) { r.render(this.scene, this.camera); return; }
     var P = this._pp; P.mat.uniforms.time.value = this.time || 0; if (this._stepped) P.mat.uniforms.stepT.value = Math.floor((this.time || 0) * (d.motion.fps || 8)) * 1.37;
-    r.setRenderTarget(P.rt); r.render(this.scene, this.camera); r.setRenderTarget(null);
+    r.setRenderTarget(P.rt); r.render(this.scene, this.camera);
+    if (d.glow.bloom > 0) this._bloom(); r.setRenderTarget(null);
     r.render(P.scene, P.cam);
   };
   // world.setStyle('anime' | { preset, lighting, outline, color, surface, motion }) switches the whole art direction live
@@ -938,5 +1038,5 @@
   W.style = function () { return this.dna ? JSON.parse(JSON.stringify(this.dna)) : style({}); };
   World.styles = function () { return Object.keys(STYLES); };
 
-  root.Studio = { World: World, style: style, STYLES: STYLES, kit: K, THREE: T, rng: rng, LOOKS: LOOKS, GROUNDS: GROUNDS, ICONS: ICONS, model: model, sound: sound, texture: texture, material: material, image: image, assets: assets, version: "1.3.0" };
+  root.Studio = { World: World, style: style, STYLES: STYLES, kit: K, THREE: T, rng: rng, LOOKS: LOOKS, GROUNDS: GROUNDS, ICONS: ICONS, model: model, sound: sound, texture: texture, material: material, image: image, assets: assets, version: "1.4.0", GRADES: GRADES, bakeAO: bakeAO };
 })(typeof window !== "undefined" ? window : this);
