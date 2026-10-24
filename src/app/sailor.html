@@ -1867,6 +1867,7 @@ chatSend.addEventListener('click',async function(e){
 $('#chatForm').addEventListener('submit',async function(e){
   e.preventDefault();var g=current(),t=chatInput.value.trim()||(selectedImages.chat.length?'Apply these reference images to my game.':'');if(!g||!t||sending||imagePending('chat'))return;
   if(g.status==='building'){toast('Sailor is still building, one moment');return}
+  if(isAdsRequest(t))adsCall(g,{action:'info'}).then(function(o){if(o.mode==='off')showAdsCard(g)}).catch(function(){});
   // Greetings and questions get an instant free answer — they never start a paid build.
   if(!isGameRequest(t,selectedImages.chat.length)){
     sending=true;syncChat();
@@ -1915,7 +1916,7 @@ function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
   var u=shareAddress(g),reserved=!gameDomainsReady&&!(g.custom_domain&&g.domain_status==='active');
   sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?(reserved?'Your game is published':'Your game is live'):'Publish your game')+'</h2><p>'+(g.is_public&&!reserved?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+(reserved?'<p>This address is saved, but game subdomain hosting is not connected yet. Sharing will be available when that connection is live.</p>':'')+
-    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><a class="btn btn-quiet publish-action" id="pubVisit" href="'+esc(u)+'" target="_blank" rel="noopener"'+(g.is_public&&!reserved?'':' hidden')+'>'+icon('globe')+'Open live game</a><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button>',function(s){
+    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><a class="btn btn-quiet publish-action" id="pubVisit" href="'+esc(u)+'" target="_blank" rel="noopener"'+(g.is_public&&!reserved?'':' hidden')+'>'+icon('globe')+'Open live game</a><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button><button class="btn btn-quiet publish-action" id="pubAds" type="button">'+icon('zap')+'Ads</button>',function(s){
     var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
     s.querySelector('#pubGo').addEventListener('click',function(){var b=this;
       sheetAction(s,b,g.is_public?'Copying link…':'Publishing your game…',async function(){
@@ -1928,8 +1929,36 @@ function publishSheet(g){
     });
     s.querySelector('#pubDom').addEventListener('click',function(){closeSheet();domainFlow(g)});
     s.querySelector('#pubDroid').addEventListener('click',function(){closeSheet();androidSheet(g)});
+    s.querySelector('#pubAds').addEventListener('click',function(){closeSheet();adsSheet(g)});
   });
 }
+
+/* ---------- Ads connectors: Sailor Ads (one click) or the creator's own Google account ---------- */
+async function adsCall(g,body){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await withTimeout(fetch('/api/ads',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify(Object.assign({game:g.id},body))}),15000);var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update ads');return o}
+function isAdsRequest(t){return /\b(ads?|adverts?|advertis\w*|monetiz\w*|admob|adsense)\b/i.test(t)}
+async function adsSheet(g){
+  var head='<div class="sicon">'+icon('zap')+'</div><h2>Ads</h2>';
+  var s=sheet(head+'<p class="shimmer">Checking ads for "'+esc(g.title)+'"…</p><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div>');
+  var o;try{o=await adsCall(g,{action:'info'})}catch(e){if(sheetIsOpen(s)){s.querySelector('.shimmer').hidden=true;sheetFeedback(s,e.message,true)}return}
+  if(!sheetIsOpen(s))return;closeSheet();
+  var on=o.mode!=='off',pct=Math.round(o.creator_share*100);
+  sheet(head+'<p>'+(o.mode==='sailor'?'Sailor Ads are on. You earn '+pct+'% of what your game makes.':o.mode==='byo'?'Ads are paid straight into your own Google account ('+esc(o.byo_mask||'')+').':'Earn money when people play "'+esc(g.title)+'". Pick one:')+'</p>'+
+    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div>'+
+    '<button class="btn '+(o.mode==='sailor'?'btn-quiet':'btn-primary')+' publish-action" id="adSailor" type="button">'+icon(o.mode==='sailor'?'check':'zap')+(o.mode==='sailor'?'Sailor Ads are on':'Turn on Sailor Ads · no setup')+'</button>'+
+    '<p style="font-size:13px;opacity:.75;margin-top:-4px">Sailor runs the ads and pays you '+pct+'% of the earnings.</p>'+
+    '<form id="adByo"><div class="address-field"><input id="adPub" aria-label="Your Google publisher ID" placeholder="ca-pub-1234567890123456" autocomplete="off" spellcheck="false"></div><p style="font-size:13px;opacity:.75">Use your own Google AdSense account. Find the ID in AdSense, Account, Account information. Sailor keeps it encrypted, and 100% goes to you.</p><button class="btn btn-quiet publish-action" type="submit">'+icon('link')+(o.mode==='byo'?'Replace my ad account':'Connect my ad account')+'</button></form>'+
+    (on?'<label class="setting-row"><input type="checkbox" id="adRw"'+(o.rewarded?' checked':'')+'> Watch-an-ad rewards</label><label class="setting-row"><input type="checkbox" id="adIn"'+(o.interstitial?' checked':'')+'> Ads between rounds (at most every 90 seconds)</label><button class="btn btn-quiet publish-action" id="adOff" type="button">Turn ads off</button>':'')+
+    (o.mode==='sailor'&&!o.sailor_ready?'<p>Sailor Ads are saved for this game and start showing as soon as Sailor\'s ad account is approved.</p>':'')+
+    '<p style="font-size:13px;opacity:.75">Ads only show in your published game. Ask Sailor in the chat where to put them, like “let players watch an ad to get an extra life”.</p>',function(s){
+    s.querySelector('#adSailor').onclick=function(){if(o.mode==='sailor')return;sheetAction(s,this,'Turning on Sailor Ads…',async function(){await adsCall(g,{action:'sailor'});track('ads_enabled',{game:g.id,mode:'sailor'});adsSheet(g)})};
+    s.querySelector('#adByo').onsubmit=function(e){e.preventDefault();var v=s.querySelector('#adPub').value.trim();sheetAction(s,this.querySelector('button'),'Connecting your ad account…',async function(){await adsCall(g,{action:'byo',publisher:v});track('ads_enabled',{game:g.id,mode:'byo'});adsSheet(g)})};
+    var off=s.querySelector('#adOff');if(off)off.onclick=function(){sheetAction(s,this,'Turning ads off…',async function(){await adsCall(g,{action:'off'});adsSheet(g)})};
+    ['adRw','adIn'].forEach(function(id){var c=s.querySelector('#'+id);if(c)c.onchange=function(){adsCall(g,{action:'placements',rewarded:s.querySelector('#adRw').checked,interstitial:s.querySelector('#adIn').checked}).catch(function(e){sheetFeedback(s,e.message,true)})}});
+  });
+}
+function showAdsCard(g){var th=$('#thread');if(!th)return;var d=document.createElement('div');d.className='sailor';
+  d.innerHTML='<div class="who">'+BOAT_SVG+'Sailor</div><p class="stext">To earn from ads, connect them once. Sailor Ads need no setup, or use your own Google account.</p><button class="btn btn-primary publish-action" type="button">'+icon('zap')+'Set up ads</button>';
+  d.querySelector('button').onclick=function(){adsSheet(g)};th.appendChild(d);th.scrollTop=th.scrollHeight}
 // Google Play, phase 1: Sailor packs the game into a signed Android App Bundle the creator uploads to their own Play Console.
 var DROID_ERR={PLAN_REQUIRED:'Android apps are part of the paid plans.',GAME_NOT_FOUND:'This game could not be found in your account. Reopen your project and try again.',NOT_BUILT:'Your game needs to finish building first.',NO_ADDRESS:'Your game needs an address first.',BAD_FINGERPRINT:'That code does not look right. Copy the full SHA-256 line from Google Play.'};
 function droidErr(e){var m=(e&&e.message)||'';for(var k in DROID_ERR)if(m.indexOf(k)>=0)return DROID_ERR[k];if(/schema cache|could not find.*function|does not exist/i.test(m))return 'Android packaging is not available on Sailor right now. Your web game is saved.';return publishError(e)}

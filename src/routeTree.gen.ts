@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as PrivacyRouteImport } from './routes/Privacy'
 import { Route as TermsRouteImport } from './routes/Terms'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
+import { Route as ApiAdsRouteImport } from './routes/api/ads'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiSailorAdminRouteImport } from './routes/api/sailor-admin'
 import { Route as DDomainRouteImport } from './routes/d.$domain'
@@ -30,6 +31,7 @@ import { Route as ApiCreditsPricesRouteImport } from './routes/api/credits.price
 import { Route as ApiPublicAuthEmailRouteImport } from './routes/api/public/auth-email'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiStripeConfigRouteImport } from './routes/api/stripe.config'
+import { Route as ApiPublicAdsEventRouteImport } from './routes/api/public/ads.event'
 import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public/assetlinks.$slug'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe.webhook'
@@ -55,6 +57,11 @@ const DotwellKnownAssetlinksDotjsonRoute =
     path: '/.well-known/assetlinks.json',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiAdsRoute = ApiAdsRouteImport.update({
+  id: '/api/ads',
+  path: '/api/ads',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDomainsRoute = ApiDomainsRouteImport.update({
   id: '/api/domains',
   path: '/api/domains',
@@ -141,6 +148,11 @@ const ApiStripeConfigRoute = ApiStripeConfigRouteImport.update({
   path: '/api/stripe/config',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicAdsEventRoute = ApiPublicAdsEventRouteImport.update({
+  id: '/api/public/ads/event',
+  path: '/api/public/ads/event',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAssetlinksSlugRoute = ApiPublicAssetlinksSlugRouteImport.update({
   id: '/api/public/assetlinks/$slug',
   path: '/api/public/assetlinks/$slug',
@@ -162,6 +174,7 @@ export interface FileRoutesByFullPath {
   '/Privacy': typeof PrivacyRoute
   '/Terms': typeof TermsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/d/$domain': typeof DDomainRoute
@@ -179,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/stripe/config': typeof ApiStripeConfigRoute
+  '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -188,6 +202,7 @@ export interface FileRoutesByTo {
   '/Privacy': typeof PrivacyRoute
   '/Terms': typeof TermsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/d/$domain': typeof DDomainRoute
@@ -205,6 +220,7 @@ export interface FileRoutesByTo {
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/stripe/config': typeof ApiStripeConfigRoute
+  '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -215,6 +231,7 @@ export interface FileRoutesById {
   '/Privacy': typeof PrivacyRoute
   '/Terms': typeof TermsRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
+  '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/d/$domain': typeof DDomainRoute
@@ -232,6 +249,7 @@ export interface FileRoutesById {
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/stripe/config': typeof ApiStripeConfigRoute
+  '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
@@ -243,6 +261,7 @@ export interface FileRouteTypes {
     | '/Privacy'
     | '/Terms'
     | '/.well-known/assetlinks.json'
+    | '/api/ads'
     | '/api/domains'
     | '/api/sailor-admin'
     | '/d/$domain'
@@ -260,6 +279,7 @@ export interface FileRouteTypes {
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/stripe/config'
+    | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -269,6 +289,7 @@ export interface FileRouteTypes {
     | '/Privacy'
     | '/Terms'
     | '/.well-known/assetlinks.json'
+    | '/api/ads'
     | '/api/domains'
     | '/api/sailor-admin'
     | '/d/$domain'
@@ -286,6 +307,7 @@ export interface FileRouteTypes {
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/stripe/config'
+    | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -295,6 +317,7 @@ export interface FileRouteTypes {
     | '/Privacy'
     | '/Terms'
     | '/.well-known/assetlinks.json'
+    | '/api/ads'
     | '/api/domains'
     | '/api/sailor-admin'
     | '/d/$domain'
@@ -312,6 +335,7 @@ export interface FileRouteTypes {
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/stripe/config'
+    | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
     | '/api/public/stripe/webhook'
@@ -322,6 +346,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   TermsRoute: typeof TermsRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
+  ApiAdsRoute: typeof ApiAdsRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
   ApiSailorAdminRoute: typeof ApiSailorAdminRoute
   DDomainRoute: typeof DDomainRoute
@@ -339,6 +364,7 @@ export interface RootRouteChildren {
   ApiPublicAuthEmailRoute: typeof ApiPublicAuthEmailRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiStripeConfigRoute: typeof ApiStripeConfigRoute
+  ApiPublicAdsEventRoute: typeof ApiPublicAdsEventRoute
   ApiPublicAssetlinksSlugRoute: typeof ApiPublicAssetlinksSlugRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
@@ -372,6 +398,13 @@ declare module '@tanstack/react-router' {
       path: '/.well-known/assetlinks.json'
       fullPath: '/.well-known/assetlinks.json'
       preLoaderRoute: typeof DotwellKnownAssetlinksDotjsonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ads': {
+      id: '/api/ads'
+      path: '/api/ads'
+      fullPath: '/api/ads'
+      preLoaderRoute: typeof ApiAdsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/domains': {
@@ -493,6 +526,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiStripeConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/ads/event': {
+      id: '/api/public/ads/event'
+      path: '/api/public/ads/event'
+      fullPath: '/api/public/ads/event'
+      preLoaderRoute: typeof ApiPublicAdsEventRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/assetlinks/$slug': {
       id: '/api/public/assetlinks/$slug'
       path: '/api/public/assetlinks/$slug'
@@ -522,6 +562,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   TermsRoute: TermsRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
+  ApiAdsRoute: ApiAdsRoute,
   ApiDomainsRoute: ApiDomainsRoute,
   ApiSailorAdminRoute: ApiSailorAdminRoute,
   DDomainRoute: DDomainRoute,
@@ -539,6 +580,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAuthEmailRoute: ApiPublicAuthEmailRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiStripeConfigRoute: ApiStripeConfigRoute,
+  ApiPublicAdsEventRoute: ApiPublicAdsEventRoute,
   ApiPublicAssetlinksSlugRoute: ApiPublicAssetlinksSlugRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
