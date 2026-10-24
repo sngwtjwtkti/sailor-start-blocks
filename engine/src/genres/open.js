@@ -3,6 +3,7 @@
 const S = require("../spec.js");
 const { check, SCHEMA, fixPalette } = S;
 const { lint } = require("../open/lint.js");
+const { assemblyLint } = require("../open/assembly.js");
 const { runOpenQA, checkPlaytest } = require("../open/qa.js");
 const T = SCHEMA.properties.theme.properties, str = (max, min) => ({ type: "string", maxLength: max, minLength: min || 0 }), num = { type: "number" };
 const step = { type: "object", required: ["do"], properties: { do: { type: "string", enum: ["wait", "tap", "swipe", "key", "hold", "click", "act", "shot", "assert"] }, x: num, y: num, x2: num, y2: num, ms: num, key: str(30), text: str(60), name: str(40), expr: str(300), msg: str(140), within: num, arg: {} } };
@@ -21,12 +22,13 @@ const schema = {
       controls: str(200) } }
   }
 };
-function prepare(raw, gameId) {
+function prepare(raw, gameId, opts = {}) {
   const spec = Object.assign({ fit: "direct" }, JSON.parse(JSON.stringify(raw))); spec.id = gameId; spec.genre = "open";
   const errors = []; check(schema, spec, "spec", errors);
   if (errors.length) return { ok: false, errors };
   spec.game.files.css = spec.game.files.css || ""; spec.game.files.html = spec.game.files.html || "";
   lint(spec.game.files).forEach(e => errors.push(e));
+  if (!errors.length) assemblyLint(spec.game.files.js, opts.baseline || "").forEach(e => errors.push(e));
   if (spec.game.playtest.length > 80) spec.game.playtest = spec.game.playtest.slice(0, 80); // too many steps is trimmed, never a rejected round
   checkPlaytest(spec.game.playtest).forEach(e => errors.push(e));
   const m = spec.monetization = spec.monetization || {}; m.iap = m.iap || [];
