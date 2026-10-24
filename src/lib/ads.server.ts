@@ -41,12 +41,12 @@ export async function writeAds(game: string, cfg: Stored) {
 }
 
 /** Publisher to serve for a published game, or null when ads are off or not configured. */
-export async function servingPublisher(game: string): Promise<{ publisher: string; cfg: AdConfig } | null> {
+export async function servingPublisher(game: string): Promise<{ publisher: string | null; cfg: AdConfig } | null> {
   const cfg = await readAds(game).catch(() => null);
   if (!cfg || cfg.mode === "off") return null;
   if (cfg.mode === "sailor") {
-    const p = process.env["SAILOR_ADSENSE_CLIENT"];
-    return p ? { publisher: p, cfg } : null;
+    // Null publisher = ads on but Sailor's account (AdSense or MCM child ID via PubGuru) not configured yet: serve the test stand-in.
+    return { publisher: process.env["SAILOR_ADSENSE_CLIENT"]?.trim() || null, cfg };
   }
   if (!cfg.byo) return null;
   try { return { publisher: await decrypt(cfg.byo), cfg }; } catch { return null; }
