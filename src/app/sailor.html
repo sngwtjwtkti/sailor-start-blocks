@@ -392,6 +392,27 @@ body.view-play .swipe-edge{display:block}
 .sheet-feedback{margin:12px 0 4px;padding:12px;border:1.5px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);font-size:.9rem;overflow-wrap:anywhere;text-align:left}
 .mmore{margin-top:8px;width:36px;height:30px;border:1.5px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);display:grid;place-items:center}
 .mmore svg{width:18px;height:18px}
+.message-actions{display:flex;align-items:center;gap:10px;margin-top:10px}
+.message-actions .mmore{margin:0;flex:none}
+.details-link{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 0;border:0;background:transparent;color:var(--ink);font-size:.88rem;font-weight:600}
+.details-link svg{width:16px;height:16px}
+.connector-list{display:grid;gap:10px;margin:12px 0;list-style:none;padding:0}
+.connector-row{display:flex;align-items:center;gap:12px;width:100%;min-height:76px;padding:14px;border:1.5px solid var(--line);border-radius:8px;background:var(--surface);text-align:left;color:var(--ink)}
+.connector-row:hover{background:var(--surface-2)}
+.connector-row:disabled{cursor:wait;opacity:.65}
+.connector-icon{display:grid;place-items:center;width:32px;flex:none}
+.connector-icon svg{width:26px;height:26px}
+.connector-copy{flex:1;min-width:0;overflow-wrap:anywhere}
+.connector-copy strong,.connector-copy small{display:block}
+.connector-copy small{font-size:.82rem;color:var(--muted);margin-top:3px}
+.connector-tail{flex:none;width:18px;height:18px}
+.connector-note{font-size:.85rem;color:var(--muted);text-align:left}
+.attachment-list .connector-row{min-height:56px}
+.connector-card{margin-top:14px}
+.connector-card .connector-row{min-height:68px}
+.connector-placements{display:grid;gap:10px;margin:16px 0;text-align:left}
+.connector-placements label{display:flex;align-items:center;gap:10px;min-height:40px}
+.connector-placements input{width:18px;height:18px;accent-color:var(--ink)}
 .lmeta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:.85rem;margin-top:8px;font-variant-numeric:tabular-nums}
 .lbar{height:4px;border-radius:4px;background:var(--surface-2);overflow:hidden;margin-top:8px}.lbar i{display:block;height:100%;background:var(--ink);transition:width .6s ease}
 .dview{position:fixed;inset:0;z-index:65;background:var(--bg);overflow:auto;padding:0 18px calc(30px + env(safe-area-inset-bottom,0px))}
@@ -411,7 +432,7 @@ body.view-play .swipe-edge{display:block}
 .cbar .btn{font-size:.95rem;padding:8px 14px;min-height:0}
 .pframe .pcode{height:calc(100% - 56px);max-height:none;min-height:0}
 
-.suggestion-rail{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding:8px 0 12px;max-width:100%}
+.suggestion-rail{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;touch-action:pan-x;scrollbar-width:none;padding:8px 0 12px;max-width:100%}
 .suggestion-rail::-webkit-scrollbar{display:none}
 .suggestion-rail .chip{flex:none;white-space:nowrap;background:var(--surface-2);border-color:var(--wave);padding:7px 14px;font-family:var(--body);font-size:.85rem;letter-spacing:0}
 .home .suggestion-rail{margin-top:10px}
@@ -555,7 +576,7 @@ body.view-play .swipe-edge{display:block}
     <label class="sr" for="homeInput">Describe your game</label>
     <textarea id="homeInput" placeholder="Describe the game you want to play…" rows="4"></textarea>
     <div class="prompt-row">
-      <button class="ibtn" type="button" id="homeAttach" aria-label="Add reference images" title="Add reference images" data-icon="plus"></button>
+      <button class="ibtn" type="button" id="homeAttach" aria-label="Add attachments or connectors" title="Add attachments or connectors" aria-haspopup="dialog" data-icon="plus"></button>
       <input id="homeImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
       <button class="send" type="submit" aria-label="Send to Sailor" disabled data-icon="up"></button>
     </div>
@@ -696,7 +717,7 @@ body.view-play .swipe-edge{display:block}
   </div>
   <div class="image-rail" id="chatImageRail"></div><p class="price-note" id="chatImageState" role="status" hidden></p>
   <div class="composer-in">
-    <button class="ibtn" type="button" id="chatAttach" aria-label="Add reference images" title="Add reference images" data-icon="plus"></button>
+    <button class="ibtn" type="button" id="chatAttach" aria-label="Add attachments or connectors" title="Add attachments or connectors" aria-haspopup="dialog" data-icon="plus"></button>
     <input id="chatImages" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
     <label class="sr" for="chatInput">Ask Sailor for a change</label>
     <textarea id="chatInput" rows="1" placeholder="Ask for a change…"></textarea>
@@ -774,6 +795,7 @@ var ICONS={
   bolt:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
   coin:'<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5v11"/>',
   plus:'<path d="M12 5v14M5 12h14"/>',
+  plug:'<path d="M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8zm6 9v4"/>',
   image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
   bug:'<path d="M8 9h8v7a4 4 0 0 1-8 0zm1-3a3 3 0 0 1 6 0M4 10h4m8 0h4M4 15h4m8 0h4M6 21l3-3m6 0 3 3"/>',
@@ -1129,7 +1151,7 @@ async function resumeBuild(g,m,silent){
   g.status='building';lastKey='';await refresh(g.id);rerender(g);if(!silent)toast('Continuing where Sailor stopped');return true;
 }
 /* ---------- Message details (worked for, credits used, full timeline) ---------- */
-function workedSec(b){var q=b&&b.qa_report;if(q&&q.seconds)return q.seconds;var a=Date.parse(b&&(b.started_at||b.created_at)),z=Date.parse(b&&(b.finished_at||b.paused_at));return a&&z?(z-a)/1000:0}
+function workedSec(b){if(!b)return 0;var q=b.qa_report;if(q&&q.seconds&&b.status!=='running'&&b.status!=='queued')return q.seconds;var a=Date.parse(b.started_at||b.created_at),z=b.status==='running'||b.status==='queued'?Date.now():Date.parse(b.finished_at||b.paused_at);return Number.isFinite(a)&&Number.isFinite(z)?Math.max(0,(z-a)/1000):0}
 async function msgSheet(g,m){
   var s=sheet('<h2>This message</h2><div id="mInfo">'+srow(icon('clock'),'Worked for','…')+srow(COIN,'Credits used','…')+'</div><button class="btn btn-primary" id="mDet" type="button">See everything Sailor did</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#mDet').addEventListener('click',function(){closeSheet();openDetails(g,m)})},true);
   var b=await getBuild(m);var el=s.querySelector('#mInfo');
@@ -1137,18 +1159,22 @@ async function msgSheet(g,m){
 }
 function checkName(n){n=String(n||'');var m=n.match(/\(([^)]+)\)/);if(m)return m[1];return /^playtest step \d+$/i.test(n)?'':n}
 async function openDetails(g,m){
+  closeSheet(true);var old=$('#dview');if(old&&old.cleanup)old.cleanup();
   var d=document.createElement('div');d.className='dview';d.id='dview';
-  d.innerHTML='<div class="dh"><button class="ibtn" type="button" aria-label="Back to chat" id="dBack">'+icon('back')+'</button><h2>What Sailor did</h2></div><div class="dmeta" id="dMeta">Loading…</div><ul class="tl" id="dTl"></ul>';
+  d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-label','Build details');
+  d.innerHTML='<div class="dh"><button class="ibtn" type="button" aria-label="Back to chat" id="dBack">'+icon('back')+'</button><h2>Build details</h2></div><div class="dmeta" id="dMeta" aria-live="polite">Loading…</div><ul class="tl" id="dTl"></ul>';
+  var previous=document.activeElement,overflow=document.body.style.overflow;
+  var backgrounds=Array.from(document.body.children).filter(function(el){return el.tagName!=='SCRIPT'&&el.tagName!=='STYLE'}).map(function(el){var was=el.hasAttribute('inert');el.setAttribute('inert','');return {el:el,was:was}});
   document.body.appendChild(d);document.body.style.overflow='hidden';
-  var detailChannel=null,refreshTimer=null;
-  d.querySelector('#dBack').addEventListener('click',function(){clearTimeout(refreshTimer);if(detailChannel)sb.removeChannel(detailChannel);d.remove();document.body.style.overflow=''});
-  var b=await getBuild(m);
-  if(!b){d.querySelector('#dMeta').textContent='No details saved for this message.';return}
-  d.querySelector('#dMeta').innerHTML='<span>'+icon('clock')+'Worked for '+dur(workedSec(b))+'</span><span>'+COIN+fmtCred(b.credits_spent||0)+' credits used</span>';
+  var detailChannel=null,refreshTimer=null,pollTimer=null,b=null,loading=false,disposed=false;
+  function close(){if(disposed)return;disposed=true;clearTimeout(refreshTimer);clearInterval(pollTimer);if(detailChannel)sb.removeChannel(detailChannel);document.removeEventListener('keydown',keys);window.removeEventListener('hashchange',close);backgrounds.forEach(function(x){if(!x.was)x.el.removeAttribute('inert')});d.remove();document.body.style.overflow=overflow;if(previous&&previous.isConnected)previous.focus({preventScroll:true})}
+  function keys(e){if(e.key==='Escape'){e.preventDefault();close()}if(e.key==='Tab'){var controls=Array.from(d.querySelectorAll('button,summary'));var first=controls[0],last=controls[controls.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}
+  d.cleanup=close;d.querySelector('#dBack').addEventListener('click',close);document.addEventListener('keydown',keys);window.addEventListener('hashchange',close);d.querySelector('#dBack').focus({preventScroll:true});
   async function renderTimeline(){
-  if(!d.isConnected)return;
+  if(!d.isConnected||loading)return;loading=true;
+  try{
   delete buildInfo[m.id];
-  b=await getBuild(m);if(!b||!d.isConnected)return;
+  b=await getBuild(m);if(!d.isConnected)return;if(!b){d.querySelector('#dMeta').textContent='Waiting for saved build details…';return}
   var rows=await Promise.all([sb.from('credit_ledger').select('kind,tokens,created_at').eq('build_id',b.id).order('created_at',{ascending:true}).limit(500),sb.from('build_events').select('*').eq('build_id',b.id).order('created_at',{ascending:true})]);
   if(!d.isConnected)return;
   var L=rows[0].data||[],events=rows[1].data||[];
@@ -1173,10 +1199,13 @@ async function openDetails(g,m){
   else if(b.status==='paused')items.push({ic:'clock',t:'Paused, everything is saved',s:b.paused_at?at(b.paused_at):''});
   else if(b.status==='running'||b.status==='queued')items.push({ic:'redo',t:'Still working…',s:''});
   d.querySelector('#dMeta').innerHTML='<span>'+icon('clock')+'Worked for '+dur(workedSec(b))+'</span><span>'+COIN+fmtCred(b.credits_spent||0)+' credits used</span>';
-  d.querySelector('#dTl').innerHTML=items.map(function(x){return '<li><span class="ti">'+icon(x.ic)+'</span><b>'+esc(x.t)+'</b>'+(x.s?'<small>'+esc(x.s)+'</small>':'')+(x.list?'<details><summary><small>'+(x.ts?'Show recovery details':'Show every test')+'</small></summary><ul>'+x.list.map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul></details>':'')+'</li>'}).join('');
+  var expanded=Array.from(d.querySelectorAll('details[open]')).map(function(el){return el.parentElement.querySelector('b').textContent});
+  d.querySelector('#dTl').innerHTML=items.map(function(x){return '<li><span class="ti">'+icon(x.ic)+'</span><b>'+esc(x.t)+'</b>'+(x.s?'<small>'+esc(x.s)+'</small>':'')+(x.list?'<details'+(expanded.indexOf(x.t)>=0?' open':'')+'><summary><small>'+(x.ts?'Show recovery details':'Show every test')+'</small></summary><ul>'+x.list.map(function(n){return '<li>'+esc(n)+'</li>'}).join('')+'</ul></details>':'')+'</li>'}).join('');
+  if(!detailChannel){detailChannel=sb.channel('details-'+b.id+'-'+Date.now()).on('postgres_changes',{event:'INSERT',schema:'public',table:'build_events',filter:'build_id=eq.'+b.id},queueRefresh).on('postgres_changes',{event:'UPDATE',schema:'public',table:'builds',filter:'id=eq.'+b.id},queueRefresh).subscribe()}
+  }catch(e){if(d.isConnected)d.querySelector('#dMeta').textContent='Could not check the latest details. Retrying shortly.'}finally{loading=false}
   }
-  await renderTimeline();if(!d.isConnected)return;
-  detailChannel=sb.channel('details-'+b.id+'-'+Date.now()).on('postgres_changes',{event:'INSERT',schema:'public',table:'build_events',filter:'build_id=eq.'+b.id},function(){clearTimeout(refreshTimer);refreshTimer=setTimeout(renderTimeline,150)}).on('postgres_changes',{event:'UPDATE',schema:'public',table:'builds',filter:'id=eq.'+b.id},function(){clearTimeout(refreshTimer);refreshTimer=setTimeout(renderTimeline,150)}).subscribe();
+  function queueRefresh(){clearTimeout(refreshTimer);refreshTimer=setTimeout(renderTimeline,150)}
+  pollTimer=setInterval(renderTimeline,5000);await renderTimeline();
 }
 function displayName(){return (profile&&profile.display_name)||(user&&user.email?user.email.split('@')[0]:'Sailor')}
 
@@ -1199,7 +1228,13 @@ async function addImages(kind,files){
  }state.textContent='Images ready. Sailor will study them with your request.';
  }catch(e){state.textContent=e.message}finally{imageBusy[kind]=false;syncHome();syncChat();}
 }
-['home','chat'].forEach(function(kind){$('#'+kind+'Attach').onclick=function(){$('#'+kind+'Images').click()};$('#'+kind+'Images').onchange=function(){addImages(kind,this.files);this.value=''}});
+function attachmentSheet(kind){
+  sheet('<h2>Add to your message</h2><div class="connector-list attachment-list"><button class="connector-row" type="button" data-attachment="upload"><span class="connector-icon">'+icon('image')+'</span><span class="connector-copy"><strong>Upload</strong></span></button><button class="connector-row" type="button" data-attachment="connectors"><span class="connector-icon">'+icon('plug')+'</span><span class="connector-copy"><strong>Connectors</strong></span></button></div>',function(s){
+    s.querySelector('[data-attachment="upload"]').onclick=function(){closeSheet(true);$('#'+kind+'Images').click()};
+    s.querySelector('[data-attachment="connectors"]').onclick=function(){connectorsSheet(kind==='chat'?current():null)};
+  });
+}
+['home','chat'].forEach(function(kind){$('#'+kind+'Attach').onclick=function(){attachmentSheet(kind)};$('#'+kind+'Images').onchange=function(){addImages(kind,this.files);this.value=''}});
 async function showMessageImages(el,ids){if(!ids||!ids.length)return;var rail=document.createElement('div');rail.className='image-rail';el.appendChild(rail);var r=await sb.from('creator_images').select('id,path,name').in('id',ids);for(var image of r.data||[]){var cached=imageUrls[image.id];if(!cached||cached.until<Date.now()){var u=await sb.storage.from('creator-uploads').createSignedUrl(image.path,900);if(u.error||!u.data)continue;cached={url:u.data.signedUrl,until:Date.now()+840000};imageUrls[image.id]=cached}if(!el.isConnected)return;var img=document.createElement('img');img.src=cached.url;img.alt=image.name;var item=document.createElement('div');item.className='image-item';item.appendChild(img);rail.appendChild(item)}}
 /* ---------- Conversation filter: greetings and questions never start a paid build ---------- */
 var GAME_WORDS=/\b(game|level|player|enemy|boss|score|character|world|map|sound|music|leaderboard|quest|puzzle|racer|runner|shooter|tycoon|arcade|platformer)\b/i;
@@ -1209,6 +1244,7 @@ function isGameRequest(t,hasImages){
   if(hasImages)return true;
   t=String(t||'').trim();
   if(!t)return false;
+  if(connectorIntent(t)==='setup')return false;
   // Questions and chat are conversation — never a paid build — unless they are a direct
   // build order phrased as a request ("can you build me a game?").
   if(QUESTION.test(t)||/\?\s*$/.test(t))
@@ -1279,6 +1315,7 @@ function renderHome(){
 }
 $('#homeForm').addEventListener('submit',async function(e){
   e.preventDefault();var p=homeInput.value.trim()||(selectedImages.home.length?'Build a game inspired by these reference images.':'');if(!p||creating||imagePending('home'))return;
+  if(!selectedImages.home.length&&connectorIntent(p)==='setup'){homeInput.value='';syncHome();connectorsSheet(null);return}
   // Greetings and questions get an instant free answer — they never start a paid build.
   if(!isGameRequest(p,selectedImages.home.length)){homeInput.value='';syncHome();showHomeReply(p);track('chat_reply',{where:'home'});return}
   creating=true;syncHome();
@@ -1627,6 +1664,7 @@ function renderChat(){
   var lastBuild=list.filter(function(x){return x.kind==='build'}).pop();
   th.innerHTML='';
   list.forEach(function(m){th.appendChild(renderMsg(g,m,m===lastBuild))});
+  var connectorRequest=connectorRequests[g.id];if(connectorRequest)th.appendChild(renderConnectorRequest(g,connectorRequest));
   requestAnimationFrame(function(){window.scrollTo(0,document.body.scrollHeight)});
 }
 // The worker's live notes, retold in everyday words. No extra AI: just rewording what is already happening.
@@ -1703,12 +1741,13 @@ function renderMsg(g,m,isLast){
   if(failed)html+='<p class="stext err">'+esc(m.content||'Something went wrong while building.')+'</p>'+(isLast?'<button class="btn btn-primary retry" type="button">Try again</button>':'');
   if(paused)html+='<p class="stext">'+esc(m.content)+'</p>'+(isLast?'<div class="prow2"><button class="btn btn-primary resume" type="button">Continue</button><a class="btn btn-ghost" href="#/credits">Top up</a></div>':'');
   if(done&&m.content)html+='<p class="stext">'+esc(m.content)+'</p>';
-  if(done)html+='<button class="mmore" type="button" aria-label="Message details">'+icon('more')+'</button>';
+  html+='<div class="message-actions">'+(active?'<button class="details-link" type="button">'+icon('doc')+'All details</button>':'')+'<button class="mmore" type="button" aria-label="Message details">'+icon('more')+'</button></div>';
   el.innerHTML=html;
   if(active){var status=el.querySelector('[data-status-id]');streamStatus(status,quiet?'Picking up right where it left off':m.content||'Your game is queued. Waiting for a builder.');
     getBuild(m).then(function(b){var since=el.querySelector('[data-live-since]');if(b&&since){since.setAttribute('data-live-since',String(Date.parse(b.started_at||b.created_at)));tickLive()}});
     if(quiet)autoResume(g,m);}
   var mm=el.querySelector('.mmore');if(mm)mm.addEventListener('click',function(){msgSheet(g,m)});
+  var details=el.querySelector('.details-link');if(details)details.addEventListener('click',function(){openDetails(g,m)});
   var cb=el.querySelector('.resume');if(cb)cb.addEventListener('click',function(){resumeBuild(g,m)});
   var rb=el.querySelector('.retry');if(rb)rb.addEventListener('click',function(){startBuild(g,null)});
   if(done&&isLast&&g.status==='ready')el.appendChild(renderCard(g));
@@ -1867,7 +1906,19 @@ chatSend.addEventListener('click',async function(e){
 $('#chatForm').addEventListener('submit',async function(e){
   e.preventDefault();var g=current(),t=chatInput.value.trim()||(selectedImages.chat.length?'Apply these reference images to my game.':'');if(!g||!t||sending||imagePending('chat'))return;
   if(g.status==='building'){toast('Sailor is still building, one moment');return}
-  if(isAdsRequest(t))adsCall(g,{action:'info'}).then(function(o){if(o.mode==='off')showAdsCard(g)}).catch(function(){});
+  var intent=connectorIntent(t);
+  if(intent){
+    sending=true;syncChat();
+    try{
+      var message=await sb.from('messages').insert({game_id:g.id,content:t,image_ids:selectedImages.chat.map(function(x){return x.image.id})}).select().single();
+      if(message.error||!message.data)throw new Error(message.error&&message.error.message||'Could not save your message.');
+      if(!msgs[g.id])msgs[g.id]=[];msgs[g.id].push(message.data);chatInput.value='';clearImages('chat');$('#chatImageState').hidden=true;
+      var request={message:message.data,text:t,intent:intent,config:null,error:'',busy:false};connectorRequests[g.id]=request;
+      try{request.config=await adsCall(g,{action:'info'})}catch(error){request.error=error.message}
+      if(intent==='placement'&&request.config&&request.config.mode!=='off'){delete connectorRequests[g.id];await startBuild(g,t,message.data.id)}
+      else{lastKey='';lastStructure='';if(current()&&current().id===g.id)renderChat()}
+    }catch(error){toast(error.message)}finally{sending=false;syncChat()}return;
+  }
   // Greetings and questions get an instant free answer — they never start a paid build.
   if(!isGameRequest(t,selectedImages.chat.length)){
     sending=true;syncChat();
