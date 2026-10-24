@@ -596,8 +596,9 @@
     // recoil kick: a sharp spring push that settles back
     var kk = this._kick; if (kk && (kk.lengthSq() > 1e-6)) { this.camera.position.add(kk); aim.addScaledVector(kk, .3); kk.multiplyScalar(Math.exp(-14 * dt)); }
     // FOV feel: widen with speed (sense of acceleration) plus decaying punches on impacts/boosts
+    if (this._fovSet != null && Math.abs(this.camera.fov - this._fovSet) > .01) this._baseFov = this.camera.fov; // game set its own FOV: adopt it as the base
     if (c.fovKick !== 0) { var spd = this._leadV ? Math.hypot(this._leadV.x, this._leadV.z) / .18 : 0, want = this._baseFov + Math.min(spd, c.fovMaxSpeed || 14) * (c.fovKick == null ? .32 : c.fovKick) + (this._fovPunch || 0);
-      this._fovPunch = (this._fovPunch || 0) * Math.exp(-6 * dt); var nf = damp(this.camera.fov, want, 5, dt); if (Math.abs(nf - this.camera.fov) > .01) { this.camera.fov = nf; this.camera.updateProjectionMatrix(); } }
+      this._fovPunch = (this._fovPunch || 0) * Math.exp(-6 * dt); var nf = damp(this.camera.fov, want, 5, dt); if (Math.abs(nf - this.camera.fov) > .01) { this.camera.fov = nf; this.camera.updateProjectionMatrix(); } this._fovSet = this.camera.fov; }
     this.camera.lookAt(aim);
     this.sun.position.copy(c.target).add(this.sunOffset); this.sun.target.position.copy(c.target); this.sky.position.copy(this.camera.position);
     if (this.rim) { this.rim.position.set(c.target.x - this.sunOffset.x, c.target.y + 10, c.target.z - this.sunOffset.z); this.rim.target.position.copy(c.target); }
