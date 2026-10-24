@@ -12,6 +12,7 @@ const RULES = [
   [/new\s+(window\.)?(AudioContext|webkitAudioContext)\b|new\s+Audio\s*\(/, "do not build your own audio: use Feel.sfx(name), Feel.music.play(mood) or Kit.sound"],
   [/\brequestAnimationFrame\s*\(/, "do not write your own frame loop: use W.loop(dt => ...) for 3D or Kit.loop(dt => ...) for 2D"],
   [/\b(function|const|let|var)\s+(createJoystick|makeJoystick|joystick|virtualJoystick|buildJoystick)\b/i, "do not build a joystick: Studio's W.player(...) already includes the touch joystick and action button"],
+  [/\b(function|const|let|var)\s+(applyGravity|integrate|resolveCollision|physicsStep|stepPhysics)\b/i, "do not write your own physics: use const P = await Studio.physics(W) and P.body(mesh, {...})"],
 ];
 const added = (js, base) => {
   const seen = new Set(String(base || "").split("\n").map(l => l.trim()));
