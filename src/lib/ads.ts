@@ -41,7 +41,7 @@ export function adsRuntime(publisher: string, cfg: AdConfig, game: string): stri
   const P = JSON.stringify(publisher), G = JSON.stringify(game);
   return `<script async data-ad-frequency-hint="90s" src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(publisher)}" crossorigin="anonymous"></script>
 <script>(function(){var P=${P},G=${G},R=${cfg.rewarded},I=${cfg.interstitial};
-window.adsbygoogle=window.adsbygoogle||[];var adBreak=window.adConfig=function(o){adsbygoogle.push(o)};adBreak=function(o){adsbygoogle.push(o)};
+window.adsbygoogle=window.adsbygoogle||[];window.adBreak=window.adConfig=function(o){adsbygoogle.push(o)};var adBreak=window.adBreak,adConfig=window.adConfig;
 try{adConfig({preloadAdBreaks:"on",sound:"on"})}catch(e){}
 function pause(){try{if(window.Kit)Kit.paused=true}catch(e){}}function resume(){try{if(window.Kit)Kit.paused=false}catch(e){}}
 function ping(kind){try{navigator.sendBeacon&&navigator.sendBeacon("/api/public/ads/event",JSON.stringify({game:G,kind:kind}))}catch(e){}}
