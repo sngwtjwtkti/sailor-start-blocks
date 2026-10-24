@@ -1812,7 +1812,7 @@ function gameFrame(g){
   if(frames[k])return frames[k];
   var fr=document.createElement('iframe');fr.title=g.title;fr.setAttribute('sandbox','allow-scripts allow-pointer-lock');fr.setAttribute('allow','autoplay; fullscreen; gamepad; accelerometer; gyroscope');
   frames[k]=fr;
-  loadGameHTML(g).then(function(html){fr.srcdoc=html},function(err){fr.srcdoc='<p style="font:16px system-ui;padding:24px;color:#566F7E">Could not load the game. '+esc(err.message)+'</p>'});
+  loadGameHTML(g).then(function(html){fr.srcdoc=withPreviewAds(html)},function(err){fr.srcdoc='<p style="font:16px system-ui;padding:24px;color:#566F7E">Could not load the game. '+esc(err.message)+'</p>'});
   return fr;
 }
 async function loadGameHTML(g){
@@ -1957,8 +1957,13 @@ async function adsSheet(g){
   });
 }
 function showAdsCard(g){var th=$('#thread');if(!th)return;var d=document.createElement('div');d.className='sailor';
-  d.innerHTML='<div class="who">'+BOAT_SVG+'Sailor</div><p class="stext">To earn from ads, connect them once. Sailor Ads need no setup, or use your own Google account.</p><button class="btn btn-primary publish-action" type="button">'+icon('zap')+'Set up ads</button>';
-  d.querySelector('button').onclick=function(){adsSheet(g)};th.appendChild(d);th.scrollTop=th.scrollHeight}
+  d.innerHTML='<div class="who">'+BOAT_SVG+'Sailor</div><p class="stext">Earn money from your game. Turn on Sailor Ads in one tap with no setup, or connect your own Google ad account and keep 100%.</p><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" data-ad="sailor" type="button">'+icon('zap')+'Turn on Sailor Ads</button><button class="btn btn-quiet publish-action" data-ad="byo" type="button">'+icon('link')+'Connect my ad account</button>';
+  var fb=d.querySelector('[data-feedback]');
+  d.querySelector('[data-ad="sailor"]').onclick=async function(){var b=this;b.disabled=true;b.lastChild.textContent='Turning on…';try{await adsCall(g,{action:'sailor'});track('ads_enabled',{game:g.id,mode:'sailor',where:'chat'});b.innerHTML=icon('check')+'Sailor Ads are on';fb.hidden=false;fb.textContent='Done. Now tell Sailor where ads go, like “watch an ad for an extra life”.'}catch(e){b.disabled=false;b.innerHTML=icon('zap')+'Turn on Sailor Ads';fb.hidden=false;fb.textContent=e.message}};
+  d.querySelector('[data-ad="byo"]').onclick=function(){adsSheet(g)};th.appendChild(d);th.scrollTop=th.scrollHeight}
+// Preview always uses a labelled test ad so creators can try reward buttons; real ads only run in the published game.
+var PREVIEW_ADS='<script>(function(){if(window.SailorAds)return;var lastI=0;function pause(){try{if(window.Kit)Kit.paused=true}catch(e){}}function resume(){try{if(window.Kit)Kit.paused=false}catch(e){}}function show(s,cb){pause();var d=document.createElement("div");d.style.cssText="position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(8,16,24,.94);color:#fff;font:600 16px system-ui,sans-serif;text-align:center;padding:24px";d.innerHTML="<div style=\\"font-size:13px;opacity:.7\\">Test ad</div><div>Real ads show in your published game</div><div style=\\"font-size:28px\\"></div>";document.body.appendChild(d);var t=s,el=d.lastChild;el.textContent=t;var iv=setInterval(function(){t--;el.textContent=t;if(t<=0){clearInterval(iv);d.remove();resume();cb()}},1000)}window.SailorAds={available:true,test:true,reward:function(o){o=o||{};return new Promise(function(r){show(3,function(){o.onReward&&o.onReward();r(true)})})},interstitial:function(){return new Promise(function(r){if(Date.now()-lastI<90000){r(false);return}lastI=Date.now();show(2,function(){r(true)})})}};var N=window.SailorNative=window.SailorNative||{};if(!N.rewardedAd)N.rewardedAd=function(){return SailorAds.reward({})}})();<\/script>';
+function withPreviewAds(html){return /<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,function(m){return m+PREVIEW_ADS}):PREVIEW_ADS+html}
 // Google Play, phase 1: Sailor packs the game into a signed Android App Bundle the creator uploads to their own Play Console.
 var DROID_ERR={PLAN_REQUIRED:'Android apps are part of the paid plans.',GAME_NOT_FOUND:'This game could not be found in your account. Reopen your project and try again.',NOT_BUILT:'Your game needs to finish building first.',NO_ADDRESS:'Your game needs an address first.',BAD_FINGERPRINT:'That code does not look right. Copy the full SHA-256 line from Google Play.'};
 function droidErr(e){var m=(e&&e.message)||'';for(var k in DROID_ERR)if(m.indexOf(k)>=0)return DROID_ERR[k];if(/schema cache|could not find.*function|does not exist/i.test(m))return 'Android packaging is not available on Sailor right now. Your web game is saved.';return publishError(e)}
