@@ -1,0 +1,29 @@
+'use strict';
+// submit_project: Claude starts a game as GameProject data; Sailor compiles it (no AI) into a normal submit_game answer.
+const { validateGameProject, DNA_PRESETS } = require('./schema');
+const { compileStudio } = require('./compile-studio');
+const open = require('../genres/open.js');
+
+function projectTool() {
+  const s = JSON.parse(JSON.stringify(open.schema));
+  const game = s.properties.game;
+  s.properties.game = { type: 'object', required: ['playtest'], properties: { playtest: game.properties.playtest, controls: game.properties.controls } };
+  s.properties.project = { type: 'object', description: 'GameProject v1 data: { version: 1, id, title, engine: "studio-web", platforms: ["web"], styleDna: { preset }, assets: [{ id, kind, source: { type: "library", ref } }], startScene, scenes: [{ id, entities: [{ id, components: { transform, mesh, player, pickup, npc, trigger, light, ... } }], rules: [{ when: "<entity>.collect|<event>|start", do: [{ action, ... }] }] }] }. Data only, never code.' };
+  s.required = s.required.filter((k) => k !== 'game').concat(['project', 'game']);
+  return { name: 'submit_project', description: 'Preferred way to start a brand-new game: describe it as GameProject data (scenes, entities with typed components, rules, Style DNA, library assets). Sailor compiles it into a complete playable game with no extra cost. Use submit_game only when the idea needs systems the data cannot express.', input_schema: s };
+}
+
+// Returns { ok, input } with a submit_game-shaped input, or { ok:false, errors } to send back to Claude.
+function projectToSubmit(input) {
+  const p = input && input.project;
+  const v = validateGameProject(p);
+  if (!v.ok) return { ok: false, errors: v.errors };
+  let code;
+  try { code = compileStudio(p); } catch (e) { return { ok: false, errors: e.errors || [e.message] }; }
+  const { project, ...rest } = input;
+  return { ok: true, input: { ...rest, files: [{ path: 'main.js', code }], more: false, game: { ...(input.game || {}), files: {} } } };
+}
+
+const PROJECT_GUIDE = 'For a brand-new game, prefer submit_project: write the game as GameProject v1 data and Sailor compiles it, so nothing about the renderer, camera, lights, input or loop is written by you. Style DNA presets: ' + DNA_PRESETS.join(', ') + '. If validation fails you get the exact errors; fix only those.';
+
+module.exports = { projectTool, projectToSubmit, PROJECT_GUIDE };

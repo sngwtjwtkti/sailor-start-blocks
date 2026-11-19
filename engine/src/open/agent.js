@@ -49,7 +49,8 @@ const EDIT_TOOL = {
     }
   }
 };
-const TOOLS = [SUBMIT_TOOL, WRITE_TOOL, ADD_TOOL, EDIT_TOOL, READ_TOOL];
+const PROJ = require("../project/submit.js");
+const TOOLS = [PROJ.projectTool(), SUBMIT_TOOL, WRITE_TOOL, ADD_TOOL, EDIT_TOOL, READ_TOOL];
 const PASS = 7;
 const MAX_PARTS = Number(process.env.SAILOR_MAX_PARTS || 200); // a runaway guard on answers per build, not a size limit
 const MAX_READS = 6;     // read_files answers per round before Claude must act
@@ -189,12 +190,12 @@ const ALL = TOOLS.map(t => t.name);
 // The tools that make sense right now. read_files is free but bounded per round so Claude always gets to acting.
 function allowedTools(cur, draft, reads) {
   // Before the game exists, the asset library can still be browsed (free) so the first files use real models.
-  if (!cur) return reads < MAX_READS ? ["submit_game", "read_files"] : ["submit_game"];
+  if (!cur) return reads < MAX_READS ? ["submit_game", "submit_project", "read_files"] : ["submit_game", "submit_project"];
   const read = reads < MAX_READS ? ["read_files"] : [];
   return draft ? ["write_files", "add_code", "edit_game"].concat(read) : ["edit_game", "write_files"].concat(read);
 }
 function howTo(allowed) {
-  if (allowed[0] === "submit_game") return "Start the game with submit_game (one or two files of at most 300 lines each, more: true), then keep sending files with write_files." + (allowed.includes("read_files") ? " You may first browse asset packs with read_files (paths like \"assets/kenney-nature-kit?q=snow\")." : "");
+  if (allowed[0] === "submit_game") return "Start the game with submit_project (GameProject data, compiled by Sailor) or with submit_game (one or two files of at most 300 lines each, more: true), then keep sending files with write_files." + (allowed.includes("read_files") ? " You may first browse asset packs with read_files (paths like \"assets/kenney-nature-kit?q=snow\")." : "");
   const L = [];
   if (allowed.includes("write_files")) L.push("write_files with ONE or TWO small files (at most 250 lines each) and more: true while more files follow");
   if (allowed.includes("edit_game")) L.push("edit_game with a few small exact replacements");
@@ -297,6 +298,18 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     }
     // A brand-new-game answer for a game that already exists is still real work: its files are written into the game.
     if (turn.use.name === "submit_game" && cur) turn = { ...turn, use: { ...turn.use, name: "write_files", input: submitAsWrite(turn.use.input) } };
+    if (turn.use.name === "submit_project") {
+      const c = PROJ.projectToSubmit(turn.use.input);
+      if (!c.ok) {
+        messages.push({ role: "assistant", content: [turn.use] });
+        await save(state(turn));
+        misses++;
+        messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: turn.use.id, is_error: true, content: [{ type: "text", text: "The GameProject did not pass checks:\n- " + c.errors.slice(0, 20).join("\n- ") + "\nSend submit_project again with only these fixed." }] }] });
+        if (misses > MAX_CUTS) { const e = new Error("GameProject kept failing checks"); e.code = "STUCK"; throw pause(e); }
+        r--; continue;
+      }
+      turn = { ...turn, use: { ...turn.use, name: cur ? "write_files" : "submit_game", input: cur ? submitAsWrite(c.input) : c.input } };
+    }
     messages.push({ role: "assistant", content: [turn.use] });
     // Persist the paid answer BEFORE lint/browser QA, including its replayable pending tool.
     await save(state(turn));
