@@ -16,6 +16,7 @@ function compileStudio(project) {
     scenes[s.id] = {
       entities: (s.entities || []).map((e) => ({ id: e.id, c: e.components || {} })),
       rules: s.rules || [],
+      world: s.world || null,
     };
   }
   const modelRef = Object.fromEntries(Object.values(assets).filter((a) => a.kind === 'model')
@@ -29,7 +30,7 @@ const emit = (ev, ctx) => { (DATA.scenes[state.scene].rules || []).filter(r => r
 function run(a, ctx) {
   const V = state.vars;
   switch (a.action) {
-    case "add": V[a.var] = (V[a.var] || 0) + (a.value == null ? 1 : a.value); W.hud && W.hud({ coins: V.coins || 0 }); break;
+    case "add": V[a.var] = (V[a.var] || 0) + (a.value == null ? 1 : a.value); if (a.var === "coins" && W.setCoins) W.setCoins(V.coins); break;
     case "set": V[a.var] = a.value; break;
     case "destroy": { const t = live.find(x => x.id === (a.target || (ctx && ctx.id))); if (t) { W.scene.remove(t.node); t.gone = true; } break; }
     case "emit": emit(a.event, ctx); break;
@@ -45,6 +46,7 @@ function run(a, ctx) {
 function look(c) {
   if (c.mesh && DATA.models[c.mesh.asset] && Studio.model) { try { return Studio.model(DATA.models[c.mesh.asset]); } catch (e) {} }
   const K = Studio.kit;
+  if (c.prop && K[c.prop.kind]) return K[c.prop.kind]({});
   if (c.player || c.npc) return W.character({});
   if (c.pickup) return K.coin ? K.coin() : K.crate();
   return K.crate();
@@ -54,15 +56,37 @@ function place(e, at) {
   if (c.light) return;
   const obj = look(c), node = obj.node || obj;
   W.add(node, { pos: [p[0], p[2]], rot: c.transform && c.transform.rotation ? c.transform.rotation[1] : 0, solid: c.body && c.body.kind === "static" });
-  const rec = { id: e.id, c, obj, node }; live.push(rec);
+  const rec = { id: e.id, c, obj, node, hp: c.health ? c.health.max : 0, vx: 0, vz: 0 }; live.push(rec);
   if (c.player) { hero = obj; W.player(obj, { speed: c.player.speed || 5 }); }
   return rec;
+}
+function dress(w) {
+  if (!w) return; const K = Studio.kit, n = w.size || 60, h = n / 2 - 3, area = [-h, -h, h, h];
+  const clear = (x, z) => Math.hypot(x, z) < 4 || (w.water || []).some(p => Math.hypot(x - p.at[0], z - p.at[1]) < Math.max(p.w || 10, p.d || 6) / 2 + 1);
+  (w.water || []).forEach(p => W.add(K.water({ w: p.w || 10, d: p.d || 6 }), { pos: p.at }));
+  if (w.mountains) W.scene.add(K.mountains({ seed: w.seed || 3 }));
+  if (w.trees) W.scatter((i, r) => K.tree({ seed: i + 1, kind: r() < .3 ? "pine" : "round" }), w.trees, area, { avoid: clear, solid: true, seed: w.seed || 21 });
+  if (w.rocks) W.scatter((i) => K.rock({ seed: i + 1 }), w.rocks, area, { avoid: clear, seed: (w.seed || 21) + 1 });
+  if (w.bushes) W.scatter((i) => K.bush({ seed: i + 1 }), w.bushes, area, { avoid: clear, seed: (w.seed || 21) + 2 });
+  if (w.flowers) W.scatter((i) => K.flowers({ seed: i + 1, count: 12, area: [2, 2] }), w.flowers, area, { avoid: clear, seed: (w.seed || 21) + 3 });
+}
+function strike(me) {
+  if (state.mode !== "play") return; const hp = me.node.position, range = me.c.attack.range || 2;
+  let best = null, bd = range;
+  live.forEach(r => { if (r.gone || r === me || !r.c.health) return; const d = Math.hypot(r.node.position.x - hp.x, r.node.position.z - hp.z); if (d <= bd) { bd = d; best = r; } });
+  if (W.squash) W.squash(me.node, -.25);
+  if (!best) return;
+  best.hp -= me.c.attack.damage; W.shake(.15); emit(best.id + ".hit", best);
+  if (best.hp <= 0) { best.gone = true; W.scene.remove(best.node); emit(best.id + ".defeated", best); emit("enemy.defeated", best); }
 }
 function load(id) {
   state.scene = id; state.mode = "play"; live = []; hero = null; stage.innerHTML = "";
   W = new Studio.World(stage, { look: DATA.dna.preset || "store", size: 60 });
+  dress(DATA.scenes[id].world);
   DATA.scenes[id].entities.forEach(e => place(e));
   W.hud({ coins: state.vars.coins || 0 });
+  const me = live.find(r => r.c.player && r.c.attack);
+  if (me) W.action({ label: me.c.attack.label || "Attack", icon: "⚔️", onPress: () => strike(me) });
   emit("start");
 }
 load(DATA.start);
@@ -76,7 +100,14 @@ function tick() {
       if (r.gone || r.obj === hero) return;
       const d = Math.hypot(r.node.position.x - hp.x, r.node.position.z - hp.z);
       if (r.c.pickup && d < 1.2) { r.gone = true; W.scene.remove(r.node); W.coinsFly && W.coinsFly(r.node.position, r.c.pickup.amount || 1); emit(r.id + ".collect", r); if (r.c.pickup.item !== r.id) emit(r.c.pickup.item + ".collect", r); }
-      if (r.c.trigger && d < 1.5 && !r.hit) { r.hit = true; emit(r.c.trigger.event, r); }
+      if (r.c.trigger && r.c.trigger.by !== "ball" && d < 1.5 && !r.hit) { r.hit = true; emit(r.c.trigger.event, r); }
+      if (r.c.ball) {
+        if (d < 1.1) { const k = r.c.ball.kick || 9, nx = (r.node.position.x - hp.x) / (d || 1), nz = (r.node.position.z - hp.z) / (d || 1); r.vx = nx * k; r.vz = nz * k; emit(r.id + ".kick", r); }
+        const f = Math.pow(r.c.ball.friction == null ? .35 : r.c.ball.friction, 1 / 60); r.vx *= f; r.vz *= f;
+        r.node.position.x += r.vx / 60; r.node.position.z += r.vz / 60; W.collide && W.collide(r.node.position, .4);
+        live.forEach(t => { if (!t.gone && t.c.trigger && t.c.trigger.by === "ball" && Math.hypot(t.node.position.x - r.node.position.x, t.node.position.z - r.node.position.z) < 1.5) { emit(t.c.trigger.event, r); r.vx = r.vz = 0; r.node.position.set(0, r.node.position.y, 0); } });
+        return;
+      }
       if (r.c.npc && r.c.npc.behaviour === "chase") { r.node.position.x += Math.sign(hp.x - r.node.position.x) * .03; r.node.position.z += Math.sign(hp.z - r.node.position.z) * .03; if (d < 1) emit("hero.hit." + r.id, r); }
     });
   });

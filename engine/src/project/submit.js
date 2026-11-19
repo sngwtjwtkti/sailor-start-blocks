@@ -8,7 +8,7 @@ function projectTool() {
   const s = JSON.parse(JSON.stringify(open.schema));
   const game = s.properties.game;
   s.properties.game = { type: 'object', required: ['playtest'], properties: { playtest: game.properties.playtest, controls: game.properties.controls } };
-  s.properties.project = { type: 'object', description: 'GameProject v1 data: { version: 1, id, title, engine: "studio-web", platforms: ["web"], styleDna: { preset }, assets: [{ id, kind, source: { type: "library", ref } }], startScene, scenes: [{ id, entities: [{ id, components: { transform, mesh, player, pickup, npc, trigger, light, ... } }], rules: [{ when: "<entity>.collect|<event>|start", do: [{ action, ... }] }] }] }. Data only, never code.' };
+  s.properties.project = { type: 'object', description: 'GameProject v1 data: { version: 1, id, title, engine: "studio-web", platforms: ["web"], styleDna: { preset }, assets: [{ id, kind, source: { type: "library", ref } }], startScene, scenes: [{ id, entities: [{ id, components: { transform, mesh, prop: { kind: tree|house|barn|fence|rock|... }, player, attack: { damage, range }, health, ball: { kick }, pickup, npc, trigger: { event, by: player|ball }, light, ... } }], world: { trees, rocks, bushes, flowers, mountains: true, water: [{ at: [x,z], w, d }], seed, size }, rules: [{ when: "<entity>.collect|<event>|start", do: [{ action, ... }] }] }] }. Data only, never code.' };
   s.required = s.required.filter((k) => k !== 'game').concat(['project', 'game']);
   return { name: 'submit_project', description: 'Preferred way to start a brand-new game: describe it as GameProject data (scenes, entities with typed components, rules, Style DNA, library assets). Sailor compiles it into a complete playable game with no extra cost. Use submit_game only when the idea needs systems the data cannot express.', input_schema: s };
 }
@@ -24,6 +24,6 @@ function projectToSubmit(input) {
   return { ok: true, input: { ...rest, files: [{ path: 'main.js', code }], more: false, game: { ...(input.game || {}), files: {} } } };
 }
 
-const PROJECT_GUIDE = 'For a brand-new game, prefer submit_project: write the game as GameProject v1 data and Sailor compiles it, so nothing about the renderer, camera, lights, input or loop is written by you. Style DNA presets: ' + DNA_PRESETS.join(', ') + '. If validation fails you get the exact errors; fix only those.';
+const PROJECT_GUIDE = 'For a brand-new game, prefer submit_project: write the game as GameProject v1 data and Sailor compiles it, so nothing about the renderer, camera, lights, input or loop is written by you. Style DNA presets: ' + DNA_PRESETS.join(', ') + '. Scene world dresses terrain (trees, rocks, flowers, water, mountains) for free. Player attack adds an action button; enemies with health emit <id>.hit, <id>.defeated and enemy.defeated. A ball entity is kicked by walking into it; a trigger with by:"ball" fires on the ball (goals). If validation fails you get the exact errors; fix only those.';
 
 module.exports = { projectTool, projectToSubmit, PROJECT_GUIDE };

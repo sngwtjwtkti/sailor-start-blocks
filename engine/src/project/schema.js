@@ -14,13 +14,17 @@ const COMPONENTS = {
   camera: { mode: ['follow', 'orbit', 'fixed', 'isometric'], distance: 'num?' },
   pickup: { item: 'str', amount: 'num?' },
   health: { max: 'num' },
-  trigger: { event: 'str' },
+  trigger: { event: 'str', by: ['player', 'ball', undefined] },
   npc: { behaviour: ['idle', 'patrol', 'chase', 'flee', 'talk'] },
   light: { kind: ['sun', 'point', 'spot'], color: 'color?', intensity: 'num?' },
   audio: { asset: 'assetRef', loop: 'bool?' },
   spawner: { prefab: 'str', every: 'num' },
+  prop: { kind: ['tree', 'bush', 'rock', 'flowers', 'house', 'barn', 'fence', 'lantern', 'sign', 'crate', 'barrel', 'hay', 'cart', 'water', 'stall'] },
+  attack: { damage: 'num', range: 'num?', label: 'str?' },
+  ball: { kick: 'num?', friction: 'num?' },
   ui: { widget: ['counter', 'bar', 'timer', 'minimap', 'joystick', 'button', 'text'], bind: 'str?' },
 };
+const WORLD = ['trees', 'rocks', 'bushes', 'flowers', 'mountains', 'water', 'seed', 'size'];
 const ACTIONS = ['add', 'set', 'spawn', 'destroy', 'play', 'emit', 'win', 'lose', 'goto', 'shake', 'juice'];
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -93,6 +97,16 @@ function validateGameProject(p) {
         if (name === 'player') players++;
       }
     }
+    if (s.world !== undefined) {
+      const w = s.world, wp = sp + '.world';
+      if (!w || typeof w !== 'object') err(wp, 'object');
+      else {
+        for (const k of Object.keys(w)) if (!WORLD.includes(k)) err(wp + '.' + k, 'unknown field');
+        for (const k of ['trees', 'rocks', 'bushes', 'flowers', 'seed', 'size']) if (w[k] !== undefined && !(isNum(w[k]) && w[k] >= 0 && w[k] <= 400)) err(wp + '.' + k, '0..400');
+        if (w.mountains !== undefined && typeof w.mountains !== 'boolean') err(wp + '.mountains', 'bool');
+        if (w.water !== undefined && !(Array.isArray(w.water) && w.water.every((x) => x && Array.isArray(x.at) && x.at.length === 2 && x.at.every(isNum)))) err(wp + '.water', 'list of {at:[x,z], w, d}');
+      }
+    }
     for (const [ri, r] of (s.rules || []).entries()) {
       const rp = sp + '.rules[' + ri + ']';
       if (!r || typeof r.when !== 'string') err(rp + '.when', 'event name required');
@@ -109,4 +123,4 @@ function validateGameProject(p) {
   return { ok: errors.length === 0, errors };
 }
 
-module.exports = { VERSION, TARGETS, PLATFORMS, DNA_PRESETS, COMPONENTS, ACTIONS, validateGameProject };
+module.exports = { VERSION, TARGETS, PLATFORMS, DNA_PRESETS, COMPONENTS, ACTIONS, WORLD, validateGameProject };
