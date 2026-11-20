@@ -19,7 +19,7 @@ export function validateCatalog(raw: unknown): { ok: true; catalog: ShopCatalog 
   if (items.length > SHOP_MAX_ITEMS) return { ok: false, error: `A shop can have up to ${SHOP_MAX_ITEMS} items` };
   const seen = new Set<string>();
   const out: ShopItem[] = [];
-  for (const it of items as Record<string, unknown>[]) {
+  for (const it of items as { name?: unknown; id?: unknown; priceUsd?: unknown; kind?: unknown }[]) {
     const name = String(it?.name ?? "").trim().slice(0, 60);
     const id = String(it?.id ?? name).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
     const price = Math.round(Number(it?.priceUsd) * 100) / 100;
