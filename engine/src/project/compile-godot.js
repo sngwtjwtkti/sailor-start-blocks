@@ -30,6 +30,20 @@ const col = (hex, a = 1) => { const h = hex.replace('#', ''); return `Color(${[0
 const safeName = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, '_');
 function rng(seed) { let s = (seed >>> 0) || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 
+/** Model height/extent from a GLB's POSITION accessor bounds (no deps). Returns [x,y,z] or null. */
+function glbBounds(buf) {
+  try {
+    if (!buf || buf.length < 20 || buf.readUInt32LE(0) !== 0x46546c67) return null;
+    const len = buf.readUInt32LE(12); const j = JSON.parse(buf.slice(20, 20 + len).toString('utf8'));
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const m of j.meshes || []) for (const pr of m.primitives || []) {
+      const a = j.accessors && j.accessors[pr.attributes && pr.attributes.POSITION];
+      if (a && a.min && a.max) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], a.min[i]); hi[i] = Math.max(hi[i], a.max[i]); }
+    }
+    return lo[0] === Infinity ? null : hi.map((h, i) => +(h - lo[i]).toFixed(4));
+  } catch (_) { return null; }
+}
+
 /** Library catalog lookup; returns { bytes, ext, size } or null. Never throws. */
 function libraryResolver() {
   let lib = null;
@@ -38,6 +52,11 @@ function libraryResolver() {
     try {
       const c = lib.catalog();
       const ref = (asset.source && asset.source.ref) || asset.id;
+      // Foundry (e.g. Tripo) models: generated once, vaulted, hydrated into the asset library before compiling.
+      if (/^foundry\/[0-9a-f]{16}$/.test(String(ref))) {
+        const g = lib.generatedModel && lib.generatedModel(ref);
+        return g ? { bytes: g.bytes, ext: 'glb', size: glbBounds(g.bytes), rigged: g.rigged } : null;
+      }
       const table = asset.kind === 'model' ? c.models : (asset.kind === 'sound' || asset.kind === 'music') ? c.sounds : asset.kind === 'texture' ? c.textures : null;
       const entry = table && table[ref];
       if (!entry || !entry.file) return null;
@@ -119,7 +138,7 @@ function compileGodot(project, opts = {}) {
   for (const a of project.assets || []) {
     const r = resolve(a);
     if (!r) { missing.push(a.id); continue; }
-    if (a.kind === 'model') { const p = `res://assets/models/${safeName(a.id)}.${r.ext || 'glb'}`; files[p.slice(6)] = r.bytes; models[a.id] = { path: p, size: r.size }; }
+    if (a.kind === 'model') { const p = `res://assets/models/${safeName(a.id)}.${r.ext || 'glb'}`; files[p.slice(6)] = r.bytes; models[a.id] = { path: p, size: r.size, rigged: !!r.rigged }; }
     else if (a.kind === 'sound' || a.kind === 'music') { const p = `res://assets/sounds/${safeName(a.id)}.${r.ext || 'ogg'}`; files[p.slice(6)] = r.bytes; sounds[a.id] = p; }
   }
 
@@ -276,4 +295,4 @@ progressive_web_app/enabled=false
 `;
 }
 
-module.exports = { compileGodot, LOOKS, RUNTIME_FILES };
+module.exports = { glbBounds, compileGodot, LOOKS, RUNTIME_FILES };

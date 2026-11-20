@@ -20,7 +20,7 @@ function projectToSubmit(input) {
   if (!v.ok) return { ok: false, errors: v.errors };
   let code;
   try { code = compileStudio(p); } catch (e) { return { ok: false, errors: e.errors || [e.message] }; }
-  require('../godot-build').remember(p, code);
+  code = require('../godot-build').withProject(p, code);
   const { project, ...rest } = input;
   return { ok: true, input: { ...rest, files: [{ path: 'main.js', code }], more: false, game: { ...(input.game || {}), files: {} } } };
 }

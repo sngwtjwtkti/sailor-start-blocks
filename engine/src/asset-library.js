@@ -20,6 +20,7 @@ function reset() { CAT = null; }
 const GEN = new Map();
 function registerGenerated(id, bytes, meta = {}) { GEN.set(id, { b64: Buffer.from(bytes).toString("base64"), size: bytes.length, rigged: !!meta.rigged }); }
 function hasGenerated(id) { return GEN.has(id); }
+function generatedModel(id) { const g = GEN.get(id); return g ? { bytes: Buffer.from(g.b64, "base64"), rigged: g.rigged } : null; }
 
 // Every catalog id quoted in the game code, grouped by kind.
 function referenced(js, c = catalog()) {
@@ -95,4 +96,4 @@ function listPack(pack, c = catalog()) {
     "\nSearch: assets/" + pack + "?q=<name-or-tag>&limit=60. Listings never load asset bytes or call a provider.";
 }
 
-module.exports = { registerGenerated, hasGenerated, catalog, referenced, inline, summary, listPack, reset, DIR, MAX_INLINE };
+module.exports = { registerGenerated, hasGenerated, generatedModel, catalog, referenced, inline, summary, listPack, reset, DIR, MAX_INLINE };
