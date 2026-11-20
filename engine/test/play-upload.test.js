@@ -1,0 +1,21 @@
+const assert = require("assert");
+const crypto = require("crypto");
+const { uploadToPlay, parseKey } = require("../src/play-upload");
+const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const key = JSON.stringify({ type: "service_account", client_email: "a@b.iam.gserviceaccount.com", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) });
+(async () => {
+  assert.throws(() => parseKey("{}"), /service account/);
+  const calls = [];
+  const res = (s, b) => ({ ok: s < 300, status: s, text: async () => JSON.stringify(b) });
+  const f = async (u, o) => { calls.push(o.method + " " + u);
+    if (u.includes("token")) return res(200, { access_token: "t" });
+    if (u.endsWith("/edits")) return res(200, { id: "e1" });
+    if (u.includes("/bundles")) return res(200, { versionCode: 7 });
+    return res(200, {}); };
+  const r = await uploadToPlay({ keyJson: key, packageName: "games.sailor.x", aab: Buffer.from("x"), fetchImpl: f });
+  assert.deepStrictEqual(r, { versionCode: 7, track: "internal" });
+  assert.ok(calls.some((c) => c.includes(":commit")));
+  const denied = async (u) => u.includes("token") ? res(200, { access_token: "t" }) : res(403, {});
+  await assert.rejects(uploadToPlay({ keyJson: key, packageName: "games.sailor.x", aab: Buffer.alloc(1), fetchImpl: denied }), /Release access/);
+  console.log("play-upload: 3 checks passed");
+})().catch((e) => { console.error(e); process.exit(1); });
