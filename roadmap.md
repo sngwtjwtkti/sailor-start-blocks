@@ -86,3 +86,7 @@
 - [x] Swipe-right full-screen game preview pane on project screen with switch pill; signed-in swipe unverified (external Supabase session unavailable)
 - [ ] Embedded Stripe checkout in-sheet (Express Checkout + Payment Element, webhook grants credits/plan): built with hosted-checkout fallback; BLOCKED on owner adding STRIPE_PUBLISHABLE_KEY secret; Apple Pay domain association file pending
 - [x] Delete games: owner-checked delete_game RPC migrated + management sheet with layout-dashboard studio icon in My Games; live delete unverified (no signed-in session)
+- [x] Sell items: per-game shop (Stripe Checkout, verified purchases, SailorShop.buy/has/count in published games), Earnings & payouts sheet with encrypted payout details
+- [ ] Teach the builder SailorShop (engine prompt change needs a new approved engine release) so chat can place shop buttons
+- [ ] Google Play upload to the creator's own Play Console (engine change + release approval); real payouts sent manually until Stripe Connect is set up
+- [ ] Native Google Play Billing for Android shop purchases (web checkout used until then)

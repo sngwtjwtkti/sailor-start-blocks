@@ -609,6 +609,7 @@ body.view-play .swipe-edge{display:block}
     <button class="prow" data-psheet="appearance" data-icon-l="sun">Appearance</button>
     <button class="prow" data-psheet="bug" data-icon-l="bug">Report a bug</button>
     <button class="prow" data-psheet="usage" data-icon-l="chart">Usage</button>
+    <button class="prow" data-psheet="payouts" data-icon-l="card">Earnings &amp; payouts</button>
     <button class="prow" data-psheet="credits" data-icon-l="card">Credits &amp; billing</button>
     <button class="prow" data-psheet="history" data-icon-l="clock">History</button>
     <button class="prow" id="adminRow" hidden data-icon-l="crown">Sailor owner admin</button>
@@ -1601,6 +1602,18 @@ var PSHEETS={
       s.querySelector('form').onsubmit=function(e){e.preventDefault();if(busyUpload)return;sheetAction(s,s.querySelector('#bugSubmit'),'Sending report…',async function(){var r=await creatorRequest('/api/creator/bugs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({description:s.querySelector('textarea').value,images:images.map(function(x){return x.image.id}),page:location.hash.split('?')[0]})});if(!sheetIsOpen(s))return;s.querySelector('form').innerHTML='<p>Your report is saved for the Sailor team.</p><div class="linkbox">Report '+esc(r.report.id.slice(0,8))+'</div>';})};
     });
   },
+  payouts:async function(){
+    var head='<h2>Earnings &amp; payouts</h2><p class="connector-note">Money from your game shops. Paid out monthly once you reach $20.</p>';
+    var s=sheet(head+'<p class="shimmer" data-loading>Loading…</p><div class="sheet-feedback" data-feedback hidden></div>',null,true);
+    async function call(body){var r=await creatorRequest('/api/payouts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not load earnings');return o}
+    function paint(o){var usd=function(c){return '$'+(c/100).toFixed(2)};var p=o.payout;
+      sheet(head+srow(icon('card'),'Earned so far',usd(o.earned_cents))+srow(icon('chart'),'Sales',String(o.sales))+srow(icon('check'),'Paid to',p?(p.method==='bank'?'Bank':p.method==='paypal'?'PayPal':'Wise')+' · '+esc(p.mask):'Not set yet')+
+        '<form class="profile-edit" id="payForm"><label for="payMethod">Get paid with</label><select class="field" id="payMethod"><option value="paypal">PayPal</option><option value="wise">Wise</option><option value="bank">Bank account (IBAN or account number)</option></select><label for="payAccount" id="payAccLabel">PayPal email</label><input class="field" id="payAccount" required maxlength="120" autocomplete="off"><label for="payName">Full legal name</label><input class="field" id="payName" required maxlength="80" value="'+esc(p?p.name:'')+'"><label for="payCountry">Country</label><input class="field" id="payCountry" required maxlength="56" value="'+esc(p?p.country:'')+'"><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="paySave" type="submit">Save payout details</button></form>',function(x){
+          var m=x.querySelector('#payMethod');if(p)m.value=p.method;function lab(){x.querySelector('#payAccLabel').textContent=m.value==='bank'?'IBAN or account number':m.value==='paypal'?'PayPal email':'Wise email'}m.onchange=lab;lab();
+          x.querySelector('form').onsubmit=function(e){e.preventDefault();sheetAction(x,x.querySelector('#paySave'),'Saving…',async function(){var o2=await call({action:'save',method:m.value,account:x.querySelector('#payAccount').value,name:x.querySelector('#payName').value,country:x.querySelector('#payCountry').value});paint(o2)})};
+        },true)}
+    try{var o=await call({action:'info'});if(sheetIsOpen(s))paint(o)}catch(e){if(sheetIsOpen(s)){s.querySelector('[data-loading]').hidden=true;sheetFeedback(s,e.message,true)}}
+  },
   usage:async function(){
     var s=sheet('<h2>Usage</h2><div id="sUse">'+srow(COIN,'Credits left','…')+'</div><button class="btn btn-quiet" data-close type="button">Close</button>',null,true);
     var w=await sb.from('wallets').select('balance,held,lifetime_purchased,lifetime_spent').eq('user_id',user.id).maybeSingle();var d=w.data||{};
@@ -1997,9 +2010,9 @@ function publishSheet(g){
 /* ---------- Ads connectors: Sailor Ads (one click) or the creator's own Google account ---------- */
 async function adsCall(g,body){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await withTimeout(fetch('/api/ads',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify(Object.assign({game:g.id},body))}),15000);var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update ads');return o}
 function isAdsRequest(t){return /\b(ads?|adverts?|advertis\w*|monetiz\w*|admob|adsense)\b/i.test(t)}
-var CONNECTORS=[{id:'sailor',name:'Sailor Ads',icon:'boat',setup:'Enable in one click'},{id:'byo',name:'My Google ad account',icon:'link',setup:'Bring your own · encrypted publisher ID'}];
+var CONNECTORS=[{id:'sailor',name:'Sailor Ads',icon:'boat',setup:'Enable in one click'},{id:'byo',name:'My Google ad account',icon:'link',setup:'Bring your own · encrypted publisher ID'},{id:'shop',name:'Sell items',icon:'card',setup:'In-game shop · players pay by card, Apple Pay or Google Pay'}];
 var connectorRequests={};
-function connectorStatus(c,o){if(!o)return c.setup;if(o.mode!==c.id)return c.setup;if(c.id==='sailor')return o.sailor_ready?'Enabled':'Enabled · test ads until approval';return 'Connected · '+(o.byo_mask||'')}
+function connectorStatus(c,o){if(c.id==='shop')return c.setup;if(!o)return c.setup;if(o.mode!==c.id)return c.setup;if(c.id==='sailor')return o.sailor_ready?'Enabled':'Enabled · test ads until approval';return 'Connected · '+(o.byo_mask||'')}
 function connectorRows(o){return CONNECTORS.map(function(c){return '<button class="connector-row" type="button" data-connector="'+c.id+'"><span class="connector-icon">'+(c.icon==='boat'?BOAT_SVG:icon(c.icon))+'</span><span class="connector-copy"><strong>'+esc(c.name)+'</strong><small>'+esc(connectorStatus(c,o))+'</small></span><span class="connector-tail">'+icon(o&&o.mode===c.id?'check':c.id==='sailor'?'plus':'link')+'</span></button>'}).join('')}
 function bindConnectorRows(s,g,o,request){
   $$('[data-connector]',s).forEach(function(b){b.onclick=function(){var id=b.dataset.connector;if(id==='sailor'&&(!o||o.mode!=='sailor'))enableSailorConnector(s,b,g,request);else adsSheet(g,id,request)}});
@@ -2023,7 +2036,23 @@ async function enableSailorConnector(s,b,g,request){
 function refreshConnectorPreview(g){var frame=frames[g.id+':'+g.version];if(frame){delete frames[g.id+':'+g.version];frame.remove()}}
 function updateConnectorRequest(g,request){if(!request)return;if(connectorRequests[g.id]!==request)return;lastKey='';lastStructure='';if(current()&&current().id===g.id)renderChat()}
 function connectorResult(o){return o.mode==='sailor'?(o.sailor_ready?'Sailor Ads enabled.':'Sailor Ads enabled in test mode. Real ads await account approval.'):o.mode==='byo'?'Your ad account is connected. Live ads depend on Google approval and availability.':'Ads are off.'}
+async function shopSheet(g){
+  var head='<h2>Sell items</h2><p class="connector-note">'+esc(g.title)+' · you keep 80% after card fees</p>';
+  async function call(body){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await withTimeout(fetch('/api/shop',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify(Object.assign({game:g.id},body))}),15000);var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update the shop');return o}
+  var s=sheet(head+'<p class="shimmer" data-loading>Loading shop…</p><div class="sheet-feedback" data-feedback hidden></div>');
+  var o;try{o=await call({action:'info'})}catch(e){if(sheetIsOpen(s)){s.querySelector('[data-loading]').hidden=true;sheetFeedback(s,e.message,true)}return}
+  if(!sheetIsOpen(s))return;var items=o.items.slice();
+  function row(it,i){return '<div class="shop-row" style="display:grid;grid-template-columns:minmax(0,1fr) 84px auto;gap:8px;margin:6px 0"><input class="field" data-n="'+i+'" maxlength="60" placeholder="50 gems" value="'+esc(it.name)+'" aria-label="Item name"><input class="field" data-p="'+i+'" inputmode="decimal" placeholder="0.99" value="'+(it.priceUsd?it.priceUsd.toFixed(2):'')+'" aria-label="Price in dollars"><button class="ibtn" type="button" data-x="'+i+'" aria-label="Remove item">'+icon('x')+'</button><label class="connector-note" style="grid-column:1/-1"><input type="checkbox" data-r="'+i+'"'+(it.kind==='repeat'?' checked':'')+'> Can be bought again (like coins)</label></div>'}
+  function read(x){return items.map(function(it,i){return {name:x.querySelector('[data-n="'+i+'"]').value,priceUsd:Number(x.querySelector('[data-p="'+i+'"]').value.replace(',','.')),kind:x.querySelector('[data-r="'+i+'"]').checked?'repeat':'once'}})}
+  function paint(){sheet(head+(o.ready?'':'<p class="connector-note">Payments are being switched on. You can set up items now.</p>')+'<div id="shopItems">'+items.map(row).join('')+'</div><button class="btn btn-quiet publish-action" id="shopAdd" type="button">'+icon('plus')+'Add item</button><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-primary publish-action" id="shopSave" type="button">Save shop</button><p class="connector-note">Then tell Sailor in chat where the shop should appear, for example “add a shop button to the menu”.</p>',function(x){
+    x.querySelector('#shopAdd').onclick=function(){items=read(x);if(items.length>=30)return;items.push({name:'',priceUsd:0,kind:'once'});paint()};
+    $$('[data-x]',x).forEach(function(b){b.onclick=function(){items=read(x);items.splice(+b.dataset.x,1);paint()}});
+    x.querySelector('#shopSave').onclick=function(){sheetAction(x,x.querySelector('#shopSave'),'Saving…',async function(){items=read(x);var r=await call({action:'save',items:items});items=r.items.slice();o=r;paint();})};
+  })}
+  if(!items.length)items.push({name:'',priceUsd:0,kind:'once'});paint();
+}
 async function adsSheet(g,selected,request){
+  if(selected==='shop'){shopSheet(g);return}
   if(!selected){connectorsSheet(g);return}
   var entry=CONNECTORS.find(function(c){return c.id===selected});if(!entry)return;
   var head='<h2>'+esc(entry.name)+'</h2><p class="connector-note">'+esc(g.title)+'</p>';

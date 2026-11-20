@@ -1,5 +1,6 @@
 import { VAPID_PUBLIC_KEY } from "@/lib/push";
 import { withStoreLayer } from "@/lib/store-layer";
+import { shopRuntime } from "@/lib/shop";
 import { adsRuntime, adsSimulator, widenCsp } from "@/lib/ads";
 
 // Shared by every public way to open a game: /play/:id, /g/:slug, slug.<root> and custom domains.
@@ -47,7 +48,10 @@ export async function serveGame(id: string, bundlePath: string, watermark: boole
   const ads = await servingPublisher(id);
   if (ads?.publisher) html = widenCsp(html);
   const extra = (watermark ? BADGE : "") + pushScript(id) + (ads ? (ads.publisher ? adsRuntime(ads.publisher, ads.cfg, id) : adsSimulator(ads.cfg)) : "");
-  html = html.includes("</body>") ? html.replace("</body>", extra + "</body>") : html + extra;
+  const { readShop } = await import("@/lib/shop.server");
+  const shop = await readShop(id).catch(() => null);
+  const shopJs = shop?.items.length && process.env["STRIPE_SECRET_KEY"] ? shopRuntime(id, shop) : "";
+  html = html.includes("</body>") ? html.replace("</body>", extra + shopJs + "</body>") : html + extra + shopJs;
   return new Response(html, {
     headers: {
       "content-type": "text/html; charset=utf-8",

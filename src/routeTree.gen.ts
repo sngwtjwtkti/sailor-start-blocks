@@ -16,7 +16,9 @@ import { Route as AdsDottxtRouteImport } from './routes/ads[.]txt'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
 import { Route as ApiAdsRouteImport } from './routes/api/ads'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
+import { Route as ApiPayoutsRouteImport } from './routes/api/payouts'
 import { Route as ApiSailorAdminRouteImport } from './routes/api/sailor-admin'
+import { Route as ApiShopRouteImport } from './routes/api/shop'
 import { Route as DDomainRouteImport } from './routes/d.$domain'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
 import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
@@ -35,6 +37,8 @@ import { Route as ApiStripeConfigRouteImport } from './routes/api/stripe.config'
 import { Route as ApiPublicAdsEventRouteImport } from './routes/api/public/ads.event'
 import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public/assetlinks.$slug'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
+import { Route as ApiPublicShopCheckoutRouteImport } from './routes/api/public/shop.checkout'
+import { Route as ApiPublicShopOwnedRouteImport } from './routes/api/public/shop.owned'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe.webhook'
 
 const IndexRoute = IndexRouteImport.update({
@@ -73,9 +77,19 @@ const ApiDomainsRoute = ApiDomainsRouteImport.update({
   path: '/api/domains',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPayoutsRoute = ApiPayoutsRouteImport.update({
+  id: '/api/payouts',
+  path: '/api/payouts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSailorAdminRoute = ApiSailorAdminRouteImport.update({
   id: '/api/sailor-admin',
   path: '/api/sailor-admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiShopRoute = ApiShopRouteImport.update({
+  id: '/api/shop',
+  path: '/api/shop',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DDomainRoute = DDomainRouteImport.update({
@@ -169,6 +183,16 @@ const ApiPublicPushSubscribeRoute = ApiPublicPushSubscribeRouteImport.update({
   path: '/api/public/push/subscribe',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicShopCheckoutRoute = ApiPublicShopCheckoutRouteImport.update({
+  id: '/api/public/shop/checkout',
+  path: '/api/public/shop/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicShopOwnedRoute = ApiPublicShopOwnedRouteImport.update({
+  id: '/api/public/shop/owned',
+  path: '/api/public/shop/owned',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicStripeWebhookRoute = ApiPublicStripeWebhookRouteImport.update({
   id: '/api/public/stripe/webhook',
   path: '/api/public/stripe/webhook',
@@ -183,7 +207,9 @@ export interface FileRoutesByFullPath {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
+  '/api/payouts': typeof ApiPayoutsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
+  '/api/shop': typeof ApiShopRoute
   '/d/$domain': typeof DDomainRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
@@ -202,6 +228,8 @@ export interface FileRoutesByFullPath {
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
+  '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
+  '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRoutesByTo {
@@ -212,7 +240,9 @@ export interface FileRoutesByTo {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
+  '/api/payouts': typeof ApiPayoutsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
+  '/api/shop': typeof ApiShopRoute
   '/d/$domain': typeof DDomainRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
@@ -231,6 +261,8 @@ export interface FileRoutesByTo {
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
+  '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
+  '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRoutesById {
@@ -242,7 +274,9 @@ export interface FileRoutesById {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
+  '/api/payouts': typeof ApiPayoutsRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
+  '/api/shop': typeof ApiShopRoute
   '/d/$domain': typeof DDomainRoute
   '/g/$slug': typeof GSlugRoute
   '/play/$gameId': typeof PlayGameIdRoute
@@ -261,6 +295,8 @@ export interface FileRoutesById {
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
+  '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
+  '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRouteTypes {
@@ -273,7 +309,9 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/domains'
+    | '/api/payouts'
     | '/api/sailor-admin'
+    | '/api/shop'
     | '/d/$domain'
     | '/g/$slug'
     | '/play/$gameId'
@@ -292,6 +330,8 @@ export interface FileRouteTypes {
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
+    | '/api/public/shop/checkout'
+    | '/api/public/shop/owned'
     | '/api/public/stripe/webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -302,7 +342,9 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/domains'
+    | '/api/payouts'
     | '/api/sailor-admin'
+    | '/api/shop'
     | '/d/$domain'
     | '/g/$slug'
     | '/play/$gameId'
@@ -321,6 +363,8 @@ export interface FileRouteTypes {
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
+    | '/api/public/shop/checkout'
+    | '/api/public/shop/owned'
     | '/api/public/stripe/webhook'
   id:
     | '__root__'
@@ -331,7 +375,9 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/domains'
+    | '/api/payouts'
     | '/api/sailor-admin'
+    | '/api/shop'
     | '/d/$domain'
     | '/g/$slug'
     | '/play/$gameId'
@@ -350,6 +396,8 @@ export interface FileRouteTypes {
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
+    | '/api/public/shop/checkout'
+    | '/api/public/shop/owned'
     | '/api/public/stripe/webhook'
   fileRoutesById: FileRoutesById
 }
@@ -361,7 +409,9 @@ export interface RootRouteChildren {
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiAdsRoute: typeof ApiAdsRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
+  ApiPayoutsRoute: typeof ApiPayoutsRoute
   ApiSailorAdminRoute: typeof ApiSailorAdminRoute
+  ApiShopRoute: typeof ApiShopRoute
   DDomainRoute: typeof DDomainRoute
   GSlugRoute: typeof GSlugRoute
   PlayGameIdRoute: typeof PlayGameIdRoute
@@ -380,6 +430,8 @@ export interface RootRouteChildren {
   ApiPublicAdsEventRoute: typeof ApiPublicAdsEventRoute
   ApiPublicAssetlinksSlugRoute: typeof ApiPublicAssetlinksSlugRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
+  ApiPublicShopCheckoutRoute: typeof ApiPublicShopCheckoutRoute
+  ApiPublicShopOwnedRoute: typeof ApiPublicShopOwnedRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
 }
 
@@ -434,11 +486,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDomainsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/payouts': {
+      id: '/api/payouts'
+      path: '/api/payouts'
+      fullPath: '/api/payouts'
+      preLoaderRoute: typeof ApiPayoutsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/sailor-admin': {
       id: '/api/sailor-admin'
       path: '/api/sailor-admin'
       fullPath: '/api/sailor-admin'
       preLoaderRoute: typeof ApiSailorAdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shop': {
+      id: '/api/shop'
+      path: '/api/shop'
+      fullPath: '/api/shop'
+      preLoaderRoute: typeof ApiShopRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/d/$domain': {
@@ -567,6 +633,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPushSubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/shop/checkout': {
+      id: '/api/public/shop/checkout'
+      path: '/api/public/shop/checkout'
+      fullPath: '/api/public/shop/checkout'
+      preLoaderRoute: typeof ApiPublicShopCheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/shop/owned': {
+      id: '/api/public/shop/owned'
+      path: '/api/public/shop/owned'
+      fullPath: '/api/public/shop/owned'
+      preLoaderRoute: typeof ApiPublicShopOwnedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/stripe/webhook': {
       id: '/api/public/stripe/webhook'
       path: '/api/public/stripe/webhook'
@@ -585,7 +665,9 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiAdsRoute: ApiAdsRoute,
   ApiDomainsRoute: ApiDomainsRoute,
+  ApiPayoutsRoute: ApiPayoutsRoute,
   ApiSailorAdminRoute: ApiSailorAdminRoute,
+  ApiShopRoute: ApiShopRoute,
   DDomainRoute: DDomainRoute,
   GSlugRoute: GSlugRoute,
   PlayGameIdRoute: PlayGameIdRoute,
@@ -604,6 +686,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAdsEventRoute: ApiPublicAdsEventRoute,
   ApiPublicAssetlinksSlugRoute: ApiPublicAssetlinksSlugRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
+  ApiPublicShopCheckoutRoute: ApiPublicShopCheckoutRoute,
+  ApiPublicShopOwnedRoute: ApiPublicShopOwnedRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
 }
 export const routeTree = rootRouteImport
