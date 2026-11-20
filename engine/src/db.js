@@ -32,6 +32,11 @@ function createDb(url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SER
       if (!res.ok) throw new Error("Download failed (" + res.status + ")");
       return res.text();
     },
+    downloadBytes: async (bucket, path) => {
+      const res = await fetch(base + "/storage/v1/object/" + bucket + "/" + path.split("/").map(q).join("/"), { headers: H });
+      if (!res.ok) throw new Error("Download failed (" + res.status + ")");
+      return Buffer.from(await res.arrayBuffer());
+    },
     upload: async (bucket, path, content, type) => {
       const res = await fetch(base + "/storage/v1/object/" + bucket + "/" + path.split("/").map(q).join("/"), {
         method: "POST", headers: Object.assign({ "content-type": type, "x-upsert": "true", "cache-control": "3600" }, H), body: content

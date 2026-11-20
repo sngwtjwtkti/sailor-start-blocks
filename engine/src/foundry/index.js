@@ -42,6 +42,6 @@ async function produce(req, vault) {
   return asset;
 }
 
-module.exports = { KINDS, vaultKey, validateRequest, registerProvider, produce, _providers: providers };
+module.exports = { KINDS, vaultKey, validateRequest, registerProvider, providerFor, produce, _providers: providers };
 // Tripo is the first provider; it turns on automatically once TRIPO_API_KEY is set on the engine.
 require('./tripo').registerTripo(module.exports);

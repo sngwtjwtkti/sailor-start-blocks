@@ -237,7 +237,7 @@ const salvageNote = turn => {
 };
 const lastPath = json => { const m = String(json || "").match(/"path"\s*:\s*"([^"]{1,80})"(?![\s\S]*"path"\s*:)/); return m ? m[1] : ""; };
 
-async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browser, log = console, step = async () => {}, say = () => {}, track = r => r.input, rounds, resume, save = async () => {} }) {
+async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browser, log = console, step = async () => {}, say = () => {}, track = r => r.input, rounds, resume, save = async () => {}, foundry = null }) {
   const maxRounds = rounds || Number(process.env.SAILOR_OPEN_ROUNDS || 5);
   const prev = prevSpec ? asFiles(clean(prevSpec)) : null;
   // A resumed build continues with Claude's exact conversation, round, current code and best game so far, as if never interrupted.
@@ -299,7 +299,14 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     // A brand-new-game answer for a game that already exists is still real work: its files are written into the game.
     if (turn.use.name === "submit_game" && cur) turn = { ...turn, use: { ...turn.use, name: "write_files", input: submitAsWrite(turn.use.input) } };
     if (turn.use.name === "submit_project") {
-      const c = PROJ.projectToSubmit(turn.use.input);
+      // Custom models (source.type "foundry") are generated once, metered, vaulted, then compiled like library assets.
+      let input = turn.use.input, fnotes = [];
+      if (foundry && input && input.project) {
+        try { const fr = await foundry.resolve(input.project, say); input = { ...input, project: fr.project }; fnotes = fr.notes; }
+        catch (e) { messages.push({ role: "assistant", content: [turn.use] }); await save(state(turn)); throw pause(e, turn); }
+        if (fnotes.length) log.info("foundry", fnotes.join(" | "));
+      }
+      const c = PROJ.projectToSubmit(input);
       if (!c.ok) {
         messages.push({ role: "assistant", content: [turn.use] });
         await save(state(turn));
@@ -382,6 +389,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     } else {
       cur = candidate;
       await step(3, "Round " + r + ": assembling " + paths(cur.game.files.js).length + " files");
+      if (foundry) await foundry.hydrate(cur.game.files.js).catch(e => log.warn("foundry hydrate", e.message));
       const { html, assetErrors } = assemble(prep.spec, { qa: true });
       await step(4, "Round " + r + ": playing it on 3 screen sizes");
       let qa;

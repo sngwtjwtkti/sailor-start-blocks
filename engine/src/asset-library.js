@@ -16,6 +16,11 @@ function catalog() {
 }
 function reset() { CAT = null; }
 
+// Generated (foundry) models live outside the catalog: id "foundry/<16 hex>" -> { b64, rigged }.
+const GEN = new Map();
+function registerGenerated(id, bytes, meta = {}) { GEN.set(id, { b64: Buffer.from(bytes).toString("base64"), size: bytes.length, rigged: !!meta.rigged }); }
+function hasGenerated(id) { return GEN.has(id); }
+
 // Every catalog id quoted in the game code, grouped by kind.
 function referenced(js, c = catalog()) {
   const out = Object.fromEntries(KINDS.map(k => [k, []]));
@@ -47,6 +52,12 @@ function inline(js, opts = {}) {
       total += b.length; data[kind][id] = b.toString("base64");
       meta[id] = { mime: c[kind][id].mime, maps: c[kind][id].maps, role: c[kind][id].role };
     } catch (_) { missing.push({ id, reason: "asset file unavailable" }); }
+  }
+  for (const m of String(js || "").matchAll(/["'`](foundry\/[0-9a-f]{16})["'`]/g)) {
+    const id = m[1]; if (data.models[id]) continue; const g = GEN.get(id);
+    if (!g) { if (!missing.some(v => v.id === id)) missing.push({ id, reason: "generated model not loaded" }); continue; }
+    if (total + g.size > limit) { missing.push({ id, reason: "package budget exceeded" }); continue; }
+    total += g.size; data.models[id] = g.b64; meta[id] = { mime: "model/gltf-binary", role: g.rigged ? "character" : "prop", generated: true };
   }
   data.meta = meta;
   return { data, missing, count: KINDS.reduce((n, k) => n + Object.keys(data[k]).length, 0), bytes: total };
@@ -84,4 +95,4 @@ function listPack(pack, c = catalog()) {
     "\nSearch: assets/" + pack + "?q=<name-or-tag>&limit=60. Listings never load asset bytes or call a provider.";
 }
 
-module.exports = { catalog, referenced, inline, summary, listPack, reset, DIR, MAX_INLINE };
+module.exports = { registerGenerated, hasGenerated, catalog, referenced, inline, summary, listPack, reset, DIR, MAX_INLINE };

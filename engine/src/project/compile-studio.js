@@ -19,8 +19,9 @@ function compileStudio(project) {
       world: s.world || null,
     };
   }
-  const modelRef = Object.fromEntries(Object.values(assets).filter((a) => a.kind === 'model')
-    .map((a) => [a.id, (a.source && a.source.ref) || a.id]));
+  // Only models with a real library or generated ref are loaded; others use the built-in kit shape.
+  const modelRef = Object.fromEntries(Object.values(assets).filter((a) => a.kind === 'model' && a.source && a.source.type !== 'foundry' && a.source.ref !== null)
+    .map((a) => [a.id, a.source.ref || a.id]));
   return `// == ${project.title}: compiled from GameProject v${project.version} ==
 const DATA = ${J({ title: project.title, start, scenes, models: modelRef, dna })};
 const app = document.getElementById("app");
@@ -44,12 +45,23 @@ function run(a, ctx) {
   }
 }
 function look(c) {
-  if (c.mesh && DATA.models[c.mesh.asset] && Studio.model) { try { return Studio.model(DATA.models[c.mesh.asset]); } catch (e) {} }
+  if (c.mesh && DATA.models[c.mesh.asset] && Studio.model) { try { return Studio.model(DATA.models[c.mesh.asset], (c.player || c.npc) ? { height: 1.8 } : { size: c.mesh.size || 2 }); } catch (e) {} }
   const K = Studio.kit;
   if (c.prop && K[c.prop.kind]) return K[c.prop.kind]({});
   if (c.player || c.npc) return W.character({});
   if (c.pickup) return K.coin ? K.coin() : K.crate();
   return K.crate();
+}
+// Rigged models (library or generated) switch idle / walk / run clips from their real movement speed.
+function animate(g) {
+  let lx = g.position.x, lz = g.position.z, sp = 0, mode = "";
+  W.updaters.push(dt => {
+    if (!g.mixer || !dt) { lx = g.position.x; lz = g.position.z; return; }
+    const v = Math.hypot(g.position.x - lx, g.position.z - lz) / dt; lx = g.position.x; lz = g.position.z;
+    sp += (Math.min(12, v) - sp) * Math.min(1, dt * 10);
+    const m = sp > 3.6 ? "run" : sp > .35 ? "walk" : "idle";
+    if (m !== mode) { mode = m; g.play(m); }
+  });
 }
 function place(e, at) {
   const c = e.c, p = at || (c.transform && c.transform.position) || [0, 0, 0];
@@ -58,6 +70,7 @@ function place(e, at) {
   W.add(node, { pos: [p[0], p[2]], rot: c.transform && c.transform.rotation ? c.transform.rotation[1] : 0, solid: c.body && c.body.kind === "static" });
   const rec = { id: e.id, c, obj, node, hp: c.health ? c.health.max : 0, vx: 0, vz: 0 }; live.push(rec);
   if (c.player) { hero = obj; W.player(obj, { speed: c.player.speed || 5 }); }
+  if ((c.player || c.npc) && node.__studioAsset) animate(node);
   return rec;
 }
 function dress(w) {

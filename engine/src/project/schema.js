@@ -70,7 +70,13 @@ function validateGameProject(p) {
     if (assets.has(a.id)) err(at + '.id', 'duplicate ' + a.id);
     assets.add(a.id);
     if (!['model', 'texture', 'sound', 'music', 'ui'].includes(a.kind)) err(at + '.kind', 'invalid');
-    if (!a.source || !['library', 'generated', 'upload'].includes(a.source.type)) err(at + '.source', 'library|generated|upload');
+    if (!a.source || !['library', 'generated', 'upload', 'foundry'].includes(a.source.type)) err(at + '.source', 'library|generated|upload|foundry');
+    if (a.source && a.source.type === 'foundry') {
+      if (a.kind !== 'model') err(at + '.kind', 'foundry assets are models');
+      if (!['character', 'prop', 'vehicle', 'building'].includes(a.source.kind)) err(at + '.source.kind', 'character|prop|vehicle|building');
+      if (typeof a.source.prompt !== 'string' || a.source.prompt.trim().length < 3 || a.source.prompt.length > 600) err(at + '.source.prompt', 'describe the model in 3-600 characters');
+      if (a.source.fallback !== undefined && typeof a.source.fallback !== 'string') err(at + '.source.fallback', 'library model id');
+    }
     if (a.source && a.source.type === 'generated' && !(a.license || a.source.provider)) err(at + '.source', 'generated assets need provider provenance');
     if (a.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(a.sha256)) err(at + '.sha256', 'hex sha256');
   }

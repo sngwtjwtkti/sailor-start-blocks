@@ -5,6 +5,7 @@ const { GENRES } = require("./genres");
 const { assemble, COMMON_MODULES } = require("./assemble.js");
 const { prepareArt } = require("./assets");
 const { buildOpenGame } = require("./open/agent.js");
+const FOUNDRY = require("./foundry/resolve.js");
 const { statusSentence } = require("./status.js");
 const { loadCheckpoint, codeSize } = require("./recovery.js");
 const { saveThumbnail } = require("./thumbnail.js");
@@ -109,6 +110,15 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
       log.info("build", buildId, "routed to", genre.id, "-", rt.reason);
     }
 
+    // Generated 3D models: wallet-held before each provider call, charged once, vaulted and reused forever after.
+    const vault = FOUNDRY.storageVault(db);
+    const foundry = {
+      hydrate: js => FOUNDRY.hydrate(js, vault),
+      resolve: (project, sayFn) => FOUNDRY.resolveProject(project, { vault, log, say: sayFn || say, meter: {
+        begin: async (provider, op) => { if (meter.stopped) throw new claude.StopError(); return db.rpc("meter_asset_begin", { _build: buildId, _provider: provider, _op: op }); },
+        end: (hold, provider, op) => db.rpc("meter_asset_end", { _build: buildId, _hold: hold, _provider: provider, _op: op }),
+        release: () => db.rpc("meter_release", { _build: buildId }) } })
+    };
     let best = null;
     if (genre.open) {
       const cpPath = game.owner_id + "/" + game.id + "/checkpoints/" + buildId + ".json";
@@ -117,7 +127,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
         await db.upload("game-builds", cpPath, JSON.stringify({ genre: genre.id, image_ids: build.image_ids || [], open: st }), "application/json");
         if (!cpLinked) { await db.update("builds", "id=eq." + db.q(buildId), { checkpoint_path: cpPath }); cpLinked = true; }
       };
-      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, say, track, resume, save });
+      const out = await buildOpenGame({ prompt: game.prompt, request: build.request, prevSpec, gameId: game.id, claude, browser, log, step, say, track, resume, save, foundry });
       best = { spec: out.spec, notes: out.notes, qa: out.qa, rev: out.rev, min: Math.min.apply(null, Object.values(out.rev.scores)), attempt: out.rounds, art: {}, artMeta: [], remaining: out.remaining || [] };
     } else {
       // 1. design
@@ -207,6 +217,7 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
     }
 
     // 4. publish the final, non-QA build
+    if (best.spec && best.spec.game && best.spec.game.files) await foundry.hydrate(best.spec.game.files.js).catch(e => log.warn("foundry hydrate", e.message));
     const { html } = assemble(best.spec, { qa: false, art: best.art, gameId: game.id });
     const version = (prev ? prev.version : 0) + 1;
     const path = game.owner_id + "/" + game.id + "/v" + version + "/index.html";
