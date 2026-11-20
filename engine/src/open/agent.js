@@ -165,7 +165,7 @@ function reviewReport(rev, round) {
   return L.join("\n");
 }
 const pickShots = qa => { const order = ["first-launch"].concat(qa.screenshots.map(s => s.name).filter(n => !["first-launch", "small-phone", "end-of-playtest"].includes(n))).concat(["small-phone", "end-of-playtest"]); const seen = new Set(), out = []; order.forEach(n => { const s = qa.screenshots.find(x => x.name === n); if (s && !seen.has(n) && out.length < 6) { seen.add(n); out.push(s); } }); return out; };
-const imageBlocks = shots => shots.flatMap(s => [{ type: "text", text: "Screenshot: " + s.name }, { type: "image", source: { type: "base64", media_type: "image/png", data: s.png } }]);
+const imageBlocks = shots => shots.filter(s => s && typeof s.png === "string" && s.png.length > 100).flatMap(s => [{ type: "text", text: "Screenshot: " + s.name }, { type: "image", source: { type: "base64", media_type: "image/png", data: s.png } }]);
 
 
 // Keep the conversation small: code already saved in files is replaced by its file list, older snapshots, file reads and

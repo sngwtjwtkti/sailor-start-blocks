@@ -151,10 +151,22 @@ function withCache(body) {
   }
   return b;
 }
+// Anthropic rejects empty image blocks; strip them everywhere (incl. saved checkpoints) so a failed screenshot can never wedge a build.
+function dropEmptyImages(body) {
+  const bad = b => b && b.type === "image" && (!b.source || (b.source.type === "base64" && !(typeof b.source.data === "string" && b.source.data.length > 100)));
+  const clean = arr => { const out = []; for (let i = 0; i < arr.length; i++) { const b = arr[i];
+      if (bad(b)) { const prev = out[out.length - 1]; if (prev && prev.type === "text" && /^(Screenshot|Screen):/.test(prev.text || "")) out.pop(); continue; }
+      if (b && b.type === "tool_result" && Array.isArray(b.content)) { const c = clean(b.content); out.push({ ...b, content: c.length ? c : [{ type: "text", text: "(no screenshot)" }] }); continue; }
+      out.push(b); } return out; };
+  if (!body || !Array.isArray(body.messages)) return body;
+  return { ...body, messages: body.messages.map(m => Array.isArray(m.content) ? { ...m, content: (c => c.length ? c : [{ type: "text", text: "(empty)" }])(clean(m.content)) } : m) };
+}
+
 async function rawCall(body, opts = {}) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
   const meter = meterCtx.getStore();
+  body = dropEmptyImages(body);
   body = withCache(opts.references ? referenceBody(body, meter?.referenceImages) : body);
   let lastErr;
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -317,4 +329,4 @@ function reviewAsset({ kind, brief, images, metrics }) {
   return call({ model: REVIEW_MODEL, system: ASSET_REVIEWER, tool: ASSET_REVIEW_TOOL, maxTokens: 1500, messages: [{ role: "user", content }] });
 }
 
-module.exports = { withMeter, StopError, isStopped, CreditsError, ProviderError, OutputLimitError, isProviderDown, estimateInput, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };
+module.exports = { dropEmptyImages, withMeter, StopError, isStopped, CreditsError, ProviderError, OutputLimitError, isProviderDown, estimateInput, route, designNew, designEdit, repair, review, factCheck, drawSvg, drawModel, reviewAsset, converse, DESIGNER_BASE, REVIEWER, ROUTER };
