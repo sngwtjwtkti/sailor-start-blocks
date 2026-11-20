@@ -32,6 +32,14 @@ async function getBrowser() {
   browser.on("disconnected", () => { browser = null; });
   return browser;
 }
+// Builds get a handle that relaunches Chromium when it crashed mid-build (out of memory in a playtest), retrying
+// the open once, so a browser crash never fails a build whose paid code is already saved.
+const isClosed = e => /has been closed|browser has disconnected|Target closed/i.test(String(e && e.message));
+async function withBrowser(fn) {
+  try { return await fn(await getBrowser()); }
+  catch (e) { if (!isClosed(e)) throw e; if (browser) await browser.close().catch(() => {}); browser = null; log.warn("Chromium crashed; relaunching"); return fn(await getBrowser()); }
+}
+const liveBrowser = { newContext: o => withBrowser(b => b.newContext(o)), newPage: o => withBrowser(b => b.newPage(o)), isConnected: () => true };
 
 const queue = [], active = new Set();
 let androidBusy = false;
@@ -43,7 +51,7 @@ function pump() {
   while (ready && !draining && !androidBusy && active.size < CONCURRENCY && queue.length) {
     const id = queue.shift(); active.add(id);
     (async () => {
-      try { await runBuild(id, { db, claude, browser: await getBrowser(), workerId: WORKER_ID, log, draining: () => draining }); }
+      try { await runBuild(id, { db, claude, browser: liveBrowser, workerId: WORKER_ID, log, draining: () => draining }); }
       catch (e) { log.error("unhandled build error", id, e.message); }
       finally { active.delete(id); pump(); }
     })();
@@ -56,7 +64,7 @@ async function pumpAndroid() {
   androidBusy = true;
   try {
     const job = (await db.rpc("claim_android_build", { _worker: WORKER_ID, _release: RELEASE }))[0];
-    if (job) await packageAndroid(job, { db, browser: await getBrowser(), log });
+    if (job) await packageAndroid(job, { db, browser: liveBrowser, log });
   } catch (e) { log.warn("android queue", e.message); }
   finally { androidBusy = false; pump(); }
 }
