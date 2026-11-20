@@ -17,6 +17,7 @@ import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]w
 import { Route as ApiAdsRouteImport } from './routes/api/ads'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiPayoutsRouteImport } from './routes/api/payouts'
+import { Route as ApiPlayKeyRouteImport } from './routes/api/play-key'
 import { Route as ApiSailorAdminRouteImport } from './routes/api/sailor-admin'
 import { Route as ApiShopRouteImport } from './routes/api/shop'
 import { Route as DDomainRouteImport } from './routes/d.$domain'
@@ -80,6 +81,11 @@ const ApiDomainsRoute = ApiDomainsRouteImport.update({
 const ApiPayoutsRoute = ApiPayoutsRouteImport.update({
   id: '/api/payouts',
   path: '/api/payouts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPlayKeyRoute = ApiPlayKeyRouteImport.update({
+  id: '/api/play-key',
+  path: '/api/play-key',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSailorAdminRoute = ApiSailorAdminRouteImport.update({
@@ -208,6 +214,7 @@ export interface FileRoutesByFullPath {
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
+  '/api/play-key': typeof ApiPlayKeyRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/api/shop': typeof ApiShopRoute
   '/d/$domain': typeof DDomainRoute
@@ -241,6 +248,7 @@ export interface FileRoutesByTo {
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
+  '/api/play-key': typeof ApiPlayKeyRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/api/shop': typeof ApiShopRoute
   '/d/$domain': typeof DDomainRoute
@@ -275,6 +283,7 @@ export interface FileRoutesById {
   '/api/ads': typeof ApiAdsRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
+  '/api/play-key': typeof ApiPlayKeyRoute
   '/api/sailor-admin': typeof ApiSailorAdminRoute
   '/api/shop': typeof ApiShopRoute
   '/d/$domain': typeof DDomainRoute
@@ -310,6 +319,7 @@ export interface FileRouteTypes {
     | '/api/ads'
     | '/api/domains'
     | '/api/payouts'
+    | '/api/play-key'
     | '/api/sailor-admin'
     | '/api/shop'
     | '/d/$domain'
@@ -343,6 +353,7 @@ export interface FileRouteTypes {
     | '/api/ads'
     | '/api/domains'
     | '/api/payouts'
+    | '/api/play-key'
     | '/api/sailor-admin'
     | '/api/shop'
     | '/d/$domain'
@@ -376,6 +387,7 @@ export interface FileRouteTypes {
     | '/api/ads'
     | '/api/domains'
     | '/api/payouts'
+    | '/api/play-key'
     | '/api/sailor-admin'
     | '/api/shop'
     | '/d/$domain'
@@ -410,6 +422,7 @@ export interface RootRouteChildren {
   ApiAdsRoute: typeof ApiAdsRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
   ApiPayoutsRoute: typeof ApiPayoutsRoute
+  ApiPlayKeyRoute: typeof ApiPlayKeyRoute
   ApiSailorAdminRoute: typeof ApiSailorAdminRoute
   ApiShopRoute: typeof ApiShopRoute
   DDomainRoute: typeof DDomainRoute
@@ -491,6 +504,13 @@ declare module '@tanstack/react-router' {
       path: '/api/payouts'
       fullPath: '/api/payouts'
       preLoaderRoute: typeof ApiPayoutsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/play-key': {
+      id: '/api/play-key'
+      path: '/api/play-key'
+      fullPath: '/api/play-key'
+      preLoaderRoute: typeof ApiPlayKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/sailor-admin': {
@@ -666,6 +686,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdsRoute: ApiAdsRoute,
   ApiDomainsRoute: ApiDomainsRoute,
   ApiPayoutsRoute: ApiPayoutsRoute,
+  ApiPlayKeyRoute: ApiPlayKeyRoute,
   ApiSailorAdminRoute: ApiSailorAdminRoute,
   ApiShopRoute: ApiShopRoute,
   DDomainRoute: DDomainRoute,

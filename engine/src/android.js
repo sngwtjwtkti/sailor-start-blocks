@@ -128,6 +128,25 @@ function storage(base, key) {
   };
 }
 
+// If the creator saved their own Play Console key, send the bundle to their internal testing track.
+// Upload problems never fail the bundle; the result is saved for the Android sheet.
+async function sendToPlay(app, store, aab, log, upload = require("./play-upload.js").uploadToPlay) {
+  const raw = await store.get("android-keys", app.game_id + "/play-key.json").catch(() => null);
+  if (!raw) return null;
+  const at = new Date().toISOString();
+  let result;
+  try {
+    const r = await upload({ keyJson: raw.toString("utf8"), packageName: app.package_name, aab, track: "internal", releaseName: app.version_name });
+    result = { ok: true, track: r.track, version_code: r.versionCode, version_name: app.version_name, at };
+    log.info("play upload done", app.package_name, r.versionCode);
+  } catch (e) {
+    result = { ok: false, error: String((e && e.message) || e).slice(0, 300), version_name: app.version_name, at };
+    log.warn("play upload failed", app.package_name, result.error);
+  }
+  await store.put("android-keys", app.game_id + "/play-status.json", Buffer.from(JSON.stringify(result)), "application/json").catch(() => {});
+  return result;
+}
+
 async function packageAndroid(app, { db, browser, log = console, env = process.env, bubblewrap = require("@bubblewrap/core") }) {
   const store = storage(env.SUPABASE_URL.replace(/\/$/, ""), env.SUPABASE_SERVICE_ROLE_KEY);
   await store.ensureBucket("android-keys"); await store.ensureBucket("android-builds");
@@ -176,6 +195,7 @@ async function packageAndroid(app, { db, browser, log = console, env = process.e
     await db.update("android_apps", "game_id=eq." + db.q(app.game_id) + "&status=eq.building&worker=eq." + db.q(app.worker),
       { status: "ready", aab_path: out, upload_sha256: sha, error: null, finished_at: new Date().toISOString() });
     log.info("android bundle ready", app.package_name, app.version_code);
+    await sendToPlay(app, store, fs.readFileSync(signed), log);
   } catch (e) {
     log.error("android packaging failed", app.package_name, e.message);
     await db.update("android_apps", "game_id=eq." + db.q(app.game_id) + "&status=eq.building&worker=eq." + db.q(app.worker),
@@ -186,4 +206,4 @@ async function packageAndroid(app, { db, browser, log = console, env = process.e
   }
 }
 
-module.exports = { keyPassword, twaManifest, parseSha256, packageAndroid, PACKAGE_RE, GRADLE_PROPERTIES, isTransientGradleFailure, friendlyAndroidError, storage };
+module.exports = { sendToPlay, keyPassword, twaManifest, parseSha256, packageAndroid, PACKAGE_RE, GRADLE_PROPERTIES, isTransientGradleFailure, friendlyAndroidError, storage };
