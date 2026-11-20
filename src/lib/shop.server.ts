@@ -32,12 +32,12 @@ export function owned(o: Orders) {
   return out;
 }
 
-export async function stripe(path: string, form?: URLSearchParams) {
+export async function stripe(path: string, form?: URLSearchParams, idem?: string) {
   const key = process.env["STRIPE_SECRET_KEY"];
   if (!key) throw new Error("The shop is not available yet");
   const r = await fetch(`https://api.stripe.com/v1/${path}`, {
     method: form ? "POST" : "GET",
-    headers: { authorization: `Bearer ${key}`, ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}) },
+    headers: { authorization: `Bearer ${key}`, ...(form ? { "content-type": "application/x-www-form-urlencoded" } : {}), ...(idem ? { "idempotency-key": idem } : {}) },
     body: form ?? null,
   });
   const j = (await r.json()) as any;
@@ -45,14 +45,48 @@ export async function stripe(path: string, form?: URLSearchParams) {
   return j;
 }
 
+export type Earning = { game: string; item: string; cents: number; gross?: number; at: string; charge?: string; transfer?: string };
+export type PayoutRecord = { method?: string; country?: string; name?: string; mask?: string; box?: { iv: string; data: string }; connect?: string };
+
+/** Tax is added on top of the price where Stripe Tax applies; if Stripe Tax isn't switched on, checkout still works without it. */
+export async function createShopSession(form: URLSearchParams) {
+  const taxed = new URLSearchParams(form);
+  taxed.set("automatic_tax[enabled]", "true");
+  taxed.set("billing_address_collection", "auto");
+  try { return await stripe("checkout/sessions", taxed); }
+  catch (e) {
+    if (/tax/i.test(e instanceof Error ? e.message : "")) return stripe("checkout/sessions", form);
+    throw e;
+  }
+}
+
+/** Sends every untransferred sale to the creator's connected Stripe account. Idempotent per sale. */
+export async function sweepTransfers(owner: string, account: string) {
+  const { data } = await (await admin()).storage.from("game-builds").list(`shop-earnings/${owner}`, { limit: 1000 });
+  let sent = 0, cents = 0;
+  for (const f of data ?? []) {
+    const path = `shop-earnings/${owner}/${f.name}`;
+    const r = await readJson<Earning>(path);
+    if (!r || r.transfer || r.cents <= 0) continue;
+    const form = new URLSearchParams({ amount: String(r.cents), currency: "usd", destination: account, "metadata[sale]": f.name, "metadata[game]": r.game });
+    if (r.charge) form.set("source_transaction", r.charge);
+    try {
+      const t = await stripe("transfers", form, `sailor-sale-${f.name}`);
+      await writeJson(path, { ...r, transfer: t.id });
+      sent++; cents += r.cents;
+    } catch { /* stays pending; retried on the next sale or visit */ }
+  }
+  return { sent, cents };
+}
+
 /** Sum of the creator's recorded sales, in cents. */
 export async function earningsCents(owner: string) {
   const a = await admin();
   const { data } = await a.storage.from("game-builds").list(`shop-earnings/${owner}`, { limit: 1000 });
-  let total = 0, sales = 0;
+  let total = 0, sales = 0, paid = 0;
   for (const f of data ?? []) {
-    const r = await readJson<{ cents: number }>(`shop-earnings/${owner}/${f.name}`);
-    if (r) { total += r.cents; sales++; }
+    const r = await readJson<Earning>(`shop-earnings/${owner}/${f.name}`);
+    if (r) { total += r.cents; sales++; if (r.transfer) paid += r.cents; }
   }
-  return { total, sales };
+  return { total, sales, paid };
 }

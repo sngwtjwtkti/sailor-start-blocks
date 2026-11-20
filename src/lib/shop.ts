@@ -50,8 +50,18 @@ var S=window.SailorShop={items:ITEMS,
  has:function(id){return (own[id]||0)>0},count:function(id){return own[id]||0},
  onChange:function(f){ls.push(f)},restore:load,
  buy:function(id){var it=ITEMS.filter(function(i){return i.id===id})[0];if(!it)return Promise.reject(new Error("Unknown item"));
-  return fetch("/api/public/shop/checkout",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({game:G,item:id,buyer:buyer(),back:location.href.split("#")[0].split("?")[0]})})
-  .then(function(r){return r.json()}).then(function(o){if(!o.url)throw new Error(o.error||"Shop unavailable");(window.top||window).location.href=o.url;return new Promise(function(){})})}};
+  if(window.getDigitalGoodsService&&window.PaymentRequest)return playBuy(it).catch(function(e){if(e&&e.sailorFallback)return webBuy(id);throw e});
+  return webBuy(id)}};
+function webBuy(id){return fetch("/api/public/shop/checkout",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({game:G,item:id,buyer:buyer(),back:location.href.split("#")[0].split("?")[0]})})
+  .then(function(r){return r.json()}).then(function(o){if(!o.url)throw new Error(o.error||"Shop unavailable");(window.top||window).location.href=o.url;return new Promise(function(){})})}
+var PLAY="https://play.google.com/billing";
+function playBuy(it){return window.getDigitalGoodsService(PLAY).catch(function(){var e=new Error("no play");e.sailorFallback=true;throw e}).then(function(svc){if(!svc){var e=new Error("no play");e.sailorFallback=true;throw e}
+  var pr=new PaymentRequest([{supportedMethods:PLAY,data:{sku:it.id}}],{total:{label:"Total",amount:{currency:"USD",value:"0"}}});
+  return pr.show().then(function(res){var t=res.details&&res.details.purchaseToken;
+    return fetch("/api/public/shop/play",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({game:G,item:it.id,buyer:buyer(),token:t})}).then(function(r){return r.json().then(function(o){
+      if(!r.ok){res.complete("fail");throw new Error(o.error||"Purchase not confirmed")}
+      res.complete("success");if(it.kind==="repeat"&&svc.consume)svc.consume(t).catch(function(){});
+      own=o.owned||own;emit();if(o.bought)window.dispatchEvent(new CustomEvent("sailorshop:bought",{detail:o.bought}));return own})})})})}
 var q=new URLSearchParams(location.search),sid=q.get("sl_shop");
 if(sid){history.replaceState(null,"",location.pathname);fetch("/api/public/shop/owned?game="+G+"&buyer="+buyer()+"&session="+encodeURIComponent(sid)).then(function(r){return r.json()}).then(function(o){own=o.owned||{};emit();if(o.bought)window.dispatchEvent(new CustomEvent("sailorshop:bought",{detail:o.bought}))}).catch(load)}else load();
 })();</script>`;

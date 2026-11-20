@@ -36,6 +36,7 @@ function twaManifest(app, iconUrl) {
     navigationDividerColorDark: "#0F202C",
     backgroundColor: "#0F202C",
     enableNotifications: true,
+    features: { playBilling: { enabled: true } },
     startUrl: start.pathname + start.search,
     iconUrl,
     maskableIconUrl: iconUrl,

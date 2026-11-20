@@ -15,7 +15,7 @@ export const Route = createFileRoute("/api/public/shop/checkout")({
           return Response.json({ error: "Invalid purchase" }, { status: 400 });
         let back: URL;
         try { back = new URL(String(b.back)); if (back.protocol !== "https:" && back.hostname !== "localhost") throw 0; } catch { return Response.json({ error: "Invalid return address" }, { status: 400 }); }
-        const { readShop, stripe } = await import("@/lib/shop.server");
+        const { readShop, createShopSession } = await import("@/lib/shop.server");
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { data: g } = await supabaseAdmin.from("games").select("owner_id,title,is_public,slug,custom_domain").eq("id", b.game!).maybeSingle();
         if (!g || !g.is_public) return Response.json({ error: "This game isn't shared" }, { status: 404 });
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/api/public/shop/checkout")({
         if (!item) return Response.json({ error: "This item isn't for sale" }, { status: 404 });
         const ret = `${back.origin}${back.pathname}`;
         try {
-          const s = await stripe("checkout/sessions", new URLSearchParams({
+          const s = await createShopSession(new URLSearchParams({
             mode: "payment",
             "line_items[0][quantity]": "1",
             "line_items[0][price_data][currency]": "usd",

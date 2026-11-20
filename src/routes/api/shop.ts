@@ -21,13 +21,17 @@ export const Route = createFileRoute("/api/shop")({
         if (!g || g.owner_id !== u.user.id) return Response.json({ error: "Not your game" }, { status: 403 });
         const { readShop, writeShop } = await import("@/lib/shop.server");
         let catalog = (await readShop(p.data.game)) ?? { items: [] };
+        let play: { synced: number; connected: boolean; failed?: boolean } | null = null;
         if (p.data.action === "save") {
           const v = validateCatalog({ items: p.data.items ?? [] });
           if (!v.ok && (p.data.items ?? []).length) return Response.json({ error: v.error }, { status: 400 });
           catalog = v.ok ? v.catalog : { items: [] };
           try { await writeShop(p.data.game, catalog); } catch { return Response.json({ error: "Could not save the shop" }, { status: 500 }); }
+          // Mirror the items into the creator's own Google Play listing when it's connected.
+          const { syncPlayProducts } = await import("@/lib/play-billing.server");
+          play = await syncPlayProducts(p.data.game, catalog.items).catch(() => ({ synced: 0, connected: true, failed: true }));
         }
-        return Response.json({ items: catalog.items, ready: !!process.env["STRIPE_SECRET_KEY"], creator_share: SHOP_CREATOR_SHARE });
+        return Response.json({ items: catalog.items, ready: !!process.env["STRIPE_SECRET_KEY"], creator_share: SHOP_CREATOR_SHARE, play });
       },
     },
   },

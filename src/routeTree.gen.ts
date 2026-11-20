@@ -40,6 +40,7 @@ import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
 import { Route as ApiPublicShopCheckoutRouteImport } from './routes/api/public/shop.checkout'
 import { Route as ApiPublicShopOwnedRouteImport } from './routes/api/public/shop.owned'
+import { Route as ApiPublicShopPlayRouteImport } from './routes/api/public/shop.play'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe.webhook'
 
 const IndexRoute = IndexRouteImport.update({
@@ -199,6 +200,11 @@ const ApiPublicShopOwnedRoute = ApiPublicShopOwnedRouteImport.update({
   path: '/api/public/shop/owned',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicShopPlayRoute = ApiPublicShopPlayRouteImport.update({
+  id: '/api/public/shop/play',
+  path: '/api/public/shop/play',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicStripeWebhookRoute = ApiPublicStripeWebhookRouteImport.update({
   id: '/api/public/stripe/webhook',
   path: '/api/public/stripe/webhook',
@@ -237,6 +243,7 @@ export interface FileRoutesByFullPath {
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
+  '/api/public/shop/play': typeof ApiPublicShopPlayRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRoutesByTo {
@@ -271,6 +278,7 @@ export interface FileRoutesByTo {
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
+  '/api/public/shop/play': typeof ApiPublicShopPlayRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRoutesById {
@@ -306,6 +314,7 @@ export interface FileRoutesById {
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
+  '/api/public/shop/play': typeof ApiPublicShopPlayRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
 }
 export interface FileRouteTypes {
@@ -342,6 +351,7 @@ export interface FileRouteTypes {
     | '/api/public/push/subscribe'
     | '/api/public/shop/checkout'
     | '/api/public/shop/owned'
+    | '/api/public/shop/play'
     | '/api/public/stripe/webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -376,6 +386,7 @@ export interface FileRouteTypes {
     | '/api/public/push/subscribe'
     | '/api/public/shop/checkout'
     | '/api/public/shop/owned'
+    | '/api/public/shop/play'
     | '/api/public/stripe/webhook'
   id:
     | '__root__'
@@ -410,6 +421,7 @@ export interface FileRouteTypes {
     | '/api/public/push/subscribe'
     | '/api/public/shop/checkout'
     | '/api/public/shop/owned'
+    | '/api/public/shop/play'
     | '/api/public/stripe/webhook'
   fileRoutesById: FileRoutesById
 }
@@ -445,6 +457,7 @@ export interface RootRouteChildren {
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
   ApiPublicShopCheckoutRoute: typeof ApiPublicShopCheckoutRoute
   ApiPublicShopOwnedRoute: typeof ApiPublicShopOwnedRoute
+  ApiPublicShopPlayRoute: typeof ApiPublicShopPlayRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
 }
 
@@ -667,6 +680,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicShopOwnedRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/shop/play': {
+      id: '/api/public/shop/play'
+      path: '/api/public/shop/play'
+      fullPath: '/api/public/shop/play'
+      preLoaderRoute: typeof ApiPublicShopPlayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/stripe/webhook': {
       id: '/api/public/stripe/webhook'
       path: '/api/public/stripe/webhook'
@@ -709,6 +729,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
   ApiPublicShopCheckoutRoute: ApiPublicShopCheckoutRoute,
   ApiPublicShopOwnedRoute: ApiPublicShopOwnedRoute,
+  ApiPublicShopPlayRoute: ApiPublicShopPlayRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
 }
 export const routeTree = rootRouteImport

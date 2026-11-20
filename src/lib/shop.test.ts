@@ -17,3 +17,14 @@ describe("shop catalog", () => {
     expect(creatorEarningCents(2.99)).toBe(Math.floor((299 - 39) * 0.8));
   });
 });
+
+import { playPurchaseValid } from "@/lib/play-billing.server";
+describe("Google Play purchases", () => {
+  it("counts only a completed purchase of the same item", () => {
+    expect(playPurchaseValid({ purchaseState: 0, productId: "gems" }, "gems")).toBe(true);
+    expect(playPurchaseValid({ purchaseState: 1, productId: "gems" }, "gems")).toBe(false);
+    expect(playPurchaseValid({ purchaseState: 2, productId: "gems" }, "gems")).toBe(false);
+    expect(playPurchaseValid({ purchaseState: 0, productId: "skin" }, "gems")).toBe(false);
+    expect(playPurchaseValid(null, "gems")).toBe(false);
+  });
+});
