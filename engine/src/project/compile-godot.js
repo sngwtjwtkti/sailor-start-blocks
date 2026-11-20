@@ -132,12 +132,12 @@ function compileGodot(project, opts = {}) {
     // Environment: sky, tonemapping and glow from Style DNA; default sun when the scene has none.
     const sky = S.subRes('ProceduralSkyMaterial', { sky_top_color: col(look.sky), sky_horizon_color: col(look.horizon), ground_horizon_color: col(look.horizon), ground_bottom_color: col(look.ground) });
     const env = S.subRes('Environment', {
-      background_mode: '2', sky: S.subRes('Sky', { sky_material: sky }), ambient_light_source: '3', ambient_light_energy: '0.45',
-      tonemap_mode: '2', tonemap_exposure: n(look.exposure), glow_enabled: look.glow > 0 ? 'true' : 'false', glow_intensity: n(0.2 + look.glow * 0.5), glow_hdr_threshold: '1.2', glow_blend_mode: '1',
+      background_mode: '2', sky: S.subRes('Sky', { sky_material: sky }), ambient_light_source: '2', ambient_light_color: col(look.horizon), ambient_light_energy: '0.35',
+      tonemap_mode: '3', tonemap_white: '6.0', tonemap_exposure: n(look.exposure * 0.85), glow_enabled: look.glow > 0 ? 'true' : 'false', glow_intensity: n(0.2 + look.glow * 0.5), glow_hdr_threshold: '1.2', glow_blend_mode: '1',
     });
     S.node('Environment', 'WorldEnvironment', '.', { environment: env });
     if (!ents.some((e) => e.components && e.components.light && e.components.light.kind === 'sun')) {
-      S.node('Sun', 'DirectionalLight3D', '.', { rotation: v3([-0.95, 0.6, 0]), light_energy: '1.0', shadow_enabled: 'true' });
+      S.node('Sun', 'DirectionalLight3D', '.', { rotation: v3([-0.95, 0.6, 0]), light_energy: '0.9', shadow_enabled: 'true' });
     }
     const size = (s.world && s.world.size) || 40;
     S.node('Ground', 'StaticBody3D', '.', {});
