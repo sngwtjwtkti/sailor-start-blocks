@@ -1,0 +1,21 @@
+'use strict';
+const assert = require('assert/strict');
+const fs = require('fs'); const os = require('os'); const path = require('path');
+const { planGodotPublish, publishGodotWeb } = require('../src/godot-publish');
+const d = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-'));
+fs.writeFileSync(path.join(d, 'index.html'), '<script>const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"executable":"index","focusCanvas":true};</script>');
+fs.writeFileSync(path.join(d, 'index.wasm'), 'WASM'); fs.writeFileSync(path.join(d, 'index.js'), 'JS');
+fs.writeFileSync(path.join(d, 'index.audio.worklet.js'), 'W'); fs.writeFileSync(path.join(d, 'index.pck'), 'PCKDATA');
+const p = planGodotPublish(d, { owner: 'o', game: 'g', version: 3, title: 'T' });
+assert.equal(p.manifestPath, 'o/g/v3/godot.json');
+assert.equal(p.manifest.pck, 'o/g/v3/index.pck'); assert.equal(p.manifest.sizes.pck, 7);
+assert.deepEqual(p.engine.map((e) => e.path.split('/').pop()), ['index.wasm', 'index.js', 'index.audio.worklet.js']);
+assert.equal(planGodotPublish(d, { owner: 'x', game: 'y', version: 1 }).hash, p.hash, 'engine hash is shared across games');
+(async () => {
+  const up = []; const stored = new Set([p.engine[0].path]);
+  const db = { downloadBytes: async (b, k) => { if (!stored.has(k)) throw new Error('404'); return Buffer.from(''); }, upload: async (b, k) => { up.push(k); } };
+  assert.equal(await publishGodotWeb(db, d, { owner: 'o', game: 'g', version: 3 }), 'o/g/v3/godot.json');
+  assert.ok(!up.includes(p.engine[0].path), 'already-stored engine wasm is not re-uploaded');
+  assert.ok(up.includes('o/g/v3/index.pck'));
+  console.log('godot-publish checks passed');
+})().catch((e) => { console.error(e); process.exit(1); });

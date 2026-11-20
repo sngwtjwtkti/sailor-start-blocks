@@ -35,6 +35,7 @@ import { Route as ApiCreditsPricesRouteImport } from './routes/api/credits.price
 import { Route as ApiPublicAuthEmailRouteImport } from './routes/api/public/auth-email'
 import { Route as ApiPushBroadcastRouteImport } from './routes/api/push.broadcast'
 import { Route as ApiStripeConfigRouteImport } from './routes/api/stripe.config'
+import { Route as GxGameIdPackRouteImport } from './routes/gx.$gameId.$pack'
 import { Route as ApiPublicAdsEventRouteImport } from './routes/api/public/ads.event'
 import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public/assetlinks.$slug'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
@@ -42,6 +43,7 @@ import { Route as ApiPublicShopCheckoutRouteImport } from './routes/api/public/s
 import { Route as ApiPublicShopOwnedRouteImport } from './routes/api/public/shop.owned'
 import { Route as ApiPublicShopPlayRouteImport } from './routes/api/public/shop.play'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe.webhook'
+import { Route as GxEngineHashFileRouteImport } from './routes/gx.engine.$hash.$file'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -175,6 +177,11 @@ const ApiStripeConfigRoute = ApiStripeConfigRouteImport.update({
   path: '/api/stripe/config',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GxGameIdPackRoute = GxGameIdPackRouteImport.update({
+  id: '/gx/$gameId/$pack',
+  path: '/gx/$gameId/$pack',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicAdsEventRoute = ApiPublicAdsEventRouteImport.update({
   id: '/api/public/ads/event',
   path: '/api/public/ads/event',
@@ -210,6 +217,11 @@ const ApiPublicStripeWebhookRoute = ApiPublicStripeWebhookRouteImport.update({
   path: '/api/public/stripe/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GxEngineHashFileRoute = GxEngineHashFileRouteImport.update({
+  id: '/gx/engine/$hash/$file',
+  path: '/gx/engine/$hash/$file',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -238,6 +250,7 @@ export interface FileRoutesByFullPath {
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/stripe/config': typeof ApiStripeConfigRoute
+  '/gx/$gameId/$pack': typeof GxGameIdPackRoute
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
@@ -245,6 +258,7 @@ export interface FileRoutesByFullPath {
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/shop/play': typeof ApiPublicShopPlayRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
+  '/gx/engine/$hash/$file': typeof GxEngineHashFileRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -273,6 +287,7 @@ export interface FileRoutesByTo {
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/stripe/config': typeof ApiStripeConfigRoute
+  '/gx/$gameId/$pack': typeof GxGameIdPackRoute
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
@@ -280,6 +295,7 @@ export interface FileRoutesByTo {
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/shop/play': typeof ApiPublicShopPlayRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
+  '/gx/engine/$hash/$file': typeof GxEngineHashFileRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -309,6 +325,7 @@ export interface FileRoutesById {
   '/api/public/auth-email': typeof ApiPublicAuthEmailRoute
   '/api/push/broadcast': typeof ApiPushBroadcastRoute
   '/api/stripe/config': typeof ApiStripeConfigRoute
+  '/gx/$gameId/$pack': typeof GxGameIdPackRoute
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
@@ -316,6 +333,7 @@ export interface FileRoutesById {
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/shop/play': typeof ApiPublicShopPlayRoute
   '/api/public/stripe/webhook': typeof ApiPublicStripeWebhookRoute
+  '/gx/engine/$hash/$file': typeof GxEngineHashFileRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -346,6 +364,7 @@ export interface FileRouteTypes {
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/stripe/config'
+    | '/gx/$gameId/$pack'
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
@@ -353,6 +372,7 @@ export interface FileRouteTypes {
     | '/api/public/shop/owned'
     | '/api/public/shop/play'
     | '/api/public/stripe/webhook'
+    | '/gx/engine/$hash/$file'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -381,6 +401,7 @@ export interface FileRouteTypes {
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/stripe/config'
+    | '/gx/$gameId/$pack'
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
@@ -388,6 +409,7 @@ export interface FileRouteTypes {
     | '/api/public/shop/owned'
     | '/api/public/shop/play'
     | '/api/public/stripe/webhook'
+    | '/gx/engine/$hash/$file'
   id:
     | '__root__'
     | '/'
@@ -416,6 +438,7 @@ export interface FileRouteTypes {
     | '/api/public/auth-email'
     | '/api/push/broadcast'
     | '/api/stripe/config'
+    | '/gx/$gameId/$pack'
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
     | '/api/public/push/subscribe'
@@ -423,6 +446,7 @@ export interface FileRouteTypes {
     | '/api/public/shop/owned'
     | '/api/public/shop/play'
     | '/api/public/stripe/webhook'
+    | '/gx/engine/$hash/$file'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -452,6 +476,7 @@ export interface RootRouteChildren {
   ApiPublicAuthEmailRoute: typeof ApiPublicAuthEmailRoute
   ApiPushBroadcastRoute: typeof ApiPushBroadcastRoute
   ApiStripeConfigRoute: typeof ApiStripeConfigRoute
+  GxGameIdPackRoute: typeof GxGameIdPackRoute
   ApiPublicAdsEventRoute: typeof ApiPublicAdsEventRoute
   ApiPublicAssetlinksSlugRoute: typeof ApiPublicAssetlinksSlugRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
@@ -459,6 +484,7 @@ export interface RootRouteChildren {
   ApiPublicShopOwnedRoute: typeof ApiPublicShopOwnedRoute
   ApiPublicShopPlayRoute: typeof ApiPublicShopPlayRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
+  GxEngineHashFileRoute: typeof GxEngineHashFileRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -645,6 +671,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiStripeConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/gx/$gameId/$pack': {
+      id: '/gx/$gameId/$pack'
+      path: '/gx/$gameId/$pack'
+      fullPath: '/gx/$gameId/$pack'
+      preLoaderRoute: typeof GxGameIdPackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/ads/event': {
       id: '/api/public/ads/event'
       path: '/api/public/ads/event'
@@ -694,6 +727,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicStripeWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/gx/engine/$hash/$file': {
+      id: '/gx/engine/$hash/$file'
+      path: '/gx/engine/$hash/$file'
+      fullPath: '/gx/engine/$hash/$file'
+      preLoaderRoute: typeof GxEngineHashFileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -724,6 +764,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAuthEmailRoute: ApiPublicAuthEmailRoute,
   ApiPushBroadcastRoute: ApiPushBroadcastRoute,
   ApiStripeConfigRoute: ApiStripeConfigRoute,
+  GxGameIdPackRoute: GxGameIdPackRoute,
   ApiPublicAdsEventRoute: ApiPublicAdsEventRoute,
   ApiPublicAssetlinksSlugRoute: ApiPublicAssetlinksSlugRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
@@ -731,6 +772,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicShopOwnedRoute: ApiPublicShopOwnedRoute,
   ApiPublicShopPlayRoute: ApiPublicShopPlayRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
+  GxEngineHashFileRoute: GxEngineHashFileRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

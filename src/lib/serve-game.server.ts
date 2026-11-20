@@ -39,6 +39,12 @@ export async function serveGame(id: string, bundlePath: string, watermark: boole
   const file = await supabaseAdmin.storage.from("game-builds").download(bundlePath);
   if (file.error || !file.data) return notFound();
   let html = await file.data.text();
+  if (bundlePath.endsWith("/godot.json")) {
+    const { godotShell, parseManifest } = await import("@/lib/godot-shell");
+    const m = parseManifest(html);
+    if (!m) return notFound();
+    html = godotShell(id, bundlePath, m);
+  }
   html = html
     .replace(/connect-src ([^;"]*)/, "connect-src 'self' $1")
     .replace(/(http-equiv="Content-Security-Policy" content="[^"]*)/, "$1; worker-src 'self'")
