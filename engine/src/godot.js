@@ -1,5 +1,5 @@
 // Headless Godot 4 export: turns a Godot project folder into a web build (index.html + .wasm + .pck).
-// Phase 1 of the Godot lane; GameProject -> Godot compilation comes later (compile-godot.js).
+// GameProject -> Godot files come from src/project/compile-godot.js; this module only exports them.
 "use strict";
 const { spawn } = require("child_process");
 const { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } = require("fs");
