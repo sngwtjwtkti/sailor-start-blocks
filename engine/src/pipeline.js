@@ -9,6 +9,7 @@ const FOUNDRY = require("./foundry/resolve.js");
 const { statusSentence } = require("./status.js");
 const { loadCheckpoint, codeSize } = require("./recovery.js");
 const { saveThumbnail } = require("./thumbnail.js");
+const { publishGodotIfProject } = require("./godot-build.js");
 const { loadReferenceImages, ReferenceUnavailableError } = require("./reference-images.js");
 
 const { ENGINE_VERSION } = require("./release.js");
@@ -223,8 +224,10 @@ async function runMetered(build, buildId, { db, claude, browser, log = console, 
     const path = game.owner_id + "/" + game.id + "/v" + version + "/index.html";
     await db.upload("game-builds", path, html, "text/html; charset=utf-8");
     const thumbnailPath = await saveThumbnail(db, best.qa, path, log);
+    // Godot games: same QA'd game, served as a Godot web export when it compiles and exports cleanly.
+    const godotPath = genre.open && best.spec.game && best.spec.game.files ? await publishGodotIfProject({ db, js: best.spec.game.files.js, owner: game.owner_id, game: game.id, version, title: best.spec.title, log }) : null;
     const report = { genre: genre.id, customArt: best.artMeta.map(m => ({ icon: m.icon, kind: m.kind, reused: m.fromLibrary, rounds: m.qa && m.qa.rounds, scores: m.qa && m.qa.scores })), checks: best.qa.checks, warnings: best.qa.warnings, scores: best.rev.scores, attempts: best.attempt, notes: best.notes, usage, seconds: Math.round((Date.now() - t0) / 1000) };
-    await db.insert("game_versions", { game_id: game.id, owner_id: game.owner_id, version, manifest: { spec: best.spec, genre: genre.id, art: best.artMeta, modules: genre.modules.concat(COMMON_MODULES), engine: ENGINE_VERSION }, bundle_path: path, qa_report: report });
+    await db.insert("game_versions", { game_id: game.id, owner_id: game.owner_id, version, manifest: { spec: best.spec, genre: genre.id, art: best.artMeta, modules: genre.modules.concat(COMMON_MODULES), engine: ENGINE_VERSION, runtime: godotPath ? "godot-4" : "studio", studio_bundle: path }, bundle_path: godotPath || path, qa_report: report });
     const slim = JSON.parse(JSON.stringify(best.spec)); if (genre.open) slim.game.files = { js: "(stored with the version)", css: "", html: "" };
     await db.update("games", "id=eq." + db.q(game.id), { title: best.spec.title, genre: genre.id, status: "ready", version, manifest: slim, thumbnail_path: thumbnailPath });
     let summary = genre.open && best.spec.summary ? best.spec.summary : best.rev.summary_for_user;

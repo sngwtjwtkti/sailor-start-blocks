@@ -1892,7 +1892,7 @@ async function loadGameHTML(g){
   var k=g.id+':'+g.version;if(htmlCache[k])return htmlCache[k];
   var v=await sb.from('game_versions').select('bundle_path').eq('game_id',g.id).eq('version',g.version).maybeSingle();
   if(v.error||!v.data)throw new Error('The build file is missing.');
-  var d=await sb.storage.from('game-builds').download(v.data.bundle_path);
+  var d=await sb.storage.from('game-builds').download(v.data.bundle_path.replace(/godot\.json$/,'index.html'));
   if(d.error)throw new Error(d.error.message);
   htmlCache[k]=await d.data.text();return htmlCache[k];
 }
