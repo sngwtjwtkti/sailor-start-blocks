@@ -41,8 +41,29 @@ function run(a, ctx) {
     case "win": state.mode = "won"; W.toast(a.text || "You win!"); break;
     case "lose": state.mode = "lost"; W.toast(a.text || "Try again!"); setTimeout(() => load(state.scene), 1200); break;
     case "goto": load(a.scene); break;
+    case "buy": if (window.SailorShop) SailorShop.buy(a.item).catch(() => W.toast("Purchase cancelled")); else W.toast("Shop opens in the published game"); break;
+    case "openShop": openShop(); break;
+    case "rewardAd": if (window.SailorAds && SailorAds.reward) SailorAds.reward({ onReward: () => emit(a.event, ctx) }); else W.toast("No ad available right now"); break;
     case "spawn": { const src = DATA.scenes[state.scene].entities.find(e => e.id === a.prefab); if (src) place(Object.assign({}, src, { id: src.id + "_" + live.length }), a.at); break; }
   }
+}
+// Shop: items come only from the creator's saved catalog (SailorShop.items); ownership fires "shop.<item>.owned".
+function openShop() {
+  const S = window.SailorShop, items = S && S.items || [];
+  if (!items.length) { W.toast("Shop coming soon"); return; }
+  const box = document.createElement("div"); box.className = "st-shopsheet";
+  box.style.cssText = "position:fixed;inset:auto 0 0 0;z-index:50;background:rgba(15,32,44,.96);color:#fff;border-radius:22px 22px 0 0;padding:18px 16px 26px;font:600 15px system-ui;display:grid;gap:10px";
+  box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">Shop</b><button data-x style="background:none;border:0;color:#fff;font-size:22px">×</button></div>';
+  items.forEach(it => { const b = document.createElement("button"); b.style.cssText = "display:flex;justify-content:space-between;padding:14px 16px;border-radius:14px;border:0;background:#ffd24a;color:#3a2600;font:700 15px system-ui";
+    b.textContent = it.name; const pr = document.createElement("span"); pr.textContent = S.has(it.id) && !it.consumable ? "Owned" : "$" + Number(it.price).toFixed(2); b.appendChild(pr);
+    b.onclick = () => { if (S.has(it.id) && !it.consumable) return; S.buy(it.id).catch(() => {}); }; box.appendChild(b); });
+  box.querySelector("[data-x]").onclick = () => box.remove(); document.body.appendChild(box);
+}
+let seen = {};
+function watchShop() {
+  const S = window.SailorShop; if (!S || watchShop.on) return; watchShop.on = true;
+  const fire = (own) => Object.keys(own || {}).forEach(id => { if ((own[id] || 0) > (seen[id] || 0)) { seen[id] = own[id]; emit("shop." + id + ".owned"); } });
+  S.onChange(fire); S.restore && S.restore();
 }
 function look(c) {
   if (c.mesh && DATA.models[c.mesh.asset] && Studio.model) { try { return Studio.model(DATA.models[c.mesh.asset], (c.player || c.npc) ? { height: 1.8 } : { size: c.mesh.size || 2 }); } catch (e) {} }
@@ -97,7 +118,9 @@ function load(id) {
   W = new Studio.World(stage, { look: DATA.dna.preset || "store", size: 60 });
   dress(DATA.scenes[id].world);
   DATA.scenes[id].entities.forEach(e => place(e));
-  W.hud({ coins: state.vars.coins || 0 });
+  const hasShop = !!(window.SailorShop && SailorShop.items && SailorShop.items.length);
+  W.hud({ coins: state.vars.coins || 0, shop: hasShop ? { label: "Shop", onClick: openShop } : false, onCoinsPlus: hasShop ? openShop : false });
+  watchShop();
   const me = live.find(r => r.c.player && r.c.attack);
   if (me) W.action({ label: me.c.attack.label || "Attack", icon: "⚔️", onPress: () => strike(me) });
   emit("start");

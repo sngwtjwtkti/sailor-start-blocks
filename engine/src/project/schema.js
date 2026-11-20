@@ -25,7 +25,7 @@ const COMPONENTS = {
   ui: { widget: ['counter', 'bar', 'timer', 'minimap', 'joystick', 'button', 'text'], bind: 'str?' },
 };
 const WORLD = ['trees', 'rocks', 'bushes', 'flowers', 'mountains', 'water', 'seed', 'size'];
-const ACTIONS = ['add', 'set', 'spawn', 'destroy', 'play', 'emit', 'win', 'lose', 'goto', 'shake', 'juice'];
+const ACTIONS = ['add', 'set', 'spawn', 'destroy', 'play', 'emit', 'win', 'lose', 'goto', 'shake', 'juice', 'buy', 'rewardAd', 'openShop'];
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isVec3 = (v) => Array.isArray(v) && v.length === 3 && v.every(isNum);
@@ -120,6 +120,8 @@ function validateGameProject(p) {
       for (const [ai, a] of r.do.entries()) {
         if (!a || !ACTIONS.includes(a.action)) err(rp + '.do[' + ai + ']', 'unknown action');
         if (a && a.action === 'goto' && !sceneIds.has(a.scene)) err(rp + '.do[' + ai + '].scene', 'unknown scene');
+        if (a && a.action === 'buy' && !(typeof a.item === 'string' && /^[a-z0-9_-]{1,40}$/.test(a.item))) err(rp + '.do[' + ai + '].item', 'shop item id');
+        if (a && a.action === 'rewardAd' && !(typeof a.event === 'string' && a.event)) err(rp + '.do[' + ai + '].event', 'event fired when the reward is earned');
       }
     }
   }

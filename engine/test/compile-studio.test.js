@@ -17,3 +17,9 @@ t('output never hand-writes engine systems', () => { const src = compileStudio(p
 t('same project compiles identically', () => assert.strictEqual(compileStudio(proj()), compileStudio(proj())));
 console.log(n + ' compile-studio checks passed');
 t('assembly guard accepts compiled output', () => { const { assemblyLint } = require('../src/open/assembly'); assert.deepStrictEqual(assemblyLint(compileStudio(proj()), ''), []); });
+t('shop and rewarded-ad actions validate and compile', () => {
+  const p = proj(); p.scenes[0].rules.push({ when: 'start', do: [{ action: 'buy', item: 'gems_50' }, { action: 'rewardAd', event: 'bonus' }, { action: 'openShop' }] });
+  const src = compileStudio(p); new Function(src); assert(src.includes('SailorShop.buy') && src.includes('SailorAds.reward'));
+});
+t('buy without an item id is rejected', () => { const p = proj(); p.scenes[0].rules.push({ when: 'start', do: [{ action: 'buy' }] }); assert.throws(() => compileStudio(p)); });
+t('rewardAd without an event is rejected', () => { const p = proj(); p.scenes[0].rules.push({ when: 'start', do: [{ action: 'rewardAd' }] }); assert.throws(() => compileStudio(p)); });
