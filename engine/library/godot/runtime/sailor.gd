@@ -17,8 +17,15 @@ var _timers: Array = []
 var _banner: Label = null
 var _pressed: Dictionary = {}
 var _sounds: Dictionary = {}
+var has_joystick: bool = false
+var _pause_depth: int = 0
+var _shop_ready: bool = false
+var _shop_btn: Button = null
+var _uses_swipe: bool = false
+var _bridge_on: bool = false
 
 func _ready() -> void:
+    process_mode = Node.PROCESS_MODE_ALWAYS
     var f: FileAccess = FileAccess.open("res://data/project.json", FileAccess.READ)
     if f:
         var parsed = JSON.parse_string(f.get_as_text())
@@ -30,6 +37,16 @@ func _ready() -> void:
     _bind("move_back", [KEY_S, KEY_DOWN])
     _bind("jump", [KEY_SPACE])
     _bind("attack", [KEY_J, KEY_ENTER])
+    _start_bridge()
+
+# Web bridge: loads the engine-owned bridge.js once; it links SailorShop/SailorAds to this runtime.
+func _start_bridge() -> void:
+    if not OS.has_feature("web") or _bridge_on:
+        return
+    var f: FileAccess = FileAccess.open("res://sailor/bridge.js", FileAccess.READ)
+    if f:
+        JavaScriptBridge.eval(f.get_as_text(), true)
+        _bridge_on = true
 
 func _bind(action: String, keys: Array) -> void:
     if InputMap.has_action(action):
@@ -52,6 +69,10 @@ func enter(id: String, scene_root: Node) -> void:
     mode = "play"
     elapsed = 0.0
     _pressed.clear()
+    _uses_swipe = false
+    for r in scene_data().get("rules", []):
+        if str(r.get("when", "")).begins_with("swipe."):
+            _uses_swipe = true
     _build_hud()
     emit("start")
 
@@ -62,10 +83,54 @@ func _process(dt: float) -> void:
         if is_instance_valid(l):
             l.text = "%d:%02d" % [int(elapsed) / 60, int(elapsed) % 60]
     if OS.has_feature("web"):
-        var done = JavaScriptBridge.eval("(window.__sailorRewards||[]).splice(0).join('\\n')", true)
+        var done = JavaScriptBridge.eval("(window.__sailorQ||[]).splice(0).concat((window.__sailorRewards||[]).splice(0).map(function(e){return 'ev:'+e})).join('\\n')", true)
         if done is String and done != "":
-            for ev in done.split("\n"):
-                emit(ev)
+            for msg in done.split("\n"):
+                bridge_message(msg)
+
+# One message from bridge.js (also used by tests to simulate the web page).
+func bridge_message(msg: String) -> void:
+    if msg == "pause":
+        set_paused(true)
+    elif msg == "resume":
+        set_paused(false)
+    elif msg == "shop:ready":
+        _shop_ready = true
+        if _shop_btn and is_instance_valid(_shop_btn):
+            _shop_btn.visible = true
+    elif msg.begins_with("own:"):
+        var parts: PackedStringArray = msg.split(":")
+        if parts.size() == 3:
+            vars["owned_" + parts[1]] = float(parts[2])
+            _refresh()
+    elif msg.begins_with("ev:"):
+        emit(msg.substr(3))
+
+# Ads and the shop sheet pause the game; nested pauses resume only when all have ended.
+func set_paused(on: bool) -> void:
+    _pause_depth = max(_pause_depth + (1 if on else -1), 0)
+    var p: bool = _pause_depth > 0
+    joy = Vector2.ZERO
+    if get_tree().paused != p:
+        get_tree().paused = p
+        AudioServer.set_bus_mute(0, p)
+
+func gesture(name: String) -> void:
+    if mode != "play" or get_tree().paused:
+        return
+    press(name)
+    emit(name)
+
+func look(rel: Vector2) -> void:
+    if _uses_swipe or mode != "play" or get_tree().paused:
+        return
+    if player and player.get("controller") == "first-person":
+        player.rotate_y(-rel.x * 0.006)
+    elif camera and camera.has_method("orbit"):
+        camera.orbit(-rel.x * 0.008)
+
+func buzz(ms: int = 12) -> void:
+    _js("navigator.vibrate&&navigator.vibrate(%d)" % ms)
 
 func press(action: String) -> void:
     _pressed[action] = true
@@ -122,12 +187,13 @@ func run(a: Dictionary, ctx: Node = null) -> void:
             if j is Node3D:
                 juice(j)
         "buy":
-            _js("window.SailorShop&&SailorShop.buy(%s)" % JSON.stringify(str(a.get("item", ""))))
+            _platform("buy", [str(a.get("item", ""))], "shop.unavailable")
         "rewardAd":
-            var ev: String = JSON.stringify(str(a.get("event", "")))
-            _js("window.SailorAds&&Promise.resolve(SailorAds.reward()).then(function(ok){if(ok!==false)(window.__sailorRewards=window.__sailorRewards||[]).push(%s)})" % ev)
+            _platform("reward", [str(a.get("event", "")), str(a.get("failEvent", "ad.unavailable"))], str(a.get("failEvent", "ad.unavailable")))
+        "interstitial":
+            _platform("interstitial", [str(a.get("event", ""))], str(a.get("event", "")))
         "openShop":
-            _js("window.SailorShop&&SailorShop.open&&SailorShop.open()")
+            _platform("openShop", [], "shop.unavailable")
 
 func find(id: String) -> Node:
     if root == null or id == "":
@@ -172,6 +238,17 @@ func play_sound(id: String) -> void:
     root.add_child(p)
     p.finished.connect(p.queue_free)
     p.play()
+
+# Shop/ads calls go through bridge.js; outside the web (editor, tests, desktop) the fallback event fires
+# so games never wait forever on a missing platform.
+func _platform(fn: String, args: Array, fallback: String) -> void:
+    if OS.has_feature("web") and _bridge_on:
+        var js: Array = []
+        for x in args:
+            js.append(JSON.stringify(x))
+        JavaScriptBridge.eval("window.SailorGodot&&SailorGodot.%s(%s)" % [fn, ",".join(js)], true)
+    elif fallback != "":
+        emit.call_deferred(fallback)
 
 func _js(code: String) -> void:
     if OS.has_feature("web"):
@@ -233,16 +310,26 @@ func _build_hud() -> void:
                 tx.text = bind
                 box.add_child(tx)
             "button":
-                var btn: Button = Button.new()
+                var btn: Button = load("res://sailor/touch_button.gd").new()
                 btn.text = bind.capitalize()
                 btn.custom_minimum_size = Vector2(110, 80)
-                btn.pressed.connect(func(): press(bind); emit(bind + ".press"))
+                btn.tapped.connect(func(): press(bind); emit(bind + ".press"))
                 buttons.add_child(btn)
             "joystick":
                 want_joy = true
-    if want_joy and player:
+    has_joystick = want_joy and player != null
+    if has_joystick:
         var stick = load("res://sailor/joystick.gd").new()
         _hud.add_child(stick)
+    _hud.add_child(load("res://sailor/gestures.gd").new())
+    _shop_btn = load("res://sailor/touch_button.gd").new()
+    _shop_btn.text = "Shop"
+    _shop_btn.custom_minimum_size = Vector2(110, 64)
+    _shop_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+    _shop_btn.position = Vector2(-130, 16)
+    _shop_btn.visible = _shop_ready
+    _shop_btn.tapped.connect(func(): _platform("openShop", [], "shop.unavailable"))
+    _hud.add_child(_shop_btn)
     _banner = _label(56)
     _banner.set_anchors_preset(Control.PRESET_CENTER)
     _banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

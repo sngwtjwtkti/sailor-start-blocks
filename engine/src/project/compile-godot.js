@@ -7,7 +7,7 @@ const path = require('path');
 const { validateGameProject } = require('./schema');
 
 const RUNTIME_DIR = path.join(__dirname, '..', '..', 'library', 'godot', 'runtime');
-const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd'];
+const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js'];
 
 // Per-preset look: sky top/horizon, ground, accent, tonemap exposure and glow.
 const LOOKS = {
@@ -242,7 +242,7 @@ window/stretch/aspect="expand"
 window/handheld/orientation=6
 
 [input_devices]
-pointing/emulate_mouse_from_touch=true
+pointing/emulate_mouse_from_touch=false
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
@@ -259,7 +259,7 @@ name="Web"
 platform="Web"
 runnable=true
 export_filter="all_resources"
-include_filter="data/*.json"
+include_filter="data/*.json,sailor/*.js"
 exclude_filter=""
 export_path="build/index.html"
 

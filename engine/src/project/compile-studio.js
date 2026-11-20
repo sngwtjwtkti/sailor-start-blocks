@@ -43,7 +43,8 @@ function run(a, ctx) {
     case "goto": load(a.scene); break;
     case "buy": if (window.SailorShop) SailorShop.buy(a.item).catch(() => W.toast("Purchase cancelled")); else W.toast("Shop opens in the published game"); break;
     case "openShop": openShop(); break;
-    case "rewardAd": if (window.SailorAds && SailorAds.reward) SailorAds.reward({ onReward: () => emit(a.event, ctx) }); else W.toast("No ad available right now"); break;
+    case "rewardAd": if (window.SailorAds && SailorAds.reward) SailorAds.reward({ placement: a.event, onReward: () => emit(a.event, ctx) }).then(ok => { if (ok === false) emit(a.failEvent || "ad.unavailable", ctx); }, () => emit(a.failEvent || "ad.unavailable", ctx)); else { W.toast("No ad available right now"); emit(a.failEvent || "ad.unavailable", ctx); } break;
+    case "interstitial": { const done = () => { if (a.event) emit(a.event, ctx); }; if (window.SailorAds && SailorAds.interstitial) SailorAds.interstitial({ placement: a.event || "between" }).then(done, done); else done(); break; }
     case "spawn": { const src = DATA.scenes[state.scene].entities.find(e => e.id === a.prefab); if (src) place(Object.assign({}, src, { id: src.id + "_" + live.length }), a.at); break; }
   }
 }

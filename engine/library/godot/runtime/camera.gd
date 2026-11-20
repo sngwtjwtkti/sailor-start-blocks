@@ -6,6 +6,17 @@ extends Camera3D
 
 var trauma: float = 0.0
 var spin: float = 0.0
+var user_yaw: float = 0.0
+var zoom_k: float = 1.0
+
+# Touch camera control from gestures.gd: drag orbits follow cameras, pinch zooms (clamped).
+func orbit(d: float) -> void:
+    if mode == "follow" or mode == "orbit":
+        user_yaw += d
+
+func zoom(f: float) -> void:
+    if mode != "fixed":
+        zoom_k = clamp(zoom_k * f, 0.5, 1.8)
 
 func _ready() -> void:
     Sailor.camera = self
@@ -25,6 +36,7 @@ func _process(dt: float) -> void:
         elif mode == "orbit":
             spin += dt * 0.25
             offset = Vector3(sin(spin) * distance, distance * 0.5, cos(spin) * distance)
+        offset = offset.rotated(Vector3.UP, user_yaw) * zoom_k
         var aim: Vector3 = p.global_position + Vector3.UP
         global_position = global_position.lerp(aim + offset, clamp(6.0 * dt, 0.0, 1.0))
         if global_position.distance_to(aim) > 0.01:
