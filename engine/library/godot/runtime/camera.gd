@@ -97,11 +97,11 @@ func _sideline(dt: float, p: Node3D) -> void:
     if st:
         hl = float(st.pitch_length) * 0.5
         hw = float(st.pitch_width) * 0.5
-    fov = lerp(fov, 36.0, clamp(3.0 * dt, 0.0, 1.0))
+    fov = lerp(fov, 34.0, clamp(3.0 * dt, 0.0, 1.0))
     var cx: float = clamp(t.x, -hl + 9.0, hl - 9.0)
-    var depth: float = (hw * 0.45 + 12.0) * zoom_k
-    var high: float = 12.5 * zoom_k
+    var depth: float = (hw * 0.75 + 12.0) * zoom_k
+    var high: float = 13.5 * zoom_k
     var want: Vector3 = Vector3(cx, high, clamp(t.z * 0.35, -hw * 0.2, hw * 0.2) + depth)
     global_position = global_position.lerp(want, clamp(2.8 * dt, 0.0, 1.0))
-    _look = _look.lerp(Vector3(cx, 0.0, t.z * 0.8 + 1.5), clamp(4.0 * dt, 0.0, 1.0))
+    _look = _look.lerp(Vector3(cx, 0.0, t.z * 0.6 - 2.0), clamp(4.0 * dt, 0.0, 1.0))
     look_at(_look, Vector3.UP)
