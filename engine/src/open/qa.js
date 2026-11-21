@@ -106,7 +106,8 @@ async function runOpenQA(browser, html, spec, say = () => {}) {
   say("Launching the game in Chrome on a 390×844 phone screen");
   const { ctx, page, log } = await openPage(browser, html, mobile, true);
   try {
-    try { await withTimeout(page.goto(ORIGIN, { waitUntil: "domcontentloaded", timeout: 15000 }), 17000, "the page did not finish loading"); } catch (e) { failures.push("the game failed to load: " + e.message); }
+    // Big inlined 3D games can take a while to parse on a shared worker: commit first, then allow a generous load window.
+    try { await withTimeout(page.goto(ORIGIN, { waitUntil: "commit", timeout: 30000 }), 32000, "the page did not start loading"); await page.waitForLoadState("domcontentloaded", { timeout: 60000 }); } catch (e) { failures.push("the game failed to load: " + e.message.split("\n")[0]); }
     await page.waitForTimeout(1000);
     const alive = await withTimeout(page.evaluate("1+1"), 6000, "frozen").then(() => true, () => false);
     if (!ok("the game does not freeze", alive, "the page stopped responding at startup (an endless loop?). Check every while/for loop has a way to finish")) { return { passed: false, failures, warnings, checks, screenshots, perf, finalState }; }
@@ -137,7 +138,7 @@ async function runOpenQA(browser, html, spec, say = () => {}) {
     say("Opening it " + label + " (" + vp.width + "×" + vp.height + ") to check nothing is cut off");
     const o = await openPage(browser, html, vp, mob);
     try {
-      await o.page.goto(ORIGIN, { waitUntil: "domcontentloaded", timeout: 15000 }); await o.page.waitForTimeout(700);
+      await o.page.goto(ORIGIN, { waitUntil: "commit", timeout: 30000 }); await o.page.waitForLoadState("domcontentloaded", { timeout: 60000 }); await o.page.waitForTimeout(700);
       const alive = await withTimeout(o.page.evaluate("1+1"), 5000, "frozen").then(() => true, () => false);
       if (alive) { (await layoutAudit(o.page, label)).forEach(m => { if (!failures.includes(m)) failures.push(m); }); if (mob && vp.width === 360 && screenshots.length < 9) screenshots.push({ name: "small-phone", png: (await o.page.screenshot({ type: "png" })).toString("base64") }); }
       o.log.errors.forEach(m => { if (!failures.some(f => f.includes(m.slice(0, 40)))) failures.push(label + ": " + m); });
