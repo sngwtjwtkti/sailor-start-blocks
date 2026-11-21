@@ -7,7 +7,7 @@ const path = require('path');
 const { validateGameProject } = require('./schema');
 
 const RUNTIME_DIR = path.join(__dirname, '..', '..', 'library', 'godot', 'runtime');
-const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js', 'stadium.gd', 'football.gd', 'match.gd', 'footballer.gd', 'pitch.gdshader', 'net.gdshader', 'crowd.gdshader', 'led.gdshader'];
+const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js', 'stadium.gd', 'football.gd', 'match.gd', 'footballer.gd', 'football_rules.gd', 'pitch.gdshader', 'net.gdshader', 'crowd.gdshader', 'led.gdshader'];
 
 // Per-preset look: sky top/horizon, ground, accent, tonemap exposure and glow.
 const LOOKS = {
@@ -144,6 +144,15 @@ function compileGodot(project, opts = {}) {
     else if (a.kind === 'sound' || a.kind === 'music') { const p = `res://assets/sounds/${safeName(a.id)}.${r.ext || 'ogg'}`; files[p.slice(6)] = r.bytes; sounds[a.id] = p; }
   }
 
+  if (project.scenes.some(s => s.stadium && s.stadium.match)) {
+    for (const color of ['blue', 'red']) {
+      const file = path.join(RUNTIME_DIR, '..', 'assets', `footballer-${color}.glb`);
+      if (!fs.existsSync(file)) throw new Error('Football player models are not installed; run scripts/fetch-football.js');
+      const bytes = fs.readFileSync(file);
+      files[`sailor/footballer-${color}.glb`] = bytes;
+      files[`sailor/footballer-${color}.kit`] = fs.readFileSync(path.join(RUNTIME_DIR, '..', 'assets', `footballer-${color}-kit.png`));
+    }
+  }
   const start = project.startScene || project.scenes[0].id;
   const data = { title: project.title, start, sounds, scenes: {} };
   for (const s of project.scenes) {
@@ -313,7 +322,7 @@ name="Web"
 platform="Web"
 runnable=true
 export_filter="all_resources"
-include_filter="data/*.json,sailor/*.js"
+include_filter="data/*.json,sailor/*.js,sailor/*.kit"
 exclude_filter=""
 export_path="build/index.html"
 

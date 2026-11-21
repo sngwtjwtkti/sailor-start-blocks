@@ -28,22 +28,23 @@ export function versionOf(bundlePath: string): string | null {
   return /\/v(\d+)\/godot\.json$/.exec(bundlePath)?.[1] ?? null;
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
-export function godotShell(game: string, bundlePath: string, m: GodotManifest): string {
+export function godotShell(game: string, bundlePath: string, m: GodotManifest, privateFiles?: { executable: string; pck: string }): string {
   const ver = versionOf(bundlePath) ?? "0";
-  const exe = `/gx/engine/${m.engine}/index`;
-  const pck = `/gx/${game}/${ver}.pck`;
+  const exe = privateFiles?.executable ?? `/gx/engine/${m.engine}/index`;
+  const pck = privateFiles?.pck ?? `/gx/${game}/${ver}.pck`;
+  const origins = privateFiles ? [...new Set([new URL(exe).origin, new URL(pck).origin])].join(' ') : '';
   const cfg = {
     executable: exe, mainPack: pck, args: m.config?.args ?? [], canvasResizePolicy: m.config?.canvasResizePolicy ?? 2,
     focusCanvas: m.config?.focusCanvas ?? true, gdextensionLibs: m.config?.gdextensionLibs ?? [],
     ensureCrossOriginIsolationHeaders: false, experimentalVK: false, serviceWorker: "",
-    fileSizes: { [pck]: m.sizes.pck, [exe + ".wasm"]: m.sizes.wasm },
+    fileSizes: { [pck]: m.sizes.pck, [exe + ".wasm"]: m.sizes.wasm }, audioWorklet: false,
   };
   const title = esc(m.title || "Sailor game");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' ${origins} 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' ${origins}; worker-src 'self' blob:">
 <title>${title}</title><link rel="preload" href="${exe}.wasm" as="fetch" type="application/wasm" crossorigin>
 <style>html,body{margin:0;height:100%;background:#0f202c;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
 #canvas{display:block;position:fixed;inset:0;width:100%;height:100%;outline:none}
@@ -56,6 +57,8 @@ export function godotShell(game: string, bundlePath: string, m: GodotManifest): 
 <div id="sl-load" role="status" aria-live="polite"><div id="sl-boat">&#9973;</div><h1>${title}</h1><div id="sl-bar"><div id="sl-fill"></div></div><div id="sl-meta">Loading…</div></div>
 <script src="${exe}.js"></script>
 <script>(function(){var C=${JSON.stringify(cfg)},L=document.getElementById("sl-load"),F=document.getElementById("sl-fill"),M=document.getElementById("sl-meta");
+// Godot 4.3 probes PWA registration even when disabled. Opaque editor frames must not acquire origin access.
+if(window.origin==="null"){try{Object.defineProperty(navigator,"serviceWorker",{value:{getRegistration:function(){return Promise.resolve(undefined)}}})}catch(e){}}
 function mb(n){return(n/1048576).toFixed(1)+" MB"}
 function fail(t){L.className="err";M.textContent=t;var b=document.createElement("button");b.textContent="Try again";b.onclick=function(){location.reload()};L.appendChild(b)}
 if(typeof Engine==="undefined")return fail("The game engine could not load. Check your connection.");

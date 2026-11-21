@@ -47,6 +47,18 @@ var _sprint_btn: Button
 var _press_btn: Button
 var _flash_t: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _offside: Array = []
+var _offside_team: int = -1
+var _restart_kind: String = ""
+var _restart_team: int = -1
+var _restart_at: Vector3 = Vector3.ZERO
+var _restart_t: float = 0.0
+var _taker: Node = null
+var _indirect_team: int = -1
+var _indirect_kicker: Node = null
+var _flag: MeshInstance3D
+var _flag_t: float = 0.0
+const Rules = preload("res://sailor/football_rules.gd")
 
 func _ready() -> void:
 	add_to_group("match")
@@ -54,7 +66,7 @@ func _ready() -> void:
 	call_deferred("_setup")
 
 func atk(t: int) -> float:
-	return 1.0 if t == 0 else -1.0
+	return (1.0 if t == 0 else -1.0) * (1.0 if half == 1 else -1.0)
 
 func _setup() -> void:
 	var st: Node = get_tree().get_first_node_in_group("stadium")
@@ -142,6 +154,10 @@ func _home_pos(p: Node, kickoff: bool) -> Vector3:
 	return Vector3(x, 0.0, p.anchor.y * (0.85 if kickoff else 1.0))
 
 func _kickoff(t: int) -> void:
+	_clear_restart()
+	_offside.clear()
+	_indirect_team = -1
+	ball._dead = 0.0
 	kickoff_team = t
 	owner_p = null
 	receiver = null
@@ -187,6 +203,20 @@ func _physics_process(dt: float) -> void:
 			p.want = Vector3.ZERO
 		return
 	clock += dt
+	if _flag_t > 0.0:
+		_flag_t -= dt
+		if _flag and _flag_t <= 0.0:
+			_flag.visible = false
+	if _restart_kind != "":
+		_set_play(dt)
+		_clock_tick()
+		_refresh_hud(dt)
+		return
+	if ball._dead > 0.0:
+		for p in players:
+			p.want = Vector3.ZERO
+		_refresh_hud(dt)
+		return
 	_swipe_t -= dt
 	for g in ["swipe.left", "swipe.right", "swipe.up", "swipe.down"]:
 		if Sailor.consume(g):
@@ -226,6 +256,9 @@ func _possession() -> void:
 			bd = d
 			best = p
 	if best != owner_p and best != null:
+		if _involvement(best):
+			return
+		ball.touched(best)
 		if owner_p == null and passer and is_instance_valid(passer) and best != passer:
 			if best.team == passer.team:
 				stats["passes"][best.team] += 1
@@ -340,6 +373,16 @@ func _shoot(p: Node, dir: Vector3, mod: String) -> void:
 		Sailor.emit("ball.shot", ball)
 
 func _kick(p: Node, dir: Vector3, power: float, curl: float, lift: float, ev: String) -> void:
+	var exempt: bool = _restart_kind in ["corner", "goal_kick", "throw_in"]
+	if _restart_kind != "":
+		if _restart_kind == "indirect":
+			_indirect_team = p.team
+			_indirect_kicker = p
+		_clear_restart()
+	_offside = [] if exempt else Rules.offside_candidates(players, p.team, atk(p.team), ball.global_position.x, p)
+	_offside_team = p.team
+	ball.touched(p)
+	p.kick_pose = 0.35
 	ball.kick_ball(dir, power, curl, lift, ev)
 	p.touch_cd = 0.4
 	owner_p = null
@@ -362,6 +405,8 @@ func _pass_target(p: Node, aim: Vector3) -> Node:
 	var from: Vector3 = p.flat_pos()
 	for m in team(p.team):
 		if m == p:
+			continue
+		if m in Rules.offside_candidates(players, p.team, atk(p.team), ball.global_position.x, p):
 			continue
 		var to: Vector3 = m.flat_pos() - from
 		var d: float = to.length()
@@ -466,28 +511,16 @@ func _foul(by: Node, on: Node) -> void:
 		_flash("YELLOW CARD", 1.6)
 	if in_box:
 		Sailor.emit("penalty", on)
-		_flash("PENALTY!", 2.0)
-		var spot: Vector3 = Vector3(s * (hl - 11.0), 0.11, 0.0)
-		for p in players:
-			if p.role != "gk" and abs(p.global_position.x - spot.x) < 18.0:
-				p.global_position.x = spot.x - s * 18.0
-		on.global_position = spot - Vector3(s * 1.0, 0.11, 0.0)
-		ball.place(spot)
+		_begin_restart("penalty", on.team, Vector3(s * (hl - 11.0), 0.0, 0.0), on)
 	else:
-		ball.place(Vector3(at.x, 0.11, at.z))
-		for o in team(by.team):
-			if o.flat_pos().distance_to(at) < 9.0 and o.role != "gk":
-				o.global_position += (o.flat_pos() - at).normalized() * 9.0
-	owner_p = on
-	possession = on.team
-	if on.team == 0:
-		_set_human(on)
+		_begin_restart("free_kick", on.team, at, on)
 
 # ---------------------------------------------------------------- dribble
 func _dribble() -> void:
 	var p: Node = owner_p
 	if p == null or p.busy() or p.touch_cd > 0.0 or ball.global_position.y > 0.6:
 		return
+	ball.touched(p)
 	var v: Vector3 = Vector3(p.velocity.x, 0.0, p.velocity.z)
 	var fwd: Vector3 = p.forward()
 	if v.length() < 0.6:
@@ -591,12 +624,12 @@ func _off_ball(p: Node) -> void:
 		p.face(b - p.flat_pos(), 0.1)
 
 func _last_defender_x(t: int) -> float:
-	var s: float = atk(t)
-	var best: float = 0.0
+	var s: float = -atk(t)
+	var xs: Array = []
 	for o in team(t):
-		if o.role != "gk":
-			best = min(best, s * o.global_position.x)
-	return s * best
+		xs.append(s * o.global_position.x)
+	xs.sort()
+	return s * float(xs[max(0, xs.size() - 2)]) if not xs.is_empty() else 0.0
 
 func _keeper(k: Node, dt: float) -> void:
 	var s: float = atk(k.team)
@@ -668,12 +701,18 @@ func _keeper_catch(k: Node) -> void:
 	var in_box: bool = abs(ball.global_position.z) < 20.0 and -s * ball.global_position.x > hl - 16.5
 	if not in_box or d > 1.25 or k.touch_cd > 0.0:
 		return
+	# An offside attacker interfering within playing distance of the keeper is active.
+	for p in _offside:
+		if p.flat_pos().distance_to(bpos()) < 1.2 and p.flat_pos().distance_to(k.flat_pos()) < 1.8:
+			if _involvement(p):
+				return
 	if passer and is_instance_valid(passer) and passer.team == k.team:
 		return
 	var sp: float = ball.linear_velocity.length()
 	var roll: bool = _save_roll.get(k, true)
 	if not roll:
 		return
+	ball.touched(k)
 	if _shot_live or clock - _shot_clock < 2.5:
 		stats["saves"][k.team] += 1
 		Sailor.emit("keeper.save", k)
@@ -701,11 +740,13 @@ func _on_event(ev: String) -> void:
 			_shot_clock = clock
 			_save_roll.clear()
 		"home.goal":
-			score[0] += 1
-			_scored(0)
+			var t: int = 0 if atk(0) > 0.0 else 1
+			score[t] += 1
+			_scored(t)
 		"away.goal":
-			score[1] += 1
-			_scored(1)
+			var t: int = 0 if atk(0) < 0.0 else 1
+			score[t] += 1
+			_scored(t)
 		"kickoff":
 			_kickoff(1 - _last_scorer)
 		"ball.out", "ball.goal_kick":
@@ -832,3 +873,152 @@ func _refresh_hud(dt: float) -> void:
 		_flash_t -= dt
 		if _flash_t <= 0.0:
 			_info.visible = false
+
+# Referee snapshots positions at the kick, but flags only active involvement, not merely position.
+func _involvement(p: Node) -> bool:
+	if _indirect_team >= 0 and p != _indirect_kicker:
+		_indirect_team = -1
+	if not _offside.is_empty() and p.team != _offside_team:
+		_offside.clear() # deliberate possession by an opponent starts a new phase.
+	if p not in _offside:
+		return false
+	var at: Vector3 = p.flat_pos()
+	_offside.clear()
+	Sailor.emit("offside", p)
+	Sailor.play_sound("whistle")
+	_raise_flag(at)
+	_begin_restart("indirect", 1 - p.team, at)
+	return true
+
+func _raise_flag(at: Vector3) -> void:
+	if not _flag:
+		_flag = MeshInstance3D.new()
+		var mesh: BoxMesh = BoxMesh.new()
+		mesh.size = Vector3(0.5, 0.4, 0.04)
+		_flag.mesh = mesh
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.albedo_color = Color(1.0, 0.65, 0.05)
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flag.material_override = mat
+		add_child(_flag)
+	_flag.global_position = Vector3(at.x, 2.0, sign(at.z + 0.001) * (hw + 1.0))
+	_flag.visible = true
+	_flag_t = 3.0
+
+func handle_boundary(q: Vector3) -> bool:
+	if _restart_kind != "":
+		return true
+	if abs(q.x) > hl + ball.radius:
+		var side: float = sign(q.x)
+		if abs(q.z) + ball.radius < 3.66 and q.y + ball.radius < 2.44:
+			if _indirect_team < 0:
+				return false # football.gd emits the actual goal and net reaction.
+			var defending: int = 1 if side == atk(0) else 0
+			_begin_restart("goal_kick" if _indirect_team != defending else "corner", defending if _indirect_team != defending else 1 - defending, Vector3(side * (hl - 5.5), 0.0, 0.0) if _indirect_team != defending else Vector3(side * (hl - 0.25), 0.0, sign(q.z + 0.001) * (hw - 0.25)))
+			return true
+		var decision: Dictionary = Rules.restart_for(side, ball.last_team, atk(0))
+		var corner: bool = decision.kind == "corner"
+		var spot: Vector3 = Vector3(side * (hl - 0.25 if corner else hl - 5.5), 0.0, sign(q.z + 0.001) * (hw - 0.25) if corner else 0.0)
+		_begin_restart(decision.kind, decision.team, spot)
+		return true
+	if abs(q.z) > hw + ball.radius:
+		_begin_restart("throw_in", 1 - ball.last_team if ball.last_team >= 0 else 0, Vector3(clamp(q.x, -hl + 0.5, hl - 0.5), 0.0, sign(q.z) * (hw - 0.1)))
+		return true
+	return false
+
+func _clear_restart() -> void:
+	_restart_kind = ""
+	_restart_team = -1
+	_taker = null
+	ball.freeze = false
+
+func _begin_restart(kind: String, t: int, at: Vector3, preferred: Node = null) -> void:
+	_restart_kind = kind
+	_restart_team = t
+	_restart_at = Vector3(clamp(at.x, -hl + 0.1, hl - 0.1), 0.0, clamp(at.z, -hw + 0.1, hw - 0.1))
+	_restart_t = 1.2
+	_offside.clear()
+	_indirect_team = -1
+	owner_p = null
+	receiver = null
+	passer = null
+	_shot_live = false
+	ball._dead = 0.0
+	ball.freeze = true
+	ball.place(_restart_at + Vector3.UP * ball.radius)
+	_taker = keeper(t) if kind == "goal_kick" else (preferred if preferred else _nearest(team(t), at, "gk"))
+	if not _taker:
+		_clear_restart()
+		return
+	var s: float = atk(t)
+	var aim: Vector3 = (_goal_of(t) - at).normalized()
+	if kind == "corner":
+		aim = (Vector3(s * (hl - 10.0), 0.0, 0.0) - at).normalized()
+	elif kind == "throw_in":
+		aim = Vector3(0.0, 0.0, -sign(at.z))
+	_taker.global_position = at - aim * 0.65
+	_taker.face(aim)
+	possession = t
+	for p in players:
+		p.want = Vector3.ZERO
+		p.velocity = Vector3.ZERO
+		p.stun = 0.0
+		p.slide_t = 0.0
+		if p == _taker:
+			continue
+		if kind == "penalty" and p.role != "gk":
+			p.global_position.x = s * min(s * p.global_position.x, s * at.x - 9.15)
+		elif kind == "corner" and p.role != "gk":
+			p.global_position = Vector3(s * (hl - 8.0 - (p.number % 4) * 3.0), 0.0, float(p.number % 5 - 2) * 3.5)
+		if p.team != t and p.role != "gk":
+			var sep: Vector3 = p.flat_pos() - at
+			if sep.length() < 9.15:
+				p.global_position = at + (sep.normalized() if sep.length() > 0.01 else aim) * 9.15
+	# Three-man wall for direct free kicks inside shooting range; defenders face the ball.
+	if kind == "free_kick" and at.distance_to(_goal_of(t)) < 35.0:
+		var defenders: Array = team(1 - t).filter(func(p): return p.role != "gk")
+		var tangent: Vector3 = Vector3(-aim.z, 0.0, aim.x)
+		for i in min(3, defenders.size()):
+			defenders[i].global_position = at + aim * 9.15 + tangent * (i - 1) * 0.7
+			defenders[i].face(-aim)
+	if t == 0:
+		_set_human(_taker)
+	Sailor.emit("ball." + kind, ball)
+	_flash("OFFSIDE · INDIRECT FREE KICK" if kind == "indirect" else kind.replace("_", " ").to_upper(), 2.5)
+
+func _set_play(dt: float) -> void:
+	_restart_t -= dt
+	for p in players:
+		p.want = Vector3.ZERO
+		p.velocity = Vector3.ZERO
+	if _taker == null:
+		_clear_restart()
+		return
+	var kind: String = _restart_kind
+	var shoot: bool = false
+	var pass_it: bool = false
+	if _taker.human:
+		var joy: Vector2 = (Sailor.joy + Input.get_vector("move_left", "move_right", "move_forward", "move_back")).limit_length(1.0)
+		if joy.length() > 0.2:
+			var cam: Camera3D = get_viewport().get_camera_3d()
+			_taker.face(Vector3(joy.x, 0.0, joy.y).rotated(Vector3.UP, cam.global_rotation.y if cam else 0.0), 0.15)
+		shoot = Sailor.consume("shoot") or Input.is_action_just_pressed("fc_a")
+		pass_it = Sailor.consume("pass") or Sailor.consume("through") or Input.is_action_just_pressed("fc_b") or Input.is_action_just_pressed("fc_c")
+	else:
+		shoot = _restart_t < -0.8 and kind in ["free_kick", "penalty"] and _restart_at.distance_to(_goal_of(_restart_team)) < 32.0
+		pass_it = _restart_t < -0.8 and not shoot
+	if _restart_t > 0.0 or not (shoot or pass_it):
+		return
+	var p: Node = _taker
+	if kind == "corner":
+		var target: Vector3 = Vector3(atk(p.team) * (hl - 10.0), 0.0, 0.0)
+		var dist: float = _restart_at.distance_to(target)
+		_kick(p, target - _restart_at, sqrt(dist * 9.8 / 0.8), 14.0, 0.48, "ball.cross")
+	elif kind == "throw_in":
+		ball.place(_restart_at + Vector3.UP * 1.7)
+		_kick(p, p.forward(), 11.0, 0.0, 0.3, "ball.throw")
+	elif shoot and kind not in ["indirect", "goal_kick"]:
+		_shoot(p, p.forward(), "swipe.down" if kind == "free_kick" else "")
+	else:
+		var mate: Node = _pass_target(p, p.forward())
+		_pass(p, mate, false, p.forward())

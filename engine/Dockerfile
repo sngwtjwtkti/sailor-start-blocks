@@ -27,5 +27,6 @@ COPY src/asset-ingestion.js ./src/asset-ingestion.js
 RUN node scripts/fetch-assets.js
 COPY library ./library
 COPY src ./src
+RUN node scripts/fetch-football.js
 EXPOSE 8080
 CMD ["node", "src/server.js"]

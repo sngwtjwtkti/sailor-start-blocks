@@ -1,3 +1,7 @@
 library/assets/
 library/.assets-stage-*/
 library/assets.previous/
+library/godot/assets/*.glb
+library/godot/assets/*.tmp
+
+library/godot/assets/*-kit.png

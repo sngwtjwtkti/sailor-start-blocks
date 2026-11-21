@@ -20,6 +20,13 @@ var _dead: float = 0.0
 var _restart: Vector3 = Vector3.ZERO
 var _after: String = ""
 var _clang: float = 0.0
+var last_team: int = -1
+var last_player: Node = null
+
+func touched(p: Node) -> void:
+	if p and p.is_in_group("footballer"):
+		last_team = p.team
+		last_player = p
 
 func _ready() -> void:
 	add_to_group("ball")
@@ -122,6 +129,10 @@ func _lines() -> void:
 	var hl: float = float(st.pitch_length) * 0.5
 	var hw: float = float(st.pitch_width) * 0.5
 	var q: Vector3 = global_position
+	var match_node: Node = get_tree().get_first_node_in_group("match")
+	if match_node and (abs(q.x) > hl + radius or abs(q.z) > hw + radius):
+		if match_node.handle_boundary(q):
+			return
 	if abs(q.x) > hl + radius:
 		var side: float = sign(q.x)
 		if abs(q.z) < GOAL_W * 0.5 and q.y < GOAL_H:
@@ -143,6 +154,8 @@ func _lines() -> void:
 		place(Vector3(0.0, radius, 0.0))
 
 func _on_hit(body: Node) -> void:
+	if body.is_in_group("footballer"):
+		touched(body)
 	var speed: float = linear_velocity.length()
 	if body.has_meta("woodwork") and speed > 3.0 and _clang <= 0.0:
 		_clang = 0.3

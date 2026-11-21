@@ -24,6 +24,10 @@ var _rig: Node3D
 var _legs: Array = []
 var _arms: Array = []
 var _ring: MeshInstance3D
+var kick_pose: float = 0.0
+var _anim: AnimationPlayer
+var _skeleton: Skeleton3D
+var _last_clip: String = ""
 
 func setup(t: int, r: String, a: Vector2, kit: Color, trim: Color, num: int) -> void:
 	team = t
@@ -41,25 +45,28 @@ func setup(t: int, r: String, a: Vector2, kit: Color, trim: Color, num: int) -> 
 	add_child(shape)
 	_rig = Node3D.new()
 	add_child(_rig)
-	var shirt: Color = Color(0.95, 0.85, 0.15) if r == "gk" else kit
-	var skin: Color = Color(0.86, 0.66, 0.5) if num % 3 != 0 else Color(0.45, 0.3, 0.2)
-	_part(_rig, _capsule(0.2, 0.62), Vector3(0, 1.22, 0), shirt)
-	_part(_rig, _sphere(0.13), Vector3(0, 1.68, 0), skin)
-	_part(_rig, _capsule(0.19, 0.3), Vector3(0, 0.88, 0), trim.darkened(0.35) if r != "gk" else Color(0.1, 0.1, 0.12))
-	for side in [-1.0, 1.0]:
-		var hip: Node3D = Node3D.new()
-		hip.position = Vector3(0.1 * side, 0.82, 0)
-		_rig.add_child(hip)
-		_part(hip, _capsule(0.075, 0.8), Vector3(0, -0.4, 0), skin)
-		_part(hip, _capsule(0.085, 0.36), Vector3(0, -0.55, 0), trim)
-		_part(hip, _box(Vector3(0.11, 0.07, 0.24)), Vector3(0, -0.79, 0.05), Color(0.08, 0.08, 0.1))
-		_legs.append(hip)
-		var sh: Node3D = Node3D.new()
-		sh.position = Vector3(0.25 * side, 1.45, 0)
-		_rig.add_child(sh)
-		_part(sh, _capsule(0.065, 0.6), Vector3(0, -0.28, 0), skin)
-		_part(sh, _capsule(0.075, 0.26), Vector3(0, -0.1, 0), shirt)
-		_arms.append(sh)
+	var model: Node3D = load("res://sailor/footballer-red.glb" if t == 0 else "res://sailor/footballer-blue.glb").instantiate()
+	_rig.add_child(model)
+	_prepare_materials(model, role == "gk")
+	model.rotation.y = PI
+	var box: AABB = _model_box(model)
+	var scale_k: float = 1.8 / max(box.size.y, 0.01)
+	model.scale = Vector3.ONE * scale_k
+	model.position.y = -box.position.y * scale_k
+	_anim = _find_animation(model)
+	_skeleton = _find_skeleton(model)
+	if _anim:
+		for clip in _anim.get_animation_list():
+			if clip.to_lower() in ["walk", "run"]:
+				_anim.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	# Visible kit number and goalkeeper gloves, without replacing the textured athlete.
+	var label: Label3D = Label3D.new()
+	label.text = str(num)
+	label.font_size = 48
+	label.pixel_size = 0.004
+	label.position = Vector3(0, 1.25, -0.23)
+	label.rotation.y = PI
+	_rig.add_child(label)
 	_ring = MeshInstance3D.new()
 	var tor: TorusMesh = TorusMesh.new()
 	tor.inner_radius = 0.42
@@ -170,6 +177,21 @@ func _animate(dt: float) -> void:
 	if _rig == null:
 		return
 	var sp: float = Vector2(velocity.x, velocity.z).length()
+	kick_pose = max(0.0, kick_pose - dt)
+	if _anim:
+		var clip: String = "Run" if sp > 4.0 else "Walk"
+		if sp > 0.3 and not busy() and kick_pose <= 0.0:
+			if _last_clip != clip:
+				_anim.play(clip, 0.18)
+				_last_clip = clip
+			_anim.speed_scale = clamp(sp / (7.0 if clip == "Run" else 2.5), 0.65, 1.4)
+		else:
+			_anim.pause()
+			_last_clip = ""
+	if _skeleton and kick_pose > 0.0:
+		var leg: int = _skeleton.find_bone("RightUpLeg")
+		if leg >= 0:
+			_skeleton.set_bone_pose_rotation(leg, _skeleton.get_bone_rest(leg).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, -sin(kick_pose / 0.35 * PI) * 1.2))
 	var k: float = clamp(sp / 7.0, 0.0, 1.3)
 	_phase += dt * (5.0 + sp * 1.25)
 	for i in _legs.size():
@@ -189,3 +211,50 @@ func _animate(dt: float) -> void:
 		tilt = Vector3(0.35, 0.0, 0.2)
 	_rig.rotation = _rig.rotation.lerp(tilt, clamp(12.0 * dt, 0.0, 1.0))
 	_rig.position.y = abs(sin(_phase)) * 0.05 * k
+
+func _find_animation(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n
+	for child in n.get_children():
+		var found: AnimationPlayer = _find_animation(child)
+		if found:
+			return found
+	return null
+
+func _find_skeleton(n: Node) -> Skeleton3D:
+	if n is Skeleton3D:
+		return n
+	for child in n.get_children():
+		var found: Skeleton3D = _find_skeleton(child)
+		if found:
+			return found
+	return null
+
+func _model_box(n: Node3D) -> AABB:
+	var result: AABB = AABB()
+	if n is MeshInstance3D:
+		result = n.get_aabb()
+	for child in n.get_children():
+		if child is Node3D:
+			var b: AABB = _model_box(child)
+			if b.size != Vector3.ZERO:
+				result = result.merge(b) if result.size != Vector3.ZERO else b
+	return result
+
+func _prepare_materials(n: Node, goalkeeper: bool) -> void:
+	if n is MeshInstance3D:
+		for i in n.mesh.get_surface_count():
+			var source: Material = n.get_active_material(i)
+			if source is StandardMaterial3D:
+				var mat: StandardMaterial3D = source.duplicate()
+				var image: Image = Image.new()
+				var texture_bytes: PackedByteArray = FileAccess.get_file_as_bytes("res://sailor/footballer-red.kit" if team == 0 else "res://sailor/footballer-blue.kit")
+				if image.load_png_from_buffer(texture_bytes) == OK:
+					mat.albedo_texture = ImageTexture.create_from_image(image)
+				mat.metallic = 0.0
+				mat.roughness = 0.85
+				mat.emission_enabled = false
+				mat.albedo_color = Color(0.8, 1.0, 0.5) if goalkeeper else Color.WHITE
+				n.set_surface_override_material(i, mat)
+	for child in n.get_children():
+		_prepare_materials(child, goalkeeper)

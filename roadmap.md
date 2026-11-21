@@ -1,4 +1,6 @@
 # Roadmap
+- [x] Finish Godot football: licensed skinned footballer models, enforced offside, set pieces; real Godot rules and full-match checks passed
+- [x] Save Sailor FC privately in David's account; stored Godot pack played at desktop/phone sizes with no console errors. Signed-in account screen unverified (external unmanaged auth); website preview update needs publishing.
 - [x] Climbing build wasted four cut-off 24k-token answers: cut submit_game/write_files answers now keep details, finished files and the cut file up to its last line (continued with append); asset browsing allowed before the first file; release 51734d18 approved
 - [ ] Deploy latest engine to Railway, then tap Continue on the paused climbing game
 - [x] Add Upload/Connectors plus menu and full-width Sailor Ads/BYO rows; contextual setup never starts paid work, deferred placements continue the exact saved request after confirmation

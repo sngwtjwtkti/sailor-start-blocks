@@ -26,6 +26,7 @@ import { Route as PlayGameIdRouteImport } from './routes/play.$gameId'
 import { Route as ApiCreatorBugsRouteImport } from './routes/api/creator.bugs'
 import { Route as ApiCreatorBuildsRouteImport } from './routes/api/creator.builds'
 import { Route as ApiCreatorImagesRouteImport } from './routes/api/creator.images'
+import { Route as ApiCreatorPreviewRouteImport } from './routes/api/creator.preview'
 import { Route as ApiCreatorSubscribeRouteImport } from './routes/api/creator.subscribe'
 import { Route as ApiCreatorSubscribeIntentRouteImport } from './routes/api/creator.subscribe-intent'
 import { Route as ApiCreditsAutoTopupRouteImport } from './routes/api/credits.auto-topup'
@@ -129,6 +130,11 @@ const ApiCreatorBuildsRoute = ApiCreatorBuildsRouteImport.update({
 const ApiCreatorImagesRoute = ApiCreatorImagesRouteImport.update({
   id: '/api/creator/images',
   path: '/api/creator/images',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCreatorPreviewRoute = ApiCreatorPreviewRouteImport.update({
+  id: '/api/creator/preview',
+  path: '/api/creator/preview',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCreatorSubscribeRoute = ApiCreatorSubscribeRouteImport.update({
@@ -241,6 +247,7 @@ export interface FileRoutesByFullPath {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/preview': typeof ApiCreatorPreviewRoute
   '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/creator/subscribe-intent': typeof ApiCreatorSubscribeIntentRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
@@ -278,6 +285,7 @@ export interface FileRoutesByTo {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/preview': typeof ApiCreatorPreviewRoute
   '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/creator/subscribe-intent': typeof ApiCreatorSubscribeIntentRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
@@ -316,6 +324,7 @@ export interface FileRoutesById {
   '/api/creator/bugs': typeof ApiCreatorBugsRoute
   '/api/creator/builds': typeof ApiCreatorBuildsRoute
   '/api/creator/images': typeof ApiCreatorImagesRoute
+  '/api/creator/preview': typeof ApiCreatorPreviewRoute
   '/api/creator/subscribe': typeof ApiCreatorSubscribeRoute
   '/api/creator/subscribe-intent': typeof ApiCreatorSubscribeIntentRoute
   '/api/credits/auto-topup': typeof ApiCreditsAutoTopupRoute
@@ -355,6 +364,7 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/preview'
     | '/api/creator/subscribe'
     | '/api/creator/subscribe-intent'
     | '/api/credits/auto-topup'
@@ -392,6 +402,7 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/preview'
     | '/api/creator/subscribe'
     | '/api/creator/subscribe-intent'
     | '/api/credits/auto-topup'
@@ -429,6 +440,7 @@ export interface FileRouteTypes {
     | '/api/creator/bugs'
     | '/api/creator/builds'
     | '/api/creator/images'
+    | '/api/creator/preview'
     | '/api/creator/subscribe'
     | '/api/creator/subscribe-intent'
     | '/api/credits/auto-topup'
@@ -467,6 +479,7 @@ export interface RootRouteChildren {
   ApiCreatorBugsRoute: typeof ApiCreatorBugsRoute
   ApiCreatorBuildsRoute: typeof ApiCreatorBuildsRoute
   ApiCreatorImagesRoute: typeof ApiCreatorImagesRoute
+  ApiCreatorPreviewRoute: typeof ApiCreatorPreviewRoute
   ApiCreatorSubscribeRoute: typeof ApiCreatorSubscribeRoute
   ApiCreatorSubscribeIntentRoute: typeof ApiCreatorSubscribeIntentRoute
   ApiCreditsAutoTopupRoute: typeof ApiCreditsAutoTopupRoute
@@ -606,6 +619,13 @@ declare module '@tanstack/react-router' {
       path: '/api/creator/images'
       fullPath: '/api/creator/images'
       preLoaderRoute: typeof ApiCreatorImagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/creator/preview': {
+      id: '/api/creator/preview'
+      path: '/api/creator/preview'
+      fullPath: '/api/creator/preview'
+      preLoaderRoute: typeof ApiCreatorPreviewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/creator/subscribe': {
@@ -755,6 +775,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCreatorBugsRoute: ApiCreatorBugsRoute,
   ApiCreatorBuildsRoute: ApiCreatorBuildsRoute,
   ApiCreatorImagesRoute: ApiCreatorImagesRoute,
+  ApiCreatorPreviewRoute: ApiCreatorPreviewRoute,
   ApiCreatorSubscribeRoute: ApiCreatorSubscribeRoute,
   ApiCreatorSubscribeIntentRoute: ApiCreatorSubscribeIntentRoute,
   ApiCreditsAutoTopupRoute: ApiCreditsAutoTopupRoute,

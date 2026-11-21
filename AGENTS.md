@@ -10,6 +10,7 @@
 <!-- LOVABLE:END -->
 
 - Serve self-contained src/app/sailor.html at "/" via src/routes/index.tsx — why: preserve its styles, hash router and Supabase transport.
+- Private Godot previews use owner-verified /api/creator/preview and short-lived signed pack URLs with the shared engine; never replace godot.json with index.html — why: the editor plays the actual private Godot game without leaking a session or publishing it.
 - The Chromium/Claude worker deploys separately to Railway from /engine, fed by start-build — why: browsers and long builds cannot run on the web edge.
 - Meter every Claude response in engine/src/claude.js rawCall via meter_begin/end; economics/model_rates hold prices — why: one choke point charges exactly without pricing deploys.
 - A Claude call only starts if the wallet covers its worst-case price; out-of-credit builds pause with a saved checkpoint (status 'paused') and resume_build re-queues them — why: the platform never loses money and Claude is never cut off mid-answer.
