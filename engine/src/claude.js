@@ -236,7 +236,7 @@ async function converse({ system, messages, tool, tools, accept, maxTokens, onDe
   const model = process.env.SAILOR_OPEN_MODEL || MODEL;
   const names = accept && accept.length ? accept : [tool.name];
   // Answers that may write whole files get room for them; edit-only answers stay small.
-  if (!maxTokens) maxTokens = names.some(n => n === "write_files" || n === "submit_game" || n === "add_code") ? Number(process.env.SAILOR_FILE_TOKENS || 24000) : 10000;
+  if (!maxTokens) maxTokens = names.some(n => n === "write_files" || n === "submit_project" || n === "submit_game" || n === "add_code") ? Number(process.env.SAILOR_FILE_TOKENS || 24000) : 10000;
   const body = await toolCall({ model, system, messages, tool, tools, accept, maxTokens, onDelta, references: true });
   const usage = { input_tokens: (body.usage || {}).input_tokens || 0, output_tokens: (body.usage || {}).output_tokens || 0 };
   const use = (body.content || []).find(c => c.type === "tool_use" && names.includes(c.name));

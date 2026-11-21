@@ -40,7 +40,7 @@ assert.strictEqual(isStale({ started_at: "2026-10-19T12:56:00Z" }, now), false, 
   const prev = { title: "Test", summary: "s", game: { files: { js: "let saved = 1;", css: "" }, playtest: [] } };
   let tool;
   await assert.rejects(buildOpenGame({ prompt: "x", prevSpec: prev, rounds: 1, claude: { converse: async a => { tool = a.tool.name; throw new claude.ProviderError("offline"); } } }), /offline/);
-  assert.strictEqual(tool, "edit_game", "saved code always uses edits");
+  assert.strictEqual(tool, "submit_project", "existing games change only through GameProject data (Godot only)");
   const originalFetch = global.fetch, originalKey = process.env.ANTHROPIC_API_KEY;
   process.env.ANTHROPIC_API_KEY = "test-not-a-real-key";
   const budgets = [];

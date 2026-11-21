@@ -67,6 +67,9 @@ const paths = js => F.split(js).map(m => m.path);
 
 // What Claude sees of the game: the index of every file, then the full code of the files that matter right now.
 function view(raw, focus, label) {
+  const proj = require("../godot-build.js").projectFor(raw.game.files.js);
+  if (proj) return [label || "CURRENT GAME", "CURRENT GAMEPROJECT (Godot). Change the game by sending submit_project with the complete updated project:", JSON.stringify(proj), "--- playtest ---\n" + JSON.stringify(raw.game.playtest)].join("\n");
+  if (!/^CURRENT CODE/.test(label || "")) label = (label || "THE GAME") + " (an older game written as code; rebuild it as a GameProject with submit_project, keeping its idea, content and features)";
   const js = raw.game.files.js, mods = F.split(js), all = js.length <= SMALL;
   const pick = all ? mods : mods.filter(m => (focus || []).includes(m.path));
   const L = [label || "CURRENT CODE", "GAME FILES (" + mods.length + " files, " + F.total(js).toLocaleString("en-US") + " lines; they load in this order):", F.index(js)];
@@ -80,8 +83,8 @@ const mentioned = (raw, text) => paths(raw.game.files.js).filter(p => String(tex
 
 const opening = (prompt, request, prev) => prev
   ? "Here is the current game.\n\nOriginal idea: " + prompt + "\n\nTitle: " + prev.title + "\n" + view(prev, [], "THE GAME") +
-    "\n\nThe person now asks: " + request + "\n\nApply this fully and visibly. Open the files you need with read_files, change them with edit_game, add new systems as new files with write_files, keep everything that works, and update the playtest if it needs to cover the change."
-  : "The person's idea:\n\n" + prompt + (request ? "\n\nThey also said: " + request : "") + "\n\nBuild this game. Plan the mechanics, the feel and the file structure first, then write it with submit_game and write_files, file by file, as big as the game deserves. Make it a finished, polished game, not a demo.";
+    "\n\nThe person now asks: " + request + "\n\nApply this fully and visibly. Send submit_project with the complete updated GameProject, keep everything that works, and update the playtest if it needs to cover the change."
+  : "The person's idea:\n\n" + prompt + (request ? "\n\nThey also said: " + request : "") + "\n\nBuild this game. Plan the mechanics, world and feel first, then send it as one complete GameProject with submit_project (engine godot-4), as rich as the game deserves. Make it a finished, polished game, not a demo.";
 
 const stripMore = input => { const r = JSON.parse(JSON.stringify(input)); delete r.more; return r; };
 // A new game from submit_game: its files are joined into game.js with file markers.
@@ -187,15 +190,19 @@ function compact(messages, keep) {
 }
 const failKey = list => JSON.stringify((list || []).slice(0, 14));
 const ALL = TOOLS.map(t => t.name);
+// Godot only: every new answer is GameProject data compiled by Sailor; Claude never writes engine or three.js code.
+// Legacy code tools stay defined only so older checkpoints mid-draft can finish replaying.
+const GODOT_ONLY = ["submit_project", "read_files"];
 // The tools that make sense right now. read_files is free but bounded per round so Claude always gets to acting.
 function allowedTools(cur, draft, reads) {
   // Before the game exists, the asset library can still be browsed (free) so the first files use real models.
   if (!cur) return reads < MAX_READS ? ["submit_game", "submit_project", "read_files"] : ["submit_game", "submit_project"];
   const read = reads < MAX_READS ? ["read_files"] : [];
-  return draft ? ["write_files", "add_code", "edit_game"].concat(read) : ["edit_game", "write_files"].concat(read);
+  return draft ? ["write_files", "add_code", "edit_game"].concat(read) : ["write_files"].concat(read);
 }
 function howTo(allowed) {
-  if (allowed[0] === "submit_game") return "Start the game with submit_project (GameProject data, compiled by Sailor) or with submit_game (one or two files of at most 300 lines each, more: true), then keep sending files with write_files." + (allowed.includes("read_files") ? " You may first browse asset packs with read_files (paths like \"assets/kenney-nature-kit?q=snow\")." : "");
+  if (allowed[0] === "submit_game") return "Start the game with submit_project (GameProject data with engine \"godot-4\", compiled by Sailor)." + (allowed.includes("read_files") ? " You may first browse asset packs with read_files (paths like \"assets/kenney-nature-kit?q=snow\")." : "");
+  if (!allowed.includes("add_code")) return "Send submit_project with the complete updated GameProject (engine \"godot-4\")" + (allowed.includes("read_files") ? ", or read_files to browse asset packs first." : ".");
   const L = [];
   if (allowed.includes("write_files")) L.push("write_files with ONE or TWO small files (at most 250 lines each) and more: true while more files follow");
   if (allowed.includes("edit_game")) L.push("edit_game with a few small exact replacements");
@@ -266,7 +273,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
     else await step(2, r === 1 ? (cur ? "Applying your changes: " + String(request || "").slice(0, 120) : "Planning your game from scratch") : N.fixLine(r, lastIssues));
     let turn;
     const pause = (e, done) => { e.checkpoint = state(done); return e; };
-    const tool = draft ? WRITE_TOOL : cur ? EDIT_TOOL : SUBMIT_TOOL;
+    const tool = draft ? WRITE_TOOL : PROJ.projectTool();
     // What this moment allows. Claude may still answer with any offered tool: nothing it writes is ever thrown away
     // unread, and a tool that does not fit gets a clear explanation instead of an unusable, paid, discarded answer.
     const allowed = allowedTools(cur, draft, reads);
@@ -278,7 +285,7 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       say(p ? t.replace(/^Writing /, "Writing " + p + ": ").replace(/^Planning the code structure/, "Writing " + p) : t);
     };
     if (pending) { turn = pending; pending = null; }
-    else try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool, tools: TOOLS, accept: ALL, onDelta }); track({ input: null, usage: turn.usage }); cuts = 0; }
+    else try { turn = await claude.converse({ system: OPEN_BUILDER, messages, tool, tools: TOOLS, accept: draft ? ALL : GODOT_ONLY, onDelta }); track({ input: null, usage: turn.usage }); cuts = 0; }
     catch (e) {
       if (e.usage) track({ input: null, usage: e.usage });
       if (e.code === "OUTPUT_LIMIT") {
@@ -315,7 +322,9 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
         if (misses > MAX_CUTS) { const e = new Error("GameProject kept failing checks"); e.code = "STUCK"; throw pause(e); }
         r--; continue;
       }
-      turn = { ...turn, use: { ...turn.use, name: cur ? "write_files" : "submit_game", input: cur ? submitAsWrite(c.input) : c.input } };
+      // A resubmitted project replaces the whole game, so the compiled main.js is the only file and stays bound to Godot.
+      if (cur) { const w = submitAsWrite(c.input); w.delete = paths(cur.game.files.js).filter(x => x !== "main.js"); turn = { ...turn, use: { ...turn.use, name: "write_files", input: w } }; }
+      else turn = { ...turn, use: { ...turn.use, name: "submit_game", input: c.input } };
     }
     messages.push({ role: "assistant", content: [turn.use] });
     // Persist the paid answer BEFORE lint/browser QA, including its replayable pending tool.

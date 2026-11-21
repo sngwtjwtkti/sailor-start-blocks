@@ -4,7 +4,7 @@ const { projectTool, projectToSubmit } = require('../src/project/submit');
 const open = require('../src/genres/open.js');
 const base = () => ({ title: 'Coin Dash', summary: 'Grab the coin to win.', theme: { setting: 'meadow', font: 'rounded', palette: {} }, sound: { enabled: true, style: 'soft' },
   game: { playtest: [] },
-  project: { version: 1, id: 'coin-dash', title: 'Coin Dash', engine: 'studio-web', platforms: ['web'], styleDna: { preset: 'store' }, assets: [], startScene: 'm',
+  project: { version: 1, id: 'coin-dash', title: 'Coin Dash', engine: 'godot-4', platforms: ['web'], styleDna: { preset: 'store' }, assets: [], startScene: 'm',
     scenes: [{ id: 'm', entities: [
       { id: 'hero', components: { transform: { position: [0, 0, 0] }, player: { controller: 'top-down', speed: 6 } } },
       { id: 'coin', components: { transform: { position: [3, 0, 2] }, pickup: { item: 'coin', amount: 5 } } }],

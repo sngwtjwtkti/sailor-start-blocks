@@ -44,7 +44,7 @@ assert.strictEqual(N.fixLine(2, ["player falls through rooftops", "x", "y"]), 'R
   const saves = [];
   const out = await buildOpenGame({ prompt: "breaker", gameId: "g1", claude, browser: null, log: { info() {}, warn() {} }, step: async (p, n) => steps.push(n), say: s => said.push(s), track: r => r.input, rounds: 1, save: async st => saves.push(JSON.parse(JSON.stringify({ draft: st.draft, parts: st.parts }))) });
   open.qa = realQa;
-  assert.deepStrictEqual(tools, ["submit_game", "write_files", "write_files"], "the game continues file by file until more is false");
+  assert.deepStrictEqual(tools, ["submit_project", "write_files", "write_files"], "a legacy draft still finishes file by file; new games are offered only submit_project");
   assert.strictEqual(out.spec.game.files.js.split("\n").filter(l => !/^\/\/ @file /.test(l)).join("").replace(/\n/g, ""), js.replace(/\n/g, ""), "the three files join into the full game");
   assert.ok(/\/\/ @file core\.js[\s\S]*\/\/ @file play\.js[\s\S]*\/\/ @file main\.js/.test(out.spec.game.files.js), "files load in order");
   assert.strictEqual(out.rounds, 1, "parts never use up a test round, even with a 1-round limit");
