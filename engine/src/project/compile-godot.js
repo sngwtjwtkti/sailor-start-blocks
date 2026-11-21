@@ -7,7 +7,7 @@ const path = require('path');
 const { validateGameProject } = require('./schema');
 
 const RUNTIME_DIR = path.join(__dirname, '..', '..', 'library', 'godot', 'runtime');
-const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js'];
+const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js', 'stadium.gd', 'football.gd', 'pitch.gdshader', 'net.gdshader', 'crowd.gdshader', 'led.gdshader'];
 
 // Per-preset look: sky top/horizon, ground, accent, tonemap exposure and glow.
 const LOOKS = {
@@ -72,7 +72,7 @@ class Scene {
   constructor() { this.ext = []; this.sub = []; this.nodes = []; this.extIds = new Map(); this.subIds = new Map(); }
   extRes(type, p) { const k = type + p; if (!this.extIds.has(k)) { const id = String(this.ext.length + 1) + '_' + type.toLowerCase(); this.extIds.set(k, id); this.ext.push(`[ext_resource type="${type}" path="${p}" id="${id}"]`); } return `ExtResource("${this.extIds.get(k)}")`; }
   subRes(type, props) {
-    const body = Object.entries(props).map(([k, v]) => `${k} = ${v}`).join('\n');
+    const body = Object.entries(props).filter(([, v]) => v !== undefined).map(([k, v]) => `${k} = ${v}`).join('\n');
     const k = type + '|' + body;
     if (!this.subIds.has(k)) { const sid = type + '_' + (this.sub.length + 1); this.subIds.set(k, sid); this.sub.push(`[sub_resource type="${type}" id="${sid}"]\n${body}`); }
     return `SubResource("${this.subIds.get(k)}")`;
@@ -109,6 +109,7 @@ function addPrimitive(S, parent, kind, colors) {
     case 'mountain': M('CylinderMesh', { top_radius: '0.0', bottom_radius: '8', height: '10', radial_segments: '6' }, [0, 5, 0], '#8d9fa8', 'Peak'); break;
     case 'player': case 'npc': M('CapsuleMesh', { radius: '0.4', height: '1.8' }, [0, 0.9, 0], colors[kind], 'Body'); M('SphereMesh', { radius: '0.09', height: '0.18' }, [0.15, 1.45, 0.35], '#1d2b3a', 'EyeL'); M('SphereMesh', { radius: '0.09', height: '0.18' }, [-0.15, 1.45, 0.35], '#1d2b3a', 'EyeR'); break;
     case 'coin': M('CylinderMesh', { top_radius: '0.35', bottom_radius: '0.35', height: '0.08' }, [0, 0.6, 0], '#ffcc33', 'Coin'); break;
+    case 'football': M('SphereMesh', { radius: '0.11', height: '0.22', radial_segments: '20', rings: '10' }, null, '#f4f4f0', 'Ball'); M('SphereMesh', { radius: '0.112', height: '0.1', radial_segments: '10', rings: '3' }, null, '#1b1d22', 'Panels'); break;
     case 'ball': M('SphereMesh', { radius: '0.5', height: '1.0' }, null, '#ffffff', 'Ball'); break;
     default: M('BoxMesh', { size: 'Vector3(1, 1, 1)' }, [0, 0.5, 0], colors.accent, 'Box');
   }
@@ -116,6 +117,7 @@ function addPrimitive(S, parent, kind, colors) {
 
 function shapeFor(S, c, fallback) {
   const kind = (c.collider && c.collider.shape) || fallback;
+  if (kind === 'football') return { res: S.subRes('SphereShape3D', { radius: '0.11' }), y: 0 };
   if (kind === 'ball') return { res: S.subRes('SphereShape3D', { radius: '0.5' }), y: fallback === 'ball' ? 0 : 0.5 };
   if (kind === 'capsule') return { res: S.subRes('CapsuleShape3D', { radius: '0.4', height: '1.8' }), y: 0.9 };
   if (kind === 'pickup') return { res: S.subRes('SphereShape3D', { radius: '0.7' }), y: 0.6 };
@@ -149,18 +151,22 @@ function compileGodot(project, opts = {}) {
     S.node('Main', 'Node3D', null, { script: S.extRes('Script', 'res://sailor/scene_root.gd'), scene_id: str(s.id) });
     const ents = s.entities || [];
     // Environment: sky, tonemapping and glow from Style DNA; default sun when the scene has none.
-    const sky = S.subRes('ProceduralSkyMaterial', { sky_top_color: col(look.sky), sky_horizon_color: col(look.horizon), ground_horizon_color: col(look.horizon), ground_bottom_color: col(look.ground) });
+    const st = s.stadium ? stadiumSpec(s.stadium) : null;
+    const L = st ? { ...look, ...(st.time === 'night' ? NIGHT : st.time === 'dusk' ? DUSK : {}), ground: '#2b5e29' } : look;
+    const sky = S.subRes('ProceduralSkyMaterial', { sky_top_color: col(L.sky), sky_horizon_color: col(L.horizon), ground_horizon_color: col(L.horizon), ground_bottom_color: col(L.ground) });
     const env = S.subRes('Environment', {
-      background_mode: '2', sky: S.subRes('Sky', { sky_material: sky }), ambient_light_source: '2', ambient_light_color: col(look.horizon), ambient_light_energy: '0.35',
-      tonemap_mode: '3', tonemap_white: '6.0', tonemap_exposure: n(look.exposure * 0.85), glow_enabled: look.glow > 0 ? 'true' : 'false', glow_intensity: n(0.2 + look.glow * 0.5), glow_hdr_threshold: '1.2', glow_blend_mode: '1',
+      background_mode: '2', sky: S.subRes('Sky', { sky_material: sky }), ambient_light_source: '2', ambient_light_color: col(L.horizon), ambient_light_energy: n(L.ambient || 0.35), fog_enabled: L.fog ? 'true' : undefined, fog_light_color: L.fog ? col(L.horizon) : undefined, fog_density: L.fog ? n(L.fog) : undefined,
+      tonemap_mode: '3', tonemap_white: '6.0', tonemap_exposure: n(L.exposure * 0.85), glow_enabled: L.glow > 0 ? 'true' : 'false', glow_intensity: n(0.2 + L.glow * 0.5), glow_hdr_threshold: '1.2', glow_blend_mode: '1',
     });
     S.node('Environment', 'WorldEnvironment', '.', { environment: env });
     if (!ents.some((e) => e.components && e.components.light && e.components.light.kind === 'sun')) {
-      S.node('Sun', 'DirectionalLight3D', '.', { rotation: v3([-0.95, 0.6, 0]), light_energy: '0.9', shadow_enabled: 'true' });
+      const night = st && st.time === 'night';
+      S.node('Sun', 'DirectionalLight3D', '.', { rotation: v3(st && st.time === 'dusk' ? [-0.35, 0.9, 0] : [-0.95, 0.6, 0]), light_color: L.sun ? col(L.sun) : undefined, light_energy: night ? '0.18' : '0.9', shadow_enabled: night ? 'false' : 'true' });
     }
-    const size = (s.world && s.world.size) || 40;
+    const size = Math.max((s.world && s.world.size) || 40, st ? st.length / 2 + 60 : 0);
     S.node('Ground', 'StaticBody3D', '.', {});
-    S.node('Mesh', 'MeshInstance3D', 'Ground', { mesh: S.subRes('PlaneMesh', { size: `Vector2(${n(size * 2)}, ${n(size * 2)})` }), 'surface_material_override/0': S.mat(look.ground) });
+    S.node('Mesh', 'MeshInstance3D', 'Ground', { mesh: S.subRes('PlaneMesh', { size: `Vector2(${n(size * 2)}, ${n(size * 2)})` }), 'surface_material_override/0': S.mat(L.ground) });
+    if (st) stadiumNodes(S, st);
     S.node('Shape', 'CollisionShape3D', 'Ground', { position: v3([0, -0.5, 0]), shape: S.subRes('BoxShape3D', { size: `Vector3(${n(size * 2)}, 1, ${n(size * 2)})` }) });
 
     dress(S, s.world, size, ents);
@@ -181,6 +187,7 @@ function compileGodot(project, opts = {}) {
       let type = 'Node3D', script, props = {}, shape = null, prim = null;
       if (c.player) { type = 'CharacterBody3D'; script = 'player.gd'; shape = 'capsule'; prim = 'player'; props = { controller: str(c.player.controller), speed: c.player.speed !== undefined ? n(c.player.speed) : undefined, jump: c.player.jump !== undefined ? n(c.player.jump) : undefined }; }
       else if (c.npc) { type = 'CharacterBody3D'; script = 'npc.gd'; shape = 'capsule'; prim = 'npc'; props = { behaviour: str(c.npc.behaviour) }; }
+      else if (c.ball && st) { type = 'RigidBody3D'; script = 'football.gd'; shape = 'football'; prim = 'football'; props = { mass: n((c.body && c.body.mass) || 0.43), physics_material_override: S.subRes('PhysicsMaterial', { friction: n(c.ball.friction !== undefined ? c.ball.friction : 0.5), bounce: '0.6' }), shot_power: c.ball.kick ? n(Math.min(40, Math.max(12, c.ball.kick * 4))) : undefined }; }
       else if (c.ball) { type = 'RigidBody3D'; script = 'ball.gd'; shape = 'ball'; prim = 'ball'; props = { mass: n((c.body && c.body.mass) || 0.45), physics_material_override: S.subRes('PhysicsMaterial', { friction: n(c.ball.friction !== undefined ? c.ball.friction : 0.6), bounce: '0.5' }), 'metadata/kick': n(c.ball.kick || 4) }; }
       else if (c.pickup) { type = 'Area3D'; script = 'pickup.gd'; shape = 'pickup'; prim = 'coin'; props = { item: str(c.pickup.item), amount: n(c.pickup.amount !== undefined ? c.pickup.amount : 1) }; }
       else if (c.trigger) { type = 'Area3D'; script = 'trigger.gd'; shape = 'box'; props = { event: str(c.trigger.event), by: str(c.trigger.by || 'player') }; }
@@ -206,6 +213,12 @@ function compileGodot(project, opts = {}) {
       if (c.light) S.node('Light', c.light.kind === 'spot' ? 'SpotLight3D' : 'OmniLight3D', name, { position: v3([0, 1.5, 0]), light_color: c.light.color ? col(c.light.color) : undefined, light_energy: c.light.intensity !== undefined ? n(c.light.intensity) : undefined });
       if (c.audio && sounds[c.audio.asset]) S.node('Audio', 'AudioStreamPlayer3D', name, { stream: S.extRes('AudioStream', sounds[c.audio.asset]), autoplay: 'true' });
     }
+    if (st && !ents.some((e) => e.components && e.components.ball)) {
+      S.node('MatchBall', 'RigidBody3D', '.', { position: v3([0, 0.11, 0]), script: S.extRes('Script', 'res://sailor/football.gd'), mass: '0.43', physics_material_override: S.subRes('PhysicsMaterial', { friction: '0.5', bounce: '0.6' }) });
+      addPrimitive(S, 'MatchBall', 'football', colors);
+      S.node('Shape', 'CollisionShape3D', 'MatchBall', { shape: S.subRes('SphereShape3D', { radius: '0.11' }) });
+    }
+    if (!hasCamera && st) { hasCamera = true; S.node('Camera', 'Camera3D', '.', { position: v3([0, 19, st.width / 2 + 28]), script: S.extRes('Script', 'res://sailor/camera.gd'), mode: str('broadcast') }); }
     if (!hasCamera) {
       const top = ents.find((e) => e.components && e.components.player);
       const mode = top && top.components.player.controller === 'top-down' ? 'isometric' : 'follow';
@@ -220,6 +233,25 @@ function compileGodot(project, opts = {}) {
   files['project.godot'] = projectGodot(project, start);
   files['export_presets.cfg'] = exportPresets();
   return { files, missing, scenes: project.scenes.map((s) => s.id) };
+}
+
+const NIGHT = { sky: '#0b1426', horizon: '#26324a', exposure: 1.15, glow: 0.55, ambient: 0.45, fog: 0.004, sun: '#9fb4ff' };
+const DUSK = { sky: '#3c4f86', horizon: '#f0a36b', exposure: 1.05, glow: 0.45, ambient: 0.4, fog: 0.003, sun: '#ffb07a' };
+
+function stadiumSpec(x) {
+  const home = { name: 'Home', color: '#d91e2a', accent: '#ffffff', ...(x.home || {}) };
+  const away = { name: 'Away', color: '#1d4fd8', accent: '#f5c518', ...(x.away || {}) };
+  return { length: x.length || 105, width: x.width || 68, time: x.time || 'night', stripes: x.stripes || 'straight', crowd: x.crowd !== undefined ? x.crowd : 0.85, tiers: x.tiers || 2, home, away };
+}
+
+// Pitch is a shader on one plane (stripes, markings, wear); the stadium shell is built by the runtime.
+function stadiumNodes(S, st) {
+  const pat = { straight: 0, checker: 1, radial: 2 }[st.stripes];
+  const w = st.length + 16, d = st.width + 16;
+  const vec3c = (hex) => { const h = hex.replace('#', ''); return `Color(${[0, 2, 4].map((i) => n(parseInt(h.slice(i, i + 2), 16) / 255)).join(', ')}, 1.0)`; };
+  const mat = S.subRes('ShaderMaterial', { shader: S.extRes('Shader', 'res://sailor/pitch.gdshader'), 'shader_parameter/size': `Vector2(${n(w)}, ${n(d)})`, 'shader_parameter/pitch': `Vector2(${n(st.length)}, ${n(st.width)})`, 'shader_parameter/stripes': String(Math.max(6, Math.round(st.length / 8.75))), 'shader_parameter/pattern': String(pat) });
+  S.node('Pitch', 'MeshInstance3D', 'Ground', { position: v3([0, 0.01, 0]), mesh: S.subRes('PlaneMesh', { size: `Vector2(${n(w)}, ${n(d)})` }), 'surface_material_override/0': mat });
+  S.node('Stadium', 'Node3D', '.', { script: S.extRes('Script', 'res://sailor/stadium.gd'), pitch_length: n(st.length), pitch_width: n(st.width), home_color: vec3c(st.home.color), away_color: vec3c(st.away.color), accent: vec3c(st.away.accent), crowd: n(st.crowd), tiers: String(st.tiers), night: st.time === 'night' ? 'true' : 'false' });
 }
 
 function dress(S, w, size, ents) {
@@ -295,4 +327,4 @@ progressive_web_app/enabled=false
 `;
 }
 
-module.exports = { glbBounds, compileGodot, LOOKS, RUNTIME_FILES };
+module.exports = { stadiumSpec, glbBounds, compileGodot, LOOKS, RUNTIME_FILES };

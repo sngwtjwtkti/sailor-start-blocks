@@ -11,7 +11,7 @@ const COMPONENTS = {
   collider: { shape: ['box', 'ball', 'capsule', 'mesh', 'convex'], sensor: 'bool?' },
   body: { kind: ['dynamic', 'kinematic', 'static'], mass: 'num?' },
   player: { controller: ['third-person', 'top-down', 'side', 'vehicle', 'first-person'], speed: 'num?', jump: 'num?' },
-  camera: { mode: ['follow', 'orbit', 'fixed', 'isometric'], distance: 'num?' },
+  camera: { mode: ['follow', 'orbit', 'fixed', 'isometric', 'broadcast'], distance: 'num?' },
   pickup: { item: 'str', amount: 'num?' },
   health: { max: 'num' },
   trigger: { event: 'str', by: ['player', 'ball', undefined] },
@@ -25,6 +25,8 @@ const COMPONENTS = {
   ui: { widget: ['counter', 'bar', 'timer', 'minimap', 'joystick', 'button', 'text'], bind: 'str?' },
 };
 const WORLD = ['trees', 'rocks', 'bushes', 'flowers', 'mountains', 'water', 'seed', 'size'];
+// Scene stadium: engine-built football ground (pitch, goals, nets, stands, crowd, LED boards, floodlights).
+const STADIUM = ['sport', 'length', 'width', 'time', 'stripes', 'crowd', 'tiers', 'home', 'away'];
 const ACTIONS = ['add', 'set', 'spawn', 'destroy', 'play', 'emit', 'win', 'lose', 'goto', 'shake', 'juice', 'buy', 'rewardAd', 'interstitial', 'openShop'];
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -113,6 +115,28 @@ function validateGameProject(p) {
         if (w.water !== undefined && !(Array.isArray(w.water) && w.water.every((x) => x && Array.isArray(x.at) && x.at.length === 2 && x.at.every(isNum)))) err(wp + '.water', 'list of {at:[x,z], w, d}');
       }
     }
+    if (s.stadium !== undefined) {
+      const st = s.stadium, tp = sp + '.stadium';
+      if (!st || typeof st !== 'object') err(tp, 'object');
+      else {
+        for (const k of Object.keys(st)) if (!STADIUM.includes(k)) err(tp + '.' + k, 'unknown field');
+        if (st.sport !== undefined && st.sport !== 'football') err(tp + '.sport', 'football');
+        if (st.length !== undefined && !(isNum(st.length) && st.length >= 40 && st.length <= 120)) err(tp + '.length', '40..120 metres');
+        if (st.width !== undefined && !(isNum(st.width) && st.width >= 25 && st.width <= 90)) err(tp + '.width', '25..90 metres');
+        if (st.time !== undefined && !['day', 'dusk', 'night'].includes(st.time)) err(tp + '.time', 'day|dusk|night');
+        if (st.stripes !== undefined && !['straight', 'checker', 'radial'].includes(st.stripes)) err(tp + '.stripes', 'straight|checker|radial');
+        if (st.crowd !== undefined && !(isNum(st.crowd) && st.crowd >= 0 && st.crowd <= 1)) err(tp + '.crowd', '0..1');
+        if (st.tiers !== undefined && !(Number.isInteger(st.tiers) && st.tiers >= 1 && st.tiers <= 3)) err(tp + '.tiers', '1..3');
+        for (const t of ['home', 'away']) if (st[t] !== undefined) {
+          const tm = st[t];
+          if (!tm || typeof tm !== 'object') { err(tp + '.' + t, '{ name, color, accent }'); continue; }
+          for (const k of Object.keys(tm)) if (!['name', 'color', 'accent'].includes(k)) err(tp + '.' + t + '.' + k, 'unknown field');
+          if (tm.color !== undefined && !isColor(tm.color)) err(tp + '.' + t + '.color', '#rrggbb');
+          if (tm.accent !== undefined && !isColor(tm.accent)) err(tp + '.' + t + '.accent', '#rrggbb');
+          if (tm.name !== undefined && !(typeof tm.name === 'string' && tm.name.length <= 24)) err(tp + '.' + t + '.name', 'up to 24 characters');
+        }
+      }
+    }
     for (const [ri, r] of (s.rules || []).entries()) {
       const rp = sp + '.rules[' + ri + ']';
       if (!r || typeof r.when !== 'string') err(rp + '.when', 'event name required');
@@ -133,4 +157,4 @@ function validateGameProject(p) {
   return { ok: errors.length === 0, errors };
 }
 
-module.exports = { VERSION, TARGETS, PLATFORMS, DNA_PRESETS, COMPONENTS, ACTIONS, WORLD, validateGameProject };
+module.exports = { VERSION, TARGETS, PLATFORMS, DNA_PRESETS, COMPONENTS, ACTIONS, WORLD, STADIUM, validateGameProject };

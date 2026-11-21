@@ -2,6 +2,8 @@ extends Node
 # Sailor runtime (autoload "Sailor"). Engine-owned: runs GameProject rules, HUD, input and platform calls.
 # Compiled games only supply data (res://data/project.json) and scenes; they never rewrite this file.
 
+signal event_fired(name: String)
+
 var data: Dictionary = {}
 var vars: Dictionary = {}
 var scene_id: String = ""
@@ -142,6 +144,7 @@ func consume(action: String) -> bool:
     return false
 
 func emit(ev: String, ctx: Node = null) -> void:
+    event_fired.emit(ev)
     for r in scene_data().get("rules", []):
         if r.get("when", "") == ev:
             for a in r.get("do", []):
