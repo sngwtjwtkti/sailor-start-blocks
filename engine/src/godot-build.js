@@ -43,7 +43,9 @@ async function publishGodotIfProject({ db, js, owner, game, version, title, log 
   const { exportProject } = require('./godot-qa');
   const ex = await exportProject(project, exporter ? { exporter } : {});
   if (!ex.ok) { log.warn('godot export failed; not publishing', ex.error); throw new GodotPublishError("Sailor couldn't package this game on its Godot engine, so it wasn't published. Your saved work is safe; tap Try again."); }
-  try { return await publishGodotWeb(db, ex.dir, { owner, game, version, title }); }
+  // Stadium (football) games play landscape like AAA mobile football; the player shell asks phones to rotate.
+  const orientation = (project.scenes || []).some((s) => s && s.stadium) ? 'landscape' : undefined;
+  try { return await publishGodotWeb(db, ex.dir, { owner, game, version, title, orientation }); }
   catch (e) { log.warn('godot publish failed', e.message); throw new GodotPublishError("Sailor couldn't upload the Godot version of this game. Your saved work is safe; tap Try again."); }
 }
 

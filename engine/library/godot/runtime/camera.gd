@@ -54,6 +54,10 @@ func _process(dt: float) -> void:
 # so depth reads vertically on screen; leads the ball and pulls closer near the box.
 var _look: Vector3 = Vector3.ZERO
 func _broadcast(dt: float, p: Node3D) -> void:
+    var vs: Vector2 = get_viewport().get_visible_rect().size
+    if vs.x > vs.y * 1.15:
+        _sideline(dt, p)
+        return
     var b: Node3D = get_tree().get_first_node_in_group("ball") as Node3D
     var t: Vector3 = b.global_position if b else (p.global_position if p and is_instance_valid(p) else Vector3.ZERO)
     var hl: float = 52.5
@@ -78,4 +82,26 @@ func _broadcast(dt: float, p: Node3D) -> void:
     var want: Vector3 = Vector3(cx, high, t.z * 0.75)
     global_position = global_position.lerp(want, clamp(3.2 * dt, 0.0, 1.0))
     _look = _look.lerp(Vector3(t.x + dir * 7.0, 0.0, t.z), clamp(4.5 * dt, 0.0, 1.0))
+    look_at(_look, Vector3.UP)
+
+# Landscape TV camera (the AAA mobile view): high on the near touchline, tracking play left/right,
+# so the pitch runs across the screen and joystick right = attack right.
+func _sideline(dt: float, p: Node3D) -> void:
+    var b: Node3D = get_tree().get_first_node_in_group("ball") as Node3D
+    var t: Vector3 = b.global_position if b else Vector3.ZERO
+    if p and is_instance_valid(p):
+        t = t.lerp(p.global_position, 0.25)
+    var hl: float = 52.5
+    var hw: float = 34.0
+    var st: Node = get_tree().get_first_node_in_group("stadium")
+    if st:
+        hl = float(st.pitch_length) * 0.5
+        hw = float(st.pitch_width) * 0.5
+    fov = lerp(fov, 34.0, clamp(3.0 * dt, 0.0, 1.0))
+    var cx: float = clamp(t.x, -hl + 9.0, hl - 9.0)
+    var depth: float = (hw * 0.75 + 12.0) * zoom_k
+    var high: float = 13.5 * zoom_k
+    var want: Vector3 = Vector3(cx, high, clamp(t.z * 0.35, -hw * 0.2, hw * 0.2) + depth)
+    global_position = global_position.lerp(want, clamp(2.8 * dt, 0.0, 1.0))
+    _look = _look.lerp(Vector3(cx, 0.0, t.z * 0.6 - 2.0), clamp(4.0 * dt, 0.0, 1.0))
     look_at(_look, Vector3.UP)

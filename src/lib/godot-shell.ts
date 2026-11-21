@@ -2,7 +2,7 @@ import { sailorLogo } from "./sailor-logo";
 // Phase 3: player page for Godot web games. The engine runtime is shared and immutable at
 // /gx/engine/<hash>/index.*, the game's own data at /gx/<game>/<version>.pck.
 export type GodotManifest = {
-  kind: "godot"; v: 1; title?: string; engine: string; pck: string;
+  kind: "godot"; v: 1; title?: string; orientation?: "landscape"; engine: string; pck: string;
   sizes: { pck: number; wasm: number };
   config?: { canvasResizePolicy?: number; focusCanvas?: boolean; args?: string[]; gdextensionLibs?: string[] };
 };
@@ -53,10 +53,11 @@ export function godotShell(game: string, bundlePath: string, m: GodotManifest, p
 #sl-load h1{margin:0;font-size:22px;max-width:320px}#sl-bar{width:min(260px,70vw);height:8px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden}
 #sl-fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#ffb347,#ff7a3d);transition:width .15s}
 #sl-meta{font:500 13px system-ui;opacity:.75;min-height:1.3em}#sl-made{position:absolute;left:0;right:0;bottom:calc(22px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:center;gap:8px;font:600 13px system-ui;opacity:.85}#sl-boat{animation:b 2s ease-in-out infinite}@keyframes b{50%{transform:translateY(-6px) rotate(-4deg)}}
+#sl-rot{display:none;position:fixed;inset:0;z-index:6;background:#0f202c;color:#fff;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:600 17px system-ui;text-align:center;padding:24px}#sl-rot svg{animation:r 1.8s ease-in-out infinite}@keyframes r{50%{transform:rotate(-90deg)}}@media (orientation:portrait){.land #sl-rot{display:flex}}
 #sl-load.err #sl-bar{display:none}#sl-load button{border:0;border-radius:12px;padding:10px 18px;font:600 14px system-ui;background:#fff;color:#0f202c}</style></head>
-<body><canvas id="canvas" tabindex="-1">Your browser does not support the canvas tag.</canvas>
+<body${m.orientation === "landscape" ? ' class="land"' : ""}><canvas id="canvas" tabindex="-1">Your browser does not support the canvas tag.</canvas>
 <div id="sl-load" role="status" aria-live="polite"><h1>${title}</h1><div id="sl-bar"><div id="sl-fill"></div></div><div id="sl-meta">Loading…</div><div id="sl-made"><span id="sl-boat">${sailorLogo(22)}</span>Made with Sailor</div></div>
-<script src="${exe}.js"></script>
+${m.orientation === "landscape" ? `<div id="sl-rot"><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>Rotate your phone to play<small style="font-weight:500;opacity:.7">Tap to go full screen</small></div><script>(function(){function go(){var d=document.documentElement;try{var p=d.requestFullscreen&&d.requestFullscreen({navigationUI:"hide"});if(p&&p.then)p.then(function(){screen.orientation&&screen.orientation.lock&&screen.orientation.lock("landscape").catch(function(){})}).catch(function(){})}catch(e){}}document.addEventListener("pointerup",go,{once:true});})();</script>` : ""}<script src="${exe}.js"></script>
 <script>(function(){var C=${JSON.stringify(cfg)},L=document.getElementById("sl-load"),F=document.getElementById("sl-fill"),M=document.getElementById("sl-meta");
 // Godot 4.3 probes PWA registration even when disabled. Opaque editor frames must not acquire origin access.
 if(window.origin==="null"){try{Object.defineProperty(navigator,"serviceWorker",{value:{getRegistration:function(){return Promise.resolve(undefined)}}})}catch(e){}}

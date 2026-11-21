@@ -28,6 +28,10 @@ var kick_pose: float = 0.0
 var _anim: AnimationPlayer
 var _skeleton: Skeleton3D
 var _last_clip: String = ""
+var _chev: MeshInstance3D
+var _name_l: Label3D
+var _head: int = -1
+const SURNAMES := ["SILVA", "MOREAU", "BECKER", "COSTA", "NOVAK", "ADEYEMI", "ROSSI", "LARSEN", "ORTEGA", "KOVAC", "MENDES", "HAAS", "DUARTE", "OKAFOR", "VARGA", "PETROV", "FERREIRA", "LINDQVIST", "REYES", "SATO", "MBEKI", "NUNEZ"]
 
 func setup(t: int, r: String, a: Vector2, kit: Color, trim: Color, num: int) -> void:
 	team = t
@@ -55,6 +59,15 @@ func setup(t: int, r: String, a: Vector2, kit: Color, trim: Color, num: int) -> 
 	model.position.y = -box.position.y * scale_k
 	_anim = _find_animation(model)
 	_skeleton = _find_skeleton(model)
+	# Athletic proportions: the CC0 athletes ship with toy-sized heads; shrink the head bone and
+	# re-fit to 1.8 m so bodies read as real footballers (about 7.5 heads tall) from the TV camera.
+	if _skeleton:
+		_head = _skeleton.find_bone("Head")
+		if _head < 0:
+			_head = _skeleton.find_bone("mixamorig:Head")
+		if _head >= 0:
+			model.scale *= 1.18
+			model.position.y = -box.position.y * scale_k * 1.18
 	if _anim:
 		for clip in _anim.get_animation_list():
 			if clip.to_lower() in ["walk", "run"]:
@@ -79,6 +92,33 @@ func setup(t: int, r: String, a: Vector2, kit: Color, trim: Color, num: int) -> 
 	_ring.material_override = rm
 	_ring.visible = false
 	add_child(_ring)
+	# Controlled-player marker like AAA mobile football: floating green chevron and surname above the head.
+	_chev = MeshInstance3D.new()
+	var cone: CylinderMesh = CylinderMesh.new()
+	cone.top_radius = 0.3
+	cone.bottom_radius = 0.0
+	cone.height = 0.42
+	cone.radial_segments = 3
+	_chev.mesh = cone
+	_chev.position = Vector3(0, 2.45, 0)
+	var cm: StandardMaterial3D = StandardMaterial3D.new()
+	cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cm.albedo_color = Color(0.25, 1.0, 0.45)
+	cm.no_depth_test = true
+	_chev.material_override = cm
+	_chev.visible = false
+	add_child(_chev)
+	_name_l = Label3D.new()
+	_name_l.text = SURNAMES[(num * 7 + t * 5) % SURNAMES.size()]
+	_name_l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_name_l.no_depth_test = true
+	_name_l.fixed_size = true
+	_name_l.pixel_size = 0.0012
+	_name_l.font_size = 20
+	_name_l.outline_size = 10
+	_name_l.position = Vector3(0, 2.95, 0)
+	_name_l.visible = false
+	add_child(_name_l)
 
 func _capsule(r: float, h: float) -> Mesh:
 	var m: CapsuleMesh = CapsuleMesh.new()
@@ -126,6 +166,9 @@ func set_human(on: bool) -> void:
 	human = on
 	if _ring:
 		_ring.visible = on
+	if _chev:
+		_chev.visible = on
+		_name_l.visible = on
 
 func slide(dir: Vector3) -> void:
 	slide_t = 0.65
@@ -201,10 +244,20 @@ func _animate(dt: float) -> void:
 		(_legs[i] as Node3D).rotation.x = s * 0.75 * k
 		(_arms[i] as Node3D).rotation.x = -s * 0.6 * k
 	var tilt: Vector3 = Vector3(0.12 * k if sprinting else 0.06 * k, 0.0, 0.0)
+	var drop: float = 0.0
 	if slide_t > 0.0:
-		tilt = Vector3(-1.15, 0.0, 0.0)
-		for l in _legs:
-			(l as Node3D).rotation.x = -1.2
+		# Real slide: hips drop to the turf, torso leans back, leading leg sweeps forward along the ground.
+		tilt = Vector3(-0.55, 0.0, 0.0)
+		drop = -0.55
+		if _skeleton:
+			for bn in ["RightUpLeg", "mixamorig:RightUpLeg"]:
+				var li: int = _skeleton.find_bone(bn)
+				if li >= 0:
+					_skeleton.set_bone_pose_rotation(li, _skeleton.get_bone_rest(li).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, -1.35))
+			for bn in ["LeftLeg", "mixamorig:LeftLeg"]:
+				var ki: int = _skeleton.find_bone(bn)
+				if ki >= 0:
+					_skeleton.set_bone_pose_rotation(ki, _skeleton.get_bone_rest(ki).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, 1.4))
 	elif dive_t > 0.0:
 		tilt = Vector3(0.0, 0.0, -1.3 * sign(velocity.z + 0.001) * sign(cos(rotation.y) + 0.001))
 		for a in _arms:
@@ -212,7 +265,12 @@ func _animate(dt: float) -> void:
 	elif stun > 0.0:
 		tilt = Vector3(0.35, 0.0, 0.2)
 	_rig.rotation = _rig.rotation.lerp(tilt, clamp(12.0 * dt, 0.0, 1.0))
-	_rig.position.y = abs(sin(_phase)) * 0.05 * k
+	_rig.position.y = lerp(_rig.position.y, drop + abs(sin(_phase)) * 0.05 * k, clamp(14.0 * dt, 0.0, 1.0))
+	if _skeleton and _head >= 0:
+		_skeleton.set_bone_pose_scale(_head, Vector3.ONE * 0.68)
+	if _chev and _chev.visible:
+		_chev.rotation.y += dt * 2.5
+		_chev.position.y = 2.45 + sin(_phase * 0.5) * 0.06
 
 func _find_animation(n: Node) -> AnimationPlayer:
 	if n is AnimationPlayer:

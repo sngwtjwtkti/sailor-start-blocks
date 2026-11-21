@@ -839,6 +839,7 @@ func _btn(text: String, action: String, at: Vector2, size: float) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(size, size)
 	b.size = Vector2(size, size)
+	b.set_meta("at", at)
 	b.position = _ui.size + at
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.07, 0.12, 0.55)
@@ -847,7 +848,8 @@ func _btn(text: String, action: String, at: Vector2, size: float) -> Button:
 	sb.set_corner_radius_all(int(size * 0.5))
 	b.add_theme_stylebox_override("normal", sb)
 	b.add_theme_stylebox_override("hover", sb)
-	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_font_size_override("font_size", 15 if size < 100 else 19)
+	b.add_theme_color_override("font_color", Color(1, 1, 1, 0.95))
 	var pr: StyleBoxFlat = sb.duplicate()
 	pr.bg_color = Color(1, 1, 1, 0.35)
 	b.add_theme_stylebox_override("pressed", pr)
@@ -888,14 +890,32 @@ func _build_hud() -> void:
 	_info.visible = false
 	_ui.add_child(_info)
 	# Contextual pads: attacking set while we have the ball, defending set while we do not.
-	_atk = [_btn("SHOOT", "shoot", Vector2(-136, -150), 116), _btn("PASS", "pass", Vector2(-238, -104), 90), _btn("THRU", "through", Vector2(-124, -252), 86)]
-	_sprint_btn = _btn("SPRINT", "", Vector2(-330, -92), 80)
+	# AAA mobile cluster: A big bottom-right, B to its left, C above; same letters swap meaning on defence.
+	_atk = [_btn("A\nSHOOT", "shoot", Vector2(-150, -150), 124), _btn("B\nPASS", "pass", Vector2(-276, -122), 100), _btn("C\nTHROUGH", "through", Vector2(-136, -278), 100)]
+	_sprint_btn = _btn("SPRINT", "", Vector2(-372, -96), 74)
 	_atk.append(_sprint_btn)
-	_def = [_btn("SLIDE", "slide", Vector2(-136, -150), 116), _btn("TACKLE", "tackle", Vector2(-238, -104), 90), _btn("SWITCH", "switch", Vector2(-124, -252), 86)]
-	_press_btn = _btn("PRESS", "", Vector2(-330, -92), 80)
+	_def = [_btn("A\nSLIDE", "slide", Vector2(-150, -150), 124), _btn("B\nTACKLE", "tackle", Vector2(-276, -122), 100), _btn("C\nSWITCH", "switch", Vector2(-136, -278), 100)]
+	_press_btn = _btn("PRESS", "", Vector2(-372, -96), 74)
 	_def.append(_press_btn)
+	get_viewport().size_changed.connect(_relayout)
 	if human_team and not Sailor.has_joystick:
 		_hud.add_child(load("res://sailor/joystick.gd").new())
+
+# Phones rotate after the match starts (portrait -> landscape): re-fit the logical HUD and re-anchor pads.
+func _relayout() -> void:
+	if _ui == null:
+		return
+	var vis: Vector2 = get_viewport().get_visible_rect().size
+	var k: float = min(vis.x, vis.y) / 540.0
+	_ui.size = vis / k
+	_ui.scale = Vector2(k, k)
+	for b in _atk + _def:
+		b.position = _ui.size + (b.get_meta("at") as Vector2)
+	if _radar:
+		_radar.position = Vector2(_ui.size.x - 132, 62)
+	if _info:
+		_info.position = Vector2(0, _ui.size.y * 0.32)
+		_info.custom_minimum_size = Vector2(_ui.size.x, 80)
 
 func _refresh_hud(dt: float) -> void:
 	if _board == null:
