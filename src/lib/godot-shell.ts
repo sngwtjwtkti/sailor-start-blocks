@@ -1,3 +1,4 @@
+import { sailorLogo } from "./sailor-logo";
 // Phase 3: player page for Godot web games. The engine runtime is shared and immutable at
 // /gx/engine/<hash>/index.*, the game's own data at /gx/<game>/<version>.pck.
 export type GodotManifest = {
@@ -51,10 +52,10 @@ export function godotShell(game: string, bundlePath: string, m: GodotManifest, p
 #sl-load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(circle at 50% 35%,#1d4258,#0f202c 70%);color:#fff;font:600 16px/1.3 system-ui,-apple-system,sans-serif;transition:opacity .35s;z-index:5;padding:24px;text-align:center}
 #sl-load h1{margin:0;font-size:22px;max-width:320px}#sl-bar{width:min(260px,70vw);height:8px;border-radius:99px;background:rgba(255,255,255,.15);overflow:hidden}
 #sl-fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#ffb347,#ff7a3d);transition:width .15s}
-#sl-meta{font:500 13px system-ui;opacity:.75;min-height:1.3em}#sl-boat{font-size:42px;animation:b 2s ease-in-out infinite}@keyframes b{50%{transform:translateY(-6px) rotate(-4deg)}}
+#sl-meta{font:500 13px system-ui;opacity:.75;min-height:1.3em}#sl-made{position:absolute;left:0;right:0;bottom:calc(22px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:center;gap:8px;font:600 13px system-ui;opacity:.85}#sl-boat{animation:b 2s ease-in-out infinite}@keyframes b{50%{transform:translateY(-6px) rotate(-4deg)}}
 #sl-load.err #sl-bar{display:none}#sl-load button{border:0;border-radius:12px;padding:10px 18px;font:600 14px system-ui;background:#fff;color:#0f202c}</style></head>
 <body><canvas id="canvas" tabindex="-1">Your browser does not support the canvas tag.</canvas>
-<div id="sl-load" role="status" aria-live="polite"><div id="sl-boat">&#9973;</div><h1>${title}</h1><div id="sl-bar"><div id="sl-fill"></div></div><div id="sl-meta">Loading…</div></div>
+<div id="sl-load" role="status" aria-live="polite"><h1>${title}</h1><div id="sl-bar"><div id="sl-fill"></div></div><div id="sl-meta">Loading…</div><div id="sl-made"><span id="sl-boat">${sailorLogo(22)}</span>Made with Sailor</div></div>
 <script src="${exe}.js"></script>
 <script>(function(){var C=${JSON.stringify(cfg)},L=document.getElementById("sl-load"),F=document.getElementById("sl-fill"),M=document.getElementById("sl-meta");
 // Godot 4.3 probes PWA registration even when disabled. Opaque editor frames must not acquire origin access.

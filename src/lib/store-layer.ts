@@ -52,9 +52,11 @@ document.addEventListener("pointerdown",function(e){var b=e.target&&e.target.clo
 }
 
 /** Adds the favicon (unless the game has its own) and the store layer to a game page. */
-export function withStoreLayer(html: string) {
+export function withStoreLayer(html: string, opts: { splash?: boolean } = {}) {
   const { title, color } = gameMeta(html);
   if (!/rel=["']?(shortcut )?icon/i.test(html)) html = html.replace(/<\/head>/i, faviconTags(title, color) + "</head>");
+  // Godot games already have their own loading screen; a second splash on top made two in a row.
+  if (opts.splash === false) return html;
   const layer = storeLayer(title, color);
   return /<body[^>]*>/i.test(html) ? html.replace(/<body[^>]*>/i, (m) => m + layer) : layer + html;
 }

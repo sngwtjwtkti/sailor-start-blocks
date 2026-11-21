@@ -293,6 +293,9 @@ function projectGodot(project, start) {
 config/name=${str(project.title)}
 run/main_scene="res://scenes/${safeName(start)}.tscn"
 config/features=PackedStringArray("4.3")
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.0588, 0.1255, 0.1725, 1)
+boot_splash/fullsize=false
 
 [autoload]
 Sailor="*res://sailor/sailor.gd"

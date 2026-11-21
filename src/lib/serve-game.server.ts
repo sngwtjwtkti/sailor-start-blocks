@@ -1,4 +1,5 @@
 import { VAPID_PUBLIC_KEY } from "@/lib/push";
+import { sailorLogo } from "@/lib/sailor-logo";
 import { withStoreLayer } from "@/lib/store-layer";
 import { shopRuntime } from "@/lib/shop";
 import { adsRuntime, adsSimulator, widenCsp } from "@/lib/ads";
@@ -24,7 +25,7 @@ document.getElementById("sl-yes").onclick=function(){done("yes");
 }
 
 const BADGE =
-  '<a href="https://sailor.build/" target="_top" style="position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:2147483647;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:rgba(15,32,44,.82);color:#fff;font:600 12px/1 system-ui,-apple-system,sans-serif;text-decoration:none;backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,.25)">&#9973; Built on Sailor &middot; Make your own</a>';
+  `<a href="https://sailor.build/" target="_top" style="position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:2147483647;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:rgba(15,32,44,.82);color:#fff;font:600 12px/1 system-ui,-apple-system,sans-serif;text-decoration:none;backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(0,0,0,.25)">${sailorLogo(18, "#fff", "#1b2f3c")} Made with Sailor</a>`;
 
 export function notFound() {
   return new Response(
@@ -49,7 +50,7 @@ export async function serveGame(id: string, bundlePath: string, watermark: boole
     .replace(/connect-src ([^;"]*)/, "connect-src 'self' $1")
     .replace(/(http-equiv="Content-Security-Policy" content="[^"]*)/, "$1; worker-src 'self'")
     .replace("connect-src 'self' 'none'", "connect-src 'self'");
-  html = withStoreLayer(html);
+  html = withStoreLayer(html, { splash: !bundlePath.endsWith("/godot.json") });
   const { servingPublisher } = await import("@/lib/ads.server");
   const ads = await servingPublisher(id);
   if (ads?.publisher) html = widenCsp(html);
