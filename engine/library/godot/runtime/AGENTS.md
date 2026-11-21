@@ -2,3 +2,4 @@
 - Match HUD and lobby lay out in a 540-unit logical screen scaled to the real viewport — why: the projects' 1280x720 stretch base made pads and text tiny on portrait phones.
 - glTF footballers face +Z (the body's forward()); never rotate the model by PI — why: that made every player run backwards.
 - The broadcast camera sits behind the home attack inside the pitch bounds — why: depth reads vertically on portrait phones and the camera never drops into stands or nets.
+- Engine-owned menus read InputEventScreenTouch themselves (tap = press, drag = scroll) because emulate_mouse_from_touch is off — why: plain Godot Buttons never saw a finger and the phone lobby ignored taps.

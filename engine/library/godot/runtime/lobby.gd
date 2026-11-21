@@ -8,6 +8,10 @@ var _root: Control
 var _career: Dictionary = {}
 var _quick: Dictionary = {"difficulty": 1, "minutes": 4.0, "formation": "4-3-3"}
 var _mode: String = ""
+var _scroll: ScrollContainer
+var _tid: int = -1
+var _tstart: Vector2
+var _tmoved: float = 0.0
 const SAVE := "user://sailor_career.json"
 const LEVELS := ["AMATEUR", "PRO", "WORLD CLASS", "LEGENDARY"]
 const LEVEL_K := [0.3, 0.55, 0.75, 0.95]
@@ -42,6 +46,7 @@ func _clear() -> VBoxContainer:
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_root.add_child(scroll)
+	_scroll = scroll
 	var margin: MarginContainer = MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for side in ["left", "right"]:
@@ -93,6 +98,7 @@ func _button(parent: Control, text: String, cb: Callable, primary: bool = false,
 	b.add_theme_stylebox_override("hover", _style(base.lightened(0.08), ACCENT))
 	b.add_theme_stylebox_override("pressed", _style(ACCENT.lightened(0.2), ACCENT))
 	b.add_theme_stylebox_override("focus", _style(base, Color(1, 1, 1)))
+	b.add_to_group("sailor_menu_btn")
 	b.pressed.connect(func():
 		Sailor.play_sound("kick")
 		cb.call())
@@ -125,6 +131,7 @@ func _choice(parent: Control, title: String, options: Array, current: int, cb: C
 		b.add_theme_stylebox_override("pressed", _style(ACCENT, ACCENT, 14))
 		b.add_theme_stylebox_override("hover", _style(ACCENT if on else Color(0.13, 0.18, 0.32), ACCENT, 14))
 		var idx: int = i
+		b.add_to_group("sailor_menu_btn")
 		b.pressed.connect(func(): cb.call(idx))
 		row.add_child(b)
 
@@ -405,3 +412,32 @@ func _continue() -> void:
 		career_hub()
 	else:
 		main_menu()
+
+# Touch: the project turns off mouse emulation (for multi-touch HUD pads), so plain Buttons and
+# ScrollContainers never see a finger. The menu reads touches itself: drag scrolls, a short tap presses.
+func _input(event: InputEvent) -> void:
+	if _root == null or not is_instance_valid(_root) or not _root.is_visible_in_tree():
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed and _tid == -1:
+			_tid = event.index
+			_tstart = event.position
+			_tmoved = 0.0
+		elif not event.pressed and event.index == _tid:
+			_tid = -1
+			if _tmoved < 24.0:
+				_tap(event.position)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and event.index == _tid:
+		_tmoved += event.relative.length()
+		if _scroll and is_instance_valid(_scroll):
+			_scroll.scroll_vertical -= int(event.relative.y / max(_root.scale.y, 0.01))
+		get_viewport().set_input_as_handled()
+
+func _tap(p: Vector2) -> void:
+	var hits: Array = get_tree().get_nodes_in_group("sailor_menu_btn")
+	for i in range(hits.size() - 1, -1, -1):
+		var b = hits[i]
+		if b is Button and is_instance_valid(b) and not b.is_queued_for_deletion() and b.is_visible_in_tree() and not b.disabled and b.get_global_rect().has_point(p):
+			b.pressed.emit()
+			return
