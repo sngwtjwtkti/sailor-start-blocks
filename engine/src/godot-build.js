@@ -3,9 +3,6 @@
 // (engine "godot-4"), publish compiles it to Godot, exports it headless and publishes the shared-engine
 // bundle. Any failure (no Godot binary, export error, edited code) keeps the Studio version. Never throws.
 const crypto = require('crypto');
-const fs = require('fs'); const os = require('os'); const path = require('path');
-const { compileGodot } = require('./project/compile-godot');
-const { exportWeb, writeProject } = require('./godot');
 const { publishGodotWeb } = require('./godot-publish');
 
 const projects = new Map(); // sha256(compiled Studio code) -> GameProject
@@ -37,18 +34,17 @@ function projectFor(js) {
   return null;
 }
 
-async function publishGodotIfProject({ db, js, owner, game, version, title, log = console, exporter = exportWeb }) {
+// Fail closed: a Godot game is published ONLY as Godot. If it cannot be packaged the build stops instead of
+// silently shipping the web copy. Non-project (legacy code) games return null and keep their existing bundle.
+class GodotPublishError extends Error { constructor(m) { super(m); this.userFacing = true; } }
+async function publishGodotIfProject({ db, js, owner, game, version, title, log = console, exporter }) {
   const project = projectFor(js);
   if (!project) return null;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-'));
-  try {
-    const out = compileGodot(project);
-    writeProject(path.join(tmp, 'p'), out.files);
-    const r = await exporter(path.join(tmp, 'p'), path.join(tmp, 'out'));
-    if (!r.ok) { log.warn('godot export failed, keeping Studio version', r.error); return null; }
-    return await publishGodotWeb(db, path.join(tmp, 'out'), { owner, game, version, title });
-  } catch (e) { log.warn('godot publish failed, keeping Studio version', e.message); return null; }
-  finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  const { exportProject } = require('./godot-qa');
+  const ex = await exportProject(project, exporter ? { exporter } : {});
+  if (!ex.ok) { log.warn('godot export failed; not publishing', ex.error); throw new GodotPublishError("Sailor couldn't package this game on its Godot engine, so it wasn't published. Your saved work is safe; tap Try again."); }
+  try { return await publishGodotWeb(db, ex.dir, { owner, game, version, title }); }
+  catch (e) { log.warn('godot publish failed', e.message); throw new GodotPublishError("Sailor couldn't upload the Godot version of this game. Your saved work is safe; tap Try again."); }
 }
 
-module.exports = { withProject, fromMarker, remember, projectFor, publishGodotIfProject };
+module.exports = { withProject, fromMarker, remember, projectFor, publishGodotIfProject, GodotPublishError };

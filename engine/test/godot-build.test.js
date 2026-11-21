@@ -8,7 +8,7 @@ assert.equal(projectFor('// @file main.js\nCODE();\n// @file extra.js\nmore()'),
 assert.equal(projectFor('CODE2();'), null);
 remember({ engine: 'studio-web' }, 'S();'); assert.equal(projectFor('S();'), null, 'only godot-4 projects');
 (async () => {
-  const r = await publishGodotIfProject({ db: {}, js: 'CODE();\n', owner: 'o', game: 'g', version: 1, log: { warn() {} }, exporter: async () => ({ ok: false, error: 'no godot' }) });
-  assert.equal(r, null, 'export failure keeps Studio version');
+  await assert.rejects(publishGodotIfProject({ db: {}, js: 'CODE();\n', owner: 'o', game: 'g', version: 1, log: { warn() {} }, exporter: async () => ({ ok: false, error: 'no godot' }) }), /Godot engine/, 'export failure stops the publish; never ships the web copy');
+  assert.equal(await publishGodotIfProject({ db: {}, js: 'legacy();', owner: 'o', game: 'g', version: 1 }), null, 'legacy code games keep their bundle');
   console.log('godot-build checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

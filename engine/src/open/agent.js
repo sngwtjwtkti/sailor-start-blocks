@@ -244,7 +244,7 @@ const salvageNote = turn => {
 };
 const lastPath = json => { const m = String(json || "").match(/"path"\s*:\s*"([^"]{1,80})"(?![\s\S]*"path"\s*:)/); return m ? m[1] : ""; };
 
-async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browser, log = console, step = async () => {}, say = () => {}, track = r => r.input, rounds, resume, save = async () => {}, foundry = null }) {
+async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browser, log = console, step = async () => {}, say = () => {}, track = r => r.input, rounds, resume, save = async () => {}, foundry = null, godotQA = browser ? undefined : false }) {
   const maxRounds = rounds || Number(process.env.SAILOR_OPEN_ROUNDS || 5);
   const prev = prevSpec ? asFiles(clean(prevSpec)) : null;
   // A resumed build continues with Claude's exact conversation, round, current code and best game so far, as if never interrupted.
@@ -404,6 +404,14 @@ async function buildOpenGame({ prompt, request, prevSpec, gameId, claude, browse
       let qa;
       try { qa = assetErrors && assetErrors.length ? { passed: false, failures: assetErrors, checks: assetErrors.map(name => ({ name, ok: false })), warnings: [], screenshots: [], perf: null } : await open.qa(browser, html, prep.spec, say); }
       catch (e) { throw pause(e, turn); }
+      // Godot games are also test-played on the REAL Godot export players get; the art director judges those screenshots.
+      const gproj = require("../godot-build.js").projectFor(cur.game.files.js);
+      if (gproj && godotQA !== false) {
+        let g;
+        try { g = await (godotQA || require("../godot-qa.js").godotQA)(browser, gproj, { say }); }
+        catch (e) { throw pause(e, turn); }
+        qa = { ...qa, passed: qa.passed && g.passed, failures: qa.failures.concat(g.failures), warnings: (qa.warnings || []).concat(g.warnings), checks: (qa.checks || []).concat(g.checks), screenshots: g.screenshots.length ? g.screenshots : qa.screenshots };
+      }
       log.info("open round", r, qa.passed ? "qa passed" : qa.failures.length + " failures", JSON.stringify(qa.perf || {}));
       if (!qa.passed) {
         qa.failures = qa.failures.map(where);
