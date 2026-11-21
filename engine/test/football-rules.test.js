@@ -8,7 +8,7 @@ const { compileGodot } = require('../src/project/compile-godot');
 const { writeProject, GODOT_BIN } = require('../src/godot');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'football-rules-'));
 try {
-  const project = { version: 1, id: 'rules', title: 'Rules', engine: 'godot-4', platforms: ['web'], assets: [], scenes: [{ id: 'match', stadium: { match: { players: 11, control: 'human' } }, entities: [], rules: [] }] };
+  const project = { version: 1, id: 'rules', title: 'Rules', engine: 'godot-4', platforms: ['web'], assets: [], scenes: [{ id: 'match', stadium: { match: { players: 11, control: 'human', lobby: false } }, entities: [], rules: [] }] };
   writeProject(tmp, compileGodot(project).files);
   fs.writeFileSync(path.join(tmp, 'probe.gd'), `extends Node
 var failed: int = 0

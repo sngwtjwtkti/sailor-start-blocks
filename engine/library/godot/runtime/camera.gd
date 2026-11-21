@@ -30,7 +30,7 @@ func shake(amount: float) -> void:
     trauma = clamp(trauma + amount, 0.0, 1.0)
 
 func _process(dt: float) -> void:
-    var p: Node3D = Sailor.player
+    var p: Node3D = Sailor.player if is_instance_valid(Sailor.player) else null
     if mode == "broadcast":
         _broadcast(dt, p)
     elif mode != "fixed" and p and is_instance_valid(p):
@@ -69,7 +69,13 @@ func _broadcast(dt: float, p: Node3D) -> void:
     var near_box: float = clamp((dir * t.x - (hl - 30.0)) / 20.0, 0.0, 1.0)
     var back: float = (16.0 - 4.0 * near_box) * zoom_k
     var high: float = (10.5 - 2.5 * near_box) * zoom_k
-    var want: Vector3 = Vector3(t.x - dir * back, high, t.z * 0.75)
+    var cx: float = t.x - dir * back
+    var limit: float = hl - 3.0
+    if dir * cx < -limit:
+        # Near our own goal: stay inside the pitch and rise, never drop into the stands or the net.
+        high += (-limit - dir * cx) * 0.6
+        cx = -dir * limit
+    var want: Vector3 = Vector3(cx, high, t.z * 0.75)
     global_position = global_position.lerp(want, clamp(3.2 * dt, 0.0, 1.0))
     _look = _look.lerp(Vector3(t.x + dir * 7.0, 0.0, t.z), clamp(4.5 * dt, 0.0, 1.0))
     look_at(_look, Vector3.UP)

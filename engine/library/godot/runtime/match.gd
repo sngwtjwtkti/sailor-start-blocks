@@ -63,6 +63,7 @@ var _switch_cd: float = 0.0
 var _radar: Control
 var _lobby: Node = null
 var _clock_l: Label
+var _ui: Control
 var _score_l: Label
 const Rules = preload("res://sailor/football_rules.gd")
 
@@ -838,8 +839,7 @@ func _btn(text: String, action: String, at: Vector2, size: float) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(size, size)
 	b.size = Vector2(size, size)
-	b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	b.position = at
+	b.position = _ui.size + at
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = Color(0.05, 0.07, 0.12, 0.55)
 	sb.border_color = Color(1, 1, 1, 0.85)
@@ -847,13 +847,13 @@ func _btn(text: String, action: String, at: Vector2, size: float) -> Button:
 	sb.set_corner_radius_all(int(size * 0.5))
 	b.add_theme_stylebox_override("normal", sb)
 	b.add_theme_stylebox_override("hover", sb)
-	b.add_theme_font_size_override("font_size", 24)
+	b.add_theme_font_size_override("font_size", 17)
 	var pr: StyleBoxFlat = sb.duplicate()
 	pr.bg_color = Color(1, 1, 1, 0.35)
 	b.add_theme_stylebox_override("pressed", pr)
 	if action != "":
 		b.tapped.connect(func(): Sailor.press(action))
-	_hud.add_child(b)
+	_ui.add_child(b)
 	return b
 
 func _build_hud() -> void:
@@ -867,24 +867,32 @@ func _build_hud() -> void:
 	_hud.name = "MatchHUD"
 	_hud.layer = 5
 	add_child(_hud)
+	# Phone-first HUD: lay out in a 540-unit logical screen scaled to the real one, so pads stay thumb-sized.
+	var vis: Vector2 = get_viewport().get_visible_rect().size
+	var k: float = min(vis.x, vis.y) / 540.0
+	_ui = Control.new()
+	_ui.size = vis / k
+	_ui.scale = Vector2(k, k)
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_ui)
 	_build_scoreboard()
 	_info = Label.new()
-	_info.set_anchors_preset(Control.PRESET_CENTER)
-	_info.position = Vector2(-300, -60)
-	_info.custom_minimum_size = Vector2(600, 80)
+	_info.position = Vector2(0, _ui.size.y * 0.32)
+	_info.custom_minimum_size = Vector2(_ui.size.x, 80)
+	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_info.add_theme_font_size_override("font_size", 54)
+	_info.add_theme_font_size_override("font_size", 40)
 	_info.add_theme_color_override("font_color", Color(1.0, 0.93, 0.35))
 	_info.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.1))
 	_info.add_theme_constant_override("outline_size", 10)
 	_info.visible = false
-	_hud.add_child(_info)
+	_ui.add_child(_info)
 	# Contextual pads: attacking set while we have the ball, defending set while we do not.
-	_atk = [_btn("SHOOT", "shoot", Vector2(-190, -210), 160), _btn("PASS", "pass", Vector2(-350, -150), 128), _btn("THRU", "through", Vector2(-170, -370), 120)]
-	_sprint_btn = _btn("SPRINT", "", Vector2(-500, -130), 112)
+	_atk = [_btn("SHOOT", "shoot", Vector2(-136, -150), 116), _btn("PASS", "pass", Vector2(-238, -104), 90), _btn("THRU", "through", Vector2(-124, -252), 86)]
+	_sprint_btn = _btn("SPRINT", "", Vector2(-330, -92), 80)
 	_atk.append(_sprint_btn)
-	_def = [_btn("SLIDE", "slide", Vector2(-190, -210), 160), _btn("TACKLE", "tackle", Vector2(-350, -150), 128), _btn("SWITCH", "switch", Vector2(-170, -370), 120)]
-	_press_btn = _btn("PRESS", "", Vector2(-500, -130), 112)
+	_def = [_btn("SLIDE", "slide", Vector2(-136, -150), 116), _btn("TACKLE", "tackle", Vector2(-238, -104), 90), _btn("SWITCH", "switch", Vector2(-124, -252), 86)]
+	_press_btn = _btn("PRESS", "", Vector2(-330, -92), 80)
 	_def.append(_press_btn)
 	if human_team and not Sailor.has_joystick:
 		_hud.add_child(load("res://sailor/joystick.gd").new())
@@ -1060,10 +1068,10 @@ func _set_play(dt: float) -> void:
 func _chip(text: String, c: Color, w: float) -> Label:
 	var l: Label = Label.new()
 	l.text = text
-	l.custom_minimum_size = Vector2(w, 46)
+	l.custom_minimum_size = Vector2(w, 38)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", 24)
+	l.add_theme_font_size_override("font_size", 19)
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = c
 	l.add_theme_stylebox_override("normal", sb)
@@ -1072,32 +1080,31 @@ func _chip(text: String, c: Color, w: float) -> Label:
 func _build_scoreboard() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 0)
-	row.position = Vector2(16, 16)
-	var home: Label = _chip(home_name, home_color.darkened(0.15), 86)
+	row.position = Vector2(12, 14)
+	var home: Label = _chip(home_name, home_color.darkened(0.15), 62)
 	var bar: ColorRect = ColorRect.new()
 	bar.color = Color(1, 1, 1)
-	bar.custom_minimum_size = Vector2(6, 46)
+	bar.custom_minimum_size = Vector2(5, 38)
 	row.add_child(bar)
 	row.add_child(home)
-	_score_l = _chip("0 - 0", Color(0.97, 0.97, 0.98), 96)
+	_score_l = _chip("0 - 0", Color(0.97, 0.97, 0.98), 74)
 	_score_l.add_theme_color_override("font_color", Color(0.05, 0.06, 0.1))
-	_score_l.add_theme_font_size_override("font_size", 28)
+	_score_l.add_theme_font_size_override("font_size", 22)
 	row.add_child(_score_l)
-	row.add_child(_chip(away_name, away_color.darkened(0.15), 86))
-	_clock_l = _chip("00:00", Color(0.04, 0.05, 0.09, 0.92), 92)
+	row.add_child(_chip(away_name, away_color.darkened(0.15), 62))
+	_clock_l = _chip("00:00", Color(0.04, 0.05, 0.09, 0.92), 70)
 	_clock_l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.55))
 	row.add_child(_clock_l)
 	_board = Label.new()
 	_board.visible = false
-	_hud.add_child(_board)
-	_hud.add_child(row)
+	_ui.add_child(_board)
+	_ui.add_child(row)
 	_radar = Control.new()
-	_radar.custom_minimum_size = Vector2(150, 98)
-	_radar.size = Vector2(150, 98)
-	_radar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_radar.position = Vector2(-166, 16)
+	_radar.custom_minimum_size = Vector2(120, 78)
+	_radar.size = Vector2(120, 78)
+	_radar.position = Vector2(_ui.size.x - 132, 62)
 	_radar.draw.connect(_draw_radar)
-	_hud.add_child(_radar)
+	_ui.add_child(_radar)
 
 func _draw_radar() -> void:
 	var sz: Vector2 = _radar.size
@@ -1117,6 +1124,7 @@ func reset_for_lobby() -> void:
 	players.clear()
 	owner_p = null
 	human = null
+	Sailor.player = null
 	receiver = null
 	passer = null
 	score = [0, 0]

@@ -1,0 +1,4 @@
+- Football front end (lobby.gd: Kick Off, Manager Career, Settings) is on by default for human matches; match.gd waits for it and hands full-time results back — why: every Sailor football game ships an FC-style menu and career without Claude writing UI.
+- Match HUD and lobby lay out in a 540-unit logical screen scaled to the real viewport — why: the projects' 1280x720 stretch base made pads and text tiny on portrait phones.
+- glTF footballers face +Z (the body's forward()); never rotate the model by PI — why: that made every player run backwards.
+- The broadcast camera sits behind the home attack inside the pitch bounds — why: depth reads vertically on portrait phones and the camera never drops into stands or nets.

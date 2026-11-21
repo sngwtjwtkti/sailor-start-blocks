@@ -29,6 +29,7 @@ func _physics_process(_dt: float) -> void:
 	var L = m._lobby
 	step += 1
 	if step == 5:
+		L._career = L._new_career()
 		print("PROBE waiting=", m.players.size())
 		L.quick_menu(); L.settings_menu(); L.career_hub(); L.squad_screen(); L.tactics_screen(); L.table_screen(); L.transfers_screen()
 		var b0 = float(L._career.budget); L._buy(0)
@@ -52,7 +53,7 @@ func _physics_process(_dt: float) -> void:
     const run = spawnSync(GODOT_BIN, ['--headless', '--fixed-fps', '60', '--path', dir], { encoding: 'utf8', timeout: 120000 });
     const log = (run.stdout || '') + (run.stderr || '');
     const bad = log.split('\n').filter((l) => /SCRIPT ERROR|Parse Error|ERROR:|Failed to load/.test(l) && !/Parameter "m" is null/.test(l));
-    if (bad.length) console.log(log.slice(-4000));
+    if (bad.length) console.log('BAD', bad.slice(0, 12).join('\n'));
     assert.deepEqual(bad, [], 'lobby has no errors');
     const probes = log.match(/PROBE .*/g) || [];
     console.log(probes.join('\n'));

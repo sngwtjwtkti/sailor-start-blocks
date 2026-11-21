@@ -16,7 +16,7 @@ const CLUBS := ["Pirates", "Harbor City", "Northgate", "Lionsport", "Atlas Unite
 const FIRST := ["Leo", "Marco", "Kai", "Nico", "Theo", "Rafa", "Luca", "Ivan", "Omar", "Jonas", "Sami", "Diego", "Tomas", "Eli", "Bruno", "Yuri", "Hugo", "Mateo"]
 const LAST := ["Silva", "Moreau", "Becker", "Costa", "Novak", "Adeyemi", "Rossi", "Larsen", "Ortega", "Kovac", "Mendes", "Haas", "Duarte", "Okafor", "Varga", "Lindqvist", "Ferreira", "Petrov"]
 const ACCENT := Color(0.0, 0.9, 0.62)
-const BG := Color(0.02, 0.04, 0.1, 0.9)
+const BG := Color(0.02, 0.04, 0.1, 0.8)
 
 func _ready() -> void:
 	layer = 20
@@ -27,8 +27,12 @@ func _ready() -> void:
 func _clear() -> VBoxContainer:
 	if _root:
 		_root.queue_free()
+	# Phone-first sizing: lay out in a 540-unit-wide logical screen and scale to the real one.
+	var vis: Vector2 = get_viewport().get_visible_rect().size
+	var k: float = min(vis.x, vis.y) / 540.0
 	_root = Control.new()
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.size = vis / k
+	_root.scale = Vector2(k, k)
 	add_child(_root)
 	var bg: ColorRect = ColorRect.new()
 	bg.color = BG
@@ -40,13 +44,15 @@ func _clear() -> VBoxContainer:
 	_root.add_child(scroll)
 	var margin: MarginContainer = MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for k in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + k, 36)
+	for side in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 28)
 	margin.add_theme_constant_override("margin_top", 60)
 	margin.add_theme_constant_override("margin_bottom", 60)
+	margin.custom_minimum_size = Vector2(_root.size.x, _root.size.y)
 	scroll.add_child(margin)
 	var col: VBoxContainer = VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 18)
 	margin.add_child(col)
 	return col
@@ -134,6 +140,9 @@ func _header(col: Control, kicker: String, title: String) -> void:
 # ------------------------------------------------------------ screens
 func main_menu() -> void:
 	var col: VBoxContainer = _clear()
+	var top: Control = Control.new()
+	top.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(top)
 	_label(col, "SAILOR", 30, ACCENT, true)
 	_label(col, "FOOTBALL", 76, Color(1, 1, 1), true)
 	_label(col, "%s  vs  %s" % [game.home_name, game.away_name], 26, Color(0.7, 0.76, 0.9), true)
@@ -144,6 +153,9 @@ func main_menu() -> void:
 	_button(col, "MANAGER CAREER", career_hub, false, 110)
 	_button(col, "SETTINGS", settings_menu, false, 96)
 	_label(col, "Move with the stick. Attack: SHOOT, PASS, THRU, SPRINT. Defend: TACKLE, SLIDE, SWITCH, PRESS. Swipe while shooting for finesse, chip or power.", 20, Color(0.6, 0.66, 0.8), true)
+	var bottom: Control = Control.new()
+	bottom.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(bottom)
 
 func quick_menu() -> void:
 	var col: VBoxContainer = _clear()
