@@ -59,6 +59,8 @@ func _physics_process(dt: float) -> void:
 	_lines()
 
 func _control() -> void:
+	if get_tree().get_first_node_in_group("match") != null:
+		return # match.gd owns every touch in a full match.
 	var p: Node3D = Sailor.player
 	if p == null or not is_instance_valid(p) or Sailor.mode != "play":
 		return

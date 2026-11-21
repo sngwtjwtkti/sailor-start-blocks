@@ -1,0 +1,834 @@
+extends Node3D
+# Engine-owned football match: two full teams in formation, contextual mobile controls, possession,
+# dribbling, assisted passing, through balls, finesse/chip/power shots, skill moves, tackles, slides,
+# fouls and penalties, goalkeeper AI (angle play, dives, catches, distribution), match clock and
+# scoreboard. Games never script players; rules react to events: pass.complete, tackle.won, foul,
+# card.yellow, penalty, keeper.save, keeper.catch, skill, halftime, fulltime, match.win/lose/draw.
+
+@export var formation: String = "4-3-3"
+@export var away_formation: String = "4-4-2"
+@export var per_side: int = 11
+@export var minutes: float = 4.0
+@export var difficulty: float = 0.55
+@export var human_team: bool = true
+@export var home_name: String = "HOME"
+@export var away_name: String = "AWAY"
+
+var home_color: Color = Color(0.85, 0.12, 0.16)
+var away_color: Color = Color(0.11, 0.31, 0.85)
+var accent: Color = Color(1, 1, 1)
+var hl: float = 52.5
+var hw: float = 34.0
+var ball: RigidBody3D
+var players: Array = []
+var owner_p: Node = null
+var possession: int = -1
+var human: Node = null
+var receiver: Node = null
+var receiver_t: float = 0.0
+var passer: Node = null
+var score: Array = [0, 0]
+var clock: float = 0.0
+var half: int = 1
+var kickoff_team: int = 0
+var stats: Dictionary = {"passes": [0, 0], "shots": [0, 0], "tackles": [0, 0], "saves": [0, 0], "fouls": [0, 0]}
+var _shot_live: bool = false
+var _shot_clock: float = -99.0
+var _save_roll: Dictionary = {}
+var _swipe: String = ""
+var _swipe_t: float = 0.0
+var _ready_ok: bool = false
+var _hud: CanvasLayer
+var _board: Label
+var _info: Label
+var _atk: Array = []
+var _def: Array = []
+var _sprint_btn: Button
+var _press_btn: Button
+var _flash_t: float = 0.0
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+func _ready() -> void:
+	add_to_group("match")
+	_rng.seed = 7
+	call_deferred("_setup")
+
+func atk(t: int) -> float:
+	return 1.0 if t == 0 else -1.0
+
+func _setup() -> void:
+	var st: Node = get_tree().get_first_node_in_group("stadium")
+	if st:
+		hl = float(st.pitch_length) * 0.5
+		hw = float(st.pitch_width) * 0.5
+		home_color = st.home_color
+		away_color = st.away_color
+		accent = st.accent
+	ball = get_tree().get_first_node_in_group("ball") as RigidBody3D
+	if ball == null:
+		push_warning("match: no ball")
+		return
+	_spawn(0, formation, home_color, Color(1, 1, 1))
+	_spawn(1, away_formation, away_color, accent)
+	Sailor.event_fired.connect(_on_event)
+	_build_hud()
+	_ready_ok = true
+	_kickoff(0)
+	Sailor.emit("match.start", self)
+
+func _lines_for(f: String) -> Array:
+	var out: Array = []
+	for part in f.split("-"):
+		if part.is_valid_int() and int(part) > 0:
+			out.append(int(part))
+	var total: int = 0
+	for x in out:
+		total += int(x)
+	if total == per_side - 1 and out.size() >= 1:
+		return out
+	var table: Dictionary = {1: [1], 2: [1, 1], 3: [2, 1], 4: [2, 2], 5: [2, 2, 1], 6: [2, 3, 1], 7: [3, 3, 1], 8: [3, 3, 2], 9: [4, 3, 2], 10: [4, 3, 3]}
+	return table.get(per_side - 1, [])
+
+func _spawn(t: int, f: String, kit: Color, trim: Color) -> void:
+	var s: float = atk(t)
+	var gk: Node = _make(t, "gk", Vector2(-hl + 2.0, 0.0), kit, trim, 1)
+	var lines: Array = _lines_for(f)
+	var num: int = 2
+	for i in lines.size():
+		var n: int = int(lines[i])
+		var fx: float = lerp(-0.62, -0.1, float(i) / max(lines.size() - 1, 1))
+		var role: String = "def" if i == 0 else ("fwd" if i == lines.size() - 1 else "mid")
+		if lines.size() == 1:
+			role = "mid"
+		for j in n:
+			var fz: float = 0.0 if n == 1 else lerp(-0.72, 0.72, float(j) / float(n - 1))
+			_make(t, role, Vector2(fx * hl, fz * hw), kit, trim, num)
+			num += 1
+	gk.set_meta("captain", false)
+	if s < 0.0:
+		gk.rotation.y = PI
+
+func _make(t: int, role: String, a: Vector2, kit: Color, trim: Color, num: int) -> Node:
+	var p: CharacterBody3D = load("res://sailor/footballer.gd").new()
+	p.name = "%s_%d" % ["Home" if t == 0 else "Away", num]
+	add_child(p)
+	p.setup(t, role, a, kit, trim, num)
+	if role == "gk":
+		p.speed = 6.0
+	players.append(p)
+	return p
+
+func team(t: int) -> Array:
+	var out: Array = []
+	for p in players:
+		if p.team == t:
+			out.append(p)
+	return out
+
+func keeper(t: int) -> Node:
+	for p in players:
+		if p.team == t and p.role == "gk":
+			return p
+	return null
+
+func bpos() -> Vector3:
+	return Vector3(ball.global_position.x, 0.0, ball.global_position.z)
+
+func _home_pos(p: Node, kickoff: bool) -> Vector3:
+	var s: float = atk(p.team)
+	var x: float = s * p.anchor.x
+	if kickoff:
+		x = s * min(p.anchor.x, -1.5)
+	return Vector3(x, 0.0, p.anchor.y * (0.85 if kickoff else 1.0))
+
+func _kickoff(t: int) -> void:
+	kickoff_team = t
+	owner_p = null
+	receiver = null
+	for p in players:
+		p.global_position = _home_pos(p, true)
+		p.velocity = Vector3.ZERO
+		p.stun = 0.0
+		p.hold = 0.0
+		p.rotation.y = atan2(atk(p.team), 0.0)
+	var taker: Node = _nearest(team(t), Vector3.ZERO, "gk")
+	if taker:
+		taker.global_position = Vector3(-atk(t) * 0.6, 0.0, 0.0)
+	ball.place(Vector3(0.0, 0.11, 0.0))
+	possession = t
+	_set_human(taker if t == 0 else _nearest(team(0), Vector3.ZERO, "gk"))
+
+func _nearest(list: Array, at: Vector3, skip_role: String = "", skip: Node = null) -> Node:
+	var best: Node = null
+	var bd: float = INF
+	for p in list:
+		if p == skip or p.role == skip_role:
+			continue
+		var d: float = p.flat_pos().distance_to(at)
+		if d < bd:
+			bd = d
+			best = p
+	return best
+
+func _set_human(p: Node) -> void:
+	if not human_team or p == human:
+		return
+	if human and is_instance_valid(human):
+		human.set_human(false)
+	human = p
+	if human:
+		human.set_human(true)
+		Sailor.player = human
+
+# ---------------------------------------------------------------- frame
+func _physics_process(dt: float) -> void:
+	if not _ready_ok or Sailor.mode != "play":
+		for p in players:
+			p.want = Vector3.ZERO
+		return
+	clock += dt
+	_swipe_t -= dt
+	for g in ["swipe.left", "swipe.right", "swipe.up", "swipe.down"]:
+		if Sailor.consume(g):
+			_swipe = g
+			_swipe_t = 0.55
+	receiver_t -= dt
+	if receiver_t <= 0.0:
+		receiver = null
+	_possession()
+	_choose_human()
+	for p in players:
+		if p == human:
+			_human(p, dt)
+		elif p.role == "gk":
+			_keeper(p, dt)
+		elif p == owner_p:
+			_ai_owner(p)
+		else:
+			_off_ball(p)
+	_dribble()
+	_clock_tick()
+	_refresh_hud(dt)
+
+func _possession() -> void:
+	var b: Vector3 = bpos()
+	if ball.global_position.y > 0.9:
+		return
+	if owner_p and (owner_p.busy() or owner_p.flat_pos().distance_to(b) > 1.6):
+		owner_p = null
+	var best: Node = owner_p
+	var bd: float = 1.05
+	for p in players:
+		if p.busy() or p.hold > 0.0 or p.touch_cd > 0.15 and p != owner_p:
+			continue
+		var d: float = p.flat_pos().distance_to(b)
+		if d < bd and (owner_p == null or (p.team == owner_p.team and d < 0.6)):
+			bd = d
+			best = p
+	if best != owner_p and best != null:
+		if owner_p == null and passer and is_instance_valid(passer) and best != passer:
+			if best.team == passer.team:
+				stats["passes"][best.team] += 1
+				Sailor.emit("pass.complete", best)
+			passer = null
+		owner_p = best
+		receiver = null
+		if possession != best.team:
+			possession = best.team
+			_shot_live = false
+	if owner_p:
+		_shot_live = false
+
+func _choose_human() -> void:
+	if not human_team:
+		return
+	if owner_p and owner_p.team == 0 and owner_p.role != "gk":
+		_set_human(owner_p)
+	elif receiver and receiver.team == 0:
+		_set_human(receiver)
+	elif Sailor.consume("switch") or Input.is_action_just_pressed("fc_c"):
+		var cands: Array = []
+		for p in team(0):
+			if p != human and p.role != "gk":
+				cands.append(p)
+		_set_human(_nearest(cands, bpos()))
+	elif possession == 1 and human and human.flat_pos().distance_to(bpos()) > 18.0:
+		_set_human(_nearest(team(0), bpos(), "gk"))
+
+# ---------------------------------------------------------------- human
+func _human(p: Node, dt: float) -> void:
+	var input: Vector2 = (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + Sailor.joy).limit_length(1.0)
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var yaw: float = cam.global_rotation.y if cam else 0.0
+	var dir: Vector3 = Vector3(input.x, 0.0, input.y).rotated(Vector3.UP, yaw)
+	var sprint: bool = Input.is_key_pressed(KEY_SHIFT) or (_sprint_btn != null and _sprint_btn.button_pressed and _sprint_btn.is_visible_in_tree()) or input.length() > 0.97
+	var pressing: bool = Input.is_key_pressed(KEY_E) or (_press_btn != null and _press_btn.button_pressed and _press_btn.is_visible_in_tree())
+	var has: bool = owner_p == p
+	if not has and pressing and owner_p and owner_p.team != p.team:
+		dir = (owner_p.flat_pos() + owner_p.velocity * 0.25 - p.flat_pos()).normalized()
+		sprint = true
+	elif not has and possession != 0 and dir.length() < 0.1 and owner_p and owner_p.team != p.team:
+		# Jockey: with no input, hold the line between the carrier and goal instead of standing still.
+		var g: Vector3 = Vector3(-atk(p.team) * hl, 0.0, 0.0)
+		var spot: Vector3 = owner_p.flat_pos().lerp(g, 0.12)
+		if p.flat_pos().distance_to(spot) > 1.0:
+			dir = (spot - p.flat_pos()).normalized() * 0.6
+	p.want = dir
+	p.sprinting = sprint
+	if has:
+		var a_shoot: bool = Sailor.consume("shoot") or Input.is_action_just_pressed("fc_a")
+		var a_pass: bool = Sailor.consume("pass") or Input.is_action_just_pressed("fc_b")
+		var a_thru: bool = Sailor.consume("through") or Input.is_action_just_pressed("fc_c")
+		if a_shoot:
+			_shoot(p, dir, _swipe if _swipe_t > 0.0 else "")
+			_swipe_t = 0.0
+		elif a_pass or a_thru:
+			var aim: Vector3 = dir if dir.length() > 0.2 else p.forward()
+			var mate: Node = _pass_target(p, aim)
+			_pass(p, mate, a_thru, aim)
+		elif _swipe_t > 0.0 and (_swipe == "swipe.left" or _swipe == "swipe.right"):
+			_skill(p, _swipe)
+			_swipe_t = 0.0
+	else:
+		Sailor.consume("shoot")
+		Sailor.consume("pass")
+		Sailor.consume("through")
+		var a_tackle: bool = Sailor.consume("tackle") or Input.is_action_just_pressed("fc_b")
+		var a_slide: bool = Sailor.consume("slide") or Input.is_action_just_pressed("fc_a")
+		if a_tackle:
+			_tackle(p, 0.72)
+		elif a_slide and p.act_cd <= 0.0 and not p.busy():
+			p.act_cd = 1.2
+			var tgt: Vector3 = owner_p.flat_pos() if owner_p else bpos()
+			p.slide(tgt - p.flat_pos())
+	if p.slide_t > 0.0:
+		_slide_contact(p)
+
+# ---------------------------------------------------------------- actions
+func _goal_of(t: int) -> Vector3:
+	return Vector3(atk(t) * hl, 0.0, 0.0)
+
+func _shoot(p: Node, dir: Vector3, mod: String) -> void:
+	var g: Vector3 = _goal_of(p.team)
+	var dist: float = p.flat_pos().distance_to(g)
+	var gk: Node = keeper(1 - p.team)
+	var far: float = -sign(gk.global_position.z) if gk and abs(gk.global_position.z) > 0.4 else (1.0 if dir.z >= 0.0 else -1.0)
+	var aimz: float = clamp(p.global_position.z * 0.15 + dir.z * 3.0 + far * 1.6, -3.2, 3.2)
+	var to: Vector3 = Vector3(g.x, 0.0, aimz) - bpos()
+	var power: float = clamp(17.0 + dist * 0.42, 18.0, 31.0)
+	var lift: float = 0.06 + dist * 0.0035
+	var curl: float = 0.0
+	var ev: String = "ball.shot"
+	match mod:
+		"swipe.up":
+			power *= 0.62
+			lift = 0.42 + dist * 0.004
+			ev = "ball.chip"
+		"swipe.down":
+			power *= 0.86
+			curl = far * -atk(p.team) * 34.0
+			to = to.rotated(Vector3.UP, far * atk(p.team) * 0.09)
+		"swipe.right", "swipe.left":
+			power = min(power * 1.18, 34.0)
+			lift *= 0.7
+	if not p.human:
+		to = to.rotated(Vector3.UP, _rng.randf_range(-0.06, 0.06) * (1.4 - difficulty))
+	p.face(to, 1.0)
+	stats["shots"][p.team] += 1
+	_kick(p, to, power, curl, lift, ev)
+	if ev != "ball.shot":
+		Sailor.emit("ball.shot", ball)
+
+func _kick(p: Node, dir: Vector3, power: float, curl: float, lift: float, ev: String) -> void:
+	ball.kick_ball(dir, power, curl, lift, ev)
+	p.touch_cd = 0.4
+	owner_p = null
+	passer = p
+
+func _lane_open(from: Vector3, to: Vector3, foe: int) -> float:
+	var best: float = 8.0
+	var seg: Vector3 = to - from
+	var L: float = max(seg.length(), 0.01)
+	for o in team(foe):
+		var rel: Vector3 = o.flat_pos() - from
+		var u: float = clamp(rel.dot(seg) / (L * L), 0.0, 1.0)
+		var d: float = (from + seg * u).distance_to(o.flat_pos())
+		best = min(best, d)
+	return best
+
+func _pass_target(p: Node, aim: Vector3) -> Node:
+	var best: Node = null
+	var bs: float = -INF
+	var from: Vector3 = p.flat_pos()
+	for m in team(p.team):
+		if m == p:
+			continue
+		var to: Vector3 = m.flat_pos() - from
+		var d: float = to.length()
+		if d < 3.0 or d > 45.0:
+			continue
+		var dot: float = to.normalized().dot(aim.normalized())
+		if dot < 0.35:
+			continue
+		var s: float = dot * 10.0 - d * 0.12 + _lane_open(from, m.flat_pos(), 1 - p.team) * 0.8
+		if s > bs:
+			bs = s
+			best = m
+	return best
+
+func _pass(p: Node, mate: Node, through: bool, aim: Vector3) -> void:
+	var from: Vector3 = bpos()
+	var tgt: Vector3 = from + aim.normalized() * 14.0
+	if mate:
+		var d: float = from.distance_to(mate.flat_pos())
+		var travel: float = d / clamp(9.0 + d * 0.5, 10.0, 24.0)
+		tgt = mate.flat_pos() + Vector3(mate.velocity.x, 0.0, mate.velocity.z) * travel
+		if through:
+			tgt += Vector3(atk(p.team) * clamp(d * 0.35, 4.0, 10.0), 0.0, 0.0)
+		tgt.x = clamp(tgt.x, -hl + 1.0, hl - 1.0)
+		tgt.z = clamp(tgt.z, -hw + 1.0, hw - 1.0)
+		receiver = mate
+		receiver_t = 2.5
+	var dd: float = from.distance_to(tgt)
+	var power: float = clamp(8.0 + dd * 0.55, 9.0, 25.0)
+	var lift: float = 0.03
+	if dd > 28.0 or (mate and _lane_open(from, tgt, 1 - p.team) < 1.2):
+		lift = 0.34
+		power = clamp(sqrt(dd * 9.8 / 0.72), 12.0, 26.0)
+	var dir: Vector3 = tgt - from
+	if not p.human:
+		dir = dir.rotated(Vector3.UP, _rng.randf_range(-0.05, 0.05) * (1.3 - difficulty))
+	p.face(dir, 1.0)
+	_kick(p, dir, power, 0.0, lift, "ball.pass")
+
+func _skill(p: Node, sw: String) -> void:
+	# Body feint: the carrier drags the ball across and bursts away from the nearest defender.
+	var side: Vector3 = Vector3(p.forward().z, 0.0, -p.forward().x) * (1.0 if sw == "swipe.left" else -1.0)
+	ball.linear_velocity = Vector3(0, ball.linear_velocity.y, 0) + side * 4.5 + p.forward() * 2.0
+	p.velocity += side * 5.0
+	p.touch_cd = 0.25
+	for o in team(1 - p.team):
+		if o.flat_pos().distance_to(p.flat_pos()) < 3.0:
+			o.stumble(0.45)
+	Sailor.emit("skill", p)
+
+func _tackle(p: Node, chance: float) -> void:
+	if p.act_cd > 0.0 or p.busy():
+		return
+	p.act_cd = 0.8
+	if owner_p == null or owner_p.team == p.team:
+		if bpos().distance_to(p.flat_pos()) < 1.4:
+			ball.linear_velocity = p.forward() * 5.0
+		return
+	var d: float = owner_p.flat_pos().distance_to(p.flat_pos())
+	if d > 1.9:
+		return
+	var facing: float = (owner_p.flat_pos() - p.flat_pos()).normalized().dot(p.forward())
+	if _rng.randf() < chance * (0.6 + 0.4 * max(facing, 0.0)):
+		var loser: Node = owner_p
+		loser.stumble(0.5)
+		ball.linear_velocity = (p.forward() * 3.5 + Vector3.UP * 0.5)
+		owner_p = null
+		stats["tackles"][p.team] += 1
+		Sailor.play_sound("kick")
+		Sailor.emit("tackle.won", p)
+	else:
+		p.stumble(0.45)
+
+func _slide_contact(p: Node) -> void:
+	var b: Vector3 = bpos()
+	if p.flat_pos().distance_to(b) < 0.95 and ball.global_position.y < 0.5:
+		ball.linear_velocity = p.forward() * 7.0 + Vector3.UP * 1.0
+		if owner_p and owner_p.team != p.team:
+			owner_p.stumble(0.6)
+			stats["tackles"][p.team] += 1
+			Sailor.emit("tackle.won", p)
+		owner_p = null
+		p.slide_t = min(p.slide_t, 0.2)
+		return
+	for o in team(1 - p.team):
+		if o.flat_pos().distance_to(p.flat_pos()) < 0.85 and not o.busy():
+			_foul(p, o)
+			return
+
+func _foul(by: Node, on: Node) -> void:
+	by.slide_t = 0.0
+	by.stumble(1.0)
+	on.stumble(0.9)
+	stats["fouls"][by.team] += 1
+	Sailor.play_sound("whistle")
+	Sailor.emit("foul", by)
+	var at: Vector3 = on.flat_pos()
+	var s: float = atk(on.team)
+	var in_box: bool = abs(at.z) < 20.16 and s * at.x > hl - 16.5
+	if by.velocity.length() > 6.0 or in_box:
+		Sailor.emit("card.yellow", by)
+		_flash("YELLOW CARD", 1.6)
+	if in_box:
+		Sailor.emit("penalty", on)
+		_flash("PENALTY!", 2.0)
+		var spot: Vector3 = Vector3(s * (hl - 11.0), 0.11, 0.0)
+		for p in players:
+			if p.role != "gk" and abs(p.global_position.x - spot.x) < 18.0:
+				p.global_position.x = spot.x - s * 18.0
+		on.global_position = spot - Vector3(s * 1.0, 0.11, 0.0)
+		ball.place(spot)
+	else:
+		ball.place(Vector3(at.x, 0.11, at.z))
+		for o in team(by.team):
+			if o.flat_pos().distance_to(at) < 9.0 and o.role != "gk":
+				o.global_position += (o.flat_pos() - at).normalized() * 9.0
+	owner_p = on
+	possession = on.team
+	if on.team == 0:
+		_set_human(on)
+
+# ---------------------------------------------------------------- dribble
+func _dribble() -> void:
+	var p: Node = owner_p
+	if p == null or p.busy() or p.touch_cd > 0.0 or ball.global_position.y > 0.6:
+		return
+	var v: Vector3 = Vector3(p.velocity.x, 0.0, p.velocity.z)
+	var fwd: Vector3 = p.forward()
+	if v.length() < 0.6:
+		# Shielding: standing still keeps the ball under the sole.
+		var keep: Vector3 = p.flat_pos() + fwd * 0.55 - bpos()
+		ball.linear_velocity = Vector3(keep.x * 4.0, ball.linear_velocity.y, keep.z * 4.0)
+		return
+	# Close control every few strides; a sprint knocks the ball further ahead into space.
+	var lead: float = 1.6 if p.sprinting else 0.85
+	var push: Vector3 = p.flat_pos() + fwd * lead - bpos()
+	ball.linear_velocity = Vector3(0.0, ball.linear_velocity.y, 0.0) + v * (1.18 if p.sprinting else 1.1) + push * 3.0
+	p.touch_cd = 0.42 if p.sprinting else 0.26
+
+# ---------------------------------------------------------------- AI
+func _press_dist(p: Node) -> float:
+	var o: Node = _nearest(team(1 - p.team), p.flat_pos())
+	return o.flat_pos().distance_to(p.flat_pos()) if o else 99.0
+
+func _ai_owner(p: Node) -> void:
+	var g: Vector3 = _goal_of(p.team)
+	var dist: float = p.flat_pos().distance_to(g)
+	var pr: float = _press_dist(p)
+	var think: bool = p.act_cd <= 0.0
+	if think:
+		p.act_cd = lerp(0.6, 0.28, difficulty)
+		if dist < 27.0 and (pr > 1.2 or dist < 16.0) and abs(p.global_position.z) < 20.0:
+			_shoot(p, (g - p.flat_pos()).normalized(), "swipe.down" if _rng.randf() < 0.35 else "")
+			return
+		if pr < 3.0 or _rng.randf() < 0.1:
+			var best: Node = null
+			var bs: float = -INF
+			for m in team(p.team):
+				if m == p or m.role == "gk" and pr > 2.0:
+					continue
+				var d: float = m.flat_pos().distance_to(p.flat_pos())
+				if d < 5.0 or d > 38.0:
+					continue
+				var open: float = _lane_open(p.flat_pos(), m.flat_pos(), 1 - p.team)
+				if open < 1.3:
+					continue
+				var prog: float = (m.global_position.x - p.global_position.x) * atk(p.team)
+				if prog < -4.0 and pr > 2.2:
+					continue
+				var s: float = prog * 0.55 + min(open, 6.0) * 1.2 + min(_press_dist(m), 8.0) * 0.6 - d * 0.04
+				if s > bs:
+					bs = s
+					best = m
+			if best and (bs > 6.0 or pr < 2.2):
+				var run_on: bool = best.role == "fwd" and _press_dist(best) > 4.0
+				_pass(p, best, run_on, best.flat_pos() - p.flat_pos())
+				return
+	var dir: Vector3 = (g - p.flat_pos()).normalized()
+	var o: Node = _nearest(team(1 - p.team), p.flat_pos())
+	if o:
+		var away: Vector3 = p.flat_pos() - o.flat_pos()
+		var d2: float = away.length()
+		if d2 < 6.0:
+			dir += away.normalized() * (6.0 - d2) * 0.25
+	if abs(p.global_position.z) > hw - 3.0:
+		dir.z -= sign(p.global_position.z) * 0.8
+	p.want = dir.normalized()
+	p.sprinting = pr > 4.0
+
+func _off_ball(p: Node) -> void:
+	var s: float = atk(p.team)
+	var b: Vector3 = bpos() + Vector3(ball.linear_velocity.x, 0.0, ball.linear_velocity.z) * 0.3
+	var target: Vector3
+	var attacking: bool = possession == p.team
+	if p == receiver:
+		target = b
+		p.sprinting = true
+	else:
+		var mates: Array = []
+		for m in team(p.team):
+			if m != human and m.role != "gk":
+				mates.append(m)
+		var chaser: Node = _nearest(mates, b)
+		var loose: bool = owner_p == null
+		if (not attacking or loose) and p == chaser:
+			target = b
+			p.sprinting = true
+			if owner_p and owner_p.team != p.team and p.flat_pos().distance_to(owner_p.flat_pos()) < 1.6:
+				_tackle(p, 0.12 + 0.2 * (difficulty if p.team == 1 else 0.6))
+		else:
+			var shift: float = 9.0 if attacking else -4.0
+			target = Vector3(s * p.anchor.x + b.x * 0.45 + s * shift, 0.0, p.anchor.y * 0.85 + b.z * 0.3)
+			if attacking and p.role == "fwd" and owner_p and owner_p.team == p.team:
+				# Forwards run in behind the last defender, staying onside.
+				var line: float = s * _last_defender_x(1 - p.team)
+				target.x = s * min(s * target.x + 8.0, line - 0.8)
+			if not attacking and owner_p:
+				var cover: Node = _nearest(mates, b, "", chaser)
+				if p == cover:
+					target = b.lerp(Vector3(-s * hl, 0.0, 0.0), 0.3)
+			target.x = clamp(target.x, -hl + 2.0, hl - 2.0)
+			target.z = clamp(target.z, -hw + 1.5, hw - 1.5)
+			p.sprinting = p.flat_pos().distance_to(target) > 10.0
+	var to: Vector3 = target - p.flat_pos()
+	p.want = to.normalized() * clamp(to.length() / 2.0, 0.0, 1.0) if to.length() > 0.6 else Vector3.ZERO
+	if p.want == Vector3.ZERO:
+		p.face(b - p.flat_pos(), 0.1)
+
+func _last_defender_x(t: int) -> float:
+	var s: float = atk(t)
+	var best: float = 0.0
+	for o in team(t):
+		if o.role != "gk":
+			best = min(best, s * o.global_position.x)
+	return s * best
+
+func _keeper(k: Node, dt: float) -> void:
+	var s: float = atk(k.team)
+	var gc: Vector3 = Vector3(-s * hl, 0.0, 0.0)
+	var b: Vector3 = bpos()
+	var bv: Vector3 = ball.linear_velocity
+	if k.hold > 0.0:
+		k.hold -= dt
+		k.want = Vector3.ZERO
+		ball.place(k.flat_pos() + k.forward() * 0.45 + Vector3.UP * 1.1)
+		if k.hold <= 0.0:
+			var mate: Node = null
+			var bs: float = -INF
+			for m in team(k.team):
+				if m == k:
+					continue
+				var open: float = _press_dist(m)
+				var sc: float = open - m.flat_pos().distance_to(k.flat_pos()) * 0.08
+				if sc > bs:
+					bs = sc
+					mate = m
+			ball.place(k.flat_pos() + k.forward() * 0.6 + Vector3.UP * 0.4)
+			k.touch_cd = 0.5
+			_pass(k, mate, false, mate.flat_pos() - k.flat_pos() if mate else k.forward())
+		return
+	if k.dive_t > 0.0:
+		_keeper_catch(k)
+		return
+	# Shot reading: project the ball onto the goal plane and dive if it is on target and reachable.
+	if bv.x * -s > 6.0 and _shot_live:
+		var t: float = (gc.x + s * 0.6 - ball.global_position.x) / bv.x
+		if t > 0.0 and t < 1.6:
+			var hz: float = ball.global_position.z + bv.z * t
+			var hy: float = ball.global_position.y + bv.y * t - 4.9 * t * t
+			if abs(hz) < 4.4 and hy < 2.8:
+				if not _save_roll.has(k):
+					var skill: float = difficulty if k.team == 1 else 0.6
+					var chance: float = clamp(1.25 - bv.length() / 34.0 + 0.25 * skill - abs(hz - k.global_position.z) * 0.07, 0.15, 0.93)
+					_save_roll[k] = _rng.randf() < chance
+				var dz: float = hz - k.global_position.z
+				var reach: float = dz if _save_roll[k] else dz * 0.55
+				if abs(dz) > 1.1 and t < 0.75:
+					k.dive(reach / max(t, 0.25) * 0.3)
+				else:
+					k.want = Vector3(0.0, 0.0, sign(dz)) * clamp(abs(dz), 0.0, 1.0)
+					k.sprinting = true
+				_keeper_catch(k)
+				return
+	_save_roll.erase(k)
+	var in_box: bool = abs(b.z) < 20.0 and -s * b.x > hl - 16.5
+	var foe: Node = _nearest(team(1 - k.team), b)
+	var target: Vector3
+	if in_box and owner_p == null and bv.length() < 9.0 and (foe == null or foe.flat_pos().distance_to(b) > k.flat_pos().distance_to(b) + 1.0):
+		target = b
+		k.sprinting = true
+	else:
+		var dirb: Vector3 = (b - gc).normalized()
+		var dist: float = b.distance_to(gc)
+		target = gc + dirb * clamp(dist * 0.1, 1.0, 5.5)
+		k.sprinting = false
+	var to: Vector3 = target - k.flat_pos()
+	k.want = to.normalized() * clamp(to.length(), 0.0, 1.0) if to.length() > 0.25 else Vector3.ZERO
+	k.face(b - k.flat_pos(), 0.2)
+	_keeper_catch(k)
+
+func _keeper_catch(k: Node) -> void:
+	var s: float = atk(k.team)
+	var d: float = ball.global_position.distance_to(k.global_position + Vector3.UP * 0.9)
+	var in_box: bool = abs(ball.global_position.z) < 20.0 and -s * ball.global_position.x > hl - 16.5
+	if not in_box or d > 1.25 or k.touch_cd > 0.0:
+		return
+	if passer and is_instance_valid(passer) and passer.team == k.team:
+		return
+	var sp: float = ball.linear_velocity.length()
+	var roll: bool = _save_roll.get(k, true)
+	if not roll:
+		return
+	if _shot_live or clock - _shot_clock < 2.5:
+		stats["saves"][k.team] += 1
+		Sailor.emit("keeper.save", k)
+		if Sailor.camera and Sailor.camera.has_method("shake"):
+			Sailor.camera.shake(0.3)
+	if sp > 24.0 and _rng.randf() < 0.5:
+		# Too hot to hold: parry wide.
+		ball.linear_velocity = Vector3(s * 6.0, 2.5, sign(ball.global_position.z + 0.01) * 9.0)
+		k.touch_cd = 0.6
+		_flash("WHAT A SAVE!", 1.2)
+	else:
+		k.hold = 1.1
+		owner_p = null
+		possession = k.team
+		passer = null
+		Sailor.emit("keeper.catch", k)
+	_shot_live = false
+	_save_roll.erase(k)
+
+# ---------------------------------------------------------------- events, clock, HUD
+func _on_event(ev: String) -> void:
+	match ev:
+		"ball.shot", "ball.chip":
+			_shot_live = true
+			_shot_clock = clock
+			_save_roll.clear()
+		"home.goal":
+			score[0] += 1
+			_scored(0)
+		"away.goal":
+			score[1] += 1
+			_scored(1)
+		"kickoff":
+			_kickoff(1 - _last_scorer)
+		"ball.out", "ball.goal_kick":
+			owner_p = null
+			_shot_live = false
+
+var _last_scorer: int = 0
+func _scored(t: int) -> void:
+	_last_scorer = t
+	Sailor.vars["home_score"] = score[0]
+	Sailor.vars["away_score"] = score[1]
+	_flash("GOAL!  %s %d - %d %s" % [home_name, score[0], score[1], away_name], 2.6)
+	owner_p = null
+	_shot_live = false
+
+func _clock_tick() -> void:
+	var full: float = max(minutes, 0.5) * 60.0
+	if half == 1 and clock >= full * 0.5:
+		half = 2
+		Sailor.emit("halftime", self)
+		_flash("HALF TIME", 2.0)
+		_kickoff(1)
+	elif clock >= full:
+		Sailor.emit("fulltime", self)
+		var txt: String = "FULL TIME  %s %d - %d %s" % [home_name, score[0], score[1], away_name]
+		if score[0] > score[1]:
+			Sailor.emit("match.win", self)
+			Sailor._end("win", txt)
+		elif score[0] < score[1]:
+			Sailor.emit("match.lose", self)
+			Sailor._end("lose", txt)
+		else:
+			Sailor.emit("match.draw", self)
+			Sailor._end("draw", txt)
+
+func match_minute() -> int:
+	return int(clock / (max(minutes, 0.5) * 60.0) * 90.0)
+
+func _flash(text: String, t: float) -> void:
+	if _info:
+		_info.text = text
+		_info.visible = true
+	_flash_t = t
+
+func _btn(text: String, action: String, at: Vector2, size: float) -> Button:
+	var b: Button = load("res://sailor/touch_button.gd").new()
+	b.text = text
+	b.custom_minimum_size = Vector2(size, size)
+	b.size = Vector2(size, size)
+	b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	b.position = at
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.07, 0.12, 0.55)
+	sb.border_color = Color(1, 1, 1, 0.85)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(int(size * 0.5))
+	b.add_theme_stylebox_override("normal", sb)
+	b.add_theme_stylebox_override("hover", sb)
+	b.add_theme_stylebox_override("pressed", sb)
+	b.add_theme_font_size_override("font_size", 20)
+	if action != "":
+		b.tapped.connect(func(): Sailor.press(action))
+	_hud.add_child(b)
+	return b
+
+func _build_hud() -> void:
+	for a in [["fc_a", KEY_J], ["fc_b", KEY_K], ["fc_c", KEY_L]]:
+		if not InputMap.has_action(a[0]):
+			InputMap.add_action(a[0])
+			var e: InputEventKey = InputEventKey.new()
+			e.physical_keycode = a[1]
+			InputMap.action_add_event(a[0], e)
+	_hud = CanvasLayer.new()
+	_hud.name = "MatchHUD"
+	_hud.layer = 5
+	add_child(_hud)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	panel.position = Vector2(-190, 12)
+	panel.custom_minimum_size = Vector2(380, 0)
+	var ps: StyleBoxFlat = StyleBoxFlat.new()
+	ps.bg_color = Color(0.04, 0.05, 0.09, 0.82)
+	ps.set_corner_radius_all(10)
+	ps.content_margin_left = 14
+	ps.content_margin_right = 14
+	ps.content_margin_top = 6
+	ps.content_margin_bottom = 6
+	panel.add_theme_stylebox_override("panel", ps)
+	_board = Label.new()
+	_board.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_board.add_theme_font_size_override("font_size", 24)
+	panel.add_child(_board)
+	_hud.add_child(panel)
+	_info = Label.new()
+	_info.set_anchors_preset(Control.PRESET_CENTER)
+	_info.position = Vector2(-300, -60)
+	_info.custom_minimum_size = Vector2(600, 80)
+	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_info.add_theme_font_size_override("font_size", 46)
+	_info.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.1))
+	_info.add_theme_constant_override("outline_size", 10)
+	_info.visible = false
+	_hud.add_child(_info)
+	# Contextual pads: attacking set while we have the ball, defending set while we do not.
+	_atk = [_btn("SHOOT", "shoot", Vector2(-150, -170), 128), _btn("PASS", "pass", Vector2(-280, -110), 100), _btn("THRU", "through", Vector2(-130, -290), 96)]
+	_sprint_btn = _btn("SPRINT", "", Vector2(-400, -100), 92)
+	_atk.append(_sprint_btn)
+	_def = [_btn("SLIDE", "slide", Vector2(-150, -170), 128), _btn("TACKLE", "tackle", Vector2(-280, -110), 100), _btn("SWITCH", "switch", Vector2(-130, -290), 96)]
+	_press_btn = _btn("PRESS", "", Vector2(-400, -100), 92)
+	_def.append(_press_btn)
+	if human_team and not Sailor.has_joystick:
+		_hud.add_child(load("res://sailor/joystick.gd").new())
+
+func _refresh_hud(dt: float) -> void:
+	if _board == null:
+		return
+	_board.text = "%s  %d - %d  %s     %d'" % [home_name, score[0], score[1], away_name, match_minute()]
+	var attacking: bool = possession == 0
+	for b in _atk:
+		b.visible = human_team and attacking
+	for b in _def:
+		b.visible = human_team and not attacking
+	if _flash_t > 0.0:
+		_flash_t -= dt
+		if _flash_t <= 0.0:
+			_info.visible = false

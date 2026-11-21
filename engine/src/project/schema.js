@@ -26,7 +26,7 @@ const COMPONENTS = {
 };
 const WORLD = ['trees', 'rocks', 'bushes', 'flowers', 'mountains', 'water', 'seed', 'size'];
 // Scene stadium: engine-built football ground (pitch, goals, nets, stands, crowd, LED boards, floodlights).
-const STADIUM = ['sport', 'length', 'width', 'time', 'stripes', 'crowd', 'tiers', 'home', 'away'];
+const STADIUM = ['sport', 'length', 'width', 'time', 'stripes', 'crowd', 'tiers', 'home', 'away', 'match'];
 const ACTIONS = ['add', 'set', 'spawn', 'destroy', 'play', 'emit', 'win', 'lose', 'goto', 'shake', 'juice', 'buy', 'rewardAd', 'interstitial', 'openShop'];
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -127,6 +127,18 @@ function validateGameProject(p) {
         if (st.stripes !== undefined && !['straight', 'checker', 'radial'].includes(st.stripes)) err(tp + '.stripes', 'straight|checker|radial');
         if (st.crowd !== undefined && !(isNum(st.crowd) && st.crowd >= 0 && st.crowd <= 1)) err(tp + '.crowd', '0..1');
         if (st.tiers !== undefined && !(Number.isInteger(st.tiers) && st.tiers >= 1 && st.tiers <= 3)) err(tp + '.tiers', '1..3');
+        if (st.match !== undefined) {
+          const m = st.match, mp = tp + '.match', F = /^[1-6](-[1-6]){1,4}$/;
+          if (!m || typeof m !== 'object') err(mp, '{ formation, awayFormation, players, minutes, difficulty, control }');
+          else {
+            for (const k of Object.keys(m)) if (!['formation', 'awayFormation', 'players', 'minutes', 'difficulty', 'control'].includes(k)) err(mp + '.' + k, 'unknown field');
+            for (const k of ['formation', 'awayFormation']) if (m[k] !== undefined && !(typeof m[k] === 'string' && F.test(m[k]))) err(mp + '.' + k, 'like "4-3-3"');
+            if (m.players !== undefined && !(Number.isInteger(m.players) && m.players >= 3 && m.players <= 11)) err(mp + '.players', '3..11 per side');
+            if (m.minutes !== undefined && !(isNum(m.minutes) && m.minutes >= 1 && m.minutes <= 20)) err(mp + '.minutes', '1..20 real minutes');
+            if (m.difficulty !== undefined && !(isNum(m.difficulty) && m.difficulty >= 0 && m.difficulty <= 1)) err(mp + '.difficulty', '0..1');
+            if (m.control !== undefined && !['human', 'ai'].includes(m.control)) err(mp + '.control', 'human|ai');
+          }
+        }
         for (const t of ['home', 'away']) if (st[t] !== undefined) {
           const tm = st[t];
           if (!tm || typeof tm !== 'object') { err(tp + '.' + t, '{ name, color, accent }'); continue; }

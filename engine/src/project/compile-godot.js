@@ -7,7 +7,7 @@ const path = require('path');
 const { validateGameProject } = require('./schema');
 
 const RUNTIME_DIR = path.join(__dirname, '..', '..', 'library', 'godot', 'runtime');
-const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js', 'stadium.gd', 'football.gd', 'pitch.gdshader', 'net.gdshader', 'crowd.gdshader', 'led.gdshader'];
+const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js', 'stadium.gd', 'football.gd', 'match.gd', 'footballer.gd', 'pitch.gdshader', 'net.gdshader', 'crowd.gdshader', 'led.gdshader'];
 
 // Per-preset look: sky top/horizon, ground, accent, tonemap exposure and glow.
 const LOOKS = {
@@ -241,7 +241,7 @@ const DUSK = { sky: '#3c4f86', horizon: '#f0a36b', exposure: 1.05, glow: 0.45, a
 function stadiumSpec(x) {
   const home = { name: 'Home', color: '#d91e2a', accent: '#ffffff', ...(x.home || {}) };
   const away = { name: 'Away', color: '#1d4fd8', accent: '#f5c518', ...(x.away || {}) };
-  return { length: x.length || 105, width: x.width || 68, time: x.time || 'night', stripes: x.stripes || 'straight', crowd: x.crowd !== undefined ? x.crowd : 0.85, tiers: x.tiers || 2, home, away };
+  return { length: x.length || 105, width: x.width || 68, time: x.time || 'night', stripes: x.stripes || 'straight', crowd: x.crowd !== undefined ? x.crowd : 0.85, tiers: x.tiers || 2, home, away, match: x.match ? { formation: '4-3-3', awayFormation: '4-4-2', players: 11, minutes: 4, difficulty: 0.55, control: 'human', ...x.match } : null };
 }
 
 // Pitch is a shader on one plane (stripes, markings, wear); the stadium shell is built by the runtime.
@@ -252,6 +252,9 @@ function stadiumNodes(S, st) {
   const mat = S.subRes('ShaderMaterial', { shader: S.extRes('Shader', 'res://sailor/pitch.gdshader'), 'shader_parameter/size': `Vector2(${n(w)}, ${n(d)})`, 'shader_parameter/pitch': `Vector2(${n(st.length)}, ${n(st.width)})`, 'shader_parameter/stripes': String(Math.max(6, Math.round(st.length / 8.75))), 'shader_parameter/pattern': String(pat) });
   S.node('Pitch', 'MeshInstance3D', 'Ground', { position: v3([0, 0.01, 0]), mesh: S.subRes('PlaneMesh', { size: `Vector2(${n(w)}, ${n(d)})` }), 'surface_material_override/0': mat });
   S.node('Stadium', 'Node3D', '.', { script: S.extRes('Script', 'res://sailor/stadium.gd'), pitch_length: n(st.length), pitch_width: n(st.width), home_color: vec3c(st.home.color), away_color: vec3c(st.away.color), accent: vec3c(st.away.accent), crowd: n(st.crowd), tiers: String(st.tiers), night: st.time === 'night' ? 'true' : 'false' });
+  // Full match: engine-owned teams, AI, keepers, contextual controls and clock (match.gd + footballer.gd).
+  const m = st.match;
+  if (m) S.node('Match', 'Node3D', '.', { script: S.extRes('Script', 'res://sailor/match.gd'), formation: str(m.formation), away_formation: str(m.awayFormation), per_side: String(m.players), minutes: n(m.minutes), difficulty: n(m.difficulty), human_team: m.control === 'ai' ? 'false' : 'true', home_name: str(String(st.home.name).slice(0, 3).toUpperCase()), away_name: str(String(st.away.name).slice(0, 3).toUpperCase()) });
 }
 
 function dress(S, w, size, ents) {
