@@ -26,6 +26,29 @@ func _ready() -> void:
 	layer = 20
 	_load()
 	main_menu()
+	get_viewport().size_changed.connect(_refit)
+
+# Rotating the phone re-fits the open screen to the new logical size instead of leaving it cropped.
+func _refit() -> void:
+	if _root == null or not is_instance_valid(_root):
+		return
+	var vis: Vector2 = get_viewport().get_visible_rect().size
+	var k: float = min(vis.x, vis.y) / 540.0
+	_root.size = vis / k
+	_root.scale = Vector2(k, k)
+	if _scroll and _scroll.get_child_count() > 0:
+		var mg: MarginContainer = _scroll.get_child(0) as MarginContainer
+		mg.custom_minimum_size = _root.size
+		_fit_margin(mg)
+
+# Landscape phones get a centred console-style column instead of edge-to-edge bars.
+func _fit_margin(margin: MarginContainer) -> void:
+	var wide: bool = _root.size.x > _root.size.y * 1.15
+	var side: int = int(max(28.0, (_root.size.x - 620.0) * 0.5)) if wide else 28
+	for sd in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + sd, side)
+	margin.add_theme_constant_override("margin_top", 24 if wide else 60)
+	margin.add_theme_constant_override("margin_bottom", 24 if wide else 60)
 
 # ------------------------------------------------------------ widgets
 func _clear() -> VBoxContainer:
@@ -49,10 +72,7 @@ func _clear() -> VBoxContainer:
 	_scroll = scroll
 	var margin: MarginContainer = MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 28)
-	margin.add_theme_constant_override("margin_top", 60)
-	margin.add_theme_constant_override("margin_bottom", 60)
+	_fit_margin(margin)
 	margin.custom_minimum_size = Vector2(_root.size.x, _root.size.y)
 	scroll.add_child(margin)
 	var col: VBoxContainer = VBoxContainer.new()

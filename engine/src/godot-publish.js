@@ -15,7 +15,7 @@ function readConfig(html) {
 }
 
 /** Builds the upload plan without touching storage (pure; tested). */
-function planGodotPublish(outDir, { owner, game, version, title }) {
+function planGodotPublish(outDir, { owner, game, version, title, orientation }) {
   const files = fs.readdirSync(outDir);
   const wasm = files.find((f) => f.endsWith('.wasm'));
   const pck = files.find((f) => f.endsWith('.pck'));
@@ -33,7 +33,7 @@ function planGodotPublish(outDir, { owner, game, version, title }) {
   const dir = `${owner}/${game}/v${version}`;
   const pckSize = fs.statSync(path.join(outDir, pck)).size;
   const cfg = readConfig(fs.readFileSync(path.join(outDir, html), 'utf8'));
-  const manifest = { kind: 'godot', v: 1, title: title || '', engine: hash, pck: `${dir}/index.pck`, sizes: { pck: pckSize, wasm: wasmBytes.length },
+  const manifest = { kind: 'godot', v: 1, title: title || '', ...(orientation === 'landscape' ? { orientation } : {}), engine: hash, pck: `${dir}/index.pck`, sizes: { pck: pckSize, wasm: wasmBytes.length },
     config: { canvasResizePolicy: cfg.canvasResizePolicy ?? 2, focusCanvas: cfg.focusCanvas ?? true, args: cfg.args || [], gdextensionLibs: cfg.gdextensionLibs || [] } };
   return { hash, engine, pck: { path: manifest.pck, file: path.join(outDir, pck) }, manifest, manifestPath: `${dir}/godot.json` };
 }
