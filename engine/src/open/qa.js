@@ -5,7 +5,7 @@ const { playtestLine } = require("./narrate.js");
 const vm = require("vm");
 const ORIGIN = "https://play.sailor.test/";
 const FONT = /fonts\.(googleapis|gstatic)\.com/;
-const MAX_STEPS = 80, MAX_WAIT = 3000, TOTAL_MS = 120000;
+const MAX_STEPS = 80, MAX_WAIT = 3000, TOTAL_MS = 120000, STEP_MS = 20000;
 const isStopped = () => require("../claude.js").isStopped();
 
 async function openPage(browser, html, viewport, mobile) {
@@ -33,7 +33,7 @@ async function shotStats(browser, buf) {
       for (let i = 0; i < d.length; i += 16) { const k = (d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4); seen[k] = (seen[k] || 0) + 1; n++; if (seen[k] > best) best = seen[k]; }
       return { colors: Object.keys(seen).length, dominant: best / n };
     }, buf.toString("base64"));
-  } finally { await ctx.close().catch(() => {}); }
+  } finally { await withTimeout(ctx.close(), 10000, "close").catch(() => {}); }
 }
 
 async function layoutAudit(page, label) {
@@ -69,19 +69,28 @@ function checkPlaytest(steps) {
 
 async function runPlaytest(page, steps, vp, shots, failures, checks, say = () => {}) {
   const t0 = Date.now(); const px = (v, size) => v <= 1 ? v * size : v;
-  const snap = async () => page.evaluate("(window.__sailor&&window.__sailor.state)?JSON.stringify(window.__sailor.state()):'(no state)'").catch(() => "(unreadable)");
+  const snap = async () => withTimeout(page.evaluate("(window.__sailor&&window.__sailor.state)?JSON.stringify(window.__sailor.state()):'(no state)'"), 4000, "frozen").catch(() => "(unreadable)");
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i], tag = "playtest step " + (i + 1) + (s.msg ? " (" + s.msg + ")" : "");
     say(playtestLine(i, steps.length, s, "on a 390×844 phone"));
-    if (isStopped()) return;
-    if (Date.now() - t0 > TOTAL_MS) { failures.push("the playtest ran out of time at step " + (i + 1) + ". Use shorter waits"); return; }
+    if (isStopped()) return true;
+    if (Date.now() - t0 > TOTAL_MS) { failures.push("the playtest ran out of time at step " + (i + 1) + ". Use shorter waits"); return true; }
+    // A busy or frozen page never answers Playwright, so every step gets a hard limit instead of hanging the build forever.
+    const r = await withTimeout(runStep(page, s, i, tag, vp, px, shots, failures, checks, snap), STEP_MS, "STEP_FROZEN").catch(e => e);
+    if (r instanceof Error && r.message === "STEP_FROZEN") { failures.push(tag + ": the game stopped responding for " + STEP_MS / 1000 + " seconds during this step (an endless loop, or far too much work in one frame?). The rest of the playtest was skipped"); checks.push({ name: tag, ok: false }); return false; }
+  }
+  return true;
+}
+
+async function runStep(page, s, i, tag, vp, px, shots, failures, checks, snap) {
+  {
     try {
       if (s.do === "wait") await page.waitForTimeout(Math.min(Math.max(s.ms || 300, 0), MAX_WAIT));
       else if (s.do === "tap") await page.mouse.click(px(s.x, vp.width), px(s.y, vp.height));
       else if (s.do === "swipe") { const x1 = px(s.x, vp.width), y1 = px(s.y, vp.height), x2 = px(s.x2, vp.width), y2 = px(s.y2, vp.height); await page.mouse.move(x1, y1); await page.mouse.down(); for (let k = 1; k <= 8; k++) { await page.mouse.move(x1 + (x2 - x1) * k / 8, y1 + (y2 - y1) * k / 8); await page.waitForTimeout(Math.max(8, (s.ms || 160) / 8)); } await page.mouse.up(); }
       else if (s.do === "key") await page.keyboard.press(s.key);
       else if (s.do === "hold") { await page.keyboard.down(s.key); await page.waitForTimeout(Math.min(s.ms || 400, MAX_WAIT)); await page.keyboard.up(s.key); }
-      else if (s.do === "click") { const loc = page.locator("button, [role=button], a").filter({ hasText: s.text }).filter({ visible: true }).first(); if (!(await loc.count())) { failures.push(tag + ": there is no visible button with the text '" + s.text + "'. State: " + await snap()); checks.push({ name: tag, ok: false }); continue; } await loc.click({ timeout: 2500 }); }
+      else if (s.do === "click") { const loc = page.locator("button, [role=button], a").filter({ hasText: s.text }).filter({ visible: true }).first(); if (!(await loc.count())) { failures.push(tag + ": there is no visible button with the text '" + s.text + "'. State: " + await snap()); checks.push({ name: tag, ok: false }); return; } await loc.click({ timeout: 2500 }); }
       else if (s.do === "act") await page.evaluate("window.__sailor&&window.__sailor.act&&window.__sailor.act(" + JSON.stringify(s.name || "") + "," + JSON.stringify(s.arg == null ? null : s.arg) + ")");
       else if (s.do === "shot") { if (shots.length < 8) { const buf = await page.screenshot({ type: "png", timeout: 8000, animations: "disabled" }).catch(() => null); if (buf && buf.length > 100) shots.push({ name: String(s.name || "step-" + (i + 1)).replace(/[^\w-]+/g, "-").slice(0, 30), png: buf.toString("base64") }); } }
       else if (s.do === "assert") {
@@ -90,7 +99,7 @@ async function runPlaytest(page, steps, vp, shots, failures, checks, say = () =>
         for (;;) { res = await page.evaluate(expr); if (res === true || (typeof res === "string")) break; if (Date.now() > until) break; await page.waitForTimeout(80); }
         const ok = res === true; checks.push({ name: tag + ": " + String(s.expr).slice(0, 60), ok });
         if (!ok) failures.push(tag + " failed: expected " + s.expr + (typeof res === "string" ? " but it threw " + res : "") + ". Game state was " + await snap());
-        continue;
+        return;
       }
       checks.push({ name: tag, ok: true });
     } catch (e) { failures.push(tag + " could not run: " + e.message.split("\n")[0]); checks.push({ name: tag, ok: false }); }
@@ -123,7 +132,8 @@ async function runOpenQA(browser, html, spec, say = () => {}) {
     if (perf.fps < 4) failures.push("performance: only " + perf.fps + " frames per second even on a test machine. Reduce work per frame (fewer objects, cached geometry, no per-frame allocations)");
     else if (perf.fps < 16) warnings.push("performance: " + perf.fps + " frames per second on the test machine (software rendering), phones will be faster, but keep an eye on per-frame cost");
     checks.push({ name: "runs at a playable frame rate", ok: perf.fps >= 4 });
-    await runPlaytest(page, steps, mobile, screenshots, failures, checks, say);
+    const responsive = await runPlaytest(page, steps, mobile, screenshots, failures, checks, say);
+    if (responsive === false) return { passed: false, failures, warnings, checks, screenshots, perf, finalState };
     say("Checking the layout, console errors and offline safety after playing");
     finalState = await page.evaluate("(window.__sailor&&window.__sailor.state)?window.__sailor.state():null").catch(() => null);
     if (screenshots.length < 3) screenshots.push({ name: "end-of-playtest", png: (await page.screenshot({ type: "png" })).toString("base64") });
@@ -132,7 +142,7 @@ async function runOpenQA(browser, html, spec, say = () => {}) {
     ok("nothing is loaded from outside the game", !log.csp.length && !log.failed.length, (log.csp[0] || "") + (log.failed[0] ? " failed to load: " + log.failed[0] : "") + ". Games must be fully self-contained: draw with canvas, SVG, CSS or Sailor3D");
     const errs = Array.from(new Set(log.errors)); ok("no errors while playing", !errs.length, errs.slice(0, 3).join(" | "));
   } catch (e) { failures.push("the playtest crashed: " + e.message.split("\n")[0]); }
-  finally { await ctx.close().catch(() => {}); }
+  finally { await withTimeout(ctx.close(), 10000, "close").catch(() => {}); }
   // other screens: a small phone and a desktop window
   for (const [label, vp, mob] of [["on a small phone", { width: 360, height: 640 }, true], ["on a desktop window", { width: 1280, height: 800 }, false]]) {
     say("Opening it " + label + " (" + vp.width + "×" + vp.height + ") to check nothing is cut off");

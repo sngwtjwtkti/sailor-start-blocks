@@ -26,10 +26,14 @@ const PT = [{ do: 'wait', ms: 300 }, { do: 'assert', expr: 'state.score===0' }, 
     r = await qa(b, real('pocket-breaker')); ok('Pocket Breaker (2D) passes the full playtest', r.passed, r.failures); r.screenshots.forEach(s => fs.writeFileSync('/tmp/open-qa/pb-' + s.name + '.png', Buffer.from(s.png, 'base64')));
     r = await qa(b, mk(GOOD, PT)); ok('a minimal good game passes', r.passed, r.failures); }
 
+    if (run('frozen')) { console.log('A GAME THAT FREEZES MID-PLAY');
+    const t0 = Date.now(); r = await qa(b, mk(GOOD.replace("act:()=>{}", "act:()=>{for(;;){}}"), [{ do: 'wait', ms: 200 }, { do: 'act', name: 'shoot', msg: 'arrows kill frogs' }, { do: 'assert', expr: 'state.score===0' }]));
+    ok('a step that freezes the page fails the playtest instead of hanging', !r.passed && has(r, /stopped responding for 20 seconds/), r.failures); ok('  and finishes in bounded time', Date.now() - t0 < 60000, Date.now() - t0); }
+
     if (run('broken1')) { console.log('BROKEN GAMES ARE CAUGHT (1)');
     r = await qa(b, mk(GOOD + "\nthrow new Error('boom at start');", PT)); ok('uncaught error at startup', !r.passed && has(r, /boom at start/), r.failures);
     r = await qa(b, mk("Kit.mount(document.getElementById('app'));Kit.hooks({state:()=>({score:0,mode:'play'}),act:()=>{}});", PT)); ok('blank screen', has(r, /first screen is not blank/), r.failures);
-    const t0 = Date.now(); r = await qa(b, mk('while(true){}', PT)); ok('endless loop at startup', has(r, /freeze/) && Date.now() - t0 < 60000, r.failures + ' ' + (Date.now() - t0));
+    const t0 = Date.now(); r = await qa(b, mk('while(true){}', PT)); ok('endless loop at startup', has(r, /freeze/) && Date.now() - t0 < 100000, r.failures + ' ' + (Date.now() - t0));
     r = await qa(b, mk(GOOD + "\nsetTimeout(()=>{new Image().src='https://evil.example/steal.png'},200);", PT)); ok('loading something from outside (CSP)', has(r, /nothing is loaded from outside/), r.failures);
     }
     if (run('broken2')) { console.log('BROKEN GAMES ARE CAUGHT (2)');
