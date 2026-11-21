@@ -69,7 +69,7 @@ func _physics_process(_dt: float) -> void:
     assert.ok((ev['ball.shot'] || 0) >= 1, 'someone shoots');
     assert.ok((ev.halftime || 0) === 1 && (ev.fulltime || 0) === 1, 'clock reaches half and full time');
     // Human control: contextual pads, player switching and every action path run without script errors.
-    const dir2 = path.join(tmp, 'h'); writeProject(dir2, compileGodot(proj({ players: 7, minutes: 1, control: 'human' })).files);
+    const dir2 = path.join(tmp, 'h'); writeProject(dir2, compileGodot(proj({ players: 7, minutes: 1, control: 'human', lobby: false })).files);
     writeFileSync(path.join(dir2, 'probe.gd'), `extends Node
 var c := {}
 var acts := ["shoot", "pass", "through", "tackle", "slide", "switch", "swipe.left", "swipe.up", "swipe.down"]

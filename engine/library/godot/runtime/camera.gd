@@ -24,7 +24,7 @@ func _ready() -> void:
     if mode == "isometric":
         fov = 35.0
     elif mode == "broadcast":
-        fov = 34.0
+        fov = 52.0
 
 func shake(amount: float) -> void:
     trauma = clamp(trauma + amount, 0.0, 1.0)
@@ -50,16 +50,26 @@ func _process(dt: float) -> void:
     h_offset = randf_range(-1.0, 1.0) * 0.4 * k
     v_offset = randf_range(-1.0, 1.0) * 0.4 * k
 
-# TV-style side camera: high on the halfway line, tracks the ball with broadcast lag.
+# Broadcast "tele" camera for portrait phones: low behind the home attack, looking up the pitch,
+# so depth reads vertically on screen; leads the ball and pulls closer near the box.
 var _look: Vector3 = Vector3.ZERO
 func _broadcast(dt: float, p: Node3D) -> void:
     var b: Node3D = get_tree().get_first_node_in_group("ball") as Node3D
     var t: Vector3 = b.global_position if b else (p.global_position if p and is_instance_valid(p) else Vector3.ZERO)
-    var hw: float = 34.0
+    var hl: float = 52.5
     var st: Node = get_tree().get_first_node_in_group("stadium")
     if st:
-        hw = float(st.pitch_width) * 0.5
-    var want: Vector3 = Vector3(t.x * 0.88, 4.0 + 15.0 * zoom_k, hw + 6.0 + 22.0 * zoom_k)
-    global_position = global_position.lerp(want, clamp(2.2 * dt, 0.0, 1.0))
-    _look = _look.lerp(Vector3(t.x, 0.0, t.z * 0.55), clamp(3.5 * dt, 0.0, 1.0))
+        hl = float(st.pitch_length) * 0.5
+    var dir: float = 1.0
+    var m: Node = get_tree().get_first_node_in_group("match")
+    if m and m.has_method("atk"):
+        dir = m.atk(0)
+    if p and is_instance_valid(p):
+        t = t.lerp(p.global_position, 0.35)
+    var near_box: float = clamp((dir * t.x - (hl - 30.0)) / 20.0, 0.0, 1.0)
+    var back: float = (16.0 - 4.0 * near_box) * zoom_k
+    var high: float = (10.5 - 2.5 * near_box) * zoom_k
+    var want: Vector3 = Vector3(t.x - dir * back, high, t.z * 0.75)
+    global_position = global_position.lerp(want, clamp(3.2 * dt, 0.0, 1.0))
+    _look = _look.lerp(Vector3(t.x + dir * 7.0, 0.0, t.z), clamp(4.5 * dt, 0.0, 1.0))
     look_at(_look, Vector3.UP)

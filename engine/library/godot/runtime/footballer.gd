@@ -48,7 +48,7 @@ func setup(t: int, r: String, a: Vector2, kit: Color, trim: Color, num: int) -> 
 	var model: Node3D = load("res://sailor/footballer-red.glb" if t == 0 else "res://sailor/footballer-blue.glb").instantiate()
 	_rig.add_child(model)
 	_prepare_materials(model, role == "gk")
-	model.rotation.y = PI
+	# glTF athletes already face +Z, the body's forward(); never flip them (that made them run backwards).
 	var box: AABB = _model_box(model)
 	var scale_k: float = 1.8 / max(box.size.y, 0.01)
 	model.scale = Vector3.ONE * scale_k
@@ -160,10 +160,12 @@ func _physics_process(dt: float) -> void:
 		var w: Vector3 = Vector3(want.x, 0.0, want.z).limit_length(1.0)
 		var top: float = sprint_speed if sprinting else speed
 		# Momentum: quick to accelerate, slower to turn at full sprint (weighty, not arcade-snappy).
-		var accel: float = 16.0 if flat.length() < 3.0 else (9.0 if not sprinting else 6.5)
-		flat = flat.move_toward(w * top, accel * top * dt * 0.35)
+		# Arcade-tight response: near-instant starts, stops and cuts, slightly heavier only at full sprint.
+		var cut: bool = flat.length() > 1.0 and w.length() > 0.1 and w.normalized().dot(flat.normalized()) < 0.4
+		var accel: float = 70.0 if (cut or w.length() < 0.1) else (42.0 if not sprinting else 30.0)
+		flat = flat.move_toward(w * top, accel * dt)
 		if w.length() > 0.1:
-			face(w, clamp((14.0 if not sprinting else 8.0) * dt, 0.0, 1.0))
+			face(w, clamp((24.0 if not sprinting else 16.0) * dt, 0.0, 1.0))
 	velocity.x = flat.x
 	velocity.z = flat.z
 	if is_on_floor() and velocity.y <= 0.0:

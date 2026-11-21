@@ -7,7 +7,7 @@ const path = require('path');
 const { validateGameProject } = require('./schema');
 
 const RUNTIME_DIR = path.join(__dirname, '..', '..', 'library', 'godot', 'runtime');
-const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js', 'stadium.gd', 'football.gd', 'match.gd', 'footballer.gd', 'football_rules.gd', 'pitch.gdshader', 'net.gdshader', 'crowd.gdshader', 'led.gdshader'];
+const RUNTIME_FILES = ['sailor.gd', 'anim.gd', 'joystick.gd', 'player.gd', 'npc.gd', 'camera.gd', 'pickup.gd', 'trigger.gd', 'ball.gd', 'spawner.gd', 'scene_root.gd', 'touch_button.gd', 'gestures.gd', 'bridge.js', 'stadium.gd', 'football.gd', 'match.gd', 'footballer.gd', 'football_rules.gd', 'lobby.gd', 'pitch.gdshader', 'net.gdshader', 'crowd.gdshader', 'led.gdshader'];
 
 // Per-preset look: sky top/horizon, ground, accent, tonemap exposure and glow.
 const LOOKS = {
@@ -263,7 +263,7 @@ function stadiumNodes(S, st) {
   S.node('Stadium', 'Node3D', '.', { script: S.extRes('Script', 'res://sailor/stadium.gd'), pitch_length: n(st.length), pitch_width: n(st.width), home_color: vec3c(st.home.color), away_color: vec3c(st.away.color), accent: vec3c(st.away.accent), crowd: n(st.crowd), tiers: String(st.tiers), night: st.time === 'night' ? 'true' : 'false' });
   // Full match: engine-owned teams, AI, keepers, contextual controls and clock (match.gd + footballer.gd).
   const m = st.match;
-  if (m) S.node('Match', 'Node3D', '.', { script: S.extRes('Script', 'res://sailor/match.gd'), formation: str(m.formation), away_formation: str(m.awayFormation), per_side: String(m.players), minutes: n(m.minutes), difficulty: n(m.difficulty), human_team: m.control === 'ai' ? 'false' : 'true', home_name: str(String(st.home.name).slice(0, 3).toUpperCase()), away_name: str(String(st.away.name).slice(0, 3).toUpperCase()) });
+  if (m) S.node('Match', 'Node3D', '.', { script: S.extRes('Script', 'res://sailor/match.gd'), formation: str(m.formation), away_formation: str(m.awayFormation), per_side: String(m.players), minutes: n(m.minutes), difficulty: n(m.difficulty), human_team: m.control === 'ai' ? 'false' : 'true', lobby: m.lobby === false ? 'false' : 'true', home_name: str(String(st.home.name).slice(0, 3).toUpperCase()), away_name: str(String(st.away.name).slice(0, 3).toUpperCase()) });
 }
 
 function dress(S, w, size, ents) {

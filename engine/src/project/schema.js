@@ -131,11 +131,12 @@ function validateGameProject(p) {
           const m = st.match, mp = tp + '.match', F = /^[1-6](-[1-6]){1,4}$/;
           if (!m || typeof m !== 'object') err(mp, '{ formation, awayFormation, players, minutes, difficulty, control }');
           else {
-            for (const k of Object.keys(m)) if (!['formation', 'awayFormation', 'players', 'minutes', 'difficulty', 'control'].includes(k)) err(mp + '.' + k, 'unknown field');
+            for (const k of Object.keys(m)) if (!['formation', 'awayFormation', 'players', 'minutes', 'difficulty', 'control', 'lobby'].includes(k)) err(mp + '.' + k, 'unknown field');
             for (const k of ['formation', 'awayFormation']) if (m[k] !== undefined && !(typeof m[k] === 'string' && F.test(m[k]))) err(mp + '.' + k, 'like "4-3-3"');
             if (m.players !== undefined && !(Number.isInteger(m.players) && m.players >= 3 && m.players <= 11)) err(mp + '.players', '3..11 per side');
             if (m.minutes !== undefined && !(isNum(m.minutes) && m.minutes >= 1 && m.minutes <= 20)) err(mp + '.minutes', '1..20 real minutes');
             if (m.difficulty !== undefined && !(isNum(m.difficulty) && m.difficulty >= 0 && m.difficulty <= 1)) err(mp + '.difficulty', '0..1');
+            if (m.lobby !== undefined && typeof m.lobby !== 'boolean') err(mp + '.lobby', 'true|false');
             if (m.control !== undefined && !['human', 'ai'].includes(m.control)) err(mp + '.control', 'human|ai');
           }
         }

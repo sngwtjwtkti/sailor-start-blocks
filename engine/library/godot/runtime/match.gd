@@ -11,6 +11,7 @@ extends Node3D
 @export var minutes: float = 4.0
 @export var difficulty: float = 0.55
 @export var human_team: bool = true
+@export var lobby: bool = true
 @export var home_name: String = "HOME"
 @export var away_name: String = "AWAY"
 
@@ -58,6 +59,11 @@ var _indirect_team: int = -1
 var _indirect_kicker: Node = null
 var _flag: MeshInstance3D
 var _flag_t: float = 0.0
+var _switch_cd: float = 0.0
+var _radar: Control
+var _lobby: Node = null
+var _clock_l: Label
+var _score_l: Label
 const Rules = preload("res://sailor/football_rules.gd")
 
 func _ready() -> void:
@@ -80,6 +86,15 @@ func _setup() -> void:
 	if ball == null:
 		push_warning("match: no ball")
 		return
+	if lobby and human_team:
+		# Engine-owned front end (Kick Off, Manager Career, Settings); the match starts from its choice.
+		_lobby = load("res://sailor/lobby.gd").new()
+		_lobby.game = self
+		add_child(_lobby)
+		return
+	start_match()
+
+func start_match() -> void:
 	_spawn(0, formation, home_color, Color(1, 1, 1))
 	_spawn(1, away_formation, away_color, accent)
 	Sailor.event_fired.connect(_on_event)
@@ -223,6 +238,7 @@ func _physics_process(dt: float) -> void:
 			_swipe = g
 			_swipe_t = 0.55
 	receiver_t -= dt
+	_switch_cd -= dt
 	if receiver_t <= 0.0:
 		receiver = null
 	_possession()
@@ -244,10 +260,10 @@ func _possession() -> void:
 	var b: Vector3 = bpos()
 	if ball.global_position.y > 0.9:
 		return
-	if owner_p and (owner_p.busy() or owner_p.flat_pos().distance_to(b) > 1.6):
+	if owner_p and (owner_p.busy() or owner_p.flat_pos().distance_to(b) > 2.0):
 		owner_p = null
 	var best: Node = owner_p
-	var bd: float = 1.05
+	var bd: float = 1.3
 	for p in players:
 		if p.busy() or p.hold > 0.0 or p.touch_cd > 0.15 and p != owner_p:
 			continue
@@ -285,8 +301,13 @@ func _choose_human() -> void:
 			if p != human and p.role != "gk":
 				cands.append(p)
 		_set_human(_nearest(cands, bpos()))
-	elif possession == 1 and human and human.flat_pos().distance_to(bpos()) > 18.0:
-		_set_human(_nearest(team(0), bpos(), "gk"))
+	elif _switch_cd <= 0.0 and (possession == 1 or owner_p == null) and human and not human.busy():
+		# Auto-switch: always give the human the outfield player best placed to reach the ball next.
+		var aim: Vector3 = bpos() + Vector3(ball.linear_velocity.x, 0.0, ball.linear_velocity.z) * 0.45
+		var best: Node = _nearest(team(0), aim, "gk")
+		if best and best != human and best.flat_pos().distance_to(aim) + 2.5 < human.flat_pos().distance_to(aim):
+			_set_human(best)
+			_switch_cd = 0.45
 
 # ---------------------------------------------------------------- human
 func _human(p: Node, dt: float) -> void:
@@ -460,29 +481,38 @@ func _skill(p: Node, sw: String) -> void:
 func _tackle(p: Node, chance: float) -> void:
 	if p.act_cd > 0.0 or p.busy():
 		return
-	p.act_cd = 0.8
+	p.act_cd = 0.45
+	if p.human:
+		chance = max(chance, 0.9)
 	if owner_p == null or owner_p.team == p.team:
 		if bpos().distance_to(p.flat_pos()) < 1.4:
 			ball.linear_velocity = p.forward() * 5.0
 		return
 	var d: float = owner_p.flat_pos().distance_to(p.flat_pos())
-	if d > 1.9:
+	if d > 2.6:
+		if p.human and d < 5.0:
+			# Lunge toward the carrier instead of wasting the press on air.
+			p.velocity = (owner_p.flat_pos() - p.flat_pos()).normalized() * 9.0
 		return
 	var facing: float = (owner_p.flat_pos() - p.flat_pos()).normalized().dot(p.forward())
 	if _rng.randf() < chance * (0.6 + 0.4 * max(facing, 0.0)):
 		var loser: Node = owner_p
-		loser.stumble(0.5)
-		ball.linear_velocity = (p.forward() * 3.5 + Vector3.UP * 0.5)
-		owner_p = null
+		loser.stumble(0.6)
+		# Clean strip: the tackler wins the ball at his own feet.
+		ball.linear_velocity = Vector3.ZERO
+		ball.global_position = Vector3(p.global_position.x, 0.11, p.global_position.z) + p.forward() * 0.6
+		owner_p = p
+		possession = p.team
+		p.touch_cd = 0.0
 		stats["tackles"][p.team] += 1
 		Sailor.play_sound("kick")
 		Sailor.emit("tackle.won", p)
 	else:
-		p.stumble(0.45)
+		p.stumble(0.2)
 
 func _slide_contact(p: Node) -> void:
 	var b: Vector3 = bpos()
-	if p.flat_pos().distance_to(b) < 0.95 and ball.global_position.y < 0.5:
+	if p.flat_pos().distance_to(b) < 1.5 and ball.global_position.y < 0.6:
 		ball.linear_velocity = p.forward() * 7.0 + Vector3.UP * 1.0
 		if owner_p and owner_p.team != p.team:
 			owner_p.stumble(0.6)
@@ -493,7 +523,14 @@ func _slide_contact(p: Node) -> void:
 		return
 	for o in team(1 - p.team):
 		if o.flat_pos().distance_to(p.flat_pos()) < 0.85 and not o.busy():
-			_foul(p, o)
+			# Only a clear challenge from behind is a foul; anything else is a fair block.
+			var behind: bool = o.forward().dot((o.flat_pos() - p.flat_pos()).normalized()) > 0.6
+			if behind:
+				_foul(p, o)
+			else:
+				o.stumble(0.5)
+				if owner_p == o:
+					owner_p = null
 			return
 
 func _foul(by: Node, on: Node) -> void:
@@ -529,10 +566,11 @@ func _dribble() -> void:
 		ball.linear_velocity = Vector3(keep.x * 4.0, ball.linear_velocity.y, keep.z * 4.0)
 		return
 	# Close control every few strides; a sprint knocks the ball further ahead into space.
-	var lead: float = 1.6 if p.sprinting else 0.85
+	# Magnetic close control: the ball stays at the boots through turns; only sprinting pushes it ahead.
+	var lead: float = 1.15 if p.sprinting else 0.6
 	var push: Vector3 = p.flat_pos() + fwd * lead - bpos()
-	ball.linear_velocity = Vector3(0.0, ball.linear_velocity.y, 0.0) + v * (1.18 if p.sprinting else 1.1) + push * 3.0
-	p.touch_cd = 0.42 if p.sprinting else 0.26
+	ball.linear_velocity = Vector3(0.0, min(ball.linear_velocity.y, 0.5), 0.0) + v + push * (5.0 if p.sprinting else 8.0)
+	p.touch_cd = 0.18 if p.sprinting else 0.06
 
 # ---------------------------------------------------------------- AI
 func _press_dist(p: Node) -> float:
@@ -781,6 +819,10 @@ func _clock_tick() -> void:
 		else:
 			Sailor.emit("match.draw", self)
 			Sailor._end("draw", txt)
+		if _lobby:
+			_ready_ok = false
+			Sailor.mode = "lobby"
+			_lobby.finished(score)
 
 func match_minute() -> int:
 	return int(clock / (max(minutes, 0.5) * 60.0) * 90.0)
@@ -805,8 +847,10 @@ func _btn(text: String, action: String, at: Vector2, size: float) -> Button:
 	sb.set_corner_radius_all(int(size * 0.5))
 	b.add_theme_stylebox_override("normal", sb)
 	b.add_theme_stylebox_override("hover", sb)
-	b.add_theme_stylebox_override("pressed", sb)
-	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_font_size_override("font_size", 24)
+	var pr: StyleBoxFlat = sb.duplicate()
+	pr.bg_color = Color(1, 1, 1, 0.35)
+	b.add_theme_stylebox_override("pressed", pr)
 	if action != "":
 		b.tapped.connect(func(): Sailor.press(action))
 	_hud.add_child(b)
@@ -823,39 +867,24 @@ func _build_hud() -> void:
 	_hud.name = "MatchHUD"
 	_hud.layer = 5
 	add_child(_hud)
-	var panel: PanelContainer = PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	panel.position = Vector2(-190, 12)
-	panel.custom_minimum_size = Vector2(380, 0)
-	var ps: StyleBoxFlat = StyleBoxFlat.new()
-	ps.bg_color = Color(0.04, 0.05, 0.09, 0.82)
-	ps.set_corner_radius_all(10)
-	ps.content_margin_left = 14
-	ps.content_margin_right = 14
-	ps.content_margin_top = 6
-	ps.content_margin_bottom = 6
-	panel.add_theme_stylebox_override("panel", ps)
-	_board = Label.new()
-	_board.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_board.add_theme_font_size_override("font_size", 24)
-	panel.add_child(_board)
-	_hud.add_child(panel)
+	_build_scoreboard()
 	_info = Label.new()
 	_info.set_anchors_preset(Control.PRESET_CENTER)
 	_info.position = Vector2(-300, -60)
 	_info.custom_minimum_size = Vector2(600, 80)
 	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_info.add_theme_font_size_override("font_size", 46)
+	_info.add_theme_font_size_override("font_size", 54)
+	_info.add_theme_color_override("font_color", Color(1.0, 0.93, 0.35))
 	_info.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.1))
 	_info.add_theme_constant_override("outline_size", 10)
 	_info.visible = false
 	_hud.add_child(_info)
 	# Contextual pads: attacking set while we have the ball, defending set while we do not.
-	_atk = [_btn("SHOOT", "shoot", Vector2(-150, -170), 128), _btn("PASS", "pass", Vector2(-280, -110), 100), _btn("THRU", "through", Vector2(-130, -290), 96)]
-	_sprint_btn = _btn("SPRINT", "", Vector2(-400, -100), 92)
+	_atk = [_btn("SHOOT", "shoot", Vector2(-190, -210), 160), _btn("PASS", "pass", Vector2(-350, -150), 128), _btn("THRU", "through", Vector2(-170, -370), 120)]
+	_sprint_btn = _btn("SPRINT", "", Vector2(-500, -130), 112)
 	_atk.append(_sprint_btn)
-	_def = [_btn("SLIDE", "slide", Vector2(-150, -170), 128), _btn("TACKLE", "tackle", Vector2(-280, -110), 100), _btn("SWITCH", "switch", Vector2(-130, -290), 96)]
-	_press_btn = _btn("PRESS", "", Vector2(-400, -100), 92)
+	_def = [_btn("SLIDE", "slide", Vector2(-190, -210), 160), _btn("TACKLE", "tackle", Vector2(-350, -150), 128), _btn("SWITCH", "switch", Vector2(-170, -370), 120)]
+	_press_btn = _btn("PRESS", "", Vector2(-500, -130), 112)
 	_def.append(_press_btn)
 	if human_team and not Sailor.has_joystick:
 		_hud.add_child(load("res://sailor/joystick.gd").new())
@@ -863,7 +892,11 @@ func _build_hud() -> void:
 func _refresh_hud(dt: float) -> void:
 	if _board == null:
 		return
-	_board.text = "%s  %d - %d  %s     %d'" % [home_name, score[0], score[1], away_name, match_minute()]
+	_score_l.text = "%d - %d" % [score[0], score[1]]
+	var mm: int = match_minute()
+	_clock_l.text = "%02d:%02d" % [mm, int(fmod(clock * 90.0 / (max(minutes, 0.5) * 60.0), 1.0) * 60.0)]
+	if _radar:
+		_radar.queue_redraw()
 	var attacking: bool = possession == 0
 	for b in _atk:
 		b.visible = human_team and attacking
@@ -1022,3 +1055,83 @@ func _set_play(dt: float) -> void:
 	else:
 		var mate: Node = _pass_target(p, p.forward())
 		_pass(p, mate, false, p.forward())
+
+# Broadcast scoreboard (club chips, score, clock) and a radar of all players, like a TV graphic.
+func _chip(text: String, c: Color, w: float) -> Label:
+	var l: Label = Label.new()
+	l.text = text
+	l.custom_minimum_size = Vector2(w, 46)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 24)
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = c
+	l.add_theme_stylebox_override("normal", sb)
+	return l
+
+func _build_scoreboard() -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	row.position = Vector2(16, 16)
+	var home: Label = _chip(home_name, home_color.darkened(0.15), 86)
+	var bar: ColorRect = ColorRect.new()
+	bar.color = Color(1, 1, 1)
+	bar.custom_minimum_size = Vector2(6, 46)
+	row.add_child(bar)
+	row.add_child(home)
+	_score_l = _chip("0 - 0", Color(0.97, 0.97, 0.98), 96)
+	_score_l.add_theme_color_override("font_color", Color(0.05, 0.06, 0.1))
+	_score_l.add_theme_font_size_override("font_size", 28)
+	row.add_child(_score_l)
+	row.add_child(_chip(away_name, away_color.darkened(0.15), 86))
+	_clock_l = _chip("00:00", Color(0.04, 0.05, 0.09, 0.92), 92)
+	_clock_l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.55))
+	row.add_child(_clock_l)
+	_board = Label.new()
+	_board.visible = false
+	_hud.add_child(_board)
+	_hud.add_child(row)
+	_radar = Control.new()
+	_radar.custom_minimum_size = Vector2(150, 98)
+	_radar.size = Vector2(150, 98)
+	_radar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_radar.position = Vector2(-166, 16)
+	_radar.draw.connect(_draw_radar)
+	_hud.add_child(_radar)
+
+func _draw_radar() -> void:
+	var sz: Vector2 = _radar.size
+	_radar.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.2, 0.08, 0.72))
+	_radar.draw_rect(Rect2(Vector2.ZERO, sz), Color(1, 1, 1, 0.6), false, 2.0)
+	_radar.draw_line(Vector2(sz.x * 0.5, 0), Vector2(sz.x * 0.5, sz.y), Color(1, 1, 1, 0.4), 1.0)
+	for p in players:
+		var q: Vector2 = Vector2((p.global_position.x / (hl * 2.0) + 0.5) * sz.x, (p.global_position.z / (hw * 2.0) + 0.5) * sz.y)
+		_radar.draw_circle(q, 5.0 if p == human else 3.5, Color(1, 0.9, 0.1) if p == human else (home_color if p.team == 0 else away_color).lightened(0.25))
+	if ball:
+		_radar.draw_circle(Vector2((ball.global_position.x / (hl * 2.0) + 0.5) * sz.x, (ball.global_position.z / (hw * 2.0) + 0.5) * sz.y), 3.0, Color(1, 1, 1))
+
+# Back to the front end after full time: clears teams and HUD so the next match starts fresh.
+func reset_for_lobby() -> void:
+	for p in players:
+		p.queue_free()
+	players.clear()
+	owner_p = null
+	human = null
+	receiver = null
+	passer = null
+	score = [0, 0]
+	clock = 0.0
+	half = 1
+	stats = {"passes": [0, 0], "shots": [0, 0], "tackles": [0, 0], "saves": [0, 0], "fouls": [0, 0]}
+	_clear_restart()
+	if _hud:
+		_hud.queue_free()
+		_hud = null
+	_atk = []
+	_def = []
+	if Sailor.event_fired.is_connected(_on_event):
+		Sailor.event_fired.disconnect(_on_event)
+	if Sailor._banner:
+		Sailor._banner.visible = false
+	Sailor.mode = "play"
+	ball.place(Vector3(0.0, 0.11, 0.0))
