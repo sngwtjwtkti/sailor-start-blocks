@@ -1,12 +1,32 @@
-//! Sailor Engine — opens a window and runs the frame loop.
+//! Sailor Engine — window, input, fixed-step simulation and rendering.
+//! `cargo run` opens the playable demo; `cargo run -- --screenshot out.png` renders headless.
 mod camera;
+#[allow(dead_code)] // public ECS API, partly unused by the demo yet
+mod ecs;
 mod renderer;
 mod sim;
 
-use std::{sync::Arc, time::Instant};
-use winit::{application::ApplicationHandler, event::WindowEvent, event_loop::{ActiveEventLoop, EventLoop}, window::{Window, WindowId}};
+use glam::Vec2;
+use std::{collections::HashSet, sync::Arc, time::Instant};
+use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop},
+    keyboard::{KeyCode, PhysicalKey}, window::{Window, WindowId}};
 
-struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, world: sim::World, last: Instant }
+struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim,
+    follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant }
+
+impl App {
+    fn gather_input(&mut self, dt: f32) {
+        let k = |c: &[KeyCode]| c.iter().any(|c| self.keys.contains(c));
+        let x = k(&[KeyCode::KeyD, KeyCode::ArrowRight]) as i32 - k(&[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32;
+        let y = k(&[KeyCode::KeyW, KeyCode::ArrowUp]) as i32 - k(&[KeyCode::KeyS, KeyCode::ArrowDown]) as i32;
+        let yaw = k(&[KeyCode::KeyE]) as i32 - k(&[KeyCode::KeyQ]) as i32;
+        self.follow.yaw += yaw as f32 * 2.2 * dt;
+        let i = &mut self.sim.input;
+        i.move_input = Vec2::new(x as f32, y as f32);
+        i.sprint = k(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        i.cam_yaw = self.follow.yaw;
+    }
+}
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
@@ -20,11 +40,24 @@ impl ApplicationHandler for App {
         match ev {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(s) => if let Some(r) = &mut self.renderer { r.resize(s.width, s.height) },
+            WindowEvent::KeyboardInput { event, .. } => if let PhysicalKey::Code(c) = event.physical_key {
+                if event.state == ElementState::Pressed {
+                    if c == KeyCode::Space && !event.repeat { self.sim.input.jump_queued = true; }
+                    if c == KeyCode::KeyT && !event.repeat { self.sim.time_scale = if self.sim.time_scale < 1.0 { 1.0 } else { 0.25 }; }
+                    if c == KeyCode::Escape { el.exit(); }
+                    self.keys.insert(c);
+                } else { self.keys.remove(&c); }
+            },
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
-                for _ in 0..self.clock.advance((now - self.last).as_secs_f64()) { self.world.step(); }
+                let dt = (now - self.last).as_secs_f64();
                 self.last = now;
-                if let Some(r) = &mut self.renderer { r.render(self.world.model()); }
+                self.gather_input(dt as f32);
+                for _ in 0..self.clock.advance(dt) { self.sim.step(); }
+                if let Some(r) = &mut self.renderer {
+                    self.follow.update(self.sim.player_pos(), dt as f32, &mut r.camera);
+                    r.render(&self.sim.draw_list());
+                }
                 if let Some(w) = &self.window { w.request_redraw(); }
             }
             _ => {}
@@ -32,8 +65,31 @@ impl ApplicationHandler for App {
     }
 }
 
+fn headless(path: &str) {
+    let mut s = sim::Sim::demo();
+    let mut cam = camera::Camera::new(16.0 / 9.0);
+    let mut follow = camera::FollowCamera::new(s.player_pos());
+    follow.yaw = 0.6;
+    for i in 0..120 {
+        s.input.cam_yaw = follow.yaw;
+        s.input.move_input = if i < 60 { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
+        if i == 70 { s.input.jump_queued = true; }
+        s.step();
+        follow.update(s.player_pos(), sim::STEP as f32, &mut cam);
+    }
+    match renderer::screenshot(path, 1280, 720, &cam, &s.draw_list()) {
+        Ok(a) => println!("saved {path} using {a}"),
+        Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); }
+    }
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--screenshot") {
+        return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));
+    }
     let el = EventLoop::new().expect("event loop");
-    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), world: sim::World::new(), last: Instant::now() };
+    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: sim::Sim::demo(),
+        follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now() };
     el.run_app(&mut app).expect("run");
 }

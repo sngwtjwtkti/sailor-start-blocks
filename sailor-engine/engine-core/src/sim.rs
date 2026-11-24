@@ -1,8 +1,10 @@
-//! Fixed-timestep clock and simulation state: logic always advances in 1/60 s steps.
+//! Fixed-timestep clock, physics/collision solver and the demo world.
+use crate::ecs::*;
+use glam::{Quat, Vec2, Vec3};
+
 pub const STEP: f64 = 1.0 / 60.0;
 
 pub struct Clock { acc: f64, pub ticks: u64 }
-
 impl Clock {
     pub fn new() -> Self { Self { acc: 0.0, ticks: 0 } }
     /// Feed real elapsed seconds; returns how many fixed steps to run (capped to avoid spiral of death).
@@ -14,37 +16,236 @@ impl Clock {
     }
 }
 
-/// Test object: spins at a fixed rate per step.
-pub struct World { pub angle: f32 }
-impl World {
-    pub const SPIN: f32 = 1.0; // radians per second
-    pub fn new() -> Self { Self { angle: 0.0 } }
-    pub fn step(&mut self) { self.angle = (self.angle + Self::SPIN * STEP as f32) % std::f32::consts::TAU; }
-    pub fn model(&self) -> glam::Mat4 { glam::Mat4::from_rotation_y(self.angle) }
+#[derive(Copy, Clone, Debug, Default)]
+pub struct Input { pub move_input: Vec2, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32 }
+
+pub struct DrawItem { pub mesh_id: u32, pub model: glam::Mat4, pub color: [f32; 4] }
+
+pub struct Sim { pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId> }
+
+/// Contact normal (pointing out of `b` toward `a`) and penetration depth.
+fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)> {
+    match (ca, cb) {
+        (Collider::Aabb { half_extents: ha }, Collider::Aabb { half_extents: hb }) => {
+            let d = pa - pb;
+            let o = (ha + hb) - d.abs();
+            if o.x <= 0.0 || o.y <= 0.0 || o.z <= 0.0 { return None; }
+            let s = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+            Some(if o.x < o.y && o.x < o.z { (Vec3::X * s(d.x), o.x) }
+                 else if o.y < o.z { (Vec3::Y * s(d.y), o.y) } else { (Vec3::Z * s(d.z), o.z) })
+        }
+        (Collider::Sphere { radius }, Collider::Aabb { half_extents }) => {
+            let closest = pa.clamp(pb - half_extents, pb + half_extents);
+            let d = pa - closest;
+            let dist = d.length();
+            if dist > 1e-5 {
+                (dist < radius).then(|| (d / dist, radius - dist))
+            } else {
+                contact(pa, Collider::Aabb { half_extents: Vec3::splat(radius) }, pb, Collider::Aabb { half_extents })
+            }
+        }
+        (Collider::Aabb { half_extents }, Collider::Sphere { radius }) =>
+            contact(pb, Collider::Sphere { radius }, pa, Collider::Aabb { half_extents }).map(|(n, d)| (-n, d)),
+        (Collider::Sphere { radius: ra }, Collider::Sphere { radius: rb }) => {
+            let d = pa - pb; let dist = d.length();
+            (dist < ra + rb).then(|| (if dist > 1e-5 { d / dist } else { Vec3::Y }, ra + rb - dist))
+        }
+    }
+}
+
+impl Sim {
+    pub fn empty() -> Self { Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None } }
+
+    pub fn spawn_box(&mut self, pos: Vec3, half: Vec3, body: BodyType, color: [f32; 4]) -> EntityId {
+        let e = self.ecs.spawn();
+        self.ecs.transforms.insert(e, Transform::at(pos).scaled(half * 2.0));
+        self.ecs.velocities.insert(e, Velocity::default());
+        self.ecs.colliders.insert(e, Collider::Aabb { half_extents: half });
+        self.ecs.bodies.insert(e, body);
+        self.ecs.renderables.insert(e, Renderable { mesh_id: 0, material_id: 0, color });
+        e
+    }
+    pub fn spawn_sphere(&mut self, pos: Vec3, r: f32, body: BodyType, color: [f32; 4]) -> EntityId {
+        let e = self.spawn_box(pos, Vec3::splat(r), body, color);
+        self.ecs.colliders.insert(e, Collider::Sphere { radius: r });
+        self.ecs.renderables.insert(e, Renderable { mesh_id: 2, material_id: 0, color });
+        e
+    }
+
+    /// Demo level: floor, walls, obstacles, player, falling props and the spinning crossing quads.
+    pub fn demo() -> Self {
+        let mut s = Self::empty();
+        s.spawn_box(Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0), BodyType::Static, [0.36, 0.62, 0.32, 1.0]);
+        for (p, h) in [(Vec3::new(0.0, 1.0, -20.0), Vec3::new(20.0, 1.0, 0.5)), (Vec3::new(0.0, 1.0, 20.0), Vec3::new(20.0, 1.0, 0.5)),
+                       (Vec3::new(-20.0, 1.0, 0.0), Vec3::new(0.5, 1.0, 20.0)), (Vec3::new(20.0, 1.0, 0.0), Vec3::new(0.5, 1.0, 20.0))] {
+            s.spawn_box(p, h, BodyType::Static, [0.85, 0.78, 0.62, 1.0]);
+        }
+        for (i, p) in [Vec3::new(4.0, 0.75, -3.0), Vec3::new(-5.0, 1.25, -6.0), Vec3::new(6.0, 0.5, 5.0), Vec3::new(-3.0, 0.4, 4.0)].iter().enumerate() {
+            let h = Vec3::new(1.0 + i as f32 * 0.3, p.y, 1.0);
+            s.spawn_box(*p, h, BodyType::Static, [0.78, 0.42, 0.28, 1.0]);
+        }
+        for i in 0..5 {
+            let x = -4.0 + i as f32 * 2.0;
+            s.spawn_box(Vec3::new(x, 6.0 + i as f32 * 1.5, 2.0), Vec3::splat(0.4), BodyType::dynamic(1.0, 0.2, 0.6), [0.95, 0.75, 0.2, 1.0]);
+        }
+        s.spawn_sphere(Vec3::new(2.0, 8.0, -1.0), 0.5, BodyType::dynamic(1.0, 0.6, 0.3), [0.9, 0.9, 0.95, 1.0]);
+        let quads = s.ecs.spawn();
+        s.ecs.transforms.insert(quads, Transform::at(Vec3::new(0.0, 2.5, -8.0)).scaled(Vec3::splat(2.0)));
+        s.ecs.velocities.insert(quads, Velocity { linear: Vec3::ZERO, angular: Vec3::new(0.0, 1.0, 0.0) });
+        s.ecs.bodies.insert(quads, BodyType::Kinematic);
+        s.ecs.renderables.insert(quads, Renderable { mesh_id: 1, material_id: 0, color: [0.3, 0.6, 1.0, 1.0] });
+        let p = s.spawn_box(Vec3::new(0.0, 2.0, 6.0), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
+        s.ecs.players.insert(p, PlayerController { move_speed: 6.0, jump_speed: 8.5 });
+        s.player = Some(p);
+        s
+    }
+
+    pub fn step(&mut self) {
+        let dt = STEP as f32 * self.time_scale;
+        let ids: Vec<EntityId> = self.ecs.entities().collect();
+        // Player control: camera-relative movement and jump.
+        let inp = self.input;
+        for &e in &ids {
+            let (Some(pc), Some(b)) = (self.ecs.players.get(e).copied(), self.ecs.bodies.get(e).copied()) else { continue };
+            let Some(v) = self.ecs.velocities.get_mut(e) else { continue };
+            let fwd = Vec3::new(-inp.cam_yaw.sin(), 0.0, -inp.cam_yaw.cos());
+            let right = Vec3::new(inp.cam_yaw.cos(), 0.0, -inp.cam_yaw.sin());
+            let m = inp.move_input.clamp_length_max(1.0);
+            let speed = pc.move_speed * if inp.sprint { 1.8 } else { 1.0 };
+            let want = (fwd * m.y + right * m.x) * speed;
+            let k = (14.0 * dt).min(1.0);
+            v.linear.x += (want.x - v.linear.x) * k;
+            v.linear.z += (want.z - v.linear.z) * k;
+            if inp.jump_queued && b.grounded() { v.linear.y = pc.jump_speed; }
+        }
+        self.input.jump_queued = false;
+        // Integrate.
+        for &e in &ids {
+            let body = self.ecs.bodies.get(e).copied();
+            let Some(v) = self.ecs.velocities.get_mut(e) else { continue };
+            if matches!(body, Some(BodyType::Dynamic { .. })) { v.linear.y += self.gravity * dt; }
+            let v = *v;
+            if let Some(t) = self.ecs.transforms.get_mut(e) {
+                if matches!(body, Some(BodyType::Static)) { continue; }
+                t.position += v.linear * dt;
+                if v.angular.length_squared() > 0.0 {
+                    t.rotation = (Quat::from_scaled_axis(v.angular * dt) * t.rotation).normalize();
+                }
+            }
+        }
+        // Resolve dynamic bodies against static/kinematic colliders.
+        let solids: Vec<(Vec3, Collider)> = ids.iter().filter_map(|&e| {
+            match self.ecs.bodies.get(e)? { BodyType::Dynamic { .. } => None, _ => Some((self.ecs.transforms.get(e)?.position, *self.ecs.colliders.get(e)?)) }
+        }).collect();
+        for &e in &ids {
+            let Some(BodyType::Dynamic { mass, restitution, friction, .. }) = self.ecs.bodies.get(e).copied() else { continue };
+            let (Some(c), Some(mut pos), Some(mut v)) = (self.ecs.colliders.get(e).copied(),
+                self.ecs.transforms.get(e).map(|t| t.position), self.ecs.velocities.get(e).map(|v| v.linear)) else { continue };
+            let mut grounded = false;
+            for _ in 0..2 {
+                for &(sp, sc) in &solids {
+                    let Some((n, depth)) = contact(pos, c, sp, sc) else { continue };
+                    pos += n * depth;
+                    let vn = v.dot(n);
+                    if vn < 0.0 {
+                        let bounce = if -vn > 1.5 { restitution } else { 0.0 };
+                        v -= n * vn * (1.0 + bounce);
+                        let tangent = v - n * v.dot(n);
+                        v -= tangent * (friction * 8.0 * dt).min(1.0);
+                    }
+                    if n.y > 0.7 { grounded = true; }
+                }
+            }
+            self.ecs.transforms.get_mut(e).unwrap().position = pos;
+            self.ecs.velocities.get_mut(e).unwrap().linear = v;
+            self.ecs.bodies.insert(e, BodyType::Dynamic { mass, restitution, friction, grounded });
+        }
+    }
+
+    pub fn draw_list(&self) -> Vec<DrawItem> {
+        self.ecs.entities().filter_map(|e| {
+            let r = self.ecs.renderables.get(e)?; let t = self.ecs.transforms.get(e)?;
+            Some(DrawItem { mesh_id: r.mesh_id, model: t.model_matrix(), color: r.color })
+        }).collect()
+    }
+    pub fn player_pos(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position).unwrap_or(Vec3::ZERO) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn floor(s: &mut Sim) { s.spawn_box(Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0), BodyType::Static, [1.0; 4]); }
+
     #[test]
     fn one_second_is_sixty_steps() {
-        let mut c = Clock::new();
-        let mut n = 0;
+        let mut c = Clock::new(); let mut n = 0;
         for _ in 0..100 { n += c.advance(0.01); }
         assert_eq!(n, 60);
     }
     #[test]
-    fn huge_hitch_is_capped() {
-        let mut c = Clock::new();
-        assert_eq!(c.advance(5.0), 15);
+    fn huge_hitch_is_capped() { assert_eq!(Clock::new().advance(5.0), 15); }
+
+    #[test]
+    fn dropped_body_lands_on_floor_and_is_grounded() {
+        let mut s = Sim::empty(); floor(&mut s);
+        let b = s.spawn_box(Vec3::new(0.0, 10.0, 0.0), Vec3::splat(0.5), BodyType::dynamic(1.0, 0.3, 0.5), [1.0; 4]);
+        for _ in 0..300 { s.step(); }
+        let y = s.ecs.transforms.get(b).unwrap().position.y;
+        let v = s.ecs.velocities.get(b).unwrap().linear;
+        assert!((y - 0.5).abs() < 0.05, "y={y}");
+        assert!(v.is_finite() && v.length() < 0.5);
+        assert!(s.ecs.bodies.get(b).unwrap().grounded());
     }
     #[test]
-    fn spin_advances_one_radian_per_second_and_stays_finite() {
-        let mut w = World::new();
-        for _ in 0..60 { w.step(); }
-        assert!((w.angle - 1.0).abs() < 1e-4);
-        for _ in 0..100_000 { w.step(); }
-        assert!(w.angle.is_finite() && w.angle < std::f32::consts::TAU);
-        assert!(w.model().to_cols_array().iter().all(|v| v.is_finite()));
+    fn sphere_lands_on_floor() {
+        let mut s = Sim::empty(); floor(&mut s);
+        let b = s.spawn_sphere(Vec3::new(0.0, 10.0, 0.0), 0.5, BodyType::dynamic(1.0, 0.6, 0.3), [1.0; 4]);
+        for _ in 0..600 { s.step(); }
+        assert!((s.ecs.transforms.get(b).unwrap().position.y - 0.5).abs() < 0.05);
+    }
+    #[test]
+    fn wall_stops_horizontal_body() {
+        let mut s = Sim::empty(); s.gravity = 0.0;
+        s.spawn_box(Vec3::new(5.0, 0.0, 0.0), Vec3::new(0.5, 2.0, 2.0), BodyType::Static, [1.0; 4]);
+        let b = s.spawn_box(Vec3::ZERO, Vec3::splat(0.5), BodyType::dynamic(1.0, 0.0, 0.0), [1.0; 4]);
+        s.ecs.velocities.get_mut(b).unwrap().linear = Vec3::new(10.0, 0.0, 0.0);
+        for _ in 0..120 { s.step(); }
+        let x = s.ecs.transforms.get(b).unwrap().position.x;
+        assert!(x <= 4.0 + 1e-3, "passed through wall: x={x}");
+        assert!(s.ecs.velocities.get(b).unwrap().linear.x <= 1e-3);
+    }
+    #[test]
+    fn player_moves_along_input_and_jumps() {
+        let mut s = Sim::empty(); floor(&mut s);
+        let p = s.spawn_box(Vec3::new(0.0, 0.9, 0.0), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [1.0; 4]);
+        s.ecs.players.insert(p, PlayerController { move_speed: 6.0, jump_speed: 8.0 });
+        for _ in 0..5 { s.step(); }
+        assert!(s.ecs.bodies.get(p).unwrap().grounded());
+        s.input.move_input = Vec2::new(1.0, 1.0);
+        for _ in 0..60 { s.step(); }
+        let pos = s.ecs.transforms.get(p).unwrap().position;
+        assert!(pos.x > 1.0 && pos.z < -1.0, "pos={pos}");
+        s.input.jump_queued = true;
+        s.step();
+        assert!(s.ecs.velocities.get(p).unwrap().linear.y > 0.0);
+    }
+    #[test]
+    fn time_scale_quarter_moves_quarter_distance() {
+        let run = |ts: f32| {
+            let mut s = Sim::empty(); s.gravity = 0.0; s.time_scale = ts;
+            let b = s.spawn_box(Vec3::ZERO, Vec3::splat(0.5), BodyType::dynamic(1.0, 0.0, 0.0), [1.0; 4]);
+            s.ecs.velocities.get_mut(b).unwrap().linear = Vec3::X;
+            for _ in 0..120 { s.step(); }
+            s.ecs.transforms.get(b).unwrap().position.x
+        };
+        let ratio = run(0.25) / run(1.0);
+        assert!((ratio - 0.25).abs() < 1e-3, "ratio={ratio}");
+    }
+    #[test]
+    fn demo_world_stays_finite() {
+        let mut s = Sim::demo();
+        for _ in 0..1000 { s.step(); }
+        assert!(s.draw_list().iter().all(|d| d.model.is_finite()));
+        assert!(s.player_pos().y > 0.5);
     }
 }
