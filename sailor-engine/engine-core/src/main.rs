@@ -1,11 +1,12 @@
 //! Sailor Engine — opens a window and runs the frame loop.
+mod camera;
 mod renderer;
 mod sim;
 
 use std::{sync::Arc, time::Instant};
 use winit::{application::ApplicationHandler, event::WindowEvent, event_loop::{ActiveEventLoop, EventLoop}, window::{Window, WindowId}};
 
-struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, last: Instant }
+struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, world: sim::World, last: Instant }
 
 impl ApplicationHandler for App {
     fn resumed(&mut self, el: &ActiveEventLoop) {
@@ -21,9 +22,9 @@ impl ApplicationHandler for App {
             WindowEvent::Resized(s) => if let Some(r) = &mut self.renderer { r.resize(s.width, s.height) },
             WindowEvent::RedrawRequested => {
                 let now = Instant::now();
-                self.clock.advance((now - self.last).as_secs_f64());
+                for _ in 0..self.clock.advance((now - self.last).as_secs_f64()) { self.world.step(); }
                 self.last = now;
-                if let Some(r) = &mut self.renderer { r.render(self.clock.ticks as f64 * sim::STEP); }
+                if let Some(r) = &mut self.renderer { r.render(self.world.model()); }
                 if let Some(w) = &self.window { w.request_redraw(); }
             }
             _ => {}
@@ -33,6 +34,6 @@ impl ApplicationHandler for App {
 
 fn main() {
     let el = EventLoop::new().expect("event loop");
-    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), last: Instant::now() };
+    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), world: sim::World::new(), last: Instant::now() };
     el.run_app(&mut app).expect("run");
 }
