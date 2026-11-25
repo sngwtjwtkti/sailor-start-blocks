@@ -227,6 +227,10 @@ fn main() {
         if character::CharacterStyle::parse(&style).is_none() { eprintln!("--character-style must be stylized or realistic"); std::process::exit(2); }
         std::env::set_var("SAILOR_CHARACTER_STYLE", style);
     }
+    if let Some(e) = std::env::args().skip_while(|a| a != "--expression").nth(1) {
+        if let Err(m) = character::Expression::parse(&e) { eprintln!("--expression: {m}"); std::process::exit(2); }
+        std::env::set_var("SAILOR_EXPRESSION", e);
+    }
     if let Some(seed) = std::env::args().skip_while(|a| a != "--character-seed").nth(1) {
         if seed.parse::<u32>().is_err() { eprintln!("--character-seed must be a whole number"); std::process::exit(2); }
         std::env::set_var("SAILOR_CHARACTER_SEED", seed);

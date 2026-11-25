@@ -83,10 +83,32 @@ fn sstep(e0: f32, e1: f32, x: f32) -> f32 { let t = ((x - e0) / (e1 - e0)).clamp
 fn gauss(x: f32) -> f32 { (-x * x).exp() }
 
 /// Sculpted head with derived feature anchors. All coordinates are head-local; the face looks down -Z.
-pub struct Head { pub p: CharacterParams, pub eyes: [Vec3; 2], nose_y: f32, tip: Vec3, mouth_y: f32, mouth_z: f32, pub ears: [Vec3; 2] }
+/// Facial expression weights (FACS-style action units), each 0..1. Expressions change only the face's soft tissue: the
+/// skeleton, eye globes, nose and every other identity landmark stay where `Head::new` put them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Expression { pub blink: f32, pub smile: f32, pub brow_raise: f32 }
+impl Expression {
+    pub const SHAPES: [&'static str; 3] = ["blink", "smile", "brow_raise"];
+    /// Parses "blink=1,smile=0.5"; unknown names or non-numbers are errors, weights clamp to 0..1.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let mut e = Self::default();
+        for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let (k, v) = part.split_once('=').ok_or_else(|| format!("expected name=weight, got '{part}'"))?;
+            let w: f32 = v.trim().parse().map_err(|_| format!("'{v}' is not a number"))?; let w = if w.is_finite() { w.clamp(0.0, 1.0) } else { 0.0 };
+            match k.trim() { "blink" => e.blink = w, "smile" => e.smile = w, "brow_raise" => e.brow_raise = w, o => return Err(format!("unknown expression '{o}'")) }
+        }
+        Ok(e)
+    }
+    pub fn selected() -> Self { std::env::var("SAILOR_EXPRESSION").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
+    pub fn weights(&self) -> [f32; 3] { [self.blink, self.smile, self.brow_raise] }
+    pub fn single(k: usize) -> Self { let mut w = [0.0; 3]; w[k] = 1.0; Self { blink: w[0], smile: w[1], brow_raise: w[2] } }
+    pub fn is_neutral(&self) -> bool { self.weights().iter().all(|w| *w == 0.0) }
+}
+
+pub struct Head { pub p: CharacterParams, pub eyes: [Vec3; 2], nose_y: f32, tip: Vec3, mouth_y: f32, mouth_z: f32, pub ears: [Vec3; 2], brow_lift: f32, crease_open: f32 }
 impl Head {
     pub fn new(p: CharacterParams) -> Self {
-        let mut h = Self { p, eyes: [Vec3::ZERO; 2], nose_y: 0.0, tip: Vec3::ZERO, mouth_y: 0.0, mouth_z: 0.0, ears: [Vec3::ZERO; 2] };
+        let mut h = Self { p, eyes: [Vec3::ZERO; 2], nose_y: 0.0, tip: Vec3::ZERO, mouth_y: 0.0, mouth_z: 0.0, ears: [Vec3::ZERO; 2], brow_lift: 0.0, crease_open: p.eye_open };
         let r = p.eye_radius;
         for (k, s) in [-1.0f32, 1.0].into_iter().enumerate() {
             let x = s * p.eye_spacing; let z = h.front(x, p.eye_height);
@@ -98,6 +120,14 @@ impl Head {
         h.tip = Vec3::new(0.0, h.nose_y + 0.003, h.front(0.0, h.nose_y) - p.nose_length);
         h.mouth_y = h.nose_y - (0.026 + 0.004 * p.realism);
         h.mouth_z = h.front(0.0, h.mouth_y);
+        h
+    }
+    /// The same face with an expression applied: landmarks are taken from the neutral head, only soft tissue moves.
+    pub fn posed(p: CharacterParams, e: Expression) -> Self {
+        let mut h = Self::new(p);
+        h.p.eye_open = p.eye_open + (-p.eye_low * 1.04 - p.eye_open) * e.blink;
+        h.p.smile = p.smile + 1.6 * e.smile;
+        h.brow_lift = e.brow_raise;
         h
     }
     fn cranium(&self) -> (Vec3, Vec3) {
@@ -152,7 +182,8 @@ impl Head {
         for k in 0..2 {
             let e = self.eyes[k]; let s = if k == 0 { -1.0 } else { 1.0 };
             if p.brow > 0.0 {
-                let a = e + Vec3::new(-s * r * 0.7, r * 1.25, -r * 0.35); let b = e + Vec3::new(s * r * 1.25, r * 1.05, r * 0.3);
+                let lift = Vec3::Y * r * 0.45 * self.brow_lift;
+                let a = e + lift + Vec3::new(-s * r * 0.7, r * 1.25, -r * 0.35); let b = e + lift * 0.7 + Vec3::new(s * r * 1.25, r * 1.05, r * 0.3);
                 d = smin(d, capsule(q, a, b, 0.0035 + 0.0035 * p.brow), 0.012);
             }
             // Orbital hollow, then the eyelid shell wrapping the globe, then the almond opening.
@@ -163,7 +194,8 @@ impl Head {
             d = smax(d, -self.aperture(k, q), 0.0009);
             // Upper-lid crease and lower-lid tear-trough, as soft dips.
             let u = ((q.x - e.x) * s / r).clamp(-1.2, 1.2); let shape = (1.0 - u * u * 0.7).max(0.0);
-            let lid_top = e.y + r * p.eye_open * (1.0 - (u / 1.05).powi(2)).max(0.0).powf(0.62);
+            // The crease is anchored to the orbit, so it stays above the globe while the lid closes.
+            let lid_top = e.y + r * self.crease_open * (1.0 - (u / 1.05).powi(2)).max(0.0).powf(0.62);
             d += front * shape * gauss((q.y - lid_top - r * (0.30 + 0.12 * p.realism)) / 0.0016) * 0.0011 * (0.5 + p.realism);
             d += front * shape * gauss((q.y - e.y + r * (p.eye_low + 0.45)) / 0.0035) * 0.0008 * p.realism;
         }
@@ -398,7 +430,7 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
         let strands = if p.realism > 0.5 { 26 } else { 7 };
         for i in 0..strands {
             let f = i as f32 / (strands - 1) as f32; let jitter = ((i as f32 * 12.9898).sin() * 43758.5).fract() - 0.5;
-            let arch = |t: f32| { let x = h.eyes[k].x + s * (-r * 0.85 + t * r * 2.25); let y = h.eyes[k].y + r * (1.55 + 0.35 * (PI * t * 0.85).sin()) + 0.0016 * (f - 0.5) * (1.0 + p.brow);
+            let arch = |t: f32| { let x = h.eyes[k].x + s * (-r * 0.85 + t * r * 2.25); let y = h.eyes[k].y + r * (1.55 + 0.35 * (PI * t * 0.85).sin() + 0.45 * h.brow_lift * (1.0 - 0.3 * t)) + 0.0016 * (f - 0.5) * (1.0 + p.brow);
                 o + h.on_skin(Vec3::new(x, y, h.eyes[k].z - 0.05), 0.0005) };
             let (t0, t1) = (f * 0.25 + 0.0 + jitter * 0.05, 0.75 + f * 0.25);
             let w = (0.0009 + 0.0006 * p.brow) * if p.realism > 0.5 { 0.45 } else { 1.5 };
@@ -455,17 +487,42 @@ pub fn cornea_for(p: &CharacterParams) -> Assembly {
 /// Shader eye height, eye spacing and realism, derived from the same bind skeleton as the geometry.
 pub fn eye_parameters_for(p: &CharacterParams) -> [f32; 3] { [head_origin(&Rig::humanoid()).y + p.eye_height, p.eye_spacing, p.realism] }
 
+/// Facial blendshapes for one character: the neutral skin surface plus, for every `Expression::SHAPES` entry, a per-vertex
+/// offset. All shapes share the neutral vertex order (same sampling directions), so they blend linearly and export as
+/// morph targets on the head mesh.
+pub fn face_blendshapes(p: &CharacterParams) -> (Vec<Vec3>, Vec<(&'static str, Vec<Vec3>)>) {
+    face_blendshapes_at(p, HEAD_RINGS, HEAD_SIDES)
+}
+fn face_blendshapes_at(p: &CharacterParams, rings: u32, sides: u32) -> (Vec<Vec3>, Vec<(&'static str, Vec<Vec3>)>) {
+    let n = Head::new(*p); let (base, _) = star_surface(&|q: Vec3| n.sdf(q), rings, sides);
+    let shapes = Expression::SHAPES.iter().enumerate().map(|(k, name)| {
+        let h = Head::posed(*p, Expression::single(k)); let (pts, _) = star_surface(&|q: Vec3| h.sdf(q), rings, sides);
+        (*name, pts.iter().zip(&base).map(|(a, b)| { let d = *a - *b; if d.length() < 2e-5 { Vec3::ZERO } else { d } }).collect())
+    }).collect();
+    (base, shapes)
+}
+
 const HEAD_RINGS: u32 = 420; const HEAD_SIDES: u32 = 512; const HAIR_RINGS: u32 = 360; const HAIR_SIDES: u32 = 512;
 #[cfg(test)]
 fn generate(style: CharacterStyle) -> (Assembly, Assembly) { generate_params(&style.params()) }
 pub fn generate_params(p: &CharacterParams) -> (Assembly, Assembly) {
-    let rig = Rig::humanoid(); let o = head_origin(&rig); let h = Head::new(*p);
+    generate_posed(p, Expression::selected())
+}
+/// A character wearing an expression. Skin is the neutral surface plus weighted blendshapes; lashes and brows follow the
+/// posed lids and brow, so the same identity is kept across every expression.
+pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assembly) {
+    let rig = Rig::humanoid(); let o = head_origin(&rig); let h = Head::posed(*p, expr);
     let (v, i) = crate::mesh_gen::body_mesh();
     let mut out = Assembly { vertices: v, indices: i, pigment: 0.0 }; let mut glass = Assembly::default();
     for v in &mut out.vertices { v.tangent[3] = if v.uv[0] == 0.0 { p.skin_tone } else { 0.0 }; }
     // Skin: sculpted SDF head sampled as a continuous surface with analytic normals.
-    let skin = |q: Vec3| h.sdf(q);
-    let (pts, nrm) = star_surface(&skin, HEAD_RINGS, HEAD_SIDES);
+    let neutral = Head::new(*p); let skin = |q: Vec3| neutral.sdf(q);
+    let (mut pts, mut nrm) = star_surface(&skin, HEAD_RINGS, HEAD_SIDES);
+    if !expr.is_neutral() {
+        let (_, shapes) = face_blendshapes(p);
+        for ((_, d), w) in shapes.iter().zip(expr.weights()) { if w > 0.0 { for (q, d) in pts.iter_mut().zip(d) { *q += *d * w; } } }
+        let posed = |q: Vec3| h.sdf(q); nrm = pts.iter().map(|q| Head::normal(&posed, *q)).collect();
+    }
     out.pigment = p.skin_tone;
     let world: Vec<Vec3> = pts.iter().map(|q| o + *q).collect();
     let head_first = out.grid(&world, HEAD_RINGS, HEAD_SIDES, 0.0, 0.0, 2) as usize;
@@ -543,6 +600,36 @@ mod tests {
         for s in 0..24 { let p = CharacterParams::from_seed(s); let h = Head::new(p);
             assert!((0.0..=1.0).contains(&p.realism) && p.eye_spacing > p.eye_radius * 1.4);
             assert!(h.sdf(CENTRE) < 0.0 && h.tip.z < h.eyes[0].z); }
+    }
+    #[test] fn blendshapes_move_only_their_own_region_and_keep_identity() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC, CharacterParams::from_seed(7)] {
+            let h = Head::new(p); let (base, shapes) = face_blendshapes_at(&p, 140, 180);
+            let mouth = Vec3::new(0.0, h.mouth_y, h.mouth_z);
+            for (name, d) in &shapes { assert_eq!(d.len(), base.len(), "{name} shares the neutral topology");
+                let moved: Vec<Vec3> = base.iter().zip(d).filter(|(_, d)| d.length() > 1e-4).map(|(b, _)| *b).collect();
+                assert!(!moved.is_empty(), "{name} changes the face");
+                for b in &moved { let near_eye = h.eyes.iter().map(|e| b.distance(*e)).fold(1.0, f32::min);
+                    match *name { "blink" => assert!(near_eye < p.eye_radius * 2.2, "blink only moves the eyelids"),
+                        "smile" => assert!(b.distance(mouth) < 0.04 && b.y < h.eyes[0].y, "smile only moves the mouth and cheeks: {:.3}", b.distance(mouth)),
+                        _ => assert!(near_eye < p.eye_radius * 3.5 && b.y > h.eyes[0].y - p.eye_radius * 0.2, "brow raise only moves the brow") } } }
+            // The nose tip and the skull never move: the character stays the same person.
+            let tip = base.iter().enumerate().min_by(|a, b| a.1.distance(h.tip).total_cmp(&b.1.distance(h.tip))).unwrap().0;
+            for (_, d) in &shapes { assert_eq!(d[tip], Vec3::ZERO); assert_eq!(d[0], Vec3::ZERO); }
+        }
+    }
+    #[test] fn blink_closes_the_eye_and_smile_lifts_the_mouth_corners() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let n = Head::new(p);
+            let shut = Head::posed(p, Expression::single(0));
+            for e in n.eyes { let front = e - Vec3::Z * (p.eye_radius + 0.0005); assert!(n.sdf(front) > 0.0 && shut.sdf(front) < 0.0, "lid covers the cornea"); }
+            let s = Head::posed(p, Expression::single(1)); let corner = |h: &Head| h.mouth_y + h.p.smile * 0.0045;
+            assert!(corner(&s) > corner(&n) + 0.004, "mouth corners rise");
+            assert_eq!(s.eyes, n.eyes); assert_eq!(s.tip, n.tip);
+        }
+    }
+    #[test] fn expressions_parse_and_reject_unknown_names() {
+        assert_eq!(Expression::parse("blink=1, smile=0.5").unwrap(), Expression { blink: 1.0, smile: 0.5, brow_raise: 0.0 });
+        assert_eq!(Expression::parse("brow_raise=3").unwrap().brow_raise, 1.0);
+        assert!(Expression::parse("wink=1").is_err() && Expression::parse("blink=x").is_err());
     }
     #[test] fn character_geometry_is_byte_repeatable_for_each_style() {
         for style in [CharacterStyle::Stylized,CharacterStyle::Realistic] { let (a,g)=generate(style); let (b,hh)=generate(style);
