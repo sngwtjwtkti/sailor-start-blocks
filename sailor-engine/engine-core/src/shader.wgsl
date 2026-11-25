@@ -159,7 +159,8 @@ const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
     if (!water && t_len > 0.0001 && t_len == t_len) {
         let tangent = t_raw / t_len; let bitangent = cross(n, tangent) * select(-1.0, 1.0, i.tangent.w >= 0.0);
         let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
-        if (dot(mapped, mapped) > 0.0001) { n = normalize(mapped); }
+        // A mapped normal that turns away from the surface (bad mesh tangents) would make Fresnel go white; keep the geometric one.
+        if (dot(mapped, mapped) > 0.0001 && dot(normalize(mapped), n) > 0.3) { n = normalize(mapped); }
     }
     let coat = f32(o_coat(i.surface)) / 255.0; let foliage = (i.surface & 256u) != 0u;
     let l = normalize(-g.sun_dir.xyz); let v = normalize(g.eye.xyz - i.world);
@@ -178,10 +179,10 @@ const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
     let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
     // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
     let irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
-    let amb = select(0.6, 0.25, water); // water body is lit by depth, not by milky sky ambient
-    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness)) * orm.r;
+    let amb = select(0.6, 0.25, water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
+    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x) * orm.r;
     // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
-    c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r;
+    c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
     let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0) * select(1.0, 0.6, water);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
     return vec4<f32>(max(c, vec3<f32>(0.0)), max(i.color.a, 0.01));

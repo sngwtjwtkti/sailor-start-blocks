@@ -35,3 +35,5 @@
 - Local lights are up to 8 point/spot entries in Globals (`lighting.rs` mirrors `light_falloff`/`spot_factor`, windowed inverse-square, exactly 0 past the radius); Sim::lights derives them from coins, trigger zones and the vehicle slot — why: gameplay objects light the world without new ECS components.
 - Clearcoat strength and the foliage-rim flag ride in instance `skin_info.y` (low byte coat, bit 8 foliage) — why: all 16 vertex attribute locations are taken.
 - SSAO is its own depth-only pass (ssao.wgsl, R16F target) blurred bilaterally in the tonemap pass and applied to geometry only; `SAILOR_SSAO=0|low` sets quality — why: contact shading without a G-buffer, cheap on lavapipe.
+- Lighting mood comes from `lighting::TimeOfDay` (SAILOR_TIME_OF_DAY / `--time-of-day day|dusk|night`): sun dir/colour, `Globals.ambient.x` scales ambient+sky reflections, `Post.sun_dir.w` scales the visible sky — why: local lights carry dusk/night scenes without a second lighting path.
+- Built-in meshes wind counter-clockwise seen from outside (tested for the sphere) — why: inverted winding flipped normals via `front_facing`, Fresnel went white and gold coins rendered silver.

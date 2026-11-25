@@ -23,7 +23,7 @@ fn scene(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     if (s.a > 0.001) { return s.rgb; }
     let ndc = vec2<f32>((f32(q.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(q.y) + 0.5) / f32(size.y) * 2.0);
     let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
-    return sky(far.xyz / far.w - post.eye.xyz);
+    return sky(far.xyz / far.w - post.eye.xyz) * post.sun_dir.w;
 }
 // 4x4 depth-aware (bilateral) blur of the SSAO target: removes the kernel rotation pattern without bleeding across edges.
 fn blurred_ao(p: vec2<i32>, size: vec2<i32>) -> f32 {

@@ -51,6 +51,23 @@ pub fn ao_range(radius: f32, depth_gap: f32) -> f32 {
     let t = (radius / depth_gap.abs().max(1e-4)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t)
 }
 
+/// Lighting mood: sun direction/colour, ambient and sky scale. SAILOR_TIME_OF_DAY or --time-of-day picks it.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum TimeOfDay { Day, Dusk, Night }
+pub struct Mood { pub sun_dir: Vec3, pub sun_color: [f32; 3], pub ambient: f32, pub sky: f32 }
+impl TimeOfDay {
+    pub fn parse(s: &str) -> Option<Self> { match s { "day" => Some(Self::Day), "dusk" => Some(Self::Dusk), "night" => Some(Self::Night), _ => None } }
+    pub fn from_env() -> Self { std::env::var("SAILOR_TIME_OF_DAY").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Day) }
+    pub fn mood(self) -> Mood {
+        match self {
+            Self::Day => Mood { sun_dir: Vec3::new(-0.4, -1.0, -0.3), sun_color: [3.8, 3.5, 3.0], ambient: 1.0, sky: 1.0 },
+            Self::Dusk => Mood { sun_dir: Vec3::new(-0.8, -0.22, -0.5), sun_color: [2.6, 1.2, 0.45], ambient: 0.45, sky: 0.45 },
+            Self::Night => Mood { sun_dir: Vec3::new(0.3, -1.0, 0.4), sun_color: [0.05, 0.08, 0.15], ambient: 0.06, sky: 0.05 },
+        }
+    }
+}
+/// Gold coin base colour (linear-ish sRGB tint) shared by the pickup spawn and texture tests.
+pub const COIN_GOLD: [f32; 4] = [1.0, 0.76, 0.18, 1.0];
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,5 +113,16 @@ mod tests {
         for k in ["fn light_falloff", "pow(dist / radius, 4.0)", "fn spot_factor", "/ 0.1", "fn clearcoat_fresnel", "0.04 + 0.96", "fn foliage_rim", "* 0.55", "* 0.25"] { assert!(s.contains(k), "{k}"); }
         let a = include_str!("ssao.wgsl");
         for k in ["fn ao_kernel", "2.399963", "0.1 + 0.9 * s * s", "fn ao_range"] { assert!(a.contains(k), "{k}"); }
+    }
+    #[test] fn time_of_day_moods_dim_toward_night() {
+        let (d, k, n) = (TimeOfDay::Day.mood(), TimeOfDay::Dusk.mood(), TimeOfDay::Night.mood());
+        assert!(d.ambient > k.ambient && k.ambient > n.ambient && d.sky > k.sky && k.sky > n.sky);
+        assert!(k.sun_dir.normalize().y > -0.4, "dusk sun is low");
+        assert!(k.sun_color[0] > 2.0 * k.sun_color[2], "dusk sun is warm");
+        assert!(n.sun_color.iter().all(|c| *c < 0.2), "night sun is dim");
+        assert_eq!(TimeOfDay::parse("dusk"), Some(TimeOfDay::Dusk)); assert_eq!(TimeOfDay::parse("noon"), None);
+    }
+    #[test] fn coins_are_saturated_gold() {
+        let [r, g, b, _] = COIN_GOLD; assert!(r > 0.9 && g > 0.6 && g < 0.85 && b < 0.3);
     }
 }

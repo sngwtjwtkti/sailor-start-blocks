@@ -30,7 +30,7 @@ struct GpuLight { pos_radius: [f32; 4], color_intensity: [f32; 4], dir_cone: [f3
 use crate::lighting::{LocalLight, MAX_LIGHTS};
 /// Per-instance surface flags in `skin_info.y`: low byte = clearcoat strength (0..255), bit 8 = foliage rim/backscatter.
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
-    let coat = match material_id { 2 => 110, 4 => 255, _ => 0 };
+    let coat = match material_id { 2 => 20, 4 => 255, _ => 0 };
     coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 }
 }
 fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
@@ -334,13 +334,13 @@ impl Scene {
         self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
-        let sun = SUN_DIR.normalize();
+        let mood = crate::lighting::TimeOfDay::from_env().mood(); let sun = mood.sun_dir.normalize();
         let light_proj = shadow_frustum(cam.target, sun);
         let (light_count, lights) = gpu_lights(&self.lights);
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [3.8, 3.5, 3.0, 1.0], ambient: [0.25, 0.3, 0.36, 1.0], sky: [SKY[0], SKY[1], SKY[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
+            sun_color: [mood.sun_color[0], mood.sun_color[1], mood.sun_color[2], 1.0], ambient: [mood.ambient, 0.0, 0.0, 1.0], sky: [SKY[0] * mood.sky, SKY[1] * mood.sky, SKY[2] * mood.sky, self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(0.0).into(), eye: cam.eye.extend(1.0).into(), ao: ao_settings() };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(1.0).into(), ao: ao_settings() };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let mut raws = vec![]; let mut ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];

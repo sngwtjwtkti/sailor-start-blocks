@@ -47,7 +47,7 @@ pub fn generate() -> Textures {
         let base: [f32; 3] = match layer {
             0 => [0.68 + n * 0.3, 0.78 + n * 0.2, 0.54 + n * 0.3],
             1 => { let f = if x < 2 || y < 2 { 0.34 } else { 0.8 + n * 0.18 }; [f; 3] },
-            2 => [0.8 + n * 0.2; 3],
+            2 => [0.92 + n * 0.08, 0.72 + n * 0.06, 0.22 + n * 0.04],
             _ => { let f = 0.72 + ((x + y) % 4) as f32 * 0.06; [f; 3] },
         };
         t.albedo.extend(base.map(|f| (f * 255.0) as u8)); t.albedo.push(255);
@@ -73,6 +73,8 @@ mod tests {
         for m in MATERIALS { assert!((m.layer < TOTAL_LAYERS || m.layer >= SURFACE_MODE) && m.roughness >= 0.04 && m.roughness <= 1.0 && m.metallic >= 0.0 && m.metallic <= 1.0); }
         assert_eq!(MATERIALS[0].tiling, 40.0);
         assert_eq!(MATERIALS[2].metallic, 0.95);
+        let px = (2 * SIZE * SIZE * 4) as usize; let (r, g, b) = (t.albedo[px], t.albedo[px + 1], t.albedo[px + 2]);
+        assert!(r > g && g > b && (b as f32) < r as f32 * 0.4, "metal layer is gold, not silver: {r} {g} {b}");
     }
     #[test]
     fn encoded_normals_are_unit_length() {

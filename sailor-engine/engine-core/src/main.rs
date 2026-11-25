@@ -167,6 +167,10 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(t) = std::env::args().skip_while(|a| a != "--time-of-day").nth(1) {
+        if crate::lighting::TimeOfDay::parse(&t).is_none() { eprintln!("--time-of-day must be day, dusk or night"); std::process::exit(2); }
+        std::env::set_var("SAILOR_TIME_OF_DAY", t);
+    }
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--screenshot") {
         return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));

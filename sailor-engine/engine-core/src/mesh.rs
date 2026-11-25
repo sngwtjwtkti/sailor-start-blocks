@@ -44,7 +44,7 @@ pub fn sphere(seg: u16, rings: u16) -> (Vec<Vertex>, Vec<u16>) {
     }
     for r in 0..rings { for s in 0..seg {
         let a = r * (seg + 1) + s; let b = a + seg + 1;
-        i.extend([a, b, a + 1, a + 1, b, b + 1]);
+        i.extend([a, a + 1, b, a + 1, b + 1, b]); // counter-clockwise from outside, so shading sees front faces
     } }
     (v, i)
 }
@@ -114,5 +114,13 @@ mod tests {
         let rest = Vec3::from(p.pos);
         let deformed = rig.skin_matrices[9].transform_point3(rest) * 0.5 + rig.skin_matrices[10].transform_point3(rest) * 0.5;
         assert!((deformed - rest).length() > 0.02);
+    }
+    #[test] fn sphere_triangles_face_outward() {
+        let (v, i) = sphere(20, 12);
+        for t in i.chunks_exact(3) {
+            let p = [t[0], t[1], t[2]].map(|k| glam::Vec3::from(v[k as usize].pos));
+            let n = (p[1] - p[0]).cross(p[2] - p[0]);
+            if n.length() > 1e-6 { assert!(n.dot(p[0] + p[1] + p[2]) > 0.0, "inward triangle {t:?}"); }
+        }
     }
 }

@@ -91,7 +91,7 @@ impl Sim {
         self.ecs.transforms.insert(e, Transform::at(pos).scaled(Vec3::splat(0.5)));
         self.ecs.velocities.insert(e, Velocity { linear: Vec3::ZERO, angular: Vec3::new(0.0, 2.5, 0.0) });
         self.ecs.bodies.insert(e, BodyType::Kinematic);
-        self.ecs.renderables.insert(e, Renderable { mesh_id: 2, material_id: 2, color: [1.0, 0.85, 0.1, 1.0] });
+        self.ecs.renderables.insert(e, Renderable { mesh_id: 2, material_id: 2, color: crate::lighting::COIN_GOLD });
         self.pickups.insert(e, Pickup { radius: 0.9, value });
         e
     }
