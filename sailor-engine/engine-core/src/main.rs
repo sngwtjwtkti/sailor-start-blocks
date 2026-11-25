@@ -1,6 +1,11 @@
 //! Sailor Engine — window, input, fixed-step simulation and rendering.
 //! `cargo run` opens the playable demo; `cargo run -- --screenshot out.png` renders headless.
+mod ai;
 mod animation;
+#[allow(dead_code)]
+mod asset_loader;
+mod scene;
+mod streaming;
 mod material;
 mod mesh;
 mod camera;
@@ -69,7 +74,11 @@ impl ApplicationHandler for App {
 }
 
 fn headless(path: &str) {
-    let mut s = sim::Sim::demo();
+    let mut s = match std::env::args().skip_while(|a| a != "--load-scene").nth(1) {
+        Some(f) => scene::SceneSpec::from_json(&std::fs::read_to_string(&f).expect("read scene")).and_then(|x| x.instantiate())
+            .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) }),
+        None => sim::Sim::demo(),
+    };
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
     follow.yaw = 0.6;
@@ -81,6 +90,11 @@ fn headless(path: &str) {
         s.step();
         follow.update(s.player_pos(), sim::STEP as f32, &mut cam);
     }
+    if let Some(out) = std::env::args().skip_while(|a| a != "--save-scene").nth(1) {
+        std::fs::write(&out, scene::SceneSpec::capture(&s).to_json()).expect("write scene");
+        println!("saved scene {out}");
+    }
+    println!("score {} events {:?} active chunks {} drawn {}", s.score, s.events, s.streamer.active_count(), s.draw_list().len());
     match renderer::screenshot(path, 1280, 720, &cam, &s.draw_list()) {
         Ok(a) => println!("saved {path} using {a}"),
         Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); }

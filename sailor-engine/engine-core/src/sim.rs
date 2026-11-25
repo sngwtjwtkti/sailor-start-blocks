@@ -1,5 +1,5 @@
 //! Fixed-timestep clock, physics/collision solver and the demo world.
-use crate::{ecs::*, animation::Rig};
+use crate::{ecs::*, animation::Rig, ai::{Brain, Pickup, Trigger, GameEvent}, streaming::{ChunkCoord, Streamer}};
 use glam::{Quat, Vec2, Vec3};
 
 pub const STEP: f64 = 1.0 / 60.0;
@@ -21,7 +21,11 @@ pub struct Input { pub move_input: Vec2, pub jump_queued: bool, pub sprint: bool
 
 pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::Mat4, pub color: [f32; 4], pub skin: Vec<glam::Mat4> }
 
-pub struct Sim { pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig> }
+pub struct Sim {
+    pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
+    pub brains: Storage<Brain>, pub pickups: Storage<Pickup>, pub triggers: Storage<Trigger>, pub chunks: Storage<ChunkCoord>,
+    pub streamer: Streamer, pub score: u32, pub events: Vec<GameEvent>,
+}
 
 /// Contact normal (pointing out of `b` toward `a`) and penetration depth.
 fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)> {
@@ -54,7 +58,45 @@ fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)
 }
 
 impl Sim {
-    pub fn empty() -> Self { Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default() } }
+    pub fn empty() -> Self {
+        Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
+            brains: Storage::default(), pickups: Storage::default(), triggers: Storage::default(), chunks: Storage::default(),
+            streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new() }
+    }
+    pub fn despawn(&mut self, e: EntityId) -> bool {
+        self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
+        if self.player == Some(e) { self.player = None; }
+        self.ecs.despawn(e)
+    }
+    /// Entities assigned to a chunk outside the active radius are parked: no simulation, no drawing.
+    pub fn parked(&self, e: EntityId) -> bool { self.chunks.get(e).is_some_and(|c| !self.streamer.is_active(*c)) }
+    /// Assign an entity to the chunk containing its current position so it streams with the focus.
+    pub fn stream(&mut self, e: EntityId) {
+        if let Some(t) = self.ecs.transforms.get(e) { let c = self.streamer.chunk_of(t.position); self.chunks.insert(e, c); }
+    }
+    pub fn spawn_guard(&mut self, pos: Vec3, patrol: Vec<Vec3>) -> EntityId {
+        let g = self.spawn_box(pos, Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [0.6, 0.6, 0.65, 1.0]);
+        self.ecs.renderables.insert(g, Renderable { mesh_id: 3, material_id: 3, color: [0.6, 0.6, 0.65, 1.0] });
+        self.rigs.insert(g, Rig::humanoid());
+        self.brains.insert(g, Brain::guard(patrol));
+        g
+    }
+    pub fn spawn_pickup(&mut self, pos: Vec3, value: u32) -> EntityId {
+        let e = self.ecs.spawn();
+        self.ecs.transforms.insert(e, Transform::at(pos).scaled(Vec3::splat(0.5)));
+        self.ecs.velocities.insert(e, Velocity { linear: Vec3::ZERO, angular: Vec3::new(0.0, 2.5, 0.0) });
+        self.ecs.bodies.insert(e, BodyType::Kinematic);
+        self.ecs.renderables.insert(e, Renderable { mesh_id: 2, material_id: 2, color: [1.0, 0.85, 0.1, 1.0] });
+        self.pickups.insert(e, Pickup { radius: 0.9, value });
+        e
+    }
+    pub fn spawn_trigger(&mut self, pos: Vec3, half: Vec3) -> EntityId {
+        let e = self.ecs.spawn();
+        self.ecs.transforms.insert(e, Transform::at(pos).scaled(Vec3::new(half.x * 2.0, 0.05, half.z * 2.0)));
+        self.ecs.renderables.insert(e, Renderable { mesh_id: 0, material_id: 0, color: [0.2, 0.8, 1.0, 1.0] });
+        self.triggers.insert(e, Trigger::new(half));
+        e
+    }
 
     pub fn spawn_box(&mut self, pos: Vec3, half: Vec3, body: BodyType, color: [f32; 4]) -> EntityId {
         let e = self.ecs.spawn();
@@ -101,13 +143,46 @@ impl Sim {
         s.ecs.renderables.insert(p, Renderable { mesh_id: 3, material_id: 3, color: [0.23, 0.55, 0.96, 1.0] });
         s.rigs.insert(p, Rig::humanoid());
         s.player = Some(p);
+        s.spawn_guard(Vec3::new(-8.0, 0.9, 0.0), vec![Vec3::new(-8.0, 0.0, -8.0), Vec3::new(-8.0, 0.0, 8.0)]);
+        s.spawn_guard(Vec3::new(8.0, 0.9, -8.0), vec![Vec3::new(8.0, 0.0, -8.0), Vec3::new(-2.0, 0.0, -8.0)]);
+        s.spawn_guard(Vec3::new(1.5, 0.9, 0.5), vec![]);
+        for (i, x) in [-6.0f32, -2.0, 2.0, 6.0].iter().enumerate() { s.spawn_pickup(Vec3::new(*x, 0.8, -12.0 + i as f32), 10); }
+        s.spawn_trigger(Vec3::new(0.0, 0.5, -15.0), Vec3::new(3.0, 1.5, 2.0));
+        // Streamed outer ring: pillars across a 160 m area that load only near the player.
+        for gx in -5i32..=5 { for gz in -5i32..=5 {
+            if gx.abs() <= 1 && gz.abs() <= 1 { continue; }
+            let pos = Vec3::new(gx as f32 * 16.0 + 4.0, 2.0, gz as f32 * 16.0 + 4.0);
+            let e = s.spawn_box(pos, Vec3::new(0.6, 2.0, 0.6), BodyType::Static, [0.55, 0.6, 0.7, 1.0]);
+            s.stream(e);
+        } }
+        // Imported asset slot (mesh 4): SAILOR_GLB model, or the built-in cube when none is given.
+        let asset = s.spawn_box(Vec3::new(-10.0, 1.0, -10.0), Vec3::splat(1.0), BodyType::Static, [0.9, 0.9, 0.9, 1.0]);
+        s.ecs.renderables.get_mut(asset).unwrap().mesh_id = 4;
+        let focus = s.player_pos(); s.streamer.update(focus);
         s
     }
 
     pub fn step(&mut self) {
         let dt = STEP as f32 * self.time_scale;
         if !dt.is_finite() || dt <= 0.0 { return; }
-        let ids: Vec<EntityId> = self.ecs.entities().collect();
+        let focus = self.player_pos();
+        self.streamer.update(focus);
+        let ids: Vec<EntityId> = self.ecs.entities().filter(|&e| !self.parked(e)).collect();
+        // NPC brains steer their bodies and show their state as tint.
+        let player = self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position);
+        for &e in &ids {
+            let Some(me) = self.ecs.transforms.get(e).map(|t| t.position) else { continue };
+            let Some(brain) = self.brains.get_mut(e) else { continue };
+            let before = brain.catches;
+            let want = brain.think(me, player, dt);
+            let caught = brain.catches > before; let tint = brain.tint();
+            if caught { self.events.push(GameEvent::Caught); }
+            if let Some(r) = self.ecs.renderables.get_mut(e) { r.color = tint; }
+            if let Some(v) = self.ecs.velocities.get_mut(e) {
+                let k = (10.0 * dt).min(1.0);
+                v.linear.x += (want.x - v.linear.x) * k; v.linear.z += (want.z - v.linear.z) * k;
+            }
+        }
         // Player control: camera-relative movement and jump.
         let inp = self.input;
         for &e in &ids {
@@ -165,6 +240,17 @@ impl Sim {
             self.ecs.velocities.get_mut(e).unwrap().linear = v;
             self.ecs.bodies.insert(e, BodyType::Dynamic { mass, restitution, friction, grounded });
         }
+        // Pickups and trigger zones react to the player.
+        if let Some(pp) = self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position) {
+            for &e in &ids {
+                let Some(c) = self.ecs.transforms.get(e).map(|t| t.position) else { continue };
+                if let Some(pk) = self.pickups.get(e).copied() {
+                    if c.distance(pp) < pk.radius + 0.5 { self.score += pk.value; self.events.push(GameEvent::PickedUp { value: pk.value }); self.despawn(e); continue; }
+                }
+                if let Some(t) = self.triggers.get_mut(e) { if t.update(c, pp) { self.events.push(GameEvent::ZoneEntered); } }
+            }
+        }
+        let ids: Vec<EntityId> = ids.into_iter().filter(|&e| self.ecs.is_alive(e)).collect();
         // Animation belongs to simulation time, so pause/slow motion affect physics and pose together.
         for &e in &ids {
             let Some(v) = self.ecs.velocities.get(e).copied() else { continue };
@@ -181,7 +267,7 @@ impl Sim {
     }
 
     pub fn draw_list(&self) -> Vec<DrawItem> {
-        self.ecs.entities().filter_map(|e| {
+        self.ecs.entities().filter(|&e| !self.parked(e)).filter_map(|e| {
             let r = self.ecs.renderables.get(e)?; let t = self.ecs.transforms.get(e)?;
             let rig = self.rigs.get(e);
             let model = if rig.is_some() {
@@ -288,5 +374,35 @@ mod tests {
         s.time_scale = 0.0;
         for _ in 0..60 { s.step(); }
         assert_eq!(s.rigs.get(p).unwrap().skin_matrices, moving);
+    }
+
+    #[test]
+    fn far_entities_park_and_wake_as_the_player_crosses_chunks() {
+        let mut s = Sim::empty(); s.gravity = 0.0;
+        let p = s.spawn_box(Vec3::new(1.0, 1.0, 1.0), Vec3::splat(0.4), BodyType::dynamic(1.0, 0.0, 0.0), [1.0; 4]);
+        s.player = Some(p);
+        let far = s.spawn_box(Vec3::new(100.0, 1.0, 1.0), Vec3::splat(0.4), BodyType::Static, [1.0; 4]);
+        s.stream(far);
+        s.step();
+        assert!(s.parked(far) && s.draw_list().len() == 1);
+        s.ecs.transforms.get_mut(p).unwrap().position.x = 90.0;
+        s.step();
+        assert!(!s.parked(far) && s.draw_list().len() == 2);
+    }
+    #[test]
+    fn guard_in_world_chases_and_pickups_and_zone_score() {
+        let mut s = Sim::empty(); floor(&mut s);
+        let p = s.spawn_box(Vec3::new(0.0, 0.9, 0.0), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [1.0; 4]);
+        s.ecs.players.insert(p, PlayerController { move_speed: 6.0, jump_speed: 8.0 }); s.player = Some(p);
+        let g = s.spawn_guard(Vec3::new(4.0, 0.9, 0.0), vec![]);
+        s.spawn_pickup(Vec3::new(0.0, 0.8, -3.0), 10);
+        s.spawn_trigger(Vec3::new(0.0, 0.5, -6.0), Vec3::new(2.0, 2.0, 1.0));
+        for _ in 0..10 { s.step(); }
+        assert_eq!(s.brains.get(g).unwrap().state, crate::ai::AiState::Chase);
+        s.input.move_input = Vec2::new(0.0, 1.0);
+        for _ in 0..90 { s.step(); }
+        assert_eq!(s.score, 10);
+        assert!(s.events.contains(&GameEvent::PickedUp { value: 10 }) && s.events.contains(&GameEvent::ZoneEntered));
+        assert!(s.pickups.get(p).is_none() && s.ecs.entities().count() == 4, "pickup despawned");
     }
 }

@@ -1,10 +1,11 @@
 //! Minimal typed-component ECS with generational entity handles.
 use glam::{Mat4, Quat, Vec3};
+use serde::{Deserialize, Serialize};
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Hash)]
 pub struct EntityId { pub index: u32, pub generation: u32 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Transform { pub position: Vec3, pub rotation: Quat, pub scale: Vec3 }
 impl Transform {
     pub fn at(position: Vec3) -> Self { Self { position, rotation: Quat::IDENTITY, scale: Vec3::ONE } }
@@ -12,23 +13,23 @@ impl Transform {
     pub fn model_matrix(&self) -> Mat4 { Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.position) }
 }
 
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Velocity { pub linear: Vec3, pub angular: Vec3 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Collider { Aabb { half_extents: Vec3 }, Sphere { radius: f32 } }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum BodyType { Static, Kinematic, Dynamic { mass: f32, restitution: f32, friction: f32, grounded: bool } }
 impl BodyType {
     pub fn dynamic(mass: f32, restitution: f32, friction: f32) -> Self { Self::Dynamic { mass, restitution, friction, grounded: false } }
     pub fn grounded(&self) -> bool { matches!(self, Self::Dynamic { grounded: true, .. }) }
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Renderable { pub mesh_id: u32, pub material_id: u32, pub color: [f32; 4] }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct PlayerController { pub move_speed: f32, pub jump_speed: f32 }
 
 /// Dense per-component storage indexed by entity slot; generation guards stale handles.

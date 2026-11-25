@@ -181,7 +181,10 @@ impl Scene {
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr);
-        let meshes = [mesh::cube(), mesh::crossing_quads(), mesh::sphere(32, 24), mesh::humanoid()].into_iter().map(|(v, i)| Mesh {
+        let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
+        let (asset, err) = crate::asset_loader::mesh_or_fallback(glb.as_deref());
+        if let Some(e) = err { eprintln!("SAILOR_GLB: {e}; using fallback mesh"); }
+        let meshes = [mesh::cube(), mesh::crossing_quads(), mesh::sphere(32, 24), mesh::humanoid(), asset].into_iter().map(|(v, i)| Mesh {
             vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }), count: i.len() as u32,
         }).collect();

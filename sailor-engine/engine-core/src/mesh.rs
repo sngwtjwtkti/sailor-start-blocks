@@ -2,7 +2,7 @@
 use crate::animation::Rig;
 use glam::Vec3;
 #[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     pub pos: [f32; 3], pub normal: [f32; 3], pub uv: [f32; 2], pub tangent: [f32; 4],
     pub joints: [u32; 4], pub weights: [f32; 4],
