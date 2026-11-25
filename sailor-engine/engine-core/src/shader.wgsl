@@ -89,6 +89,10 @@ fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
         + wave_grad(p, t, vec2<f32>(0.1, -1.0), 3.1, 0.025, 3.6);
     return normalize(vec3<f32>(-g.x, 1.0, -g.y));
 }
+// Water sky reflection: near-zero looking down, restrained sheen only at grazing angles (no icy crests).
+const WATER_REFL_MIN: f32 = 0.02;
+const WATER_REFL_MAX: f32 = 0.35;
+fn water_reflect(ndv: f32) -> f32 { return mix(WATER_REFL_MIN, WATER_REFL_MAX, pow(clamp(1.0 - ndv, 0.0, 1.0), 4.0)); }
 const WATER_SHALLOW = vec3<f32>(0.018, 0.075, 0.11);
 const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
@@ -138,7 +142,7 @@ const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
     let specular = distribution * f * 0.5 / max(gv + gl, 0.00001);
     let diffuse = (vec3<f32>(1.0) - f) * (1.0 - metallic) * base / 3.14159265;
     var c = (diffuse + specular) * g.sun_color.rgb * ndl * visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
-    let env_f = fresnel(ndv, f0);
+    let env_f = select(fresnel(ndv, f0), vec3<f32>(water_reflect(ndv)), water);
     let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
     // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
     let irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));

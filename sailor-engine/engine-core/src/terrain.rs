@@ -254,4 +254,14 @@ mod tests {
         assert!(sh[2] > sh[0] && dp[2] > dp[0], "blue-dominant, never grey/milky");
         assert!(src.contains("roughness = 0.045"), "tight crest highlights");
     }
+    #[test] fn water_reflects_little_looking_down_and_more_at_grazing_angles() {
+        let src = include_str!("shader.wgsl");
+        let c = |n: &str| -> f32 { let l = src.lines().find(|l| l.starts_with(&format!("const {n}"))).expect(n);
+            l[l.find('=').unwrap() + 1..l.find(';').unwrap()].trim().parse().unwrap() };
+        let (lo, hi) = (c("WATER_REFL_MIN"), c("WATER_REFL_MAX"));
+        let w = |ndv: f32| lo + (hi - lo) * (1.0 - ndv).clamp(0.0, 1.0).powi(4);
+        assert!(w(0.7) < 0.05 && w(1.0) < 0.03, "steep views show the water body");
+        assert!((0.20..=0.35).contains(&w(0.1)) && w(0.0) <= 0.35, "grazing views get a restrained sheen");
+        assert!(src.contains("vec3<f32>(water_reflect(ndv)), water)"), "water uses the grazing curve");
+    }
 }

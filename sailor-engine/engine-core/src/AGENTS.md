@@ -31,3 +31,4 @@
 - Economy persists as a versioned JSON snapshot (`Economy::snapshot`/`restore`); restore rebuilds entitlements and earnings from the ledger and rejects any wallet that doesn't match a replay — why: a saved balance file must never be trusted over the ledger.
 - Scenes may embed an optional economy snapshot (`SceneSpec.economy`, omitted when absent); `from_json` replays its ledger and rejects the whole scene on tamper; `--economy <file>` feeds `--save-scene` and adds economy.json to `--export-bundle` — why: worlds and builds carry verified wallets without changing old scene bytes.
 - Water body colour comes from `WATER_SHALLOW`/`WATER_DEEP` WGSL consts (tested dark, blue-dominant) with reduced ambient and fog over water — why: sky ambient and haze made the lake milky.
+- Water sky reflection uses `water_reflect(ndv)` (WATER_REFL_MIN/MAX, pow 4 grazing curve) instead of Schlick — why: full Fresnel sky made wave crests icy pale when looking down.
