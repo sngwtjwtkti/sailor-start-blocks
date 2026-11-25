@@ -35,6 +35,8 @@ pub const DQS_FLAG: u32 = 512;
 pub const HUMANOID_FLAG: u32 = 1024; pub const HUMANOID_MESH: u32 = 3;
 /// Rigs skin with dual quaternions by default; `SAILOR_SKINNING=linear` falls back to linear blend.
 fn dqs_enabled() -> bool { std::env::var("SAILOR_SKINNING").as_deref() != Ok("linear") }
+/// Seed of the generated creature uploaded as mesh_gen::CREATURE_MESH.
+pub const INSPECT_CREATURE_SEED: u32 = 3;
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
     let coat = match material_id { 2 => 20, 4 => 255, _ => 0 };
     coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 } | if mesh_id == HUMANOID_MESH { HUMANOID_FLAG } else { 0 }
@@ -316,7 +318,8 @@ impl Scene {
             .into_iter().map(|m| (m, None)).collect();
         sources.push(((loaded.vertices, loaded.indices), Some(asset_subs)));
         // Ids 5.. are world dressing (terrain::TERRAIN_MESH etc.).
-        for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh()] { sources.push((m, None)); }
+        for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh(),
+            crate::mesh_gen::creature(INSPECT_CREATURE_SEED), crate::mesh_gen::vehicle_body(), crate::mesh_gen::wheel(), crate::mesh_gen::arch()] { sources.push((m, None)); }
         let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
             vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),

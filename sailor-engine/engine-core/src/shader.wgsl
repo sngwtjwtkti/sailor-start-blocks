@@ -167,10 +167,10 @@ const HUMANOID_FLAG: u32 = 1024u;
     var n = normalize(i.normal); if (!front) { n = -n; }
     // Synthesized detail layer, always sampled (uniform control flow): character skin/cloth, world metal/rock/leaf, terrain rock.
     let humanoid = (i.surface & HUMANOID_FLAG) != 0u;
-    let region = i32(round(i.uv.x / max(i.params.z, 0.001))); // humanoid uv.x carries 0 skin, 1 shirt, 2 trousers, 3 shoes
+    let region = i32(round(i.uv.x / max(i.params.z, 0.001))); // humanoid uv.x: -1 hair, 0 skin, 1 shirt, 2 trousers, 3 shoes/belt; uv.y: 1 lips, -1 eyes
     let world_tri = layer >= 6 && layer <= 8;
     var dl = layer; var dp = i.world * i.params.z * 0.5; var tn = n;
-    if (humanoid) { dl = select(5, 4, region == 0); dp = i.obj * select(9.0, 5.0, region == 0); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
+    if (humanoid) { let skinlike = region == 0; dl = select(5, 4, skinlike); dp = i.obj * select(9.0, 5.0, skinlike); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
     if (terrain) { dl = 7; dp = i.world * 0.55; }
     let tw = tri_weights(select(n, tn, humanoid));
     let ta = textureSample(albedo_map, material_sampler, dp.zy, dl).rgb * tw.x + textureSample(albedo_map, material_sampler, dp.xz, dl).rgb * tw.y + textureSample(albedo_map, material_sampler, dp.xy, dl).rgb * tw.z;
@@ -181,9 +181,11 @@ const HUMANOID_FLAG: u32 = 1024u;
     let detail_n = tri_normal(n, tri_weights(n), tnx, tny, tnz);
     var skin = false;
     if (humanoid) {
-        let tint = array<vec3<f32>, 4>(vec3<f32>(1.0), pow(i.color.rgb, vec3<f32>(2.2)), vec3<f32>(0.10, 0.12, 0.17), vec3<f32>(0.07, 0.055, 0.05));
-        let r = clamp(region, 0, 3); skin = r == 0;
-        base = ta * tint[r]; roughness = clamp(to.g * select(1.0, 0.7, r == 3), 0.2, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
+        let tint = array<vec3<f32>, 5>(vec3<f32>(0.11, 0.06, 0.035), vec3<f32>(1.0), pow(i.color.rgb, vec3<f32>(2.2)), vec3<f32>(0.10, 0.12, 0.17), vec3<f32>(0.07, 0.055, 0.05));
+        let r = clamp(region, -1, 3); skin = r == 0;
+        let lips = clamp(i.uv.y, 0.0, 1.0); let eyes = clamp(-i.uv.y, 0.0, 1.0);
+        base = mix(mix(ta * tint[r + 1], ta * vec3<f32>(0.8, 0.42, 0.4), lips), vec3<f32>(0.035, 0.028, 0.024), eyes);
+        roughness = clamp(mix(to.g * select(1.0, 0.7, r == 3), 0.18, eyes), 0.12, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
         n = normalize(mix(n, detail_n, select(0.8, 0.5, skin)));
     }
     if (world_tri) {

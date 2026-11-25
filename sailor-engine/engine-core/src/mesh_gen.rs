@@ -16,6 +16,8 @@ fn seg(p: Vec3, a: Vec3, b: Vec3) -> (f32, f32) {
     let ab = b - a; let t = ((p - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
     (t, (p - (a + ab * t)).length())
 }
+pub fn smax(a: f32, b: f32, k: f32) -> f32 { -smin(-a, -b, k) }
+pub fn round_box(p: Vec3, c: Vec3, half: Vec3, r: f32) -> f32 { let q = (p - c).abs() - half + r; q.max(Vec3::ZERO).length() + q.max_element().min(0.0) - r }
 pub fn capsule(p: Vec3, a: Vec3, b: Vec3, r0: f32, r1: f32) -> f32 { let (t, d) = seg(p, a, b); d - (r0 + (r1 - r0) * t) }
 pub fn ellipsoid(p: Vec3, c: Vec3, r: Vec3) -> f32 { let q = (p - c) / r; (q.length() - 1.0) * r.min_element() }
 
@@ -40,7 +42,7 @@ pub fn surface_nets(f: &dyn Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> (
     let grad = |p: Vec3| { let e = step * 0.5;
         Vec3::new(f(p + Vec3::X * e) - f(p - Vec3::X * e), f(p + Vec3::Y * e) - f(p - Vec3::Y * e), f(p + Vec3::Z * e) - f(p - Vec3::Z * e)).normalize_or(Vec3::Y) };
     let nrm: Vec<Vec3> = pos.iter().map(|p| grad(*p)).collect();
-    let mut tris = vec![];
+    let mut tris: Vec<[u32; 3]> = vec![];
     for z in 1..nz - 1 { for y in 1..ny - 1 { for x in 1..nx - 1 {
         let s0 = s[id(x, y, z)] < 0.0;
         // edges +x, +y, +z from this sample; the 4 cells around each edge
@@ -62,7 +64,40 @@ pub fn surface_nets(f: &dyn Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> (
             else { tris.push([quad[1], quad[2], quad[3]]); tris.push([quad[1], quad[3], quad[0]]); }
         }
     } } }
+    let (mut pos, mut nrm) = (pos, nrm);
+    split_pinches(&mut pos, &mut nrm, &mut tris);
     (pos, nrm, tris)
+}
+
+/// Manifold repair for surface nets: where an ambiguous cell made two surface sheets share a vertex (an edge used by four
+/// faces), pair each face with its nearest opposite-wound neighbour across the edge, then give every fan of faces around a
+/// vertex its own copy of it. Positions are unchanged; every edge ends up shared by exactly two faces.
+pub fn split_pinches(pos: &mut Vec<Vec3>, nrm: &mut Vec<Vec3>, tris: &mut [[u32; 3]]) {
+    let key = |a: u32, b: u32| (a.min(b), a.max(b));
+    let mut edges: HashMap<(u32, u32), Vec<(usize, bool)>> = HashMap::new();
+    for (f, t) in tris.iter().enumerate() { for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); edges.entry(key(a, b)).or_default().push((f, a < b)); } }
+    if edges.values().all(|e| e.len() == 2) { return; }
+    let cen = |f: usize| (pos[tris[f][0] as usize] + pos[tris[f][1] as usize] + pos[tris[f][2] as usize]) / 3.0;
+    let mut link: Vec<Vec<usize>> = vec![vec![]; tris.len()];
+    for e in edges.values() {
+        let (fw, mut bw): (Vec<usize>, Vec<usize>) = (e.iter().filter(|x| x.1).map(|x| x.0).collect(), e.iter().filter(|x| !x.1).map(|x| x.0).collect());
+        for f in fw { if bw.is_empty() { break; }
+            let (bi, _) = bw.iter().enumerate().map(|(i, g)| (i, cen(f).distance_squared(cen(*g)))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            let g = bw.swap_remove(bi); link[f].push(g); link[g].push(f); }
+    }
+    let mut around: Vec<Vec<usize>> = vec![vec![]; pos.len()];
+    for (f, t) in tris.iter().enumerate() { for v in t { around[*v as usize].push(f); } }
+    for v in 0..around.len() {
+        let fs = &around[v]; if fs.len() < 2 { continue; }
+        let mut comp: HashMap<usize, usize> = HashMap::new(); let mut n = 0;
+        for &start in fs { if comp.contains_key(&start) { continue; }
+            let mut stack = vec![start]; comp.insert(start, n);
+            while let Some(f) = stack.pop() { for &g in &link[f] { if fs.contains(&g) && !comp.contains_key(&g) { comp.insert(g, n); stack.push(g); } } }
+            n += 1; }
+        if n < 2 { continue; }
+        let ids: Vec<u32> = (0..n).map(|c| if c == 0 { v as u32 } else { pos.push(pos[v]); nrm.push(nrm[v]); (pos.len() - 1) as u32 }).collect();
+        for (&f, &c) in &comp { for x in tris[f].iter_mut() { if *x == v as u32 { *x = ids[c]; } } }
+    }
 }
 
 // ---------- Humanoid ----------
@@ -83,20 +118,38 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
     move |p: Vec3| {
         let (hip, chest, head) = (j[0], j[1], j[2]);
         // Sculpted torso: pelvis, waist, ribcage with pecs and shoulder blades.
-        let mut d = ellipsoid(p, hip + Vec3::Y * 0.02, Vec3::new(0.175, 0.13, 0.12));
-        d = smin(d, capsule(p, hip + Vec3::Y * 0.06, chest - Vec3::Y * 0.12, 0.125, 0.14), 0.07);
-        d = smin(d, ellipsoid(p, chest - Vec3::Y * 0.1, Vec3::new(0.2, 0.17, 0.125)), 0.07);
-        for s in [-1.0f32, 1.0] { d = smin(d, ellipsoid(p, chest + Vec3::new(0.08 * s, -0.11, -0.06), Vec3::new(0.085, 0.07, 0.06)), 0.04); }
-        // Neck, cranium and jaw.
-        d = smin(d, capsule(p, chest - Vec3::Y * 0.02, head + Vec3::Y * 0.04, 0.062, 0.05), 0.05);
-        d = smin(d, ellipsoid(p, head + Vec3::new(0.0, 0.12, 0.01), Vec3::new(0.1, 0.12, 0.115)), 0.04);
-        d = smin(d, ellipsoid(p, head + Vec3::new(0.0, 0.05, -0.05), Vec3::new(0.075, 0.065, 0.07)), 0.04);
-        d = smin(d, ellipsoid(p, head + Vec3::new(0.0, 0.1, -0.11), Vec3::new(0.018, 0.03, 0.02)), 0.015); // nose
+        let mut t = ellipsoid(p, hip + Vec3::Y * 0.02, Vec3::new(0.175, 0.13, 0.12));
+        t = smin(t, capsule(p, hip + Vec3::Y * 0.06, chest - Vec3::Y * 0.12, 0.125, 0.14), 0.07);
+        t = smin(t, ellipsoid(p, chest - Vec3::Y * 0.1, Vec3::new(0.2, 0.17, 0.125)), 0.07);
+        for s in [-1.0f32, 1.0] { t = smin(t, ellipsoid(p, chest + Vec3::new(0.08 * s, -0.11, -0.06), Vec3::new(0.085, 0.07, 0.06)), 0.04); }
+        // Waistband where shirt meets trousers: a raised band of the torso itself, hard-unioned so the seam creases.
+        let mut d = t.min((t - 0.012).max((p.y - (hip.y + WAIST_Y)).abs() - 0.022));
+        // Neck with a shirt collar ridge at its base, cranium, jaw and chin.
+        let neck = capsule(p, chest - Vec3::Y * 0.02, head + Vec3::Y * 0.04, 0.062, 0.05);
+        d = smin(d, neck, 0.05);
+        d = d.min((neck - 0.012).max((p.y - (chest.y + 0.05)).abs() - 0.016));
+        let mut h = ellipsoid(p, head + Vec3::new(0.0, 0.12, 0.01), Vec3::new(0.1, 0.12, 0.115));
+        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.05, -0.05), Vec3::new(0.075, 0.065, 0.07)), 0.04);
+        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.025, -0.085), Vec3::new(0.035, 0.028, 0.03)), 0.02); // chin
+        // Brow ridge, then eye sockets carved under it, eyeballs set into them.
+        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.158, -0.098), Vec3::new(0.075, 0.02, 0.03)), 0.02);
+        for s in [-1.0f32, 1.0] { h = smax(h, -((p - (head + EYE + Vec3::X * (EYE_X * s))).length() - 0.03), 0.012); }
+        for s in [-1.0f32, 1.0] { h = smin(h, (p - (head + EYE + Vec3::new(EYE_X * s, 0.0, 0.012))).length() - 0.021, 0.004); }
+        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.11, -0.11), Vec3::new(0.016, 0.035, 0.022)), 0.015); // nose bridge
+        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.088, -0.122), Vec3::new(0.02, 0.016, 0.018)), 0.012); // nose tip
+        h = smin(h, ellipsoid(p, head + LIPS, Vec3::new(0.032, 0.014, 0.02)), 0.012); // lips
+        for s in [-1.0f32, 1.0] { h = smin(h, ellipsoid(p, head + Vec3::new(0.1 * s, 0.11, 0.005), Vec3::new(0.018, 0.038, 0.026)), 0.014); } // ears
+        // Hair shell over crown and back of the head, cut by a sloped hairline.
+        let hair = ellipsoid(p, head + Vec3::new(0.0, 0.135, 0.02), Vec3::new(0.112, 0.125, 0.125)).max(hairline(head, p));
+        h = smin(h, hair, 0.01);
+        d = smin(d, h, 0.04);
         // Arms: trapezius into deltoid, biceps taper to wrist, hand with thumb.
         for (sh, el, ha) in [(j[3], j[4], j[5]), (j[6], j[7], j[8])] {
             d = smin(d, capsule(p, chest + Vec3::new(0.0, 0.0, 0.01), sh, 0.08, 0.07), 0.06);
             d = smin(d, ellipsoid(p, sh + Vec3::new(0.0, -0.03, 0.0), Vec3::new(0.075, 0.085, 0.075)), 0.04);
-            d = smin(d, capsule(p, sh, el, 0.062, 0.045), 0.03);
+            let upper = capsule(p, sh, el, 0.062, 0.045);
+            d = smin(d, upper, 0.03);
+            d = d.min((upper - 0.01).max((p - el).length() - 0.035)); // sleeve cuff
             // Forearm and hand blend only into the arm (tiny k) so they never web onto the hips.
             let arm = smin(capsule(p, el, ha, 0.045, 0.032), ellipsoid(p, ha - Vec3::Y * 0.07, Vec3::new(0.028, 0.075, 0.045)), 0.025);
             d = smin(d, arm, 0.008);
@@ -106,7 +159,9 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
         for (hp, kn, ft) in [(j[9], j[10], j[11]), (j[12], j[13], j[14])] {
             d = smin(d, ellipsoid(p, hp + Vec3::new(0.0, -0.02, 0.05), Vec3::new(0.09, 0.1, 0.08)), 0.05);
             d = smin(d, capsule(p, hp, kn, 0.095, 0.06), 0.05);
-            d = smin(d, capsule(p, kn, ft, 0.058, 0.04), 0.03);
+            let shin = capsule(p, kn, ft, 0.058, 0.04);
+            d = smin(d, shin, 0.03);
+            d = d.min((shin - 0.01).max((p - (ft + Vec3::Y * 0.07)).length() - 0.03)); // trouser hem
             d = smin(d, ellipsoid(p, kn.lerp(ft, 0.3) + Vec3::Z * 0.02, Vec3::new(0.055, 0.1, 0.055)), 0.03);
             d = smin(d, capsule(p, ft + Vec3::new(0.0, -0.035, 0.04), ft + Vec3::new(0.0, -0.045, -0.16), 0.045, 0.05), 0.03);
         }
@@ -114,27 +169,57 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
         smin(d, capsule(p, j[15], j[16], 0.04, 0.028), 0.02)
     }
 }
-pub const HUMANOID_STEP: f32 = 0.012;
-/// Body region for the shader's material split: 0 skin (head, neck, forearms, hands), 1 shirt, 2 trousers, 3 shoes.
-pub fn body_region(rig: &Rig, p: Vec3, owner: usize) -> u32 {
+pub const HUMANOID_STEP: f32 = 0.01;
+pub const WAIST_Y: f32 = 0.08;
+const EYE: Vec3 = Vec3::new(0.0, 0.125, -0.098); const EYE_X: f32 = 0.038;
+const LIPS: Vec3 = Vec3::new(0.0, 0.048, -0.112);
+/// Positive in front of / below the hairline: the hair shell keeps only the crown and the back of the head.
+fn hairline(head: Vec3, p: Vec3) -> f32 { (head.y + 0.17 - (p.z - head.z) * 0.9) - p.y }
+/// Body region for the shader's material split: -1 hair/brows, 0 skin, 1 shirt, 2 trousers, 3 shoes/belt.
+/// Region codes interpolate across triangles, so hair sits at -1 (next to skin) and never shows a shirt-coloured rim.
+pub const HAIR: f32 = -1.0;
+/// Facial paint carried in uv.y, blended smoothly over skin: 1 lips, -1 eyes.
+pub fn face_mark(rig: &Rig, p: Vec3) -> f32 {
+    let q = p - rig.bind_world[2].w_axis.truncate();
+    if (0..2).any(|k| (q - (EYE + Vec3::new(if k == 0 { -EYE_X } else { EYE_X }, 0.0, 0.012))).length() < 0.0235 && q.z < EYE.z + 0.004) { return -1.0; }
+    if (q - LIPS).length() < 0.026 && q.z < LIPS.z + 0.012 { return 1.0; }
+    0.0
+}
+pub fn body_region(rig: &Rig, p: Vec3, owner: usize) -> i32 {
     let j = |i: usize| rig.bind_world[i].w_axis.truncate();
+    let head = j(2);
+    if p.distance(head) < 0.3 && p.y > head.y - 0.02 {
+        let q = p - head;
+        if (q - Vec3::new(0.0, 0.16, -0.1)).abs().cmplt(Vec3::new(0.07, 0.016, 0.03)).all() { return HAIR as i32; }
+        if hairline(head, p) < 0.004 && (q - Vec3::new(0.0, 0.12, 0.01)).length() > 0.09 { return HAIR as i32; }
+    }
+    if matches!(owner, 0 | 1) && (p.y - (j(0).y + WAIST_Y)).abs() < 0.024 { return 3; }
+    // Hands hang beside the thighs: whatever bone is nearest, anything on the forearm or hand is skin.
+    if on_forearm(rig, p).is_some() { return 0; }
     match owner {
         2 | 4 | 5 | 7 | 8 => 0,
         11 | 14 => 3,
         9 | 10 | 12 | 13 => 2,
-        0 => if p.y > j(0).y + 0.07 { 1 } else { 2 },
+        0 => if p.y > j(0).y + WAIST_Y { 1 } else { 2 },
         1 => if p.y > j(2).y - 0.03 { 0 } else { 1 },
         _ => 1,
     }
+}
+/// Which arm chain (shoulder, elbow, wrist joints) a point on a forearm or hand belongs to, if any.
+fn on_forearm(rig: &Rig, p: Vec3) -> Option<[usize; 3]> {
+    let j = |i: usize| rig.bind_world[i].w_axis.truncate();
+    [[3, 4, 5], [6, 7, 8]].into_iter().find(|c| { let (el, ha) = (j(c[1]), j(c[2])); seg(p, el, ha).1 < 0.05 || seg(p, ha, ha - Vec3::Y * 0.15).1 < 0.05 })
 }
 pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) {
     let rig = Rig::humanoid(); let f = humanoid_sdf(&rig);
     let (pos, nrm, tris) = surface_nets(&f, Vec3::new(-0.6, -0.12, -0.35), Vec3::new(0.6, 1.95, 0.35), HUMANOID_STEP);
     let bs = bones(&rig);
     let verts = pos.iter().zip(&nrm).map(|(p, n)| {
-        let mut v = vert(*p, *n, [0.0, p.y * 0.5]);
+        let mut v = vert(*p, *n, [0.0, 0.0]);
         // Two nearest bones by thickness-relative distance, inverse^6 blended: smooth deformation across every joint.
-        let mut best: Vec<(usize, f32)> = bs.iter().map(|(o, a, b, r)| (*o, seg(*p, *a, *b).1 / r)).collect();
+        // Forearms and hands only ever take weight from their own arm chain, even where they hang against the thighs.
+        let arm = on_forearm(&rig, *p);
+        let mut best: Vec<(usize, f32)> = bs.iter().filter(|b| arm.map_or(true, |c| c.contains(&b.0))).map(|(o, a, b, r)| (*o, seg(*p, *a, *b).1 / r)).collect();
         best.sort_by(|a, b| a.1.total_cmp(&b.1));
         let w0 = 1.0 / (best[0].1 + 0.05).powi(6);
         // The second influence must be a direct parent or child of the first: a hand hanging by the hip never takes hip weight.
@@ -143,7 +228,7 @@ pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) {
             .unwrap_or_else(|| best.iter().find(|b| b.0 != best[0].0).copied().unwrap());
         let w1 = 1.0 / (second.1 + 0.05).powi(6);
         v.joints = [best[0].0 as u32, second.0 as u32, 0, 0];
-        v.uv[0] = body_region(&rig, *p, best[0].0) as f32;
+        v.uv[0] = body_region(&rig, *p, best[0].0) as f32; v.uv[1] = face_mark(&rig, *p);
         let w1n = w1 / (w0 + w1); v.weights = [1.0 - w1n, w1n, 0.0, 0.0]; v
     }).collect::<Vec<_>>();
     assert!(verts.len() < 65_536, "humanoid fits u16 indices");
@@ -235,11 +320,94 @@ pub fn canopy() -> (Vec<Vertex>, Vec<u32>) {
         let mut d = ellipsoid(p, Vec3::new(0.0, 0.55, 0.0), Vec3::new(0.62, 0.3, 0.62));
         for k in 0..5 { let a = k as f32 * 1.2566 + 0.3;
             d = smin(d, ellipsoid(p, Vec3::new(a.cos() * 0.5, 0.48 + (k % 2) as f32 * 0.08, a.sin() * 0.5), Vec3::new(0.38, 0.22, 0.38)), 0.12); }
-        d = smin(d, ellipsoid(p, Vec3::new(0.05, 0.8, -0.03), Vec3::new(0.38, 0.2, 0.38)), 0.12);
-        d - (noise(p.x * 9.0 + p.y * 4.0, p.z * 9.0 - p.y * 3.0, 77) - 0.5) * 0.06
+        smin(d, ellipsoid(p, Vec3::new(0.05, 0.8, -0.03), Vec3::new(0.38, 0.2, 0.38)), 0.12)
     };
-    let (p, n, t) = surface_nets(&f, Vec3::new(-1.05, 0.1, -1.05), Vec3::new(1.05, 1.2, 1.05), 0.04);
+    // The SDF stays smooth (no ambiguous cells, so no pinched edges); leafy lumps are displaced along the normal afterwards.
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-1.05, 0.1, -1.05), Vec3::new(1.05, 1.2, 1.05), 0.04);
+    for (v, n) in p.iter_mut().zip(&n) { *v += *n * (noise(v.x * 9.0 + v.y * 4.0, v.z * 9.0 - v.y * 3.0, 77) - 0.5) * 0.06; }
+    let n = smooth_normals(&p, &t); pack(&p, &n, &t)
+}
+
+// ---------- Generators beyond the humanoid ----------
+pub const CREATURE_MESH: u32 = 10; pub const VEHICLE_MESH: u32 = 11; pub const WHEEL_MESH: u32 = 12; pub const ARCH_MESH: u32 = 13;
+/// Seeded creature parameters: everything about the body plan comes from the seed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CreatureSpec { pub length: f32, pub girth: f32, pub leg: f32, pub legs: u32, pub neck: f32, pub tail: f32, pub horns: bool, pub ears: f32 }
+pub fn creature_spec(seed: u32) -> CreatureSpec {
+    let r = |k: u32| noise(k as f32 * 1.37 + 0.2, seed as f32 * 0.71 + 0.4, seed.wrapping_mul(31) + k);
+    CreatureSpec { length: 0.45 + r(1) * 0.35, girth: 0.16 + r(2) * 0.1, leg: 0.28 + r(3) * 0.3, legs: if r(4) > 0.72 { 6 } else { 4 },
+        neck: 0.12 + r(5) * 0.3, tail: r(6) * 0.5, horns: r(7) > 0.5, ears: 0.03 + r(8) * 0.06 }
+}
+/// Creature facing -Z, feet on y=0: torso, chest, N legs with hooves, neck, head with snout, ears, optional horns, tail.
+pub fn creature_sdf(c: CreatureSpec) -> impl Fn(Vec3) -> f32 {
+    move |p: Vec3| {
+        let y = c.leg + c.girth * 0.6; let (back, front) = (Vec3::new(0.0, y, c.length * 0.5), Vec3::new(0.0, y + 0.03, -c.length * 0.5));
+        let mut d = capsule(p, back, front, c.girth * 0.95, c.girth);
+        d = smin(d, ellipsoid(p, front + Vec3::new(0.0, 0.02, 0.05), Vec3::new(c.girth * 1.05, c.girth * 1.1, c.girth * 1.1)), 0.06);
+        let pairs = c.legs / 2;
+        for k in 0..pairs { let z = back.z + (front.z - back.z + 0.04) * k as f32 / (pairs - 1).max(1) as f32;
+            for s in [-1.0f32, 1.0] { let hip = Vec3::new(c.girth * 0.6 * s, y - c.girth * 0.3, z); let knee = Vec3::new(c.girth * 0.65 * s, c.leg * 0.5, z - 0.03 * s.abs());
+                let foot = Vec3::new(c.girth * 0.65 * s, 0.04, z);
+                d = smin(d, capsule(p, hip, knee, c.girth * 0.38, c.girth * 0.2), 0.05);
+                d = smin(d, capsule(p, knee, foot, c.girth * 0.2, c.girth * 0.16), 0.03);
+                d = smin(d, round_box(p, foot + Vec3::new(0.0, -0.01, -0.01), Vec3::new(c.girth * 0.2, 0.035, c.girth * 0.25), 0.02), 0.02); } }
+        let head = front + Vec3::new(0.0, c.neck + 0.05, -0.08 - c.neck * 0.4);
+        d = smin(d, capsule(p, front, head, c.girth * 0.55, c.girth * 0.38), 0.06);
+        d = smin(d, ellipsoid(p, head, Vec3::new(0.09, 0.085, 0.11)), 0.04);
+        d = smin(d, capsule(p, head + Vec3::new(0.0, -0.02, -0.05), head + Vec3::new(0.0, -0.035, -0.17), 0.06, 0.045), 0.03); // snout
+        for s in [-1.0f32, 1.0] {
+            d = smax(d, -((p - (head + Vec3::new(0.05 * s, 0.03, -0.085))).length() - 0.018), 0.01); // eye socket
+            d = smin(d, (p - (head + Vec3::new(0.05 * s, 0.03, -0.078))).length() - 0.014, 0.004);
+            d = smin(d, ellipsoid(p, head + Vec3::new(0.065 * s, 0.08 + c.ears * 0.5, 0.03), Vec3::new(0.02, c.ears + 0.02, 0.03)), 0.02);
+            if c.horns { d = smin(d, capsule(p, head + Vec3::new(0.04 * s, 0.07, -0.01), head + Vec3::new(0.11 * s, 0.2, 0.06), 0.022, 0.006), 0.015); } }
+        if c.tail > 0.05 { d = smin(d, capsule(p, back, back + Vec3::new(0.0, 0.05, c.tail).normalize() * c.tail, c.girth * 0.3, 0.02), 0.04); }
+        d
+    }
+}
+pub fn creature(seed: u32) -> (Vec<Vertex>, Vec<u32>) {
+    let c = creature_spec(seed); let f = creature_sdf(c);
+    let ext = c.length * 0.5 + c.tail + 0.45;
+    let (p, n, t) = surface_nets(&f, Vec3::new(-0.5, -0.05, -ext - 0.2), Vec3::new(0.5, c.leg + c.girth * 2.0 + c.neck + 0.45, ext), 0.016);
     pack(&p, &n, &t)
+}
+/// Car body facing -Z: rounded chassis with wheel arches cut out, cabin, bumpers and headlight bulges.
+pub fn vehicle_body() -> (Vec<Vertex>, Vec<u32>) {
+    let f = |p: Vec3| {
+        let mut d = round_box(p, Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.85, 0.22, 2.0), 0.12);
+        d = smin(d, round_box(p, Vec3::new(0.0, 0.86, 0.25), Vec3::new(0.72, 0.2, 0.95), 0.16), 0.08); // cabin
+        for z in [-1.25f32, 1.3] { for s in [-1.0f32, 1.0] { let q = p - Vec3::new(0.85 * s, 0.36, z);
+            d = smax(d, -(Vec2Len(q.y, q.z) - 0.44).max(0.55 - p.x * s), 0.03); } } // wheel arches
+        for z in [-2.0f32, 2.0] { d = smin(d, round_box(p, Vec3::new(0.0, 0.38, z), Vec3::new(0.86, 0.08, 0.07), 0.05), 0.03); } // bumpers
+        for s in [-1.0f32, 1.0] { d = smin(d, ellipsoid(p, Vec3::new(0.58 * s, 0.56, -2.0), Vec3::new(0.16, 0.07, 0.05)), 0.03); } // headlights
+        d
+    };
+    let (p, n, t) = surface_nets(&f, Vec3::new(-1.1, 0.0, -2.3), Vec3::new(1.1, 1.3, 2.3), 0.03); pack(&p, &n, &t)
+}
+#[allow(non_snake_case)] fn Vec2Len(a: f32, b: f32) -> f32 { (a * a + b * b).sqrt() }
+/// Tyre with tread ribs and a recessed hub, axle along X, radius 0.36.
+pub fn wheel() -> (Vec<Vertex>, Vec<u32>) {
+    let f = |p: Vec3| {
+        let r = Vec2Len(p.y, p.z); let a = p.z.atan2(p.y);
+        let tread = (a * 12.0).sin() * 0.008;
+        let q = (r - 0.36 + 0.05 - tread, p.x.abs() - 0.13 + 0.05);
+        let d = Vec2Len(q.0.max(0.0), q.1.max(0.0)) + q.0.max(q.1).min(0.0) - 0.05;
+        smax(d, -(r - 0.2).max(0.09 - p.x.abs()), 0.01) // recessed hub
+
+    };
+    let (p, n, t) = surface_nets(&f, Vec3::new(-0.25, -0.45, -0.45), Vec3::new(0.25, 0.45, 0.45), 0.012); pack(&p, &n, &t)
+}
+/// Modular stone archway: two pillars with plinths and capitals, a keystoned lintel.
+pub fn arch() -> (Vec<Vertex>, Vec<u32>) {
+    let f = |p: Vec3| {
+        let mut d = f32::MAX;
+        for s in [-1.0f32, 1.0] {
+            d = d.min(round_box(p, Vec3::new(0.7 * s, 0.1, 0.0), Vec3::new(0.24, 0.1, 0.24), 0.03));
+            d = d.min(round_box(p, Vec3::new(0.7 * s, 0.95, 0.0), Vec3::new(0.17, 0.8, 0.17), 0.04));
+            d = d.min(round_box(p, Vec3::new(0.7 * s, 1.8, 0.0), Vec3::new(0.23, 0.07, 0.23), 0.03)); }
+        d = d.min(round_box(p, Vec3::new(0.0, 2.02, 0.0), Vec3::new(1.0, 0.15, 0.2), 0.04));
+        d.min(round_box(p, Vec3::new(0.0, 2.05, -0.02), Vec3::new(0.12, 0.2, 0.2), 0.03))
+    };
+    let (p, n, t) = surface_nets(&f, Vec3::new(-1.15, -0.05, -0.35), Vec3::new(1.15, 2.4, 0.35), 0.025); pack(&p, &n, &t)
 }
 
 #[cfg(test)]
@@ -251,13 +419,6 @@ mod tests {
         for tr in t { for k in 0..3 { *e.entry((tr[k], tr[(k + 1) % 3])).or_default() += 1; } }
         let bad = e.iter().filter(|((a, b), c)| **c != 1 || e.get(&(*b, *a)) != Some(&1)).count();
         assert_eq!(bad, 0, "{bad} non-manifold / open / flipped edges of {}", e.len());
-    }
-    /// Closed and consistently wound (each directed edge matched by its reverse); returns pinched edges shared by >2 faces.
-    fn assert_closed(t: &[[u32; 3]]) -> usize {
-        let mut e: HashMap<(u32, u32), u32> = HashMap::new();
-        for tr in t { for k in 0..3 { *e.entry((tr[k], tr[(k + 1) % 3])).or_default() += 1; } }
-        assert!(e.iter().all(|((a, b), c)| e.get(&(*b, *a)) == Some(c)), "open or flipped edge");
-        e.values().filter(|c| **c > 1).count()
     }
     fn tris_u16(i: &[u16]) -> Vec<[u32; 3]> { i.chunks(3).map(|c| [c[0] as u32, c[1] as u32, c[2] as u32]).collect() }
     fn tris_u32(i: &[u32]) -> Vec<[u32; 3]> { i.chunks(3).map(|c| [c[0], c[1], c[2]]).collect() }
@@ -333,7 +494,41 @@ mod tests {
     #[test]
     fn canopy_is_watertight_lumpy_crown() {
         let (v, i) = canopy(); let t = tris_u32(&i);
-        let pinched = assert_closed(&t); assert!(pinched * 1000 < t.len(), "{pinched} pinched edges"); assert!(outward(&v, &t) > 0.999);
+        assert_watertight(&t); assert!(outward(&v, &t) > 0.999);
         assert!(v.iter().all(|v| v.pos[1] > 0.1 && v.pos[1] < 1.1 && v.pos[0].abs() <= 1.05));
+    }
+
+    #[test]
+    fn canopy_has_no_pinched_edges() { let (_, i) = canopy(); assert_watertight(&tris_u32(&i)); }
+    #[test]
+    fn face_and_garment_regions_are_present() {
+        let (v, _) = humanoid();
+        let count = |r: f32| v.iter().filter(|x| x.uv[0] == r).count();
+        let mark = |m: f32| v.iter().filter(|x| x.uv[1] == m).count();
+        assert!(count(3.0) > 20 && count(HAIR) > 200, "belt/shoes {} hair {}", count(3.0), count(HAIR));
+        assert!(mark(-1.0) > 20 && mark(1.0) > 20, "eyes {} lips {}", mark(-1.0), mark(1.0));
+        let rig = Rig::humanoid(); let head = rig.bind_world[2].w_axis.truncate();
+        // The face has relief: the nose tip sticks out in front of the eyes, the eyes sit in front of the brow-socket depth.
+        let front = |lo: f32, hi: f32| v.iter().filter(|x| x.pos[1] > head.y + lo && x.pos[1] < head.y + hi && x.pos[0].abs() < 0.015).map(|x| x.pos[2]).fold(9f32, f32::min);
+        let (nose, brow) = (front(0.08, 0.095), front(0.185, 0.2));
+        assert!(nose < brow - 0.012, "nose {nose} protrudes past the forehead {brow}");
+        // Ears stick out sideways beyond the cranium.
+        assert!(v.iter().any(|x| x.pos[0].abs() > head.x + 0.112 && (x.pos[1] - head.y - 0.11).abs() < 0.03));
+        // Waistband is raised: the widest point of the torso near the belt line is outside the shirt just above it.
+        let hip = rig.bind_world[0].w_axis.truncate();
+        let w = |y: f32| v.iter().filter(|x| (x.pos[1] - y).abs() < 0.006 && x.pos[0].abs() < 0.03).map(|x| -x.pos[2]).fold(0f32, f32::max);
+        assert!(w(hip.y + WAIST_Y) > w(hip.y + WAIST_Y + 0.06) - 0.02);
+    }
+    #[test]
+    fn creatures_vehicles_and_props_are_clean_and_deterministic() {
+        for seed in 0..6 { let (v, i) = creature(seed); let t = tris_u32(&i); assert_watertight(&t); assert!(outward(&v, &t) > 0.99, "seed {seed}");
+            assert!(v.len() > 2000); assert_eq!(creature(seed).0.len(), v.len(), "deterministic"); }
+        let specs: Vec<_> = (0..12).map(creature_spec).collect();
+        assert!(specs.iter().any(|c| c.horns) && specs.iter().any(|c| !c.horns), "horned and hornless");
+        assert!(specs.iter().any(|c| c.legs == 6) && specs.iter().any(|c| c.legs == 4), "four and six legs");
+        assert_ne!(specs[0], specs[1]);
+        for (name, (v, i)) in [("vehicle", vehicle_body()), ("wheel", wheel()), ("arch", arch())] {
+            let t = tris_u32(&i); assert_watertight(&t); assert!(outward(&v, &t) > 0.99, "{name}");
+            assert!(v.iter().all(|v| v.pos.iter().all(|x| x.is_finite())), "{name}"); }
     }
 }
