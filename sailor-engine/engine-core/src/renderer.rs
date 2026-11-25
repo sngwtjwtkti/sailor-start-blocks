@@ -22,9 +22,30 @@ struct InstanceRaw {
 struct Globals {
     view_proj: [[f32; 4]; 4], light_proj: [[f32; 4]; 4], sun_dir: [f32; 4], sun_color: [f32; 4],
     ambient: [f32; 4], sky: [f32; 4], eye: [f32; 4],
+    light_count: [f32; 4], lights: [GpuLight; MAX_LIGHTS],
+}
+#[repr(C)]
+#[derive(Copy, Clone, Default, bytemuck::Pod, bytemuck::Zeroable)]
+struct GpuLight { pos_radius: [f32; 4], color_intensity: [f32; 4], dir_cone: [f32; 4] }
+use crate::lighting::{LocalLight, MAX_LIGHTS};
+/// Per-instance surface flags in `skin_info.y`: low byte = clearcoat strength (0..255), bit 8 = foliage rim/backscatter.
+pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
+    let coat = match material_id { 2 => 110, 4 => 255, _ => 0 };
+    coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 }
+}
+fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
+    let mut out = [GpuLight::default(); MAX_LIGHTS]; let n = lights.len().min(MAX_LIGHTS);
+    for (o, l) in out.iter_mut().zip(lights) {
+        *o = GpuLight { pos_radius: l.pos.extend(l.radius).into(), color_intensity: l.color.extend(l.intensity).into(), dir_cone: l.dir.extend(l.cone_cos).into() };
+    }
+    ([n as f32, 0.0, 0.0, 0.0], out)
 }
 #[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4] }
+pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4], pub ao: [f32; 4] }
+/// SSAO settings: [radius m, strength, samples, 0]. SAILOR_SSAO=0 turns it off, =low uses 6 samples (fast software renders).
+pub fn ao_settings() -> [f32; 4] {
+    match std::env::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
+}
 /// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the procedural sky for a view direction.
 pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 {
     let d = dir.normalize(); let l = (-sun_dir).normalize();
@@ -47,6 +68,9 @@ pub struct Scene {
     inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
     hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout, post: wgpu::Buffer,
     hud_pipeline: wgpu::RenderPipeline, hud_buf: wgpu::Buffer, hud_cap: usize,
+    ssao_pipeline: wgpu::RenderPipeline, ssao_layout: wgpu::BindGroupLayout, ssao_bg: wgpu::BindGroup, ao: wgpu::TextureView,
+    /// Local point/spot lights for this frame (up to lighting::MAX_LIGHTS); set by the caller.
+    pub lights: Vec<LocalLight>,
     /// Simulation time in seconds (water waves); set by the caller each frame.
     pub time: f32,
 }
@@ -165,11 +189,19 @@ fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView 
     }
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
 }
-fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
+fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, post: &wgpu::Buffer, ao: &wgpu::TextureView, depth: &wgpu::TextureView) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("HDR frame"), layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr) },
+            wgpu::BindGroupEntry { binding: 1, resource: post.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(ao) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) }] })
+}
+fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("SSAO inputs"), layout,
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) },
             wgpu::BindGroupEntry { binding: 1, resource: post.as_entire_binding() }] })
 }
+const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 impl Scene {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Self {
         let globals = device.create_buffer(&wgpu::BufferDescriptor { label: Some("globals"), size: std::mem::size_of::<Globals>() as u64,
@@ -238,7 +270,20 @@ impl Scene {
         let tone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("HDR source"), entries: &[
             texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
+            texture_entry(2, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
+            texture_entry(3, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
+        let ssao_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("SSAO"), entries: &[
+            texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth),
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
                 ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
+        let ssao_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("SSAO"), source: wgpu::ShaderSource::Wgsl(include_str!("ssao.wgsl").into()) });
+        let ssao_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&ssao_layout], push_constant_ranges: &[] });
+        let ssao_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("SSAO"), layout: Some(&ssao_pl),
+            vertex: wgpu::VertexState { module: &ssao_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &ssao_shader, entry_point: Some("fs"), compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: AO_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let post = device.create_buffer(&wgpu::BufferDescriptor { label: Some("post globals"), size: std::mem::size_of::<PostGlobals>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let tone_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ACES"), source: wgpu::ShaderSource::Wgsl(include_str!("tonemap.wgsl").into()) });
@@ -259,7 +304,6 @@ impl Scene {
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let hud_buf = hud_buffer(&device, 4096);
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post);
         let wide = |(v, i): (Vec<Vertex>, Vec<u16>)| (v, i.into_iter().map(u32::from).collect::<Vec<u32>>());
         let asset_subs: Vec<_> = loaded.submeshes.iter().map(|s| (s.start..s.start + s.count, Some(material::IMPORTED_LAYER + s.slot))).collect();
         let mut sources: Vec<((Vec<Vertex>, Vec<u32>), Option<Vec<_>>)> = [wide(mesh::cube()), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), wide(mesh::humanoid())]
@@ -273,21 +317,30 @@ impl Scene {
             subs: subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]),
         }).collect();
         let inst = inst_buffer(&device, 256);
-        let depth = texture_view(&device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
+        let depth = texture_view(&device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
+        let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
         Self { device, queue, pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
-            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0 }
+            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
+            ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![] }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
-        self.depth = texture_view(&self.device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
-        self.hdr = texture_view(&self.device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post);
+        let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        self.depth = texture_view(&self.device, "depth", w, h, DEPTH, sampled);
+        self.hdr = texture_view(&self.device, "HDR scene", w, h, HDR, sampled);
+        self.ao = texture_view(&self.device, "SSAO", w, h, AO_FORMAT, sampled);
+        self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post, &self.ao, &self.depth);
+        self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
         let sun = SUN_DIR.normalize();
         let light_proj = shadow_frustum(cam.target, sun);
+        let (light_count, lights) = gpu_lights(&self.lights);
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [3.8, 3.5, 3.0, 1.0], ambient: [0.25, 0.3, 0.36, 1.0], sky: [SKY[0], SKY[1], SKY[2], self.time], eye: cam.eye.extend(1.0).into() };
-        let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), sun_dir: sun.extend(0.0).into(), eye: cam.eye.extend(1.0).into() };
+            sun_color: [3.8, 3.5, 3.0, 1.0], ambient: [0.25, 0.3, 0.36, 1.0], sky: [SKY[0], SKY[1], SKY[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
+        let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
+            sun_dir: sun.extend(0.0).into(), eye: cam.eye.extend(1.0).into(), ao: ao_settings() };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let mut raws = vec![]; let mut ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
@@ -302,7 +355,7 @@ impl Scene {
                     let mut params = MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params();
                     // Imported glTF layers carry baked factors and atlas UVs: no tiling, no extra roughness/metal scaling.
                     if let Some(l) = layer { params = [1.0, 1.0, 1.0, *l as f32]; }
-                    raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, 0] });
+                    raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, surface_flags(d.mesh_id, d.material_id)] });
                 }
                 per_sub.push(start..raws.len() as u32);
             }
@@ -339,6 +392,12 @@ impl Scene {
                 if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                 for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
             }
+        }
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("SSAO"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.ao, resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store } })], ..Default::default() });
+            pass.set_pipeline(&self.ssao_pipeline); pass.set_bind_group(0, &self.ssao_bg, &[]); pass.draw(0..3, 0..1);
         }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("tone mapping"),
@@ -386,7 +445,7 @@ impl Renderer {
 }
 
 /// Render one frame offscreen and save it as PNG. Works on software adapters (lavapipe/llvmpipe).
-pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], hud: &[HudVertex], time: f32) -> Result<String, String> {
+pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], hud: &[HudVertex], time: f32, lights: &[LocalLight]) -> Result<String, String> {
     if w == 0 || h == 0 { return Err("screenshot dimensions must be positive".into()); }
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok_or("no adapter (install a Vulkan/GL driver, e.g. Mesa lavapipe)")?;
@@ -398,7 +457,7 @@ pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], 
         mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
     });
-    let mut scene = Scene::new(device, queue, format, w, h); scene.time = time;
+    let mut scene = Scene::new(device, queue, format, w, h); scene.time = time; scene.lights = lights.to_vec();
     scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
     let row = (w * 4).div_ceil(256) * 256;
     let buf = scene.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
@@ -428,7 +487,7 @@ mod tests {
     use super::*;
     #[test]
     fn shader_modules_parse_and_validate() {
-        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl")] {
+        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl"), include_str!("ssao.wgsl")] {
             let module = naga::front::wgsl::parse_str(source).expect("WGSL parses");
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                 .validate(&module).expect("WGSL is valid");
@@ -436,7 +495,10 @@ mod tests {
     }
     #[test]
     fn gpu_layout_matches_shader_offsets() {
-        assert_eq!(std::mem::size_of::<Globals>(), 208);
+        assert_eq!(std::mem::size_of::<Globals>(), 608);
+        assert_eq!(std::mem::offset_of!(Globals, light_count), 208);
+        assert_eq!(std::mem::offset_of!(Globals, lights), 224);
+        assert_eq!(std::mem::size_of::<GpuLight>(), 48);
         assert_eq!(std::mem::offset_of!(Globals, light_proj), 64);
         // Shadows reach the hills around wherever the camera looks, not just the arena.
         let sun = SUN_DIR.normalize();
@@ -459,13 +521,18 @@ mod tests {
     }
     #[test]
     fn zero_sized_capture_fails_before_requesting_gpu() {
-        assert!(screenshot("unused.png", 0, 720, &Camera::new(1.0), &[], &[], 0.0).is_err());
+        assert!(screenshot("unused.png", 0, 720, &Camera::new(1.0), &[], &[], 0.0, &[]).is_err());
     }
 }
 #[cfg(test)]
 mod post_tests {
     use super::*;
-    #[test] fn post_globals_match_wgsl_layout() { assert_eq!(std::mem::size_of::<PostGlobals>(), 96); }
+    #[test] fn post_globals_match_wgsl_layout() { assert_eq!(std::mem::size_of::<PostGlobals>(), 176); assert_eq!(std::mem::offset_of!(PostGlobals, ao), 160); }
+    #[test] fn surfaces_get_clearcoat_and_foliage_flags() {
+        assert_eq!(surface_flags(4, 4) & 255, 255); assert!(surface_flags(2, 2) & 255 > 0);
+        assert_eq!(surface_flags(0, 0), 0); assert_eq!(surface_flags(crate::terrain::CANOPY_MESH, 0), 256);
+        let (n, l) = gpu_lights(&[LocalLight::point(Vec3::ONE, Vec3::X, 2.0, 3.0); 12]); assert_eq!(n[0], 8.0); assert_eq!(l[7].pos_radius, [1.0, 1.0, 1.0, 3.0]);
+    }
     #[test] fn sky_is_finite_and_brighter_at_sun() {
         let sun = Vec3::new(-0.4, -1.0, -0.3);
         for y in -10..=10 { for x in -10..=10 { let c = sky_radiance(Vec3::new(x as f32, y as f32 * 0.5, 1.0), sun); assert!(c.is_finite() && c.min_element() >= 0.0); } }

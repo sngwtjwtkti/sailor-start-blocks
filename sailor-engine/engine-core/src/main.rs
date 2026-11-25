@@ -21,6 +21,7 @@ mod ecs;
 mod renderer;
 mod sim;
 mod terrain;
+mod lighting;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -72,7 +73,7 @@ impl ApplicationHandler for App {
                 for _ in 0..self.clock.advance(dt) { self.sim.step(); self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP); }
                 if let Some(r) = &mut self.renderer {
                     self.follow.update(self.sim.player_pos(), dt as f32, &mut r.camera);
-                    let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t;
+                    let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
                     let mut items = self.sim.draw_list(); items.extend(terrain::scenery(&self.plants, t));
                     r.render(&items, &hud::HudState::from_sim(&self.sim));
                 }
@@ -150,13 +151,16 @@ fn headless(path: &str) {
     if std::env::args().any(|a| a == "--view-world") {
         cam.eye = glam::Vec3::new(4.0, 7.5, 30.0); cam.target = glam::Vec3::new(36.0, -1.0, 2.0);
     }
+    if std::env::args().any(|a| a == "--view-lights") {
+        cam.eye = glam::Vec3::new(-1.0, 4.5, -3.5); cam.target = glam::Vec3::new(-4.0, 0.6, -12.5);
+    }
     if std::env::args().any(|a| a == "--view-lake") {
         let (lx, lz, lr) = terrain::LAKE;
         cam.target = glam::Vec3::new(lx, terrain::WATER_LEVEL, lz); cam.eye = cam.target + glam::Vec3::new(-lr * 0.9, 3.0, lr * 0.9);
     }
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list(); items.extend(terrain::scenery(&terrain::scatter(), t));
-    match renderer::screenshot(path, 1280, 720, &cam, &items, &hud.layout(1280, 720), t) {
+    match renderer::screenshot(path, 1280, 720, &cam, &items, &hud.layout(1280, 720), t, &if std::env::var("SAILOR_LIGHTS").as_deref() == Ok("0") { vec![] } else { s.lights(t) }) {
         Ok(a) => println!("saved {path} using {a}"),
         Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); }
     }

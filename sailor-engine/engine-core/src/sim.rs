@@ -297,6 +297,27 @@ impl Sim {
                 skin: rig.map_or_else(Vec::new, |r| r.skin_matrices.clone()) })
         }).collect()
     }
+    /// Dynamic accent lights for the frame: pulsing gold glow on each live coin, a cyan beacon over each trigger zone,
+    /// and warm headlights plus a roof marker on the imported vehicle slot (mesh 4). Capped at lighting::MAX_LIGHTS.
+    pub fn lights(&self, t: f32) -> Vec<crate::lighting::LocalLight> {
+        use crate::lighting::LocalLight as L;
+        let mut out = vec![];
+        for (i, e) in self.ecs.entities().filter(|&e| !self.parked(e)).enumerate() {
+            let Some(tr) = self.ecs.transforms.get(e) else { continue };
+            if self.pickups.get(e).is_some() {
+                out.push(L::point(tr.position + Vec3::Y * 0.4, Vec3::new(1.0, 0.72, 0.25), 16.0 * (0.85 + 0.15 * (t * 3.0 + i as f32).sin()), 4.5));
+            } else if self.triggers.get(e).is_some() {
+                out.push(L::point(tr.position + Vec3::Y * 2.5, Vec3::new(0.25, 0.75, 1.0), 40.0, 9.0));
+            } else if self.ecs.renderables.get(e).is_some_and(|r| r.mesh_id == 4) {
+                let m = tr.model_matrix(); let fwd = m.transform_vector3(Vec3::Z).normalize_or(Vec3::Z);
+                for side in [-0.45f32, 0.45] {
+                    out.push(L::spot(m.transform_point3(Vec3::new(side, 0.1, 1.05)), (fwd - Vec3::Y * 0.35).normalize(), 0.88, Vec3::new(1.0, 0.86, 0.62), 22.0, 14.0));
+                }
+                out.push(L::point(m.transform_point3(Vec3::new(0.0, 1.3, 0.0)), Vec3::new(1.0, 0.35, 0.12), 5.0, 3.5));
+            }
+        }
+        out.truncate(crate::lighting::MAX_LIGHTS); out
+    }
     pub fn player_pos(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position).unwrap_or(Vec3::ZERO) }
 }
 
@@ -407,6 +428,16 @@ mod tests {
         s.ecs.transforms.get_mut(p).unwrap().position.x = 90.0;
         s.step();
         assert!(!s.parked(far) && s.draw_list().len() == 2);
+    }
+    #[test]
+    fn demo_world_lights_coins_zone_and_vehicle() {
+        let s = Sim::demo(); let l = s.lights(0.0);
+        assert!(l.len() <= crate::lighting::MAX_LIGHTS);
+        assert_eq!(l.iter().filter(|x| x.color.x > 0.9 && x.color.y > 0.6 && x.cone_cos < -1.5 && x.radius < 5.0).count(), 4, "one glow per coin");
+        assert!(l.iter().any(|x| x.color.z > 0.9 && x.color.x < 0.5), "zone beacon");
+        assert_eq!(l.iter().filter(|x| x.cone_cos > 0.0).count(), 2, "two headlights");
+        assert!(l.iter().all(|x| x.pos.is_finite() && x.intensity > 0.0));
+        assert_ne!(s.lights(0.0)[0].intensity, s.lights(0.5)[0].intensity, "coin glow pulses");
     }
     #[test]
     fn guard_in_world_chases_and_pickups_and_zone_score() {

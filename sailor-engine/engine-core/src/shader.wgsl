@@ -1,6 +1,8 @@
+struct Light { pos_radius: vec4<f32>, color_intensity: vec4<f32>, dir_cone: vec4<f32> };
 struct Globals {
     view_proj: mat4x4<f32>, light_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>,
     ambient: vec4<f32>, sky: vec4<f32>, eye: vec4<f32>,
+    light_count: vec4<f32>, lights: array<Light, 8>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var<storage, read> bones: array<mat4x4<f32>>;
@@ -23,6 +25,7 @@ struct VOut {
     @builtin(position) clip: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>,
     @location(2) world: vec3<f32>, @location(3) uv: vec2<f32>, @location(4) tangent: vec4<f32>,
     @location(5) params: vec4<f32>, @location(6) light_clip: vec4<f32>,
+    @location(7) @interpolate(flat) surface: u32,
 };
 fn skin(i: VIn) -> mat4x4<f32> {
     let j = i.joints + vec4<u32>(i.skin_info.x);
@@ -38,6 +41,7 @@ fn skin(i: VIn) -> mat4x4<f32> {
     o.clip = g.view_proj * w; o.world = w.xyz; o.normal = nm * (sk * vec4<f32>(i.normal, 0.0)).xyz;
     o.tangent = vec4<f32>(nm * (sk * vec4<f32>(i.tangent.xyz, 0.0)).xyz, i.tangent.w);
     o.color = i.color; o.uv = i.uv * i.params.z; o.params = i.params; o.light_clip = g.light_proj * w;
+    o.surface = i.skin_info.y;
     return o;
 }
 @vertex fn vs_shadow(i: VIn) -> @builtin(position) vec4<f32> {
@@ -45,6 +49,33 @@ fn skin(i: VIn) -> mat4x4<f32> {
 }
 fn fresnel(cosine: f32, f0: vec3<f32>) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - clamp(cosine, 0.0, 1.0), 5.0);
+}
+// --- Mirrors of lighting.rs (falloff, spot cone, clearcoat, foliage rim); keep in sync. ---
+fn light_falloff(dist: f32, radius: f32) -> f32 {
+    if (radius <= 0.0) { return 0.0; }
+    let window = clamp(1.0 - pow(dist / radius, 4.0), 0.0, 1.0);
+    return window * window / (dist * dist + 1.0);
+}
+fn spot_factor(cos_angle: f32, cone_cos: f32) -> f32 {
+    if (cone_cos < -1.5) { return 1.0; }
+    let t = clamp((cos_angle - cone_cos) / 0.1, 0.0, 1.0); return t * t * (3.0 - 2.0 * t);
+}
+fn clearcoat_fresnel(cosine: f32, strength: f32) -> f32 { return (0.04 + 0.96 * pow(1.0 - clamp(cosine, 0.0, 1.0), 5.0)) * clamp(strength, 0.0, 1.0); }
+fn foliage_rim(v_dot_sun: f32, ndv: f32) -> f32 { return pow(clamp(v_dot_sun, 0.0, 1.0), 4.0) * 0.55 + pow(1.0 - clamp(ndv, 0.0, 1.0), 3.0) * 0.25; }
+fn o_coat(surface: u32) -> u32 { return surface & 255u; }
+fn ggx_d(ndh: f32, a2: f32) -> f32 { let d = ndh * ndh * (a2 - 1.0) + 1.0; return a2 / max(3.14159265 * d * d, 0.00001); }
+// Base GGX + Lambert, with a clearcoat lobe on top whose reflectance dims the layers below (energy conserving).
+fn shade(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, roughness: f32, metallic: f32, f0: vec3<f32>, coat: f32) -> vec3<f32> {
+    let h = normalize(l + v); let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001); let ndh = max(dot(n, h), 0.0);
+    let f = fresnel(max(dot(h, v), 0.0), f0); let a = roughness * roughness; let a2 = a * a;
+    // Height-correlated Smith GGX visibility (finite even at grazing angles).
+    let gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2); let gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
+    let specular = ggx_d(ndh, a2) * f * 0.5 / max(gv + gl, 0.00001);
+    let diffuse = (vec3<f32>(1.0) - f) * (1.0 - metallic) * base / 3.14159265;
+    let vh = max(dot(h, v), 0.0); let fc = clearcoat_fresnel(vh, coat);
+    // Kelemen visibility for the thin, glossy (roughness 0.2) coat layer.
+    let cc = ggx_d(ndh, 0.0016) * fc * 0.25 / max(vh * vh, 0.001);
+    return ((diffuse + specular) * (1.0 - fc) + vec3<f32>(cc)) * ndl;
 }
 fn visibility(light_clip: vec4<f32>, ndl: f32) -> f32 {
     let p = light_clip.xyz / light_clip.w; let uv = p.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
@@ -130,24 +161,27 @@ const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
         let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
         if (dot(mapped, mapped) > 0.0001) { n = normalize(mapped); }
     }
-    let l = normalize(-g.sun_dir.xyz); let v = normalize(g.eye.xyz - i.world); let h = normalize(l + v);
-    let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001); let ndh = max(dot(n, h), 0.0);
-    let f0 = mix(vec3<f32>(0.04), base, metallic); let f = fresnel(max(dot(h, v), 0.0), f0);
-    let a = roughness * roughness; let a2 = a * a;
-    let denominator = ndh * ndh * (a2 - 1.0) + 1.0;
-    let distribution = a2 / max(3.14159265 * denominator * denominator, 0.00001);
-    // Height-correlated Smith GGX visibility (finite even at grazing angles).
-    let gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
-    let gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
-    let specular = distribution * f * 0.5 / max(gv + gl, 0.00001);
-    let diffuse = (vec3<f32>(1.0) - f) * (1.0 - metallic) * base / 3.14159265;
-    var c = (diffuse + specular) * g.sun_color.rgb * ndl * visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
+    let coat = f32(o_coat(i.surface)) / 255.0; let foliage = (i.surface & 256u) != 0u;
+    let l = normalize(-g.sun_dir.xyz); let v = normalize(g.eye.xyz - i.world);
+    let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001);
+    let f0 = mix(vec3<f32>(0.04), base, metallic);
+    let sun_vis = visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
+    var c = shade(n, v, l, base, roughness, metallic, f0, coat) * g.sun_color.rgb * sun_vis;
+    // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
+    if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
+    for (var li = 0u; li < u32(g.light_count.x); li++) {
+        let lt = g.lights[li]; let d = lt.pos_radius.xyz - i.world; let dist = length(d); let ll = d / max(dist, 0.0001);
+        let reach = lt.color_intensity.w * light_falloff(dist, lt.pos_radius.w) * spot_factor(dot(-ll, lt.dir_cone.xyz), lt.dir_cone.w);
+        if (reach > 0.0) { c += shade(n, v, ll, base, roughness, metallic, f0, coat) * lt.color_intensity.rgb * reach; }
+    }
     let env_f = select(fresnel(ndv, f0), vec3<f32>(water_reflect(ndv)), water);
     let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
     // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
     let irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
     let amb = select(0.6, 0.25, water); // water body is lit by depth, not by milky sky ambient
     c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness)) * orm.r;
+    // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
+    c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r;
     let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0) * select(1.0, 0.6, water);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
     return vec4<f32>(max(c, vec3<f32>(0.0)), max(i.color.a, 0.01));

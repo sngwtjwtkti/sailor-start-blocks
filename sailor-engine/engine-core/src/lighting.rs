@@ -1,0 +1,100 @@
+//! Local lights, clearcoat, foliage rim and SSAO kernel math. Every function the GPU also evaluates is mirrored
+//! 1:1 in shader.wgsl / ssao.wgsl and tested here on the CPU.
+// CPU mirrors exist to test the shaders; the GPU is their only runtime caller.
+#![cfg_attr(not(test), allow(dead_code))]
+use glam::Vec3;
+
+pub const MAX_LIGHTS: usize = 8;
+/// Point light (cone_cos = POINT) or spot light (cone_cos = cosine of the outer cone angle).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct LocalLight { pub pos: Vec3, pub color: Vec3, pub intensity: f32, pub radius: f32, pub dir: Vec3, pub cone_cos: f32 }
+pub const POINT: f32 = -2.0;
+impl LocalLight {
+    pub fn point(pos: Vec3, color: Vec3, intensity: f32, radius: f32) -> Self { Self { pos, color, intensity, radius, dir: Vec3::NEG_Y, cone_cos: POINT } }
+    pub fn spot(pos: Vec3, dir: Vec3, cone_cos: f32, color: Vec3, intensity: f32, radius: f32) -> Self {
+        Self { pos, color, intensity, radius, dir: dir.normalize_or(Vec3::NEG_Y), cone_cos }
+    }
+    /// Radiance scale this light delivers to a point (no BRDF, no N·L).
+    pub fn reach(&self, p: Vec3) -> f32 {
+        let d = self.pos - p; let dist = d.length();
+        self.intensity * falloff(dist, self.radius) * spot_factor((-d / dist.max(1e-4)).dot(self.dir), self.cone_cos)
+    }
+}
+/// Mirror of WGSL `light_falloff`: inverse-square, windowed so it is exactly zero at and beyond the radius.
+pub fn falloff(dist: f32, radius: f32) -> f32 {
+    if radius <= 0.0 { return 0.0; }
+    let q = (dist / radius).powi(4); let window = (1.0 - q).clamp(0.0, 1.0);
+    window * window / (dist * dist + 1.0)
+}
+/// Mirror of WGSL `spot_factor`: 1 for point lights, smooth 0..1 edge 0.1 wide inside a spot cone.
+pub fn spot_factor(cos_angle: f32, cone_cos: f32) -> f32 {
+    if cone_cos < -1.5 { return 1.0; }
+    let t = ((cos_angle - cone_cos) / 0.1).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t)
+}
+/// Mirror of WGSL `clearcoat_fresnel`: the coat's Schlick reflectance (IOR 1.5, f0 = 0.04), scaled by coat strength.
+pub fn clearcoat_fresnel(cos: f32, strength: f32) -> f32 {
+    (0.04 + 0.96 * (1.0 - cos.clamp(0.0, 1.0)).powi(5)) * strength.clamp(0.0, 1.0)
+}
+/// Mirror of WGSL `foliage_rim`: backlit transmission (view looking toward the sun) plus a silhouette rim.
+pub fn foliage_rim(v_dot_sun: f32, ndv: f32) -> f32 {
+    v_dot_sun.clamp(0.0, 1.0).powi(4) * 0.55 + (1.0 - ndv.clamp(0.0, 1.0)).powi(3) * 0.25
+}
+pub const AO_SAMPLES: u32 = 12;
+/// Mirror of ssao.wgsl `ao_kernel`: golden-spiral hemisphere (+Z) samples, denser near the centre.
+pub fn ao_kernel(k: u32, n: u32) -> Vec3 {
+    let z = 1.0 - (k as f32 + 0.5) / n as f32; let r = (1.0 - z * z).max(0.0).sqrt();
+    let phi = k as f32 * 2.399963; let s = (k as f32 + 1.0) / n as f32; let scale = 0.1 + 0.9 * s * s;
+    Vec3::new(r * phi.cos(), r * phi.sin(), z) * scale
+}
+/// Mirror of ssao.wgsl range check: occluders much further than the radius (silhouettes) contribute nothing.
+pub fn ao_range(radius: f32, depth_gap: f32) -> f32 {
+    let t = (radius / depth_gap.abs().max(1e-4)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn point_light_falloff_is_inverse_square_finite_and_zero_outside_radius() {
+        assert!(falloff(0.0, 5.0).is_finite() && (falloff(0.0, 5.0) - 1.0).abs() < 1e-6);
+        let mut last = f32::MAX;
+        for i in 0..=100 { let f = falloff(i as f32 * 0.05, 5.0); assert!(f.is_finite() && f >= 0.0 && f <= last); last = f; }
+        for d in [5.0, 5.01, 9.0, 1e6] { assert_eq!(falloff(d, 5.0), 0.0); }
+        assert_eq!(falloff(1.0, 0.0), 0.0);
+        // Far inside the window the curve follows 1/d^2.
+        let r = falloff(2.0, 1000.0) / falloff(4.0, 1000.0); assert!((r - 17.0 / 5.0).abs() < 1e-3, "{r}");
+    }
+    #[test] fn spot_lights_light_inside_cone_only_and_points_everywhere() {
+        let s = LocalLight::spot(Vec3::ZERO, Vec3::Z, 0.85, Vec3::ONE, 5.0, 10.0);
+        assert!(s.reach(Vec3::new(0.0, 0.0, 3.0)) > 0.0);
+        assert_eq!(s.reach(Vec3::new(0.0, 0.0, -3.0)), 0.0);
+        assert_eq!(s.reach(Vec3::new(3.0, 0.0, 0.5)), 0.0);
+        let p = LocalLight::point(Vec3::ZERO, Vec3::ONE, 5.0, 10.0);
+        assert!(p.reach(Vec3::new(0.0, 0.0, -3.0)) > 0.0 && p.reach(Vec3::new(0.0, 0.0, 0.0)).is_finite());
+        assert_eq!(p.reach(Vec3::new(10.5, 0.0, 0.0)), 0.0);
+    }
+    #[test] fn clearcoat_conserves_energy_and_rises_at_grazing() {
+        for i in 0..=20 { for s in [0.0, 0.5, 1.0] {
+            let f = clearcoat_fresnel(i as f32 / 20.0, s);
+            assert!((0.0..=1.0).contains(&f) && (1.0 - f) + f <= 1.0 + 1e-6 && 1.0 - f >= 0.0);
+        } }
+        assert!((clearcoat_fresnel(1.0, 1.0) - 0.04).abs() < 1e-6 && (clearcoat_fresnel(0.0, 1.0) - 1.0).abs() < 1e-6);
+        assert_eq!(clearcoat_fresnel(0.3, 0.0), 0.0);
+        assert!(clearcoat_fresnel(0.1, 1.0) > clearcoat_fresnel(0.9, 1.0));
+    }
+    #[test] fn foliage_rim_is_bounded_and_strongest_backlit() {
+        for a in -10..=10 { for b in 0..=10 { let r = foliage_rim(a as f32 / 10.0, b as f32 / 10.0); assert!((0.0..=0.8).contains(&r)); } }
+        assert!(foliage_rim(1.0, 1.0) > foliage_rim(-1.0, 1.0));
+    }
+    #[test] fn ssao_kernel_stays_in_unit_hemisphere_and_range_check_rejects_silhouettes() {
+        for k in 0..AO_SAMPLES { let s = ao_kernel(k, AO_SAMPLES); assert!(s.z > 0.0 && s.length() <= 1.0 + 1e-5 && s.length() >= 0.09, "{s}"); }
+        assert!(ao_kernel(0, AO_SAMPLES).length() < ao_kernel(AO_SAMPLES - 1, AO_SAMPLES).length());
+        assert_eq!(ao_range(0.6, 0.3), 1.0);
+        assert!(ao_range(0.6, 20.0) < 0.01);
+    }
+    #[test] fn wgsl_mirrors_lighting_math() {
+        let s = include_str!("shader.wgsl");
+        for k in ["fn light_falloff", "pow(dist / radius, 4.0)", "fn spot_factor", "/ 0.1", "fn clearcoat_fresnel", "0.04 + 0.96", "fn foliage_rim", "* 0.55", "* 0.25"] { assert!(s.contains(k), "{k}"); }
+        let a = include_str!("ssao.wgsl");
+        for k in ["fn ao_kernel", "2.399963", "0.1 + 0.9 * s * s", "fn ao_range"] { assert!(a.contains(k), "{k}"); }
+    }
+}
