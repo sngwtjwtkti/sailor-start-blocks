@@ -329,14 +329,21 @@ pub fn canopy() -> (Vec<Vertex>, Vec<u32>) {
 }
 
 // ---------- Generators beyond the humanoid ----------
-pub const CREATURE_MESH: u32 = 10; pub const VEHICLE_MESH: u32 = 11; pub const WHEEL_MESH: u32 = 12; pub const ARCH_MESH: u32 = 13;
+pub const CREATURE_MESH: u32 = 10; pub const VEHICLE_MESH: u32 = 11; pub const WHEEL_MESH: u32 = 12; pub const ARCH_MESH: u32 = 13; pub const GLASS_MESH: u32 = 14; pub const MYTHIC_MESH: u32 = 15;
 /// Seeded creature parameters: everything about the body plan comes from the seed.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CreatureSpec { pub length: f32, pub girth: f32, pub leg: f32, pub legs: u32, pub neck: f32, pub tail: f32, pub horns: bool, pub ears: f32 }
+pub struct CreatureSpec { pub length: f32, pub girth: f32, pub leg: f32, pub legs: u32, pub neck: f32, pub tail: f32, pub horns: bool, pub ears: f32,
+    pub wings: f32, pub fin: f32, pub antlers: bool, pub eyes: u32 }
 pub fn creature_spec(seed: u32) -> CreatureSpec {
     let r = |k: u32| noise(k as f32 * 1.37 + 0.2, seed as f32 * 0.71 + 0.4, seed.wrapping_mul(31) + k);
     CreatureSpec { length: 0.45 + r(1) * 0.35, girth: 0.16 + r(2) * 0.1, leg: 0.28 + r(3) * 0.3, legs: if r(4) > 0.72 { 6 } else { 4 },
-        neck: 0.12 + r(5) * 0.3, tail: r(6) * 0.5, horns: r(7) > 0.5, ears: 0.03 + r(8) * 0.06 }
+        neck: 0.12 + r(5) * 0.3, tail: r(6) * 0.5, horns: r(7) > 0.5, ears: 0.03 + r(8) * 0.06,
+        wings: if r(9) > 0.6 { 0.35 + r(10) * 0.3 } else { 0.0 }, fin: if r(11) > 0.55 { 0.06 + r(12) * 0.08 } else { 0.0 },
+        antlers: r(7) <= 0.5 && r(13) > 0.45, eyes: if r(14) > 0.7 { 4 } else { 2 } }
+}
+/// First seed whose body plan is mythic: winged plus a fin, antlers or extra eyes.
+pub fn mythic_seed() -> u32 {
+    (0..10_000).find(|&s| { let c = creature_spec(s); c.wings > 0.0 && (c.fin > 0.0 || c.antlers || c.eyes == 4) }).unwrap_or(0)
 }
 /// Creature facing -Z, feet on y=0: torso, chest, N legs with hooves, neck, head with snout, ears, optional horns, tail.
 pub fn creature_sdf(c: CreatureSpec) -> impl Fn(Vec3) -> f32 {
@@ -356,10 +363,22 @@ pub fn creature_sdf(c: CreatureSpec) -> impl Fn(Vec3) -> f32 {
         d = smin(d, ellipsoid(p, head, Vec3::new(0.09, 0.085, 0.11)), 0.04);
         d = smin(d, capsule(p, head + Vec3::new(0.0, -0.02, -0.05), head + Vec3::new(0.0, -0.035, -0.17), 0.06, 0.045), 0.03); // snout
         for s in [-1.0f32, 1.0] {
-            d = smax(d, -((p - (head + Vec3::new(0.05 * s, 0.03, -0.085))).length() - 0.018), 0.01); // eye socket
-            d = smin(d, (p - (head + Vec3::new(0.05 * s, 0.03, -0.078))).length() - 0.014, 0.004);
+            for row in 0..(c.eyes / 2) { let e = head + Vec3::new((0.05 - row as f32 * 0.012) * s, 0.03 + row as f32 * 0.045, -0.085 + row as f32 * 0.012);
+                d = smax(d, -((p - e).length() - 0.018), 0.01); // eye socket
+                d = smin(d, (p - (e + Vec3::Z * 0.007)).length() - 0.014, 0.004); }
             d = smin(d, ellipsoid(p, head + Vec3::new(0.065 * s, 0.08 + c.ears * 0.5, 0.03), Vec3::new(0.02, c.ears + 0.02, 0.03)), 0.02);
-            if c.horns { d = smin(d, capsule(p, head + Vec3::new(0.04 * s, 0.07, -0.01), head + Vec3::new(0.11 * s, 0.2, 0.06), 0.022, 0.006), 0.015); } }
+            if c.horns { d = smin(d, capsule(p, head + Vec3::new(0.04 * s, 0.07, -0.01), head + Vec3::new(0.11 * s, 0.2, 0.06), 0.022, 0.006), 0.015); }
+            if c.antlers { // branched beam with two tines
+                let (a, b) = (head + Vec3::new(0.04 * s, 0.07, 0.0), head + Vec3::new(0.13 * s, 0.3, 0.07));
+                d = smin(d, capsule(p, a, b, 0.018, 0.01), 0.012);
+                for t in [0.4f32, 0.7] { let m = a.lerp(b, t); d = smin(d, capsule(p, m, m + Vec3::new(0.02 * s, 0.08, -0.06), 0.012, 0.008), 0.01); } }
+            if c.wings > 0.0 { // bony leading edge with a thick membrane swept back from the shoulders
+                let sh = front.lerp(back, 0.25) + Vec3::new(c.girth * 0.5 * s, c.girth * 0.6, 0.0);
+                let tip = sh + Vec3::new(c.wings * s, c.wings * 0.45, c.wings * 0.35);
+                d = smin(d, capsule(p, sh, tip, 0.03, 0.012), 0.03);
+                let mid = sh.lerp(tip, 0.5) + Vec3::new(0.0, -0.03, c.wings * 0.22);
+                d = smin(d, ellipsoid(p, mid, Vec3::new(c.wings * 0.5, 0.03, c.wings * 0.3)), 0.03); } }
+        if c.fin > 0.0 { d = smin(d, ellipsoid(p, back.lerp(front, 0.5) + Vec3::Y * (c.girth * 0.8), Vec3::new(0.03, c.fin + c.girth * 0.3, c.length * 0.3)), 0.03); }
         if c.tail > 0.05 { d = smin(d, capsule(p, back, back + Vec3::new(0.0, 0.05, c.tail).normalize() * c.tail, c.girth * 0.3, 0.02), 0.04); }
         d
     }
@@ -367,7 +386,8 @@ pub fn creature_sdf(c: CreatureSpec) -> impl Fn(Vec3) -> f32 {
 pub fn creature(seed: u32) -> (Vec<Vertex>, Vec<u32>) {
     let c = creature_spec(seed); let f = creature_sdf(c);
     let ext = c.length * 0.5 + c.tail + 0.45;
-    let (p, n, t) = surface_nets(&f, Vec3::new(-0.5, -0.05, -ext - 0.2), Vec3::new(0.5, c.leg + c.girth * 2.0 + c.neck + 0.45, ext), 0.016);
+    let wx = 0.5 + c.wings; let top = c.leg + c.girth * 2.0 + c.neck + 0.45 + c.wings * 0.5 + c.fin;
+    let (p, n, t) = surface_nets(&f, Vec3::new(-wx, -0.05, -ext - 0.2), Vec3::new(wx, top, ext + c.wings * 0.4), 0.016);
     pack(&p, &n, &t)
 }
 /// Car body facing -Z: rounded chassis with wheel arches cut out, cabin, bumpers and headlight bulges.
@@ -382,6 +402,11 @@ pub fn vehicle_body() -> (Vec<Vertex>, Vec<u32>) {
         d
     };
     let (p, n, t) = surface_nets(&f, Vec3::new(-1.1, 0.0, -2.3), Vec3::new(1.1, 1.3, 2.3), 0.03); pack(&p, &n, &t)
+}
+/// Tinted window band wrapped around the car cabin, sitting just proud of the bodywork.
+pub fn vehicle_glass() -> (Vec<Vertex>, Vec<u32>) {
+    let f = |p: Vec3| smax(round_box(p, Vec3::new(0.0, 0.86, 0.25), Vec3::new(0.74, 0.22, 0.97), 0.17), (p.y - 0.95).abs() - 0.1, 0.02);
+    let (p, n, t) = surface_nets(&f, Vec3::new(-0.95, 0.7, -0.85), Vec3::new(0.95, 1.15, 1.35), 0.015); pack(&p, &n, &t)
 }
 #[allow(non_snake_case)] fn Vec2Len(a: f32, b: f32) -> f32 { (a * a + b * b).sqrt() }
 /// Tyre with tread ribs and a recessed hub, axle along X, radius 0.36.
@@ -530,5 +555,29 @@ mod tests {
         for (name, (v, i)) in [("vehicle", vehicle_body()), ("wheel", wheel()), ("arch", arch())] {
             let t = tris_u32(&i); assert_watertight(&t); assert!(outward(&v, &t) > 0.99, "{name}");
             assert!(v.iter().all(|v| v.pos.iter().all(|x| x.is_finite())), "{name}"); }
+    }
+    #[test]
+    fn seeds_reach_winged_finned_antlered_and_many_eyed_forms() {
+        let specs: Vec<_> = (0..40).map(creature_spec).collect();
+        assert!(specs.iter().any(|c| c.wings > 0.0) && specs.iter().any(|c| c.wings == 0.0), "winged and wingless");
+        assert!(specs.iter().any(|c| c.fin > 0.0), "finned");
+        assert!(specs.iter().any(|c| c.antlers) && specs.iter().all(|c| !(c.antlers && c.horns)), "antlers never stack on horns");
+        assert!(specs.iter().any(|c| c.eyes == 4), "extra eyes");
+        let s = mythic_seed(); let c = creature_spec(s); assert!(c.wings > 0.0);
+        let (v, i) = creature(s); let t = tris_u32(&i); assert_watertight(&t); assert!(outward(&v, &t) > 0.99);
+        // Wings really spread: the silhouette is wider than the body plus legs would ever be.
+        let span = v.iter().map(|x| x.pos[0].abs()).fold(0f32, f32::max); assert!(span > c.girth + c.wings * 0.7, "span {span}");
+        assert_eq!(creature(s).1, i, "bit-identical per seed");
+        for s in (0..40).filter(|&s| { let c = creature_spec(s); c.antlers || c.fin > 0.0 || c.eyes == 4 }).take(3) {
+            let (v, i) = creature(s); let t = tris_u32(&i); assert_watertight(&t); assert!(outward(&v, &t) > 0.99, "seed {s}"); }
+    }
+    #[test]
+    fn car_glass_is_clean_and_wraps_the_cabin() {
+        let (v, i) = vehicle_glass(); let t = tris_u32(&i); assert_watertight(&t); assert!(outward(&v, &t) > 0.99);
+        let (body, _) = vehicle_body();
+        let bx = body.iter().filter(|x| (x.pos[1] - 0.95).abs() < 0.03).map(|x| x.pos[0].abs()).fold(0f32, f32::max);
+        let gx = v.iter().map(|x| x.pos[0].abs()).fold(0f32, f32::max);
+        assert!(gx > bx - 0.005 && gx < bx + 0.05, "glass {gx} sits on cabin {bx}");
+        assert!(v.iter().all(|x| x.pos[1] > 0.8 && x.pos[1] < 1.1), "glass stays in the window band");
     }
 }
