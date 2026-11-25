@@ -1,4 +1,8 @@
 # Roadmap
+- [x] Character portrait set: forest backdrop, back-lit rim, bigger stylized head, long side-part hair, winged lashes, soft brows, rosier skin
+- [x] Strand hair: ~3,600 generated fibres grown from the scalp over a scalp cap; next: clumping, flyaways, hair physics
+- [x] Texture maps doubled to 512 with skin pores/lines and cloth fibres; next: per-character painted face maps (UV-unwrapped), displacement
+- [x] Separate riggable parts (13 named parts, eye rig, per-part export); next: split body skin from clothing and add face/eye bones to the rig
 - [x] Character synthesis architecture: smooth parametric head, distinct eyes/lids/lashes/mouth, layered spline hair, constructed garment trim, stylized/realistic presets; app untouched. Reference-level art fidelity is not established; skin uses an approximation, not full screen-space SSS.
 - [x] Character generator rebuilt on a parameter space with SDF-sculpted heads, lid-wrapped optical eyes, sculpted hair masses, per-character pigments and seed-generated characters; MakeHuman base removed
 - [ ] Close the remaining gap to the two reference images (realistic face/skin/hair fidelity, ponytail visibility, neck-to-body join, body proportions); needs repeated render-and-compare rounds

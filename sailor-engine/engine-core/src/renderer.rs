@@ -135,14 +135,14 @@ fn array_texture(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], format
     let layers = (data.len() / bytes) as u32;
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("procedural PBR array"), size: wgpu::Extent3d { width: material::SIZE, height: material::SIZE, depth_or_array_layers: layers },
-        mip_level_count: 7, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
+        mip_level_count: material::MIPS, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
     });
     // Build mip chains in memory; average albedo in linear space and re-encode sRGB.
     for layer in 0..layers {
         let mut pixels = data[layer as usize * bytes..(layer as usize + 1) * bytes].to_vec();
         let mut size = material::SIZE;
-        for mip in 0..7 {
+        for mip in 0..material::MIPS {
             queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: layer }, aspect: wgpu::TextureAspect::All },
                 &pixels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: Some(size) }, wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 });
             if size == 1 { break; }
@@ -497,8 +497,24 @@ impl Renderer {
 }
 
 /// Render one frame offscreen and save it as PNG. Works on software adapters (lavapipe/llvmpipe).
-pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], hud: &[HudVertex], time: f32, lights: &[LocalLight]) -> Result<String, String> {
-    if w == 0 || h == 0 { return Err("screenshot dimensions must be positive".into()); }
+/// `SAILOR_SUPERSAMPLE=n` (1..4) renders captures at n× resolution and box-filters them down — anti-aliasing for
+/// sub-pixel detail such as hair fibres and lashes.
+pub fn supersample() -> u32 { std::env::var("SAILOR_SUPERSAMPLE").ok().and_then(|s| s.parse().ok()).unwrap_or(1).clamp(1, 4) }
+fn to_linear(c: u8) -> f32 { let c = c as f32 / 255.0; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } }
+fn to_srgb(l: f32) -> u8 { let c = if l <= 0.0031308 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 }; (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8 }
+/// Averages each s×s block of an sRGB RGBA image in linear light.
+pub fn downsample(px: &[u8], w: u32, h: u32, s: u32) -> Vec<u8> {
+    if s == 1 { return px.to_vec(); }
+    let (ow, oh) = (w / s, h / s); let mut out = vec![0u8; (ow * oh * 4) as usize]; let n = (s * s) as f32;
+    for y in 0..oh { for x in 0..ow { let mut acc = [0f32; 4];
+        for dy in 0..s { for dx in 0..s { let i = (((y * s + dy) * w + x * s + dx) * 4) as usize;
+            for c in 0..3 { acc[c] += to_linear(px[i + c]); } acc[3] += px[i + 3] as f32; } }
+        let o = ((y * ow + x) * 4) as usize; for c in 0..3 { out[o + c] = to_srgb(acc[c] / n); } out[o + 3] = (acc[3] / n + 0.5) as u8; } }
+    out
+}
+pub fn screenshot(path: &str, ow: u32, oh: u32, cam: &Camera, items: &[DrawItem], hud: &[HudVertex], time: f32, lights: &[LocalLight]) -> Result<String, String> {
+    if ow == 0 || oh == 0 { return Err("screenshot dimensions must be positive".into()); }
+    let ss = supersample(); let (w, h) = (ow * ss, oh * ss);
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok_or("no adapter (install a Vulkan/GL driver, e.g. Mesa lavapipe)")?;
     let info = adapter.get_info();
@@ -528,8 +544,9 @@ pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], 
     let data = slice.get_mapped_range();
     let mut px = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h as usize { px.extend_from_slice(&data[y * row as usize..y * row as usize + (w * 4) as usize]); }
+    let px = downsample(&px, w, h, ss);
     let f = std::fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), ow, oh);
     enc.set_color(png::ColorType::Rgba); enc.set_depth(png::BitDepth::Eight);
     enc.write_header().and_then(|mut wr| wr.write_image_data(&px)).map_err(|e| e.to_string())?;
     Ok(format!("{} ({:?})", info.name, info.backend))
@@ -538,6 +555,13 @@ pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn supersampled_captures_average_in_linear_light() {
+        // A black/white 2×2 checker averages to mid-grey in linear light (sRGB 188), not 128.
+        let px = [0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255];
+        let o = downsample(&px, 2, 2, 2); assert_eq!(o.len(), 4); assert!((o[0] as i32 - 188).abs() <= 1 && o[3] == 255, "{o:?}");
+        assert_eq!(downsample(&px, 2, 2, 1), px.to_vec());
+    }
     #[test]
     fn shader_modules_parse_and_validate() {
         for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl"), include_str!("ssao.wgsl")] {

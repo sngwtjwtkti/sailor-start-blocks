@@ -105,10 +105,11 @@ impl Expression {
     pub fn is_neutral(&self) -> bool { self.weights().iter().all(|w| *w == 0.0) }
 }
 
-pub struct Head { pub p: CharacterParams, pub eyes: [Vec3; 2], nose_y: f32, tip: Vec3, mouth_y: f32, mouth_z: f32, pub ears: [Vec3; 2], brow_lift: f32, crease_open: f32 }
+pub struct Head { pub p: CharacterParams, pub eyes: [Vec3; 2], nose_y: f32, tip: Vec3, mouth_y: f32, mouth_z: f32, pub ears: [Vec3; 2], brow_lift: f32, crease_open: f32, bridge_z: f32 }
 impl Head {
     pub fn new(p: CharacterParams) -> Self {
-        let mut h = Self { p, eyes: [Vec3::ZERO; 2], nose_y: 0.0, tip: Vec3::ZERO, mouth_y: 0.0, mouth_z: 0.0, ears: [Vec3::ZERO; 2], brow_lift: 0.0, crease_open: p.eye_open };
+        let mut h = Self { p, eyes: [Vec3::ZERO; 2], nose_y: 0.0, tip: Vec3::ZERO, mouth_y: 0.0, mouth_z: 0.0, ears: [Vec3::ZERO; 2], brow_lift: 0.0, crease_open: p.eye_open, bridge_z: 0.0 };
+        h.bridge_z = h.front(0.0, p.eye_height);
         let r = p.eye_radius;
         for (k, s) in [-1.0f32, 1.0].into_iter().enumerate() {
             let x = s * p.eye_spacing; let z = h.front(x, p.eye_height);
@@ -201,7 +202,7 @@ impl Head {
         }
         // Nose: bridge, tip and alar wings.
         let ns = p.nose_size; let t = self.tip;
-        let bridge_top = Vec3::new(0.0, p.eye_height + 0.004, self.front(0.0, p.eye_height) + 0.006 - 0.005 * p.bridge);
+        let bridge_top = Vec3::new(0.0, p.eye_height + 0.004, self.bridge_z + 0.006 - 0.005 * p.bridge);
         let mut nose = capsule(q, bridge_top, t + Vec3::new(0.0, 0.006, 0.004), 0.0040 + 0.0020 * p.bridge);
         nose = smin(nose, (q - t).length() - 0.0100 * ns, 0.006);
         let side = Vec3::new(q.x.abs(), q.y, q.z);
@@ -290,9 +291,31 @@ impl Head {
     }
 }
 
+/// A separately addressable piece of a character (eye, brow, hair fibres, garment trim...): its own contiguous vertex and
+/// index range, the bone that drives it and the pivot it turns about, so rigs and exporters can treat it on its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part { pub name: String, pub joint: u32, pub pivot: [f32; 3], pub first_vertex: u32, pub vertex_count: u32, pub first_index: u32, pub index_count: u32 }
 #[derive(Default)]
-pub struct Assembly { pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pigment: f32 }
+pub struct Assembly { pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pigment: f32, pub parts: Vec<Part> }
 impl Assembly {
+    /// Starts a new part; everything added until the next `part` call belongs to it.
+    fn part(&mut self, name: &str, joint: u32, pivot: Vec3) {
+        self.close_part();
+        self.parts.push(Part { name: name.into(), joint, pivot: pivot.into(), first_vertex: self.vertices.len() as u32, vertex_count: 0, first_index: self.indices.len() as u32, index_count: 0 });
+    }
+    fn close_part(&mut self) { let (v, i) = (self.vertices.len() as u32, self.indices.len() as u32);
+        if let Some(p) = self.parts.last_mut() { p.vertex_count = v - p.first_vertex; p.index_count = i - p.first_index; } }
+    #[cfg_attr(not(test), allow(dead_code))] // rig/exporter API; the shipped binary only exports
+    pub fn part_named(&self, name: &str) -> Option<&Part> { self.parts.iter().find(|p| p.name == name) }
+    /// Eye rig: turns both eye parts about their own centres (yaw, pitch in radians), as a look-at control would.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn aim_eyes(&mut self, yaw: f32, pitch: f32) {
+        let rot = glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_x(pitch);
+        for name in ["eye_l", "eye_r"] { let Some(p) = self.part_named(name).cloned() else { continue };
+            let c = Vec3::from(p.pivot);
+            for v in &mut self.vertices[p.first_vertex as usize..(p.first_vertex + p.vertex_count) as usize] {
+                v.pos = (c + rot * (Vec3::from(v.pos) - c)).into(); v.normal = (rot * Vec3::from(v.normal)).into(); } }
+    }
     fn vertex(&mut self, p: Vec3, region: f32, mark: f32, joint: u32) -> u32 {
         let mut v = vert(p, Vec3::Y, [region, mark]); v.joints[0] = joint; v.tangent[3] = self.pigment;
         self.vertices.push(v); (self.vertices.len() - 1) as u32
@@ -345,7 +368,24 @@ impl Assembly {
         } }
         for x in 0..sides { self.tri(a, start + (x + 1) % sides, start + x); self.tri(b, start + steps * sides + x, start + steps * sides + (x + 1) % sides); }
     }
+    /// A hair fibre: a sealed 3-sided tube along a polyline, tapering to a fine tip; tangents run root to tip.
+    fn fibre(&mut self, pts: &[Vec3], radius: f32, joint: u32) {
+        let sides = 3u32; let start = self.vertices.len() as u32; let n = pts.len() as u32; let mut axis = Vec3::X;
+        for (k, p) in pts.iter().enumerate() {
+            let tangent = (pts[(k + 1).min(pts.len() - 1)] - pts[k.saturating_sub(1)]).normalize_or(Vec3::Y);
+            axis = (axis - tangent * axis.dot(tangent)).normalize_or(tangent.any_orthonormal_vector());
+            let b = tangent.cross(axis).normalize(); let t = k as f32 / (n - 1) as f32; let r = radius * (1.0 - 0.8 * t * t);
+            for x in 0..sides { let a = TAU * x as f32 / sides as f32;
+                let id = self.vertex(*p + (axis * a.cos() + b * a.sin()) * r, -1.0, 0.0, joint);
+                let w = self.pigment; self.vertices[id as usize].tangent = tangent.extend(w).into(); }
+        }
+        let a = self.vertex(pts[0], -1.0, 0.0, joint); let z = self.vertex(pts[pts.len() - 1], -1.0, 0.0, joint);
+        for k in 0..n - 1 { for x in 0..sides { let i = start + k * sides + x; let j = start + k * sides + (x + 1) % sides;
+            self.tri(i, j, i + sides); self.tri(j, j + sides, i + sides); } }
+        for x in 0..sides { self.tri(a, start + (x + 1) % sides, start + x); self.tri(z, start + (n - 1) * sides + x, start + (n - 1) * sides + (x + 1) % sides); }
+    }
     fn finish(mut self) -> Self {
+        self.close_part(); self.parts.retain(|p| p.vertex_count > 0);
         // Fix each component's orientation using signed volume, then derive smooth area-weighted normals.
         let mut parent: Vec<usize> = (0..self.vertices.len()).collect();
         fn root(p: &mut [usize], mut x: usize) -> usize { while p[x] != x { p[x] = p[p[x]]; x = p[x]; } x }
@@ -392,7 +432,10 @@ pub fn head_transform(p: &CharacterParams, o: Vec3) -> impl Fn(Vec3) -> Vec3 {
     let (s, drop) = head_scale(p); let pivot = o + Vec3::Y * 0.02;
     move |w: Vec3| pivot + (w - pivot) * s - Vec3::Y * drop
 }
-fn transform_from(a: &mut Assembly, first: usize, f: &impl Fn(Vec3) -> Vec3) { for v in &mut a.vertices[first..] { v.pos = f(Vec3::from(v.pos)).into(); } }
+fn transform_from(a: &mut Assembly, first: usize, f: &impl Fn(Vec3) -> Vec3) {
+    for v in &mut a.vertices[first..] { v.pos = f(Vec3::from(v.pos)).into(); }
+    for p in &mut a.parts { if p.first_vertex as usize >= first { p.pivot = f(Vec3::from(p.pivot)).into(); } }
+}
 
 /// Layered optical eye: sclera globe, iris lens following the globe, pupil cap, cornea dome (glass pass).
 fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
@@ -402,7 +445,8 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
         c + Vec3::new(a.sin() * ph.cos(), a.sin() * ph.sin(), -a.cos()) * rad
     };
     for k in 0..2 {
-        let e = o + h.eyes[k];
+        let e = o + h.eyes[k]; let side = if k == 0 { "l" } else { "r" }; // the character faces -Z, so its left eye is at -X
+        out.part(&format!("eye_{side}"), 2, e);
         out.pigment = 0.0; out.sphere(|th, ph| e + Vec3::new(th.sin() * ph.sin(), th.cos(), th.sin() * ph.cos()) * r, 40, 64, SCLERA, -0.4, 2);
         let ai = p.iris.asin(); let ap = (p.iris * (0.40 - 0.06 * (1.0 - p.realism))).asin();
         out.pigment = p.iris_tone;
@@ -430,6 +474,7 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
             let mut t = 0.0; while t < 0.06 && h.sdf(start - o + Vec3::Z * t) > 0.0 { t += 0.0002; }
             start + Vec3::Z * (t - 0.0003)
         };
+        out.part(&format!("lashes_{side}"), 2, e);
         out.pigment = 1.0;
         let st = 1.0 - p.realism;
         out.lock_taper(|t| edge(t, true) + Vec3::new(0.0, 0.0004 + 0.0006 * st, -0.0002 - 0.0004 * st), 0.0009 + 0.0016 * st, 0.0006 + 0.0006 * st, -1.0, 2, 48,
@@ -450,6 +495,7 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
         if p.realism > 0.5 { for i in 0..14 { let t = 0.2 + 0.7 * i as f32 / 13.0; let root = edge(t, false);
             out.lock(|u| root + Vec3::new(0.0, -0.0022 * u, -0.0012 * u), 0.00012, 0.0001, -1.0, 2, 4); } }
         // Eyebrow: a fan of strands following the brow ridge arch.
+        out.part(&format!("brow_{side}"), 2, e + Vec3::Y * r * 1.6);
         out.pigment = (p.hair_tone + 0.18 + 0.08 * (1.0 - p.realism)).min(1.0);
         let strands = if p.realism > 0.5 { 26 } else { 12 };
         for i in 0..strands {
@@ -470,6 +516,7 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
 
 fn hair(out: &mut Assembly, o: Vec3, h: &Head) {
     let p = &h.p;
+    out.part("hair_locks", 2, o + h.ponytail_root());
     out.pigment = p.hair_tone;
     if p.hair == HairStyle::HighPonytail {
         let root = o + h.ponytail_root();
@@ -488,12 +535,107 @@ fn hair(out: &mut Assembly, o: Vec3, h: &Head) {
             out.lock(|t| a + Vec3::new(s * 0.004 * t, -0.020 * t, -0.004 * t * t), 0.00025, 0.0002, -1.0, 2, 12);
         }
     }
+    if p.earrings { out.part("earrings", 2, o); }
     if p.earrings { for k in 0..2 { let s = if k == 0 { -1.0 } else { 1.0 }; let c = o + h.ears[k] + Vec3::new(s * 0.008, -0.040, -0.002);
         out.pigment = 0.0; out.lock_taper(|t| { let a = TAU * t; c + Vec3::new(0.0, a.cos() * 0.016, a.sin() * 0.016) }, 0.0011, 0.0011, TRIM, 2, 64, |_| 1.0); } }
 }
 
+/// Writes every part as its own mesh (`<part>.obj`), its skin weights (`<part>.weights.csv`: 4 joints, 4 weights per
+/// vertex) and a `parts.json` manifest with the driving joint and pivot — the pieces a rigger or DCC tool picks up.
+pub fn export_parts(a: &Assembly, glass: &Assembly, dir: &std::path::Path) -> Result<Vec<String>, String> {
+    use std::fmt::Write as _;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut manifest = String::from("{\n  \"version\": 1,\n  \"parts\": [\n"); let mut files = Vec::new();
+    let all: Vec<(&Assembly, Part)> = a.parts.iter().map(|p| (a, p.clone()))
+        .chain(std::iter::once((glass, Part { name: "corneas".into(), joint: 2, pivot: [0.0; 3], first_vertex: 0, vertex_count: glass.vertices.len() as u32, first_index: 0, index_count: glass.indices.len() as u32 })))
+        .filter(|(_, p)| p.vertex_count > 0).collect();
+    for (n, (src, p)) in all.iter().enumerate() {
+        let vs = &src.vertices[p.first_vertex as usize..(p.first_vertex + p.vertex_count) as usize];
+        let mut obj = format!("# Sailor Engine character part {}\no {}\n", p.name, p.name); let mut w = String::new();
+        for v in vs { let _ = writeln!(obj, "v {:.6} {:.6} {:.6}", v.pos[0], v.pos[1], v.pos[2]); }
+        for v in vs { let _ = writeln!(obj, "vn {:.5} {:.5} {:.5}", v.normal[0], v.normal[1], v.normal[2]);
+            let _ = writeln!(w, "{},{},{},{},{:.5},{:.5},{:.5},{:.5}", v.joints[0], v.joints[1], v.joints[2], v.joints[3], v.weights[0], v.weights[1], v.weights[2], v.weights[3]); }
+        for t in src.indices[p.first_index as usize..(p.first_index + p.index_count) as usize].chunks_exact(3) {
+            let l = |i: u32| i - p.first_vertex + 1; let _ = writeln!(obj, "f {0}//{0} {1}//{1} {2}//{2}", l(t[0]), l(t[1]), l(t[2])); }
+        for (ext, body) in [("obj", &obj), ("weights.csv", &w)] { let f = format!("{}.{ext}", p.name); std::fs::write(dir.join(&f), body).map_err(|e| e.to_string())?; files.push(f); }
+        let _ = write!(manifest, "    {{ \"name\": \"{}\", \"joint\": {}, \"pivot\": [{:.5}, {:.5}, {:.5}], \"vertices\": {}, \"triangles\": {}, \"mesh\": \"{}.obj\", \"weights\": \"{}.weights.csv\" }}{}\n",
+            p.name, p.joint, p.pivot[0], p.pivot[1], p.pivot[2], p.vertex_count, p.index_count / 3, p.name, p.name, if n + 1 < all.len() { "," } else { "" });
+    }
+    manifest.push_str("  ]\n}\n"); std::fs::write(dir.join("parts.json"), &manifest).map_err(|e| e.to_string())?; files.push("parts.json".into());
+    Ok(files)
+}
+/// Strand budget: `SAILOR_HAIR_STRANDS` scales quality (default 3,600 fibres).
+pub fn strand_count() -> u32 { std::env::var("SAILOR_HAIR_STRANDS").ok().and_then(|s| s.parse().ok()).unwrap_or(3600).clamp(0, 40_000) }
+fn hash01(i: u32) -> f32 { let mut x = i.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B; x ^= x >> 15; x = x.wrapping_mul(0x2C1B_3C6D); x ^= x >> 12; (x & 0xFFFF) as f32 / 65535.0 }
+/// Roots of the hair: scalp points where the sculpted style has real thickness, spread evenly over the head.
+fn strand_roots(h: &Head, count: u32) -> Vec<(Vec3, f32)> {
+    let skin = |q: Vec3| h.sdf(q); let outer = |q: Vec3| h.hair_mass(q).min(h.sdf(q) + 0.0045);
+    let n = count * 4; let golden = PI * (3.0 - 5f32.sqrt());
+    let dirs: Vec<Vec3> = (0..n).map(|i| { let y = 1.0 - 2.0 * (i as f32 + 0.5) / n as f32; let r = (1.0 - y * y).max(0.0).sqrt(); let a = golden * i as f32;
+        Vec3::new(r * a.sin(), y, r * a.cos()) }).filter(|d| d.y > -0.45).collect();
+    let mut found: Vec<Option<(Vec3, f32)>> = vec![None; dirs.len()];
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16); let chunk = dirs.len().div_ceil(threads).max(1);
+    std::thread::scope(|s| { for (ds, os) in dirs.chunks(chunk).zip(found.chunks_mut(chunk)) { let (skin, outer) = (&skin, &outer);
+        s.spawn(move || for (d, o) in ds.iter().zip(os.iter_mut()) {
+            let ts = Head::march(skin, CENTRE, *d, 0.34); let th = Head::march(outer, CENTRE, *d, 0.34) - ts;
+            if th > 0.004 { *o = Some((CENTRE + *d * ts, th)); }
+        }); } });
+    let roots: Vec<(Vec3, f32)> = found.into_iter().flatten().collect();
+    let stride = (roots.len() as f32 / count.max(1) as f32).max(1.0);
+    (0..count).map(|k| (k as f32 * stride) as usize).filter(|&i| i < roots.len()).map(|i| roots[i]).collect()
+}
+/// One fibre grown from a root: combed along the style's flow, pulled by gravity, kept off the scalp and inside the
+/// sculpted hair volume (whose outer shell is the groom). It ends where it leaves the volume, so cut lines, layered tips
+/// and fringe edges come from the style shape itself. `layer` (0 inner .. 1 outer) spreads fibres through the volume.
+fn grow_strand(h: &Head, root: Vec3, seed: u32, max_len: f32) -> Vec<Vec3> {
+    let skin = |q: Vec3| h.sdf(q); let mass = |q: Vec3| h.hair_mass(q);
+    let layer = hash01(seed); let wander = Vec3::new(hash01(seed ^ 0xA1) - 0.5, hash01(seed ^ 0xB2) - 0.5, hash01(seed ^ 0xC3) - 0.5);
+    let n0 = Head::normal(&skin, root); let mut p = root + n0 * 0.0024;
+    let mut dir = (h.hair_flow(p, n0) + n0 * 0.35).normalize(); let mut pts = vec![p];
+    let step = 0.0045; let len = max_len * (0.75 + 0.25 * hash01(seed ^ 0x77)); let mut l = 0.0;
+    while l < len {
+        let ns = Head::normal(&skin, p);
+        dir = (dir * 0.72 + h.hair_flow(p, ns) * 0.22 + Vec3::NEG_Y * 0.20 + wander * 0.05).normalize();
+        let mut q = p + dir * step;
+        let ds = h.sdf(q); if ds < 0.0024 { q += Head::normal(&skin, q) * (0.0024 - ds); }
+        let dm = h.hair_mass(q);
+        if dm > 0.004 { break; }
+        let lo = -0.0008 - layer * 0.006;
+        if dm > 0.0008 { q -= Head::normal(&mass, q) * (dm - 0.0008); } else if dm < lo { q += Head::normal(&mass, q) * (lo - dm) * 0.5; }
+        let ds = h.sdf(q); if ds < 0.0022 { break; }
+        dir = (q - p).normalize_or(dir); p = q; pts.push(p); l += step;
+    }
+    // Comb out the constraint kinks: a few smoothing passes with the root pinned, keeping fibres off the scalp.
+    for _ in 0..6 { let prev = pts.clone(); for i in 1..pts.len() { let nx = prev[(i + 1).min(prev.len() - 1)];
+        let mut q = prev[i] * 0.5 + (prev[i - 1] + nx) * 0.25; let ds = h.sdf(q); if ds < 0.0022 { q += Head::normal(&skin, q) * (0.0022 - ds); } pts[i] = q; } }
+    pts
+}
+/// Returns shading normals for the fibres: the groom's outward direction (perpendicular to the strand), so a mass of
+/// fibres lights as one soft volume with Kajiya-Kay highlights instead of each tube's own facets.
+fn strands(out: &mut Assembly, o: Vec3, h: &Head, count: u32) -> Vec<(usize, Vec3)> {
+    let p = &h.p; let mut shading = Vec::new(); if count == 0 { return shading; }
+    let max_len = match p.hair { HairStyle::LongSidePart => 0.34, HairStyle::SidePartBob => 0.20, _ => 0.13 };
+    out.part("hair_strands", 2, o + CENTRE);
+    let roots = strand_roots(h, count);
+    let mut fibres: Vec<Vec<Vec3>> = vec![Vec::new(); roots.len()];
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16); let chunk = roots.len().div_ceil(threads).max(1);
+    std::thread::scope(|s| { for (k, (rs, fs)) in roots.chunks(chunk).zip(fibres.chunks_mut(chunk)).enumerate() {
+        s.spawn(move || for (i, (r, f)) in rs.iter().zip(fs.iter_mut()).enumerate() { *f = grow_strand(h, r.0, (k * chunk + i) as u32 * 7919 + 17, max_len); }); } });
+    for (k, f) in fibres.iter().enumerate() {
+        if f.len() < 4 { continue; }
+        let pts: Vec<Vec3> = f.iter().map(|q| o + *q).collect();
+        out.pigment = (p.hair_tone + (hash01(k as u32 ^ 0x5151) - 0.5) * 0.16).clamp(0.0, 1.0);
+        let first = out.vertices.len();
+        out.fibre(&pts, 0.00045 + 0.0002 * hash01(k as u32 ^ 0x3131), 2);
+        for i in first..out.vertices.len() { let v = &out.vertices[i]; let t = Vec3::new(v.tangent[0], v.tangent[1], v.tangent[2]);
+            let away = Vec3::from(v.pos) - o - CENTRE; shading.push((i, (away - t * away.dot(t)).normalize_or(away.normalize_or(Vec3::Y)))); }
+    }
+    out.pigment = p.hair_tone; shading
+}
+
 fn garments(out: &mut Assembly, rig: &Rig) {
     let j = |i: usize| rig.bind_world[i].w_axis.truncate(); let chest = j(1); let hip = j(0);
+    out.part("garment_trim", 1, chest);
     out.pigment = 0.0;
     for s in [-1.0, 1.0] {
         let a = chest + Vec3::new(s*0.034, 0.064, -0.052); let b = chest + Vec3::new(s*0.079, -0.022, -0.126);
@@ -545,7 +687,8 @@ pub fn generate_params(p: &CharacterParams) -> (Assembly, Assembly) {
 pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assembly) {
     let rig = Rig::humanoid(); let o = head_origin(&rig); let h = Head::posed(*p, expr);
     let (v, i) = crate::mesh_gen::body_mesh();
-    let mut out = Assembly { vertices: v, indices: i, pigment: 0.0 }; let mut glass = Assembly::default();
+    let mut out = Assembly::default(); out.part("body_and_clothes", 0, rig.bind_world[0].w_axis.truncate()); out.vertices = v; out.indices = i;
+    let mut glass = Assembly::default();
     for v in &mut out.vertices { v.tangent[3] = if v.uv[0] == 0.0 { p.skin_tone } else { 0.0 }; }
     // Skin: sculpted SDF head sampled as a continuous surface with analytic normals.
     let neutral = Head::new(*p); let skin = |q: Vec3| neutral.sdf(q);
@@ -556,7 +699,7 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
         let posed = |q: Vec3| h.sdf(q); nrm = pts.iter().map(|q| Head::normal(&posed, *q)).collect();
     }
     out.pigment = p.skin_tone;
-    let head_start = out.vertices.len();
+    let head_start = out.vertices.len(); out.part("head_skin", 2, o);
     let world: Vec<Vec3> = pts.iter().map(|q| o + *q).collect();
     let head_first = out.grid(&world, HEAD_RINGS, HEAD_SIDES, 0.0, 0.0, 2) as usize;
     let mut fixed: Vec<(usize, Vec3)> = nrm.iter().enumerate().map(|(k, n)| (head_first + k, *n)).collect();
@@ -565,10 +708,11 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
         // Vermilion: the lips' cross-section seen from the front, so the colour border is crisp and follows the lip shape.
         let l = h.lips(Vec3::new(q.x, q.y, h.mouth_z + 0.0045)); if q.z < -0.03 { v.uv[1] = 0.6 * sstep(0.0009, -0.0007, l); }
     }
-    // Hair mass: outer sculpted surface, falling back just inside the skin where there is no hair.
-    let hair_sdf = |q: Vec3| h.hair_mass(q).min(h.sdf(q) + 0.0045);
+    // Hair cap: a scalp layer 2 mm above the skin under the strands, the sculpted outer shell only where hair hangs free
+    // of the head, falling back just inside the skin where there is no hair.
+    let hair_sdf = |q: Vec3| h.hair_mass(q).max(h.sdf(q) - 0.002).min(h.sdf(q) + 0.0045);
     let (hp, hn) = star_surface(&hair_sdf, HAIR_RINGS, HAIR_SIDES);
-    out.pigment = p.hair_tone;
+    out.pigment = p.hair_tone; out.part("hair_cap", 2, o + CENTRE);
     let hw: Vec<Vec3> = hp.iter().map(|q| o + *q).collect();
     let hair_first = out.grid(&hw, HAIR_RINGS, HAIR_SIDES, -1.0, 0.0, 2) as usize;
     for (k, (q, n)) in hp.iter().zip(&hn).enumerate() {
@@ -576,16 +720,16 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
         out.vertices[hair_first + k].tangent = t.extend(p.hair_tone).into();
     }
     // Ears.
-    out.pigment = p.skin_tone;
+    out.pigment = p.skin_tone; out.part("ears", 2, o);
     for k in 0..2 { let s = if k == 0 { -1.0 } else { 1.0 }; let e = o + h.ears[k];
         out.ellipsoid(e + Vec3::new(s * 0.004, 0.0, 0.0), Vec3::new(0.010, 0.027 - 0.003 * p.realism, 0.019), 0.0, 0.0, 2);
         out.ellipsoid(e + Vec3::new(s * 0.0125, 0.0, -0.003), Vec3::new(0.0035, 0.017, 0.0024), 0.0, 0.28, 2); }
     // Sealed mouth line tube sitting in the carved crease.
-    let lw = p.lip_width;
+    out.part("mouth_line", 2, o + Vec3::new(0.0, h.mouth_y, h.mouth_z)); let lw = p.lip_width;
     out.pigment = p.skin_tone;
     out.lock_taper(|t| { let x = (t - 0.5) * 2.0 * lw * 0.98; let y = h.mouth_y + p.smile * 0.0045 * (x / lw).powi(2) - 0.0006;
         o + h.on_skin(Vec3::new(x, y, h.mouth_z - 0.02), -0.0002) }, 0.00075, 0.0006, MOUTH, 2, 64, |t| 0.4 + 0.6 * (PI * t).sin().max(0.0).sqrt());
-    eyes(&mut out, &mut glass, o, &h); hair(&mut out, o, &h);
+    eyes(&mut out, &mut glass, o, &h); hair(&mut out, o, &h); fixed.extend(strands(&mut out, o, &h, strand_count()));
     transform_from(&mut out, head_start, &head_transform(p, o)); garments(&mut out, &rig);
     let mut out = out.finish();
     for (k, n) in fixed { out.vertices[k].normal = n.into(); }
@@ -610,6 +754,57 @@ mod tests {
         }
         assert!(edges.values().all(|&(n,w)| n==2 && w==0), "every component is sealed and consistently wound");
         for v in &a.vertices { assert!(v.pos.iter().chain(&v.normal).all(|x|x.is_finite())); assert!((Vec3::from(v.normal).length()-1.0).abs()<1e-3); assert!((v.weights.iter().sum::<f32>()-1.0).abs()<1e-5); }
+    }
+    #[test] fn characters_are_built_from_separate_riggable_parts() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let (a, _) = generate_params(&p);
+            for n in ["body_and_clothes", "head_skin", "hair_cap", "ears", "mouth_line", "eye_l", "eye_r", "lashes_l", "lashes_r", "brow_l", "brow_r", "hair_strands", "garment_trim"] {
+                assert!(a.part_named(n).is_some(), "missing part {n}"); }
+            // Parts tile the mesh exactly, and no triangle reaches outside its own part.
+            let mut next = (0u32, 0u32);
+            for part in &a.parts { assert_eq!((part.first_vertex, part.first_index), next, "{} is contiguous", part.name); next = (part.first_vertex + part.vertex_count, part.first_index + part.index_count);
+                let range = part.first_vertex..part.first_vertex + part.vertex_count;
+                assert!(a.indices[part.first_index as usize..next.1 as usize].iter().all(|i| range.contains(i)), "{} is self-contained", part.name);
+                // Each part is sealed on its own, so it can be detached, swapped or exported without holes.
+                let sub = Assembly { vertices: a.vertices[range.start as usize..range.end as usize].to_vec(),
+                    indices: a.indices[part.first_index as usize..next.1 as usize].iter().map(|i| i - range.start).collect(), ..Default::default() };
+                manifold(&sub);
+            }
+            assert_eq!(next, (a.vertices.len() as u32, a.indices.len() as u32));
+            // Eyes sit left/right of the face on their own pivot (the eyeball centre); everything on the head follows the head bone.
+            let (l, r) = (a.part_named("eye_l").unwrap(), a.part_named("eye_r").unwrap()); assert!(l.pivot[0] < 0.0 && r.pivot[0] > 0.0);
+            assert_eq!(a.part_named("hair_strands").unwrap().joint, 2);
+        }
+    }
+    #[test] fn eye_parts_turn_about_their_own_centre() {
+        let (mut a, _) = generate_params(&CharacterParams::STYLIZED); let e = a.part_named("eye_r").unwrap().clone();
+        let range = e.first_vertex as usize..(e.first_vertex + e.vertex_count) as usize; let c = Vec3::from(e.pivot);
+        let before: Vec<Vec3> = a.vertices[range.clone()].iter().map(|v| Vec3::from(v.pos)).collect();
+        let iris = |a: &Assembly| a.vertices[range.clone()].iter().filter(|v| v.uv[0] == IRIS).map(|v| Vec3::from(v.pos)).sum::<Vec3>();
+        let i0 = iris(&a); let other = a.vertices[0].pos;
+        a.aim_eyes(0.3, 0.0);
+        for (v, b) in a.vertices[range.clone()].iter().zip(&before) { assert!(((Vec3::from(v.pos) - c).length() - (*b - c).length()).abs() < 1e-5); }
+        assert!((iris(&a) - i0).length() > 1e-3, "the iris swings with the eye"); assert_eq!(a.vertices[0].pos, other, "only the eyes move");
+    }
+    #[test] fn hair_is_thousands_of_rooted_fibres_inside_the_groom() {
+        let p = CharacterParams::STYLIZED; let (a, _) = generate_params(&p); let s = a.part_named("hair_strands").unwrap();
+        // Each fibre is a sealed 3-sided tube: 3 vertices per point plus two caps.
+        let tubes = a.indices[s.first_index as usize..(s.first_index + s.index_count) as usize].len();
+        assert!(s.vertex_count > 200_000 && tubes > 1_000_000, "{} fibre vertices", s.vertex_count);
+        let h = Head::new(p); let roots = strand_roots(&h, 400); assert!(roots.len() > 300);
+        for (k, (r, th)) in roots.iter().enumerate().take(120) { assert!(*th > 0.004 && h.sdf(*r).abs() < 2e-3, "root {k} sits on the scalp under real hair");
+            let f = grow_strand(&h, *r, k as u32, 0.34);
+            assert!(f.iter().all(|q| h.sdf(*q) > 0.0015), "fibre {k} never sinks into the scalp");
+            assert!(f.iter().all(|q| h.hair_mass(*q) < 0.0045), "fibre {k} stays inside the groom"); }
+        assert_eq!(grow_strand(&h, roots[7].0, 7, 0.34), grow_strand(&h, roots[7].0, 7, 0.34), "deterministic");
+    }
+    #[test] fn exported_parts_are_separate_meshes_with_weights() {
+        let (a, g) = generate_params(&CharacterParams::REALISTIC); let dir = std::env::temp_dir().join("sailor-parts-test");
+        let files = export_parts(&a, &g, &dir).unwrap(); assert!(files.contains(&"eye_l.obj".to_string()) && files.contains(&"parts.json".to_string()));
+        let obj = std::fs::read_to_string(dir.join("brow_r.obj")).unwrap(); let b = a.part_named("brow_r").unwrap();
+        assert_eq!(obj.lines().filter(|l| l.starts_with("v ")).count(), b.vertex_count as usize);
+        assert_eq!(obj.lines().filter(|l| l.starts_with("f ")).count(), (b.index_count / 3) as usize);
+        assert_eq!(std::fs::read_to_string(dir.join("brow_r.weights.csv")).unwrap().lines().count(), b.vertex_count as usize);
+        assert!(std::fs::read_to_string(dir.join("parts.json")).unwrap().contains("\"name\": \"hair_strands\""));
     }
     #[test] fn both_character_styles_have_sealed_face_eyes_hair_and_garments() {
         for style in [CharacterStyle::Stylized,CharacterStyle::Realistic] { let (a,g)=generate(style); manifold(&a); manifold(&g);

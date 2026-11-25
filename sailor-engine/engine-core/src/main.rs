@@ -174,6 +174,7 @@ fn headless(path: &str) {
     }
     let face_inspect = std::env::var("SAILOR_FACE").is_ok() || std::env::args().any(|a| a == "--face-inspect");
     if face_inspect && std::env::var("SAILOR_BACKDROP").is_err() { std::env::set_var("SAILOR_BACKDROP", "forest"); }
+    if face_inspect && std::env::var("SAILOR_SUPERSAMPLE").is_err() { std::env::set_var("SAILOR_SUPERSAMPLE", "2"); }
     let assets = face_inspect || std::env::args().any(|a| a == "--asset-inspect");
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list();
@@ -241,6 +242,14 @@ fn main() {
         std::env::set_var("SAILOR_TIME_OF_DAY", t);
     }
     let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--export-character") {
+        let dir = args.get(i + 1).map(String::as_str).unwrap_or("character-parts");
+        let (a, g) = character::generate_params(&character::CharacterParams::selected());
+        match character::export_parts(&a, &g, std::path::Path::new(dir)) {
+            Ok(files) => { for p in &a.parts { println!("{:<18} joint {:>2}  {:>7} vertices", p.name, p.joint, p.vertex_count); } println!("wrote {} files to {dir}", files.len()); return; }
+            Err(e) => { eprintln!("export failed: {e}"); std::process::exit(1); }
+        }
+    }
     if let Some(i) = args.iter().position(|a| a == "--screenshot") {
         return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));
     }

@@ -1,5 +1,9 @@
 //! Deterministic in-memory PBR textures: no downloads or working-directory dependencies.
-pub const SIZE: u32 = 256;
+/// Map resolution. Patterns are authored on a 256-texel lattice (`BASE`) and sampled at SIZE, so raising SIZE adds
+/// detail without changing the look; micro detail (pores, fibres) is added at full resolution on top.
+pub const SIZE: u32 = 512; pub const BASE: u32 = 256; pub const SCALE: u32 = SIZE / BASE;
+/// Mip levels down to 4×4.
+pub const MIPS: u32 = SIZE.trailing_zeros() - 1;
 /// 0 floor, 1 crate, 2 gold, 3 grid, 4 skin, 5 woven fabric, 6 weathered metal, 7 rock/bark grain, 8 leaf.
 pub const LAYERS: u32 = 9;
 pub const SKIN_LAYER: u32 = 4; pub const FABRIC_LAYER: u32 = 5; pub const METAL_LAYER: u32 = 6; pub const ROCK_LAYER: u32 = 7; pub const LEAF_LAYER: u32 = 8;
@@ -39,7 +43,7 @@ fn noise(x: u32, y: u32, layer: u32) -> f32 {
     (h & 65535) as f32 / 65535.0
 }
 fn height(x: u32, y: u32, layer: u32) -> f32 {
-    let x = x % SIZE; let y = y % SIZE;
+    let x = x % BASE; let y = y % BASE;
     let n = noise(x, y, layer);
     match layer {
         0 => n * 0.18 + (x as f32 * 0.6).sin() * 0.05,
@@ -64,15 +68,40 @@ fn vnoise(x: f32, y: f32, period: u32, seed: u32) -> f32 {
 pub fn fbm(x: f32, y: f32, p: u32, octaves: u32, seed: u32) -> f32 {
     let (mut sum, mut amp, mut norm, mut per) = (0.0, 0.5, 0.0, p);
     for o in 0..octaves {
-        let k = per as f32 / SIZE as f32;
+        let k = per as f32 / BASE as f32;
         sum += vnoise(x * k, y * k, per, seed + o * 31) * amp; norm += amp; amp *= 0.5; per *= 2;
     }
     sum / norm
 }
 /// A synthesized texel: linear albedo, height (for the normal map), roughness, metallic, cavity AO.
+#[derive(Clone, Copy)]
 pub struct Texel { pub albedo: [f32; 3], pub height: f32, pub rough: f32, pub metal: f32, pub ao: f32 }
+/// Texel at full map resolution: the BASE-lattice pattern plus full-resolution micro detail.
 pub fn synth(layer: u32, x: u32, y: u32) -> Texel {
-    let (fx, fy) = (x as f32, y as f32);
+    let (fx, fy) = (x as f32 / SCALE as f32, y as f32 / SCALE as f32);
+    let mut t = synth_base(layer, x / SCALE, y / SCALE, fx, fy);
+    let (gx, gy) = (x as f32, y as f32); let full = |p: u32, s: u32| { let k = p as f32 / SIZE as f32; vnoise(gx * k, gy * k, p, s) };
+    match layer {
+        SKIN_LAYER => {
+            // Micro relief: fine pores and a cross-hatch of shallow skin lines (relief and gloss only, no albedo, so triplanar blends can't streak).
+            let micro = (full(SIZE / 3, 61) - 0.55).max(0.0) * 2.2;
+            let lines = { // Whole cycles per map so the lines tile.
+            let w = std::f32::consts::TAU / SIZE as f32; let a = ((gx * 50.0 + gy * 29.0) * w + full(64, 67) * 9.0).sin(); let b = ((gx * -28.0 + gy * 47.0) * w + full(64, 71) * 9.0).sin(); (1.0 - a.abs()).powi(12) + (1.0 - b.abs()).powi(12) };
+            t.height += -micro * 0.0025 - lines * 0.0006; t.ao *= 1.0 - micro * 0.03 - lines * 0.02;
+            t.rough = (t.rough + micro * 0.06 + lines * 0.03).min(1.0);
+        }
+        FABRIC_LAYER => {
+            // Individual fibres inside each thread: fine striations along the thread direction plus stray fuzz.
+            let warp = (((x / SCALE) / 4) % 2) == (((y / SCALE) / 4) % 2);
+            let along = if warp { gx } else { gy }; let fib = 0.5 + 0.5 * (along * 171.0 * std::f32::consts::TAU / SIZE as f32 + full(SIZE / 4, 79) * 6.0).sin();
+            t.height += fib * 0.02; t.albedo = t.albedo.map(|c| c * (0.95 + 0.07 * fib)); t.rough = (t.rough + 0.04 * (1.0 - fib)).min(1.0);
+        }
+        _ => {}
+    }
+    t.albedo = t.albedo.map(|c| c.clamp(0.02, 0.95)); t.ao = t.ao.clamp(0.0, 1.0); t.rough = t.rough.clamp(0.04, 1.0);
+    t
+}
+fn synth_base(layer: u32, x: u32, y: u32, fx: f32, fy: f32) -> Texel {
     match layer {
         SKIN_LAYER => { // warm undertone, low-frequency tone/flush variation, pores as tiny soft dimples
             let tone = fbm(fx, fy, 4, 3, 11); let flush = fbm(fx, fy, 8, 2, 13);
@@ -109,35 +138,41 @@ pub fn synth(layer: u32, x: u32, y: u32) -> Texel {
         }
     }
 }
+/// Builds every layer in parallel rows; one synthesis per texel, normals from the height grid (slopes per BASE texel).
 pub fn generate() -> Textures {
     let mut t = Textures { albedo: vec![], normal: vec![], orm: vec![] };
-    for layer in 0..SKIN_LAYER { for y in 0..SIZE { for x in 0..SIZE {
-        let n = noise(x, y, layer);
-        let base: [f32; 3] = match layer {
-            0 => [0.68 + n * 0.3, 0.78 + n * 0.2, 0.54 + n * 0.3],
-            1 => { let f = if x < 2 || y < 2 { 0.34 } else { 0.8 + n * 0.18 }; [f; 3] },
-            2 => [0.92 + n * 0.08, 0.72 + n * 0.06, 0.22 + n * 0.04],
-            _ => { let f = 0.72 + ((x + y) % 4) as f32 * 0.06; [f; 3] },
-        };
-        t.albedo.extend(base.map(|f| (f * 255.0) as u8)); t.albedo.push(255);
-        let dx = height((x + 1) % SIZE, y, layer) - height((x + SIZE - 1) % SIZE, y, layer);
-        let dy = height(x, (y + 1) % SIZE, layer) - height(x, (y + SIZE - 1) % SIZE, layer);
-        let normal = glam::Vec3::new(-dx * 2.0, -dy * 2.0, 1.0).normalize();
-        t.normal.extend(normal.to_array().map(|f| ((f * 0.5 + 0.5) * 255.0) as u8)); t.normal.push(255);
-        let ao = if layer == 1 && (x < 2 || y < 2) { 160 } else { 255 };
-        t.orm.extend([ao, (210.0 + n * 45.0) as u8, 255, 255]);
-    } } }
     let q = |f: f32| (f.clamp(0.0, 1.0) * 255.0).round() as u8;
-    for layer in 4..LAYERS { for y in 0..SIZE { for x in 0..SIZE {
-        let s = synth(layer, x, y);
-        // Albedo is stored sRGB (texture format decodes it).
-        t.albedo.extend(s.albedo.map(|c| q(c.max(0.0).powf(1.0 / 2.2)))); t.albedo.push(255);
-        let h = |dx: i32, dy: i32| synth(layer, ((x as i32 + dx).rem_euclid(SIZE as i32)) as u32, ((y as i32 + dy).rem_euclid(SIZE as i32)) as u32).height;
-        let n = glam::Vec3::new(-(h(1, 0) - h(-1, 0)) * 2.0, -(h(0, 1) - h(0, -1)) * 2.0, 1.0).normalize();
-        t.normal.extend(n.to_array().map(|f| q(f * 0.5 + 0.5))); t.normal.push(255);
-        t.orm.extend([q(s.ao), q(s.rough), q(s.metal), 255]);
-    } } }
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16) as u32;
+    for layer in 0..LAYERS {
+        let mut grid = vec![Texel { albedo: [0.0; 3], height: 0.0, rough: 0.0, metal: 0.0, ao: 0.0 }; (SIZE * SIZE) as usize];
+        let rows = SIZE.div_ceil(threads);
+        std::thread::scope(|s| for (k, chunk) in grid.chunks_mut((rows * SIZE) as usize).enumerate() { s.spawn(move || {
+            for (i, texel) in chunk.iter_mut().enumerate() { let i = k as u32 * rows * SIZE + i as u32; let (x, y) = (i % SIZE, i / SIZE);
+                *texel = if layer < SKIN_LAYER { legacy(layer, x, y) } else { synth(layer, x, y) }; } }); });
+        let h = |x: i32, y: i32| grid[(y.rem_euclid(SIZE as i32) * SIZE as i32 + x.rem_euclid(SIZE as i32)) as usize].height;
+        for y in 0..SIZE as i32 { for x in 0..SIZE as i32 {
+            let s = &grid[(y * SIZE as i32 + x) as usize];
+            if layer < SKIN_LAYER { t.albedo.extend(s.albedo.map(|f| (f * 255.0) as u8)); } else { t.albedo.extend(s.albedo.map(|c| q(c.max(0.0).powf(1.0 / 2.2)))); }
+            t.albedo.push(255);
+            let k = 2.0 * SCALE as f32;
+            let n = glam::Vec3::new(-(h(x + 1, y) - h(x - 1, y)) * k, -(h(x, y + 1) - h(x, y - 1)) * k, 1.0).normalize();
+            t.normal.extend(n.to_array().map(|f| q(f * 0.5 + 0.5))); t.normal.push(255);
+            t.orm.extend([q(s.ao), q(s.rough), q(s.metal), 255]);
+        } }
+    }
     t
+}
+/// The simple arena layers (floor, crate, gold, grid), on the BASE lattice.
+fn legacy(layer: u32, x: u32, y: u32) -> Texel {
+    let (x, y) = (x / SCALE, y / SCALE); let n = noise(x, y, layer);
+    let base: [f32; 3] = match layer {
+        0 => [0.68 + n * 0.3, 0.78 + n * 0.2, 0.54 + n * 0.3],
+        1 => { let f = if x < 2 || y < 2 { 0.34 } else { 0.8 + n * 0.18 }; [f; 3] },
+        2 => [0.92 + n * 0.08, 0.72 + n * 0.06, 0.22 + n * 0.04],
+        _ => { let f = 0.72 + ((x + y) % 4) as f32 * 0.06; [f; 3] },
+    };
+    let ao = if layer == 1 && (x < 2 || y < 2) { 160.0 / 255.0 } else { 1.0 };
+    Texel { albedo: base.map(|f| f.min(1.0)), height: height(x, y, layer) / SCALE as f32, rough: (210.0 + n * 45.0) / 255.0, metal: 1.0, ao }
 }
 
 #[cfg(test)]
@@ -179,6 +214,15 @@ mod tests {
         for y in 0..SIZE { let (a, b) = (fbm(0.0, y as f32, 4, 4, 3), fbm(SIZE as f32, y as f32, 4, 4, 3)); assert!((a - b).abs() < 1e-5); }
         // Neighbouring texels differ only a little at the base octave: no per-pixel grain.
         for x in 0..SIZE - 1 { assert!((fbm(x as f32, 5.0, 4, 1, 3) - fbm(x as f32 + 1.0, 5.0, 4, 1, 3)).abs() < 0.12); }
+    }
+    #[test]
+    fn maps_are_high_resolution_and_tile_without_seams() {
+        assert!(SIZE >= 512 && 4 << MIPS == SIZE * 2 && SIZE % BASE == 0);
+        // Wrapping across the map edge changes a texel no more than stepping inside it: tiled skin and cloth show no seam.
+        for layer in [SKIN_LAYER, FABRIC_LAYER] { let mut inner = 0f32; let mut edge = 0f32;
+            for y in (0..SIZE).step_by(7) { let d = |a: u32, b: u32| (synth(layer, a, y).height - synth(layer, b, y).height).abs() + (synth(layer, a, y).rough - synth(layer, b, y).rough).abs();
+                edge = edge.max(d(SIZE - 1, 0)); for x in [37, 151, 300] { inner = inner.max(d(x, x + 1)); } }
+            assert!(edge <= inner * 1.5 + 1e-3, "layer {layer}: edge {edge} vs inner {inner}"); }
     }
     #[test]
     fn encoded_normals_are_unit_length() {
