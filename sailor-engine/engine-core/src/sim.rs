@@ -332,6 +332,8 @@ impl Sim {
         }
         out.truncate(crate::lighting::MAX_LIGHTS); out
     }
+    /// Direction the player's face points (models face -Z before rotation).
+    pub fn player_forward(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.rotation * Vec3::NEG_Z).unwrap_or(Vec3::NEG_Z) }
     pub fn player_pos(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position).unwrap_or(Vec3::ZERO) }
 }
 

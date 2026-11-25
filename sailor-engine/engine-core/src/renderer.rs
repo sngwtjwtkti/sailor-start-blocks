@@ -70,7 +70,7 @@ pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 {
 struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)> }
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
+    pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
     meshes: Vec<Mesh>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
     inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
@@ -270,6 +270,14 @@ impl Scene {
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
             multisample: Default::default(), multiview: None, cache: None });
+        // Translucent pass (color alpha below 1): blended over the opaque scene, depth-tested but not depth-written.
+        let glass_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("HDR glass"), layout: Some(&layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &buffers },
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"), compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH, depth_write_enabled: false, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
+            multisample: Default::default(), multiview: None, cache: None });
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("skinned sun shadows"), layout: Some(&shadow_layout),
             vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_shadow"), compilation_options: Default::default(), buffers: &buffers },
             fragment: None, primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
@@ -320,7 +328,7 @@ impl Scene {
         // Ids 5.. are world dressing (terrain::TERRAIN_MESH etc.).
         for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh(),
             crate::mesh_gen::creature(INSPECT_CREATURE_SEED), crate::mesh_gen::vehicle_body(), crate::mesh_gen::wheel(), crate::mesh_gen::arch(),
-            crate::mesh_gen::vehicle_glass(), crate::mesh_gen::creature(crate::mesh_gen::mythic_seed())] { sources.push((m, None)); }
+            crate::mesh_gen::vehicle_glass(), crate::mesh_gen::creature(crate::mesh_gen::mythic_seed()), crate::mesh_gen::vehicle_interior()] { sources.push((m, None)); }
         let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
             vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
@@ -331,7 +339,7 @@ impl Scene {
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
-        Self { device, queue, pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![] }
     }
@@ -353,13 +361,13 @@ impl Scene {
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(1.0).into(), ao: ao_settings() };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
-        let mut raws = vec![]; let mut ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
-        // One instance run per (mesh, submesh) so each imported material slot samples its own layer.
-        for (mi, mesh) in self.meshes.iter().enumerate() {
+        let mut raws = vec![]; let mut ranges = vec![]; let mut glass_ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
+        // One instance run per (mesh, submesh) so each imported material slot samples its own layer; translucent items get their own runs.
+        for pass_glass in [false, true] { for (mi, mesh) in self.meshes.iter().enumerate() {
             let mut per_sub = vec![];
             for (_, layer) in &mesh.subs {
                 let start = raws.len() as u32;
-                for d in items.iter().filter(|d| d.mesh_id == mi as u32) {
+                for d in items.iter().filter(|d| d.mesh_id == mi as u32 && is_translucent(d) == pass_glass) {
                     let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
                     let dqs = !d.skin.is_empty() && dqs_enabled();
                     let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32;
@@ -373,8 +381,8 @@ impl Scene {
                 }
                 per_sub.push(start..raws.len() as u32);
             }
-            ranges.push(per_sub);
-        }
+            if pass_glass { glass_ranges.push(per_sub); } else { ranges.push(per_sub); }
+        } }
         if palette.len() > self.skin_cap {
             self.skin_cap = palette.len().next_power_of_two(); self.skin = skin_buffer(&self.device, self.skin_cap);
             self.bg = global_bg(&self.device, &self.global_layout, &self.globals, &self.skin);
@@ -403,6 +411,11 @@ impl Scene {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
             for (m, r) in self.meshes.iter().zip(&ranges) {
+                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
+            }
+            pass.set_pipeline(&self.glass_pipeline);
+            for (m, r) in self.meshes.iter().zip(&glass_ranges) {
                 if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                 for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
             }
@@ -576,3 +589,6 @@ mod post_tests {
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&m).expect("valid");
     }
 }
+
+/// Items whose colour alpha is below 1 render in the blended glass pass and cast no sun shadow.
+pub fn is_translucent(d: &DrawItem) -> bool { d.color[3] < 0.99 }

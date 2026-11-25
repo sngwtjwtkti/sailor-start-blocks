@@ -171,14 +171,16 @@ fn headless(path: &str) {
         } }
         let at = s.player_pos(); cam.target = at + glam::Vec3::Y * 0.3; cam.eye = at + glam::Vec3::new(1.6, 1.2, 2.8);
     }
-    let assets = std::env::args().any(|a| a == "--asset-inspect");
+    let assets = std::env::args().any(|a| a == "--asset-inspect" || a == "--face-inspect");
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list();
     if assets {
         // Studio close-up: sculpted character beside generated boulders, a bevelled block and a foliage crown.
         let at = s.player_pos(); let g = at - glam::Vec3::Y * 0.9;
         cam.target = at + glam::Vec3::new(0.6, 0.0, 0.0); cam.eye = at + glam::Vec3::new(0.6, 1.5, -5.2); // front three-quarter: the face looks at the lens
-        if std::env::var("SAILOR_FACE").is_ok() { cam.target = at + glam::Vec3::new(0.0, 0.62, 0.0); cam.eye = at + glam::Vec3::new(0.25, 0.7, -0.75); }
+        if std::env::var("SAILOR_FACE").is_ok() || std::env::args().any(|a| a == "--face-inspect") { // Portrait: frame the face from the front three-quarter, whichever way the player ended up facing.
+            let f = s.player_forward(); let side = f.cross(glam::Vec3::Y).normalize_or_zero();
+            cam.target = at + glam::Vec3::new(0.0, 0.7, 0.0); cam.eye = cam.target + f * 0.7 + side * 0.22 + glam::Vec3::Y * 0.04; }
         let d = |m: u32, mat: u32, x: f32, z: f32, s: glam::Vec3, ry: f32, c: [f32; 4]| sim::DrawItem { mesh_id: m, material_id: mat, color: c, skin: vec![],
             model: glam::Mat4::from_scale_rotation_translation(s, glam::Quat::from_rotation_y(ry + std::f32::consts::PI), g + glam::Vec3::new(x, 0.0, -z)) };
         items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 1.4, -0.4, glam::Vec3::new(1.1, 0.8, 0.9), 0.4, [1.0; 4]));
@@ -186,14 +188,15 @@ fn headless(path: &str) {
         items.push(d(0, crate::material::METAL_MATERIAL, -1.1, -0.6, glam::Vec3::new(0.8, 0.8, 0.8), 0.3, [1.0, 0.97, 0.92, 1.0]));
         items.push(d(terrain::CANOPY_MESH, crate::material::LEAF_MATERIAL, 2.3, -1.8, glam::Vec3::new(1.3, 1.9, 1.3), 0.0, [0.42, 0.68, 0.30, 1.0]));
         // Generated non-humanoid forms: a seeded creature, a car assembled from a body and four wheels, a stone arch.
-        use crate::mesh_gen::{ARCH_MESH, CREATURE_MESH, GLASS_MESH, MYTHIC_MESH, VEHICLE_MESH, WHEEL_MESH};
+        use crate::mesh_gen::{ARCH_MESH, CREATURE_MESH, GLASS_MESH, INTERIOR_MESH, MYTHIC_MESH, VEHICLE_MESH, WHEEL_MESH};
         items.push(d(CREATURE_MESH, crate::material::BARK_MATERIAL, -0.75, 0.5, glam::Vec3::splat(0.9), 0.9, [0.75, 0.52, 0.34, 1.0]));
         let car = glam::Mat4::from_scale_rotation_translation(glam::Vec3::splat(0.55), glam::Quat::from_rotation_y(-0.6 + std::f32::consts::PI), g + glam::Vec3::new(-2.0, 0.0, -1.0));
         items.push(sim::DrawItem { mesh_id: VEHICLE_MESH, material_id: crate::material::METAL_MATERIAL, color: [0.75, 0.12, 0.1, 1.0], skin: vec![], model: car });
         for (x, z) in [(-0.85f32, -1.25f32), (0.85, -1.25), (-0.85, 1.3), (0.85, 1.3)] {
             items.push(sim::DrawItem { mesh_id: WHEEL_MESH, material_id: crate::material::BARK_MATERIAL, color: [0.12, 0.12, 0.13, 1.0], skin: vec![],
                 model: car * glam::Mat4::from_translation(glam::Vec3::new(x, 0.36, z)) }); }
-        items.push(sim::DrawItem { mesh_id: GLASS_MESH, material_id: crate::material::METAL_MATERIAL, color: [0.16, 0.34, 0.46, 1.0], skin: vec![], model: car }); // glossy blue-slate tint reads apart from the red paint and roof
+        items.push(sim::DrawItem { mesh_id: INTERIOR_MESH, material_id: crate::material::BARK_MATERIAL, color: [0.2, 0.17, 0.15, 1.0], skin: vec![], model: car });
+        items.push(sim::DrawItem { mesh_id: GLASS_MESH, material_id: crate::material::METAL_MATERIAL, color: [0.3, 0.5, 0.62, 0.38], skin: vec![], model: car }); // see-through tinted glass over the seats and wheel
         items.push(d(MYTHIC_MESH, crate::material::BARK_MATERIAL, 2.1, 0.9, glam::Vec3::splat(0.9), -0.7, [0.36, 0.5, 0.62, 1.0]));
         items.push(d(ARCH_MESH, crate::material::BARK_MATERIAL, 0.2, -3.2, glam::Vec3::splat(0.9), 0.0, [0.78, 0.74, 0.68, 1.0]));
     }

@@ -136,14 +136,17 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
         for s in [-1.0f32, 1.0] { h = smax(h, -((p - (head + EYE + Vec3::X * (EYE_X * s))).length() - 0.03), 0.012); }
         for s in [-1.0f32, 1.0] { h = smin(h, (p - (head + EYE + Vec3::new(EYE_X * s, 0.0, 0.012))).length() - 0.021, 0.004); }
         for s in [-1.0f32, 1.0] { let e = head + EYE + Vec3::new(EYE_X * s, 0.0, 0.012);
-            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, 0.014, -0.006), Vec3::new(0.026, 0.009, 0.016)), 0.006); // upper lid
-            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, -0.016, -0.004), Vec3::new(0.022, 0.006, 0.012)), 0.006); // lower lid
-            h = smax(h, -((p - (e + Vec3::new(0.0, 0.0, -0.024))).length() - 0.008), 0.003); // iris dimple
+            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, 0.015, -0.007), Vec3::new(0.028, 0.012, 0.017)), 0.005); // upper lid, thick enough for 1 cm cells
+            h = smax(h, -ellipsoid(p, e + Vec3::new(0.0, 0.03, -0.01), Vec3::new(0.026, 0.005, 0.01)), 0.004); // lid crease groove under the brow
+            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, -0.016, -0.004), Vec3::new(0.024, 0.009, 0.013)), 0.005); // lower lid
+            h = smax(h, -((p - (e + Vec3::new(0.0, 0.0, -0.027))).length() - 0.011), 0.003); // iris dimple
             h = smin(h, ellipsoid(p, head + Vec3::new(0.017 * s, 0.084, -0.112), Vec3::new(0.011, 0.01, 0.012)), 0.008); } // nostril wings
         h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.11, -0.11), Vec3::new(0.016, 0.035, 0.022)), 0.015); // nose bridge
         h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.088, -0.122), Vec3::new(0.02, 0.016, 0.018)), 0.012); // nose tip
         h = smin(h, ellipsoid(p, head + LIPS, Vec3::new(0.032, 0.014, 0.02)), 0.012); // lips
-        h = smax(h, -ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.0, -0.02), Vec3::new(0.03, 0.0035, 0.012)), 0.003); // mouth line
+        h = smax(h, -ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.0, -0.022), Vec3::new(0.029, 0.0028, 0.016)), 0.002); // mouth line, deep enough to read
+        h = smax(h, -ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.026, -0.024), Vec3::new(0.006, 0.012, 0.007)), 0.004); // philtrum groove
+        h = smin(h, ellipsoid(p, head + LIPS + Vec3::new(0.0, -0.03, -0.012), Vec3::new(0.022, 0.009, 0.012)), 0.012); // chin-lip fold
         for s in [-1.0f32, 1.0] { h = smin(h, ellipsoid(p, head + Vec3::new(0.1 * s, 0.11, 0.005), Vec3::new(0.018, 0.038, 0.026)), 0.014); } // ears
         // Hair shell over crown and back of the head, cut by a sloped hairline.
         let hair = ellipsoid(p, head + Vec3::new(0.0, 0.135, 0.02), Vec3::new(0.112, 0.125, 0.125)).max(hairline(head, p));
@@ -337,7 +340,7 @@ pub fn canopy() -> (Vec<Vertex>, Vec<u32>) {
 }
 
 // ---------- Generators beyond the humanoid ----------
-pub const CREATURE_MESH: u32 = 10; pub const VEHICLE_MESH: u32 = 11; pub const WHEEL_MESH: u32 = 12; pub const ARCH_MESH: u32 = 13; pub const GLASS_MESH: u32 = 14; pub const MYTHIC_MESH: u32 = 15;
+pub const CREATURE_MESH: u32 = 10; pub const VEHICLE_MESH: u32 = 11; pub const WHEEL_MESH: u32 = 12; pub const ARCH_MESH: u32 = 13; pub const GLASS_MESH: u32 = 14; pub const MYTHIC_MESH: u32 = 15; pub const INTERIOR_MESH: u32 = 16;
 /// Seeded creature parameters: everything about the body plan comes from the seed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CreatureSpec { pub length: f32, pub girth: f32, pub leg: f32, pub legs: u32, pub neck: f32, pub tail: f32, pub horns: bool, pub ears: f32,
@@ -411,6 +414,10 @@ pub fn vehicle_body() -> (Vec<Vertex>, Vec<u32>) {
     let f = |p: Vec3| {
         let mut d = round_box(p, Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.85, 0.22, 2.0), 0.12);
         d = smin(d, round_box(p, Vec3::new(0.0, 0.86, 0.25), Vec3::new(0.72, 0.2, 0.95), 0.16), 0.08); // cabin
+        // Hollow cabin: an inner cavity plus window openings between A, B and C pillars so the glass shows the interior.
+        d = smax(d, -round_box(p, Vec3::new(0.0, 0.84, 0.25), Vec3::new(0.64, 0.16, 0.86), 0.08), 0.02);
+        let window = ((p.y - 0.94).abs() - 0.075).max((p.z - 0.25).abs() - 0.74).max(-((p.z - 0.3).abs() - 0.05));
+        d = smax(d, -window, 0.015);
         for z in [-1.25f32, 1.3] { for s in [-1.0f32, 1.0] { let q = p - Vec3::new(0.85 * s, 0.36, z);
             d = smax(d, -(Vec2Len(q.y, q.z) - 0.44).max(0.55 - p.x * s), 0.03); } } // wheel arches
         for z in [-2.0f32, 2.0] { d = smin(d, round_box(p, Vec3::new(0.0, 0.38, z), Vec3::new(0.86, 0.08, 0.07), 0.05), 0.03); } // bumpers
@@ -423,6 +430,21 @@ pub fn vehicle_body() -> (Vec<Vertex>, Vec<u32>) {
 pub fn vehicle_glass() -> (Vec<Vertex>, Vec<u32>) {
     let f = |p: Vec3| smax(round_box(p, Vec3::new(0.0, 0.86, 0.25), Vec3::new(0.74, 0.22, 0.97), 0.17), (p.y - 0.95).abs() - 0.1, 0.02);
     let (p, n, t) = surface_nets(&f, Vec3::new(-0.95, 0.7, -0.85), Vec3::new(0.95, 1.15, 1.35), 0.015); pack(&p, &n, &t)
+}
+/// Cabin interior in car space: two front seats, a dashboard and a steering wheel on its column (driver on -X).
+pub fn vehicle_interior() -> (Vec<Vertex>, Vec<u32>) {
+    let f = |p: Vec3| {
+        let mut d = round_box(p, Vec3::new(0.0, 0.8, -0.52), Vec3::new(0.6, 0.07, 0.1), 0.04); // dashboard
+        for s in [-1.0f32, 1.0] {
+            d = d.min(round_box(p, Vec3::new(0.32 * s, 0.76, 0.3), Vec3::new(0.18, 0.05, 0.18), 0.04)); // seat cushion
+            d = d.min(round_box(p, Vec3::new(0.32 * s, 0.87, 0.5), Vec3::new(0.17, 0.1, 0.045), 0.04)); } // seat back
+        d = d.min(round_box(p, Vec3::new(0.0, 0.76, 0.95), Vec3::new(0.5, 0.05, 0.14), 0.04)); // rear bench
+        let c = Vec3::new(-0.32, 0.9, -0.33); let q = p - c; let (cy, sy) = (0.45f32.cos(), 0.45f32.sin());
+        let q = Vec3::new(q.x, q.y * cy - q.z * sy, q.y * sy + q.z * cy); // wheel tilted back toward the driver
+        d = d.min(Vec2Len(Vec2Len(q.x, q.y) - 0.12, q.z) - 0.018);
+        smin(d, capsule(p, c + Vec3::new(0.0, -0.02, -0.04), Vec3::new(-0.32, 0.84, -0.46), 0.022, 0.025), 0.02)
+    };
+    let (p, n, t) = surface_nets(&f, Vec3::new(-0.8, 0.6, -0.75), Vec3::new(0.8, 1.15, 1.2), 0.012); pack(&p, &n, &t)
 }
 #[allow(non_snake_case)] fn Vec2Len(a: f32, b: f32) -> f32 { (a * a + b * b).sqrt() }
 /// Tyre with tread ribs and a recessed hub, axle along X, radius 0.36.
@@ -607,6 +629,30 @@ mod tests {
         assert!(lip_front.z > above.z + 0.001, "mouth line is recessed");
         let e = head + EYE + Vec3::new(EYE_X, 0.0, 0.012);
         assert!(f(e + Vec3::new(0.0, 0.014, -0.012)) < 0.0, "upper lid protrudes over the eye");
+    }
+    #[test]
+    fn face_features_are_deep_enough_to_survive_the_mesh_grid() {
+        let rig = Rig::humanoid(); let f = humanoid_sdf(&rig); let head = rig.bind_world[2].w_axis.truncate();
+        let front = |o: Vec3| (0..120).map(|k| head + o + Vec3::new(0.0, 0.0, -0.08 + k as f32 * 0.001)).find(|q| f(*q) < 0.0).unwrap().z;
+        let mouth = front(LIPS); let lip = front(LIPS + Vec3::new(0.0, 0.012, 0.0));
+        assert!(mouth - lip > HUMANOID_STEP, "mouth line {:.4} deeper than one cell", mouth - lip);
+        let e = head + EYE + Vec3::new(EYE_X, 0.0, 0.012);
+        // Surface profile down the lid: the crease is a dip between the lid and the brow, at least half a cell deep.
+        let prof: Vec<f32> = (0..30).map(|k| front(e - head + Vec3::new(0.0, 0.01 + k as f32 * 0.001, 0.0))).collect();
+        let lid = prof[..10].iter().cloned().fold(f32::MAX, f32::min); let crease = prof[15..25].iter().cloned().fold(f32::MIN, f32::max);
+        let brow = prof[25..].iter().cloned().fold(f32::MAX, f32::min);
+        println!("lid {lid:.4} crease {crease:.4} brow {brow:.4}");
+        assert!(crease - lid > HUMANOID_STEP * 0.5, "lid crease sits behind the lid: {:.4}", crease - lid);
+    }
+    #[test]
+    fn cabin_is_hollow_with_open_windows_and_a_clean_interior() {
+        let (v, i) = vehicle_body(); let t = tris_u32(&i); assert_watertight(&t);
+        // A ray through the side window at head height meets no bodywork until well inside the cabin.
+        let hits = v.iter().filter(|x| x.pos[1] > 0.9 && x.pos[1] < 0.98 && (x.pos[2] - 0.0).abs() < 0.1 && x.pos[0].abs() > 0.3).count();
+        assert_eq!(hits, 0, "side window is open");
+        let (v, i) = vehicle_interior(); let t = tris_u32(&i); assert_watertight(&t);
+        assert!(v.iter().any(|x| x.pos[0] < -0.2 && x.pos[2] < -0.2 && x.pos[1] > 0.88), "steering wheel on the driver side");
+        assert!(v.iter().all(|x| x.pos[0].abs() < 0.66 && x.pos[1] < 1.03), "interior fits inside the cabin shell");
     }
     #[test]
     fn car_glass_is_clean_and_wraps_the_cabin() {
