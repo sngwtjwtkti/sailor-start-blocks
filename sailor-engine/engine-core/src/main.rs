@@ -20,13 +20,14 @@ mod camera;
 mod ecs;
 mod renderer;
 mod sim;
+mod terrain;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
 use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode, PhysicalKey}, window::{Window, WindowId}};
 
-struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim,
+struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, plants: Vec<terrain::Plant>,
     follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
 
 impl App {
@@ -71,7 +72,9 @@ impl ApplicationHandler for App {
                 for _ in 0..self.clock.advance(dt) { self.sim.step(); self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP); }
                 if let Some(r) = &mut self.renderer {
                     self.follow.update(self.sim.player_pos(), dt as f32, &mut r.camera);
-                    r.render(&self.sim.draw_list(), &hud::HudState::from_sim(&self.sim));
+                    let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t;
+                    let mut items = self.sim.draw_list(); items.extend(terrain::scenery(&self.plants, t));
+                    r.render(&items, &hud::HudState::from_sim(&self.sim));
                 }
                 if let Some(w) = &self.window { w.request_redraw(); }
             }
@@ -131,7 +134,12 @@ fn headless(path: &str) {
     let hud = hud::HudState::from_sim(&s);
     println!("hud {hud:?}");
     println!("score {} events {:?} active chunks {} drawn {}", s.score, s.events, s.streamer.active_count(), s.draw_list().len());
-    match renderer::screenshot(path, 1280, 720, &cam, &s.draw_list(), &hud.layout(1280, 720)) {
+    if std::env::args().any(|a| a == "--view-world") {
+        cam.eye = glam::Vec3::new(4.0, 7.5, 30.0); cam.target = glam::Vec3::new(36.0, -1.0, 2.0);
+    }
+    let t = ticks as f32 * sim::STEP as f32;
+    let mut items = s.draw_list(); items.extend(terrain::scenery(&terrain::scatter(), t));
+    match renderer::screenshot(path, 1280, 720, &cam, &items, &hud.layout(1280, 720), t) {
         Ok(a) => println!("saved {path} using {a}"),
         Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); }
     }
@@ -143,7 +151,7 @@ fn main() {
         return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));
     }
     let el = EventLoop::new().expect("event loop");
-    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: sim::Sim::demo(),
+    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: sim::Sim::demo(), plants: terrain::scatter(),
         follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");
 }

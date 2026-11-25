@@ -1,0 +1,221 @@
+//! Procedural terrain (heightfield + splat weights), scattered foliage with wind sway and an animated lake surface.
+//! Every function here that the GPU also evaluates (noise, splat weights, waves) is mirrored 1:1 in shader.wgsl.
+use crate::{mesh::Vertex, sim::DrawItem};
+use glam::{Mat4, Quat, Vec3};
+
+pub const TERRAIN_MESH: u32 = 5;
+pub const TRUNK_MESH: u32 = 6;
+pub const CANOPY_MESH: u32 = 7;
+pub const WATER_MESH: u32 = 8;
+pub const TERRAIN_MATERIAL: u32 = 5;
+pub const WATER_MATERIAL: u32 = 6;
+pub const WATER_LEVEL: f32 = -0.8;
+const EXTENT: f32 = 90.0;
+const LAKE: (f32, f32, f32) = (34.0, 6.0, 15.0); // centre x, z, radius
+
+fn hash(xi: i32, zi: i32, seed: u32) -> f32 {
+    let mut h = (xi as u32).wrapping_mul(374761393) ^ (zi as u32).wrapping_mul(668265263) ^ seed;
+    h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+    (h & 65535) as f32 / 65535.0
+}
+/// Smooth value noise in [0, 1].
+pub fn noise(x: f32, z: f32, seed: u32) -> f32 {
+    let (xi, zi) = (x.floor(), z.floor()); let (fx, fz) = (x - xi, z - zi);
+    let (u, v) = (fx * fx * (3.0 - 2.0 * fx), fz * fz * (3.0 - 2.0 * fz));
+    let (xi, zi) = (xi as i32, zi as i32);
+    let a = hash(xi, zi, seed) + (hash(xi + 1, zi, seed) - hash(xi, zi, seed)) * u;
+    let b = hash(xi, zi + 1, seed) + (hash(xi + 1, zi + 1, seed) - hash(xi, zi + 1, seed)) * u;
+    a + (b - a) * v
+}
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 { let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+/// Moisture drives dirt/path patches; the shader evaluates the same function per pixel.
+pub fn moisture(x: f32, z: f32) -> f32 { noise(x * 0.07, z * 0.07, 7) * 0.65 + noise(x * 0.31, z * 0.31, 11) * 0.35 }
+
+/// Ground height: flat under the play floor, rolling hills and mountains outside, a lake basin to the east.
+pub fn height(x: f32, z: f32) -> f32 {
+    let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035;
+    for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
+    let edge = x.abs().max(z.abs());
+    let ramp = smoothstep(22.0, 40.0, edge);
+    let mountains = smoothstep(55.0, 85.0, edge) * 9.0 * noise(x * 0.02, z * 0.02, 19);
+    let ld = ((x - LAKE.0).powi(2) + (z - LAKE.1).powi(2)).sqrt() / LAKE.2;
+    let basin = 3.2 * (1.0 - smoothstep(0.0, 1.0, ld));
+    let hills = (fbm * 7.0 + 1.6) * ramp + mountains;
+    -0.15 + hills * smoothstep(0.7, 1.3, ld) - basin
+}
+pub fn normal(x: f32, z: f32) -> Vec3 {
+    let e = 0.25;
+    Vec3::new(height(x - e, z) - height(x + e, z), 2.0 * e, height(x, z - e) - height(x, z + e)).normalize()
+}
+
+/// Splat weights [grass, dirt, rock, snow] from height, slope (1 - n.y) and moisture; always sums to 1.
+pub fn splat_weights(h: f32, slope: f32, m: f32) -> [f32; 4] {
+    let rock = smoothstep(0.22, 0.45, slope);
+    let snow = smoothstep(5.5, 7.5, h) * (1.0 - rock);
+    let shore = 1.0 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 0.7, h);
+    let dirt = smoothstep(0.58, 0.72, m).max(shore) * (1.0 - rock) * (1.0 - snow);
+    let grass = (1.0 - rock - snow - dirt).max(0.0);
+    let s = grass + dirt + rock + snow;
+    [grass / s, dirt / s, rock / s, snow / s]
+}
+
+/// CPU mirror of shader.wgsl `water_normal` (tested here).
+/// Gerstner-lite sine waves: (height offset, surface normal) at time t.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const WAVES: [(f32, f32, f32, f32, f32); 3] = [ // dir x, dir z, wavenumber, amplitude, angular speed
+    (0.8, 0.6, 0.9, 0.035, 1.4), (-0.4, 0.92, 1.7, 0.018, 2.3), (0.1, -1.0, 3.1, 0.008, 3.6),
+];
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn water_wave(x: f32, z: f32, t: f32) -> (f32, Vec3) {
+    let (mut h, mut gx, mut gz) = (0.0, 0.0, 0.0);
+    for (dx, dz, k, a, w) in WAVES {
+        let ph = k * (dx * x + dz * z) + w * t;
+        h += a * ph.sin(); gx += a * k * dx * ph.cos(); gz += a * k * dz * ph.cos();
+    }
+    (h, Vec3::new(-gx, 1.0, -gz).normalize())
+}
+
+/// Wind sway angles (about x, about z) for a plant at `pos`; bounded by `amp * 1.35`.
+pub fn wind_sway(pos: Vec3, t: f32, amp: f32) -> (f32, f32) {
+    let ph = pos.x * 0.21 + pos.z * 0.17;
+    let gust = 0.75 + 0.25 * (t * 0.37 + ph * 0.3).sin();
+    (amp * gust * ((t * 1.7 + ph).sin() + 0.35 * (t * 3.1 + ph * 1.3).sin()) * 0.5,
+     amp * gust * ((t * 1.3 + ph * 0.8).cos() + 0.35 * (t * 2.7 + ph).sin()))
+}
+
+fn v(p: Vec3, n: Vec3, uv: [f32; 2]) -> Vertex {
+    let t = if n.y.abs() < 0.99 { Vec3::Y.cross(n).normalize() } else { Vec3::X };
+    Vertex { pos: p.into(), normal: n.into(), uv, tangent: t.extend(1.0).into(), joints: [0; 4], weights: [1.0, 0.0, 0.0, 0.0] }
+}
+fn grid(n: u32, f: impl Fn(f32, f32) -> Vertex) -> (Vec<Vertex>, Vec<u32>) {
+    let mut vs = vec![]; let mut is = vec![];
+    for j in 0..=n { for i in 0..=n { vs.push(f(i as f32 / n as f32, j as f32 / n as f32)); } }
+    for j in 0..n { for i in 0..n { let a = j * (n + 1) + i; let b = a + n + 1; is.extend([a, b, a + 1, a + 1, b, b + 1]); } }
+    (vs, is)
+}
+pub fn terrain_mesh() -> (Vec<Vertex>, Vec<u32>) {
+    grid(180, |u, w| { let (x, z) = (-EXTENT + u * 2.0 * EXTENT, -EXTENT + w * 2.0 * EXTENT); v(Vec3::new(x, height(x, z), z), normal(x, z), [x, z]) })
+}
+/// Lake surface; uv.x carries water depth above the lake bed for the depth tint.
+pub fn water_mesh() -> (Vec<Vertex>, Vec<u32>) {
+    let r = LAKE.2 * 1.25;
+    grid(64, |u, w| { let (x, z) = (LAKE.0 - r + u * 2.0 * r, LAKE.1 - r + w * 2.0 * r);
+        v(Vec3::new(x, WATER_LEVEL, z), Vec3::Y, [(WATER_LEVEL - height(x, z)).max(0.0), 0.0]) })
+}
+/// Unit trunk (radius 1, height 1) or a two-tier canopy cone, base at the origin.
+fn lathe(profile: &[(f32, f32)], seg: u32) -> (Vec<Vertex>, Vec<u32>) {
+    let mut vs = vec![]; let mut is = vec![];
+    for w in profile.windows(2) {
+        let ((r0, y0), (r1, y1)) = (w[0], w[1]);
+        let slope = (r0 - r1) / (y1 - y0).max(1e-4);
+        let base = vs.len() as u32;
+        for s in 0..=seg {
+            let a = s as f32 / seg as f32 * std::f32::consts::TAU; let (sa, ca) = a.sin_cos();
+            let n = Vec3::new(ca, slope, sa).normalize();
+            vs.push(v(Vec3::new(ca * r0, y0, sa * r0), n, [s as f32 / seg as f32, y0]));
+            vs.push(v(Vec3::new(ca * r1, y1, sa * r1), n, [s as f32 / seg as f32, y1]));
+        }
+        for s in 0..seg { let a = base + s * 2; is.extend([a, a + 1, a + 2, a + 1, a + 3, a + 2]); }
+    }
+    (vs, is)
+}
+pub fn trunk_mesh() -> (Vec<Vertex>, Vec<u32>) { lathe(&[(1.0, 0.0), (0.7, 1.0)], 10) }
+pub fn canopy_mesh() -> (Vec<Vertex>, Vec<u32>) {
+    lathe(&[(0.0, 0.25), (1.0, 0.3), (0.55, 0.62), (0.8, 0.6), (0.0, 1.0)], 14)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Plant { pub pos: Vec3, pub scale: f32, pub kind: u8, pub tint: f32 }
+/// Deterministic scatter: trees and bushes on grassy ground, rocks on slopes, nothing on the play floor or in the lake.
+pub fn scatter() -> Vec<Plant> {
+    let mut out = vec![]; let cell = 4.5; let n = (EXTENT * 0.85 / cell) as i32;
+    for j in -n..=n { for i in -n..=n {
+        let (jx, jz) = (hash(i, j, 41), hash(i, j, 43));
+        let (x, z) = ((i as f32 + jx) * cell, (j as f32 + jz) * cell);
+        if x.abs().max(z.abs()) < 23.0 { continue; }
+        let h = height(x, z); if h < WATER_LEVEL + 0.35 { continue; }
+        let w = splat_weights(h, 1.0 - normal(x, z).y, moisture(x, z));
+        let roll = hash(i, j, 47);
+        let kind = if w[2] > 0.5 { if roll < 0.35 { 2 } else { continue } }
+            else if w[0] > 0.45 && w[3] < 0.2 { if roll < 0.55 { 0 } else if roll < 0.8 { 1 } else { continue } }
+            else if roll < 0.15 { 2 } else { continue };
+        out.push(Plant { pos: Vec3::new(x, h, z), scale: 0.75 + hash(i, j, 53) * 0.6, kind, tint: hash(i, j, 59) });
+    } }
+    out
+}
+fn sway_model(base: Vec3, (ax, az): (f32, f32), scale: Vec3) -> Mat4 {
+    Mat4::from_scale_rotation_translation(scale, Quat::from_rotation_x(ax) * Quat::from_rotation_z(az), base)
+}
+/// Static world dressing for one frame: terrain, lake and swaying foliage at simulation time `t`.
+pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
+    let item = |mesh_id, material_id, model, color| DrawItem { mesh_id, material_id, model, color, skin: vec![] };
+    let mut out = vec![item(TERRAIN_MESH, TERRAIN_MATERIAL, Mat4::IDENTITY, [1.0; 4]), item(WATER_MESH, WATER_MATERIAL, Mat4::IDENTITY, [1.0; 4])];
+    for p in plants {
+        let s = p.scale; let g = 0.75 + p.tint * 0.35;
+        match p.kind {
+            0 => { // tree: stiff trunk, swaying canopy hinged at its top
+                let sway = wind_sway(p.pos, t, 0.05);
+                let trunk = sway_model(p.pos, (sway.0 * 0.3, sway.1 * 0.3), Vec3::new(0.22 * s, 2.2 * s, 0.22 * s));
+                out.push(item(TRUNK_MESH, 3, trunk, [0.42, 0.29, 0.18, 1.0]));
+                let top = trunk.transform_point3(Vec3::Y * 0.85);
+                out.push(item(CANOPY_MESH, 0, sway_model(top, sway, Vec3::new(1.6 * s, 3.6 * s, 1.6 * s)), [0.42 * g, 0.68 * g, 0.30 * g, 1.0]));
+            }
+            1 => { let sway = wind_sway(p.pos, t, 0.09); // bush
+                out.push(item(2, 0, sway_model(p.pos + Vec3::Y * 0.3 * s, sway, Vec3::new(0.9, 0.6, 0.9) * s), [0.5 * g, 0.72 * g, 0.32 * g, 1.0])); }
+            _ => out.push(item(2, TERRAIN_MATERIAL, Mat4::from_scale_rotation_translation(Vec3::new(1.3, 0.8, 1.1) * s,
+                Quat::from_rotation_y(p.tint * 6.0), p.pos), [1.0; 4])),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn splat_weights_always_sum_to_one_and_follow_terrain() {
+        for hi in -10..=10 { for si in 0..=10 { for mi in 0..=10 {
+            let w = splat_weights(hi as f32, si as f32 / 10.0, mi as f32 / 10.0);
+            assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-5 && w.iter().all(|x| x.is_finite() && *x >= 0.0));
+        } } }
+        assert!(splat_weights(1.0, 0.02, 0.2)[0] > 0.9, "flat dry lowland is grass");
+        assert!(splat_weights(1.0, 0.02, 0.9)[1] > 0.9, "wet patches become dirt paths");
+        assert!(splat_weights(1.0, 0.7, 0.2)[2] > 0.9, "steep slopes are rock");
+        assert!(splat_weights(9.0, 0.02, 0.2)[3] > 0.9, "high flats are snow");
+        assert!(splat_weights(WATER_LEVEL, 0.02, 0.2)[1] > 0.9, "shoreline is dirt/sand");
+    }
+    #[test] fn play_floor_is_flat_and_lake_is_below_water() {
+        for (x, z) in [(0.0, 0.0), (15.0, -18.0), (-19.0, 19.0)] { assert!((height(x, z) + 0.15).abs() < 1e-4); }
+        assert!(height(LAKE.0, LAKE.1) < WATER_LEVEL - 1.0);
+        let (v, i) = water_mesh(); assert!(v.iter().any(|v| v.uv[0] > 1.0) && i.iter().all(|&i| (i as usize) < v.len()));
+        let (v, i) = terrain_mesh(); assert!(v.iter().all(|v| v.pos.iter().all(|p| p.is_finite())) && i.len() % 3 == 0);
+    }
+    #[test] fn waves_are_bounded_finite_and_move_with_time() {
+        let bound: f32 = WAVES.iter().map(|w| w.3).sum();
+        let mut moved = false;
+        for step in 0..600 { let t = step as f32 / 60.0;
+            let (h, n) = water_wave(3.0, -2.0, t); let (h2, _) = water_wave(3.0, -2.0, t + 1.0 / 60.0);
+            assert!(h.abs() <= bound + 1e-6 && n.is_finite() && n.y > 0.9 && (n.length() - 1.0).abs() < 1e-4);
+            assert!((h2 - h).abs() < 0.01, "one 1/60 s step moves the surface smoothly"); moved |= (h2 - h).abs() > 1e-5;
+        }
+        assert!(moved);
+        // Analytic normal matches the finite-difference slope of the height field.
+        let e = 1e-3; let (_, n) = water_wave(1.0, 2.0, 0.5);
+        let gx = (water_wave(1.0 + e, 2.0, 0.5).0 - water_wave(1.0 - e, 2.0, 0.5).0) / (2.0 * e);
+        assert!((n.x / n.y + gx).abs() < 1e-2);
+    }
+    #[test] fn wind_sway_is_bounded_smooth_deterministic_and_varied() {
+        let p = Vec3::new(30.0, 0.0, -40.0); let mut prev = wind_sway(p, 0.0, 0.05);
+        for step in 1..=600 { let s = wind_sway(p, step as f32 / 60.0, 0.05);
+            assert!(s.0.abs() <= 0.05 * 1.35 && s.1.abs() <= 0.05 * 1.35);
+            assert!((s.0 - prev.0).abs() < 0.01 && (s.1 - prev.1).abs() < 0.01); prev = s; }
+        assert_eq!(wind_sway(p, 2.5, 0.05), wind_sway(p, 2.5, 0.05));
+        assert_ne!(wind_sway(p, 2.5, 0.05), wind_sway(p + Vec3::X * 9.0, 2.5, 0.05), "neighbours sway out of phase");
+    }
+    #[test] fn scatter_is_deterministic_and_keeps_out_of_play_area_and_lake() {
+        let a = scatter(); let b = scatter();
+        assert!(a.len() > 100 && a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x.pos == y.pos));
+        assert!(a.iter().all(|p| p.pos.x.abs().max(p.pos.z.abs()) >= 23.0 && p.pos.y > WATER_LEVEL));
+        assert!(a.iter().any(|p| p.kind == 0) && a.iter().any(|p| p.kind == 2));
+        let items = scenery(&a, 1.0); assert!(items.iter().all(|d| d.model.is_finite()));
+    }
+}

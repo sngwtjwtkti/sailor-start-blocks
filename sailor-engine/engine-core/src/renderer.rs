@@ -8,6 +8,10 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const SKY: [f32; 4] = [0.55, 0.75, 0.95, 1.0];
 const SHADOW_SIZE: u32 = 2048;
+/// Direction the sunlight travels; shared by lighting, the sky pass and the reflection map.
+pub const SUN_DIR: Vec3 = Vec3::new(-0.4, -1.0, -0.3);
+const ENV_SIZE: u32 = 32;
+const ENV_MIPS: u32 = 6;
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 struct InstanceRaw {
@@ -21,7 +25,6 @@ struct Globals {
 }
 #[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4] }
-#[cfg_attr(not(test), allow(dead_code))]
 /// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the procedural sky for a view direction.
 pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 {
     let d = dir.normalize(); let l = (-sun_dir).normalize();
@@ -44,6 +47,8 @@ pub struct Scene {
     inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
     hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout, post: wgpu::Buffer,
     hud_pipeline: wgpu::RenderPipeline, hud_buf: wgpu::Buffer, hud_cap: usize,
+    /// Simulation time in seconds (water waves); set by the caller each frame.
+    pub time: f32,
 }
 fn hud_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor { label: Some("hud"), size: (cap * std::mem::size_of::<HudVertex>()) as u64,
@@ -105,26 +110,46 @@ fn array_texture(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], format
     }
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
+/// Cube-face texel direction (wgpu/Vulkan face order +X,-X,+Y,-Y,+Z,-Z).
+pub fn cube_dir(face: u32, x: u32, y: u32, size: u32) -> Vec3 {
+    let u = 2.0 * (x as f32 + 0.5) / size as f32 - 1.0; let v = 2.0 * (y as f32 + 0.5) / size as f32 - 1.0;
+    match face { 0 => Vec3::new(1.0, -v, -u), 1 => Vec3::new(-1.0, -v, u), 2 => Vec3::new(u, 1.0, v),
+        3 => Vec3::new(u, -1.0, -v), 4 => Vec3::new(u, -v, 1.0), _ => Vec3::new(-u, -v, -1.0) }.normalize()
+}
+/// Reflection-map radiance: mip 0 is exactly the procedural sky; higher mips are cosine-weighted cone averages of it
+/// (wider cones for rougher surfaces), so reflections and the visible sky come from one source.
+pub fn env_texel(dir: Vec3, mip: u32, sun_dir: Vec3) -> Vec3 {
+    if mip == 0 { return sky_radiance(dir, sun_dir).min(Vec3::splat(64.0)); }
+    let n = dir.normalize(); let cone = (mip as f32 / (ENV_MIPS - 1) as f32 * 1.45).min(1.45);
+    let t = if n.y.abs() < 0.99 { Vec3::Y.cross(n).normalize() } else { Vec3::X }; let b = n.cross(t);
+    let (mut sum, mut wsum) = (Vec3::ZERO, 0.0);
+    const N: u32 = 64;
+    for i in 0..N { // Fibonacci spiral over the cone cap
+        let f = (i as f32 + 0.5) / N as f32; let theta = (1.0 - f * (1.0 - cone.cos())).acos();
+        let phi = i as f32 * 2.399_963; let d = (t * phi.cos() * theta.sin() + b * phi.sin() * theta.sin() + n * theta.cos()).normalize();
+        let w = theta.cos(); sum += sky_radiance(d, sun_dir).min(Vec3::splat(4.0)) * w; wsum += w; // drop the point-like disc, keep its glow lobe
+    }
+    sum / wsum
+}
+fn f16_bits(v: f32) -> u16 {
+    let b = v.to_bits(); let sign = ((b >> 16) & 0x8000) as u16; let exp = ((b >> 23) & 0xff) as i32 - 127 + 15;
+    if v.is_nan() { return 0x7e00; } if exp >= 31 { return sign | 0x7bff; } if exp <= 0 { return sign; }
+    sign | ((exp as u16) << 10) | ((b >> 13) & 0x3ff) as u16
+}
 fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
-    let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("procedural sky environment"),
-        size: wgpu::Extent3d { width: 32, height: 32, depth_or_array_layers: 6 }, mip_level_count: 6, sample_count: 1,
-        dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8UnormSrgb,
+    let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("sky-generated HDR environment"),
+        size: wgpu::Extent3d { width: ENV_SIZE, height: ENV_SIZE, depth_or_array_layers: 6 }, mip_level_count: ENV_MIPS, sample_count: 1,
+        dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
-    for mip in 0..6 { let size = 32 >> mip;
+    for mip in 0..ENV_MIPS { let size = ENV_SIZE >> mip;
         for face in 0..6 {
-            let mut pixels = vec![];
+            let mut px: Vec<u16> = Vec::with_capacity((size * size * 4) as usize);
             for y in 0..size { for x in 0..size {
-                let u = 2.0 * (x as f32 + 0.5) / size as f32 - 1.0; let v = 2.0 * (y as f32 + 0.5) / size as f32 - 1.0;
-                let dir = match face { 0 => Vec3::new(1.0, -v, -u), 1 => Vec3::new(-1.0, -v, u), 2 => Vec3::new(u, 1.0, v),
-                    3 => Vec3::new(u, -1.0, -v), 4 => Vec3::new(u, -v, 1.0), _ => Vec3::new(-u, -v, -1.0) }.normalize();
-                let sky = Vec3::new(0.68, 0.79, 0.94).lerp(Vec3::new(0.25, 0.45, 0.75), dir.y.max(0.0));
-                let ground = Vec3::new(0.29, 0.32, 0.26);
-                let color = ground.lerp(sky, (dir.y * 2.0 + 0.5).clamp(0.0, 1.0));
-                let sun = dir.dot(Vec3::new(0.4, 1.0, 0.3).normalize()).max(0.0).powf(150.0 / (1 << mip) as f32) * 0.4 / (mip as f32 + 1.0);
-                pixels.extend((color + Vec3::splat(sun)).clamp(Vec3::ZERO, Vec3::ONE).to_array().map(|c| (c * 255.0) as u8)); pixels.push(255);
+                let c = env_texel(cube_dir(face, x, y, size), mip, SUN_DIR);
+                px.extend([f16_bits(c.x), f16_bits(c.y), f16_bits(c.z), f16_bits(1.0)]);
             } }
             queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: face }, aspect: wgpu::TextureAspect::All },
-                &pixels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: Some(size) }, wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 });
+                bytemuck::cast_slice(&px), wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 8), rows_per_image: Some(size) }, wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 });
         }
     }
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
@@ -229,6 +254,8 @@ impl Scene {
         let mut sources: Vec<((Vec<Vertex>, Vec<u32>), Option<Vec<_>>)> = [wide(mesh::cube()), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), wide(mesh::humanoid())]
             .into_iter().map(|m| (m, None)).collect();
         sources.push(((loaded.vertices, loaded.indices), Some(asset_subs)));
+        // Ids 5.. are world dressing (terrain::TERRAIN_MESH etc.).
+        for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh()] { sources.push((m, None)); }
         let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
             vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
@@ -237,7 +264,7 @@ impl Scene {
         let inst = inst_buffer(&device, 256);
         let depth = texture_view(&device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
         Self { device, queue, pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
-            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096 }
+            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0 }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
         self.depth = texture_view(&self.device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
@@ -245,10 +272,10 @@ impl Scene {
         self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post);
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
-        let sun = Vec3::new(-0.4, -1.0, -0.3).normalize();
+        let sun = SUN_DIR.normalize();
         let light_proj = Mat4::orthographic_rh(-28.0, 28.0, -28.0, 28.0, 0.1, 100.0) * Mat4::look_at_rh(-sun * 45.0, Vec3::ZERO, Vec3::Y);
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [3.8, 3.5, 3.0, 1.0], ambient: [0.25, 0.3, 0.36, 1.0], sky: SKY, eye: cam.eye.extend(1.0).into() };
+            sun_color: [3.8, 3.5, 3.0, 1.0], ambient: [0.25, 0.3, 0.36, 1.0], sky: [SKY[0], SKY[1], SKY[2], self.time], eye: cam.eye.extend(1.0).into() };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), sun_dir: sun.extend(0.0).into(), eye: cam.eye.extend(1.0).into() };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
@@ -348,7 +375,7 @@ impl Renderer {
 }
 
 /// Render one frame offscreen and save it as PNG. Works on software adapters (lavapipe/llvmpipe).
-pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) -> Result<String, String> {
+pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], hud: &[HudVertex], time: f32) -> Result<String, String> {
     if w == 0 || h == 0 { return Err("screenshot dimensions must be positive".into()); }
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok_or("no adapter (install a Vulkan/GL driver, e.g. Mesa lavapipe)")?;
@@ -360,7 +387,7 @@ pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], 
         mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
     });
-    let mut scene = Scene::new(device, queue, format, w, h);
+    let mut scene = Scene::new(device, queue, format, w, h); scene.time = time;
     scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
     let row = (w * 4).div_ceil(256) * 256;
     let buf = scene.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
@@ -412,7 +439,7 @@ mod tests {
     }
     #[test]
     fn zero_sized_capture_fails_before_requesting_gpu() {
-        assert!(screenshot("unused.png", 0, 720, &Camera::new(1.0), &[], &[]).is_err());
+        assert!(screenshot("unused.png", 0, 720, &Camera::new(1.0), &[], &[], 0.0).is_err());
     }
 }
 #[cfg(test)]
@@ -426,6 +453,22 @@ mod post_tests {
         assert!(at_sun.length() > 10.0 * away.length());
         assert!(sky_radiance(Vec3::Y, sun).z > sky_radiance(Vec3::Y, sun).x, "zenith is blue");
         assert!(sky_radiance(-Vec3::Y, sun).length() < sky_radiance(Vec3::new(0.0, 0.05, 1.0), sun).length(), "ground darker than horizon");
+    }
+    #[test] fn reflection_map_is_generated_from_the_sky() {
+        let sun = SUN_DIR;
+        for face in 0..6 { for y in (0..ENV_SIZE).step_by(5) { for x in (0..ENV_SIZE).step_by(5) {
+            let d = cube_dir(face, x, y, ENV_SIZE);
+            assert_eq!(env_texel(d, 0, sun), sky_radiance(d, sun).min(Vec3::splat(64.0)), "mip 0 is the sky itself");
+            for m in 1..ENV_MIPS { let c = env_texel(d, m, sun); assert!(c.is_finite() && c.min_element() >= 0.0); }
+        } } }
+        // Blurred mips keep the sky's character: blue zenith, darker ground, a sun lobe that widens with roughness.
+        let up = env_texel(Vec3::Y, 3, sun); assert!(up.z > up.x);
+        assert!(env_texel(-Vec3::Y, 3, sun).length() < env_texel(Vec3::new(0.0, 0.3, 1.0), 3, sun).length());
+        let near_sun = (-sun).normalize().lerp(Vec3::Y, 0.25).normalize();
+        let away = Vec3::new(-near_sun.x, near_sun.y, -near_sun.z);
+        assert!(env_texel(near_sun, 2, sun).length() > 1.2 * env_texel(away, 2, sun).length(), "rough mips keep the sun glow lobe");
+        assert!(env_texel(Vec3::X, 5, sun).distance(env_texel(Vec3::X, 4, sun)) < 1.0, "top mips are smooth");
+        assert_eq!(f16_bits(1.0), 0x3c00); assert_eq!(f16_bits(0.5), 0x3800); assert_eq!(f16_bits(-2.0), 0xc000);
     }
     #[test] fn tonemap_shader_validates() {
         let m = naga::front::wgsl::parse_str(include_str!("tonemap.wgsl")).expect("parse");

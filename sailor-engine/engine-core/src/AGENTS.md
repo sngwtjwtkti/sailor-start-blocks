@@ -20,3 +20,7 @@
 - Material layer index is rounded (`i32(round(params.w))`) in the fragment shader — why: truncating interpolated floats (3.9999→3) sampled the wrong layer per pixel and caused the truck speckle.
 - The sky is procedural, drawn in the tonemap pass where scene alpha is 0 (scene clears to alpha 0, geometry writes alpha ≥ 0.01); `renderer::sky_radiance` mirrors the WGSL `sky()` for tests — why: one sky source for background, sun disc and bloom without an extra pass.
 - Bloom is a thresholded ring gather inside the ACES pass, before HUD — why: highlights glow with no extra render targets.
+- The reflection cubemap (Rgba16Float) is generated from `sky_radiance` via `env_texel`: mip 0 is the sky itself, higher mips are cone averages without the point-like sun disc — why: reflections and the visible sky must never drift apart.
+- Material layers ≥ `material::SURFACE_MODE` are procedural surface modes in shader.wgsl (100 terrain splat, 101 water); terrain.rs noise/splat/wave functions are mirrored 1:1 in WGSL and tested on the CPU — why: GPU-only math can't be unit tested.
+- Terrain, lake and foliage are world dressing from `terrain::scenery(plants, t)` appended to the frame's draw list, not ECS entities — why: they are deterministic from a seed, so scenes stay small and save/load is unchanged.
+- Wind sway and water waves are driven by simulation ticks (time = ticks × STEP), never wall-clock — why: deterministic replays and captures.

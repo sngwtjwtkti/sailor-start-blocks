@@ -123,7 +123,7 @@ impl Sim {
     pub fn demo() -> Self {
         let mut s = Self::empty();
         let ground = s.spawn_box(Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0), BodyType::Static, [0.36, 0.62, 0.32, 1.0]);
-        s.ecs.renderables.get_mut(ground).unwrap().material_id = 0;
+        { let r = s.ecs.renderables.get_mut(ground).unwrap(); r.material_id = crate::terrain::TERRAIN_MATERIAL; r.color = [1.0; 4]; }
         for (p, h) in [(Vec3::new(0.0, 1.0, -20.0), Vec3::new(20.0, 1.0, 0.5)), (Vec3::new(0.0, 1.0, 20.0), Vec3::new(20.0, 1.0, 0.5)),
                        (Vec3::new(-20.0, 1.0, 0.0), Vec3::new(0.5, 1.0, 20.0)), (Vec3::new(20.0, 1.0, 0.0), Vec3::new(0.5, 1.0, 20.0))] {
             s.spawn_box(p, h, BodyType::Static, [0.85, 0.78, 0.62, 1.0]);

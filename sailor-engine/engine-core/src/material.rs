@@ -8,13 +8,18 @@ pub const TOTAL_LAYERS: u32 = LAYERS + IMPORTED_SLOTS;
 
 #[derive(Copy, Clone)]
 pub struct Material { pub roughness: f32, pub metallic: f32, pub tiling: f32, pub layer: u32 }
-pub const MATERIALS: [Material; 5] = [
+/// Layers at or above this are surface modes the shader shades procedurally (terrain splat, water), not texture layers.
+pub const SURFACE_MODE: u32 = 100;
+pub const MATERIALS: [Material; 7] = [
     Material { roughness: 0.95, metallic: 0.0, tiling: 40.0, layer: 0 },
     Material { roughness: 0.78, metallic: 0.0, tiling: 3.0, layer: 1 },
     Material { roughness: 0.27, metallic: 0.95, tiling: 2.0, layer: 2 },
     Material { roughness: 0.9, metallic: 0.0, tiling: 3.0, layer: 3 },
     // Imported asset: factors are baked into its ORM layer, so params stay neutral.
     Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: IMPORTED_LAYER },
+    // Terrain splat (grass/dirt/rock/snow by height, slope, moisture) and the lake surface.
+    Material { roughness: 1.0, metallic: 0.0, tiling: 1.0, layer: SURFACE_MODE },
+    Material { roughness: 0.05, metallic: 0.0, tiling: 1.0, layer: SURFACE_MODE + 1 },
 ];
 impl Material {
     pub fn params(self) -> [f32; 4] { [self.roughness, self.metallic, self.tiling, self.layer as f32] }
@@ -65,7 +70,7 @@ mod tests {
         assert_eq!(t.albedo.len(), expected); assert_eq!(t.normal.len(), expected); assert_eq!(t.orm.len(), expected);
         assert_eq!(t.albedo, generate().albedo);
         assert_ne!(&t.albedo[..256], &t.albedo[(SIZE * SIZE * 4) as usize..(SIZE * SIZE * 4) as usize + 256]);
-        for m in MATERIALS { assert!(m.layer < TOTAL_LAYERS && m.roughness >= 0.04 && m.roughness <= 1.0 && m.metallic >= 0.0 && m.metallic <= 1.0); }
+        for m in MATERIALS { assert!((m.layer < TOTAL_LAYERS || m.layer >= SURFACE_MODE) && m.roughness >= 0.04 && m.roughness <= 1.0 && m.metallic >= 0.0 && m.metallic <= 1.0); }
         assert_eq!(MATERIALS[0].tiling, 40.0);
         assert_eq!(MATERIALS[2].metallic, 0.95);
     }

@@ -53,16 +53,66 @@ fn visibility(light_clip: vec4<f32>, ndl: f32) -> f32 {
     } }
     return result / 9.0;
 }
+// --- Mirrors of terrain.rs (noise, moisture, splat_weights, water_wave); keep in sync. ---
+fn t_hash(xi: i32, zi: i32, seed: u32) -> f32 {
+    var h = (bitcast<u32>(xi) * 374761393u) ^ (bitcast<u32>(zi) * 668265263u) ^ seed;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    return f32(h & 65535u) / 65535.0;
+}
+fn t_noise(x: f32, z: f32, seed: u32) -> f32 {
+    let xf = floor(x); let zf = floor(z); let fx = x - xf; let fz = z - zf;
+    let u = fx * fx * (3.0 - 2.0 * fx); let v = fz * fz * (3.0 - 2.0 * fz); let xi = i32(xf); let zi = i32(zf);
+    let a = mix(t_hash(xi, zi, seed), t_hash(xi + 1, zi, seed), u);
+    let b = mix(t_hash(xi, zi + 1, seed), t_hash(xi + 1, zi + 1, seed), u);
+    return mix(a, b, v);
+}
+fn moisture(p: vec2<f32>) -> f32 { return t_noise(p.x * 0.07, p.y * 0.07, 7u) * 0.65 + t_noise(p.x * 0.31, p.y * 0.31, 11u) * 0.35; }
+const WATER_LEVEL: f32 = -0.8;
+fn splat_weights(h: f32, slope: f32, m: f32) -> vec4<f32> {
+    let rock = smoothstep(0.22, 0.45, slope);
+    let snow = smoothstep(5.5, 7.5, h) * (1.0 - rock);
+    let shore = 1.0 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 0.7, h);
+    let dirt = max(smoothstep(0.58, 0.72, m), shore) * (1.0 - rock) * (1.0 - snow);
+    let w = vec4<f32>(max(1.0 - rock - snow - dirt, 0.0), dirt, rock, snow);
+    return w / (w.x + w.y + w.z + w.w);
+}
+fn wave_grad(p: vec2<f32>, t: f32, d: vec2<f32>, k: f32, a: f32, w: f32) -> vec2<f32> { return a * k * d * cos(k * dot(d, p) + w * t); }
+fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
+    let g = wave_grad(p, t, vec2<f32>(0.8, 0.6), 0.9, 0.035, 1.4) + wave_grad(p, t, vec2<f32>(-0.4, 0.92), 1.7, 0.018, 2.3)
+        + wave_grad(p, t, vec2<f32>(0.1, -1.0), 3.1, 0.008, 3.6);
+    return normalize(vec3<f32>(-g.x, 1.0, -g.y));
+}
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let layer = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
-    let base = textureSample(albedo_map, material_sampler, i.uv, layer).rgb * pow(i.color.rgb, vec3<f32>(2.2));
-    let orm = textureSample(orm_map, material_sampler, i.uv, layer).rgb;
-    let roughness = clamp(i.params.x * orm.g, 0.07, 1.0); let metallic = clamp(i.params.y * orm.b, 0.0, 1.0);
+    let mode = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
+    let terrain = mode == 100; let water = mode == 101;
+    let layer = select(mode, 0, mode >= 100);
+    // Terrain samples its detail maps in world space so the floor, hills and rocks tile seamlessly.
+    let uv = select(i.uv, i.world.xz * 0.5, terrain);
+    var base = textureSample(albedo_map, material_sampler, uv, layer).rgb * pow(i.color.rgb, vec3<f32>(2.2));
+    var orm = textureSample(orm_map, material_sampler, uv, layer).rgb;
+    var roughness = clamp(i.params.x * orm.g, 0.07, 1.0); var metallic = clamp(i.params.y * orm.b, 0.0, 1.0);
     var n = normalize(i.normal); if (!front) { n = -n; }
+    if (terrain) {
+        let w = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz));
+        let detail = dot(base, vec3<f32>(0.33)) * 1.6; // layer-0 luminance as micro detail
+        let rock_n = t_noise(i.world.x * 1.3, i.world.z * 1.3 + i.world.y, 23u);
+        let grass = vec3<f32>(0.11, 0.25, 0.05) * (0.8 + detail * 0.4);
+        let dirt = vec3<f32>(0.24, 0.15, 0.08) * (0.75 + t_noise(i.world.x * 2.0, i.world.z * 2.0, 29u) * 0.5);
+        let rock = vec3<f32>(0.20, 0.19, 0.18) * (0.6 + rock_n * 0.8);
+        let snow = vec3<f32>(0.85, 0.88, 0.93);
+        base = grass * w.x + dirt * w.y + rock * w.z + snow * w.w;
+        roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
+    }
+    if (water) {
+        n = water_normal(i.world.xz, g.sky.w); if (!front) { n = -n; }
+        let absorb = 1.0 - exp(-i.uv.x * 0.9); // uv.x = depth above the lake bed
+        base = mix(vec3<f32>(0.10, 0.22, 0.20), vec3<f32>(0.005, 0.03, 0.06), absorb);
+        roughness = 0.06; metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
+    }
     // Degenerate/missing tangents (zero length, NaN) would produce NaN normals -> speckle; fall back to the geometric normal.
     let t_raw = i.tangent.xyz - n * dot(n, i.tangent.xyz); let t_len = length(t_raw);
-    let normal_sample = normalize(textureSample(normal_map, material_sampler, i.uv, layer).xyz * 2.0 - vec3<f32>(1.0));
-    if (t_len > 0.0001 && t_len == t_len) {
+    let normal_sample = normalize(textureSample(normal_map, material_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0));
+    if (!water && t_len > 0.0001 && t_len == t_len) {
         let tangent = t_raw / t_len; let bitangent = cross(n, tangent) * select(-1.0, 1.0, i.tangent.w >= 0.0);
         let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
         if (dot(mapped, mapped) > 0.0001) { n = normalize(mapped); }
@@ -82,8 +132,8 @@ fn visibility(light_clip: vec4<f32>, ndl: f32) -> f32 {
     let env_f = fresnel(ndv, f0);
     let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
     let irradiance = textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb;
-    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * 0.6 + reflected * env_f * (1.0 - roughness * 0.5)) * orm.r;
-    let fog = clamp(1.0 - exp(-distance(i.world, g.eye.xyz) * 0.009), 0.0, 1.0);
+    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * 0.6 + reflected * env_f * mix(1.0, 0.2, roughness)) * orm.r;
+    let fog = clamp(1.0 - exp(-distance(i.world, g.eye.xyz) * 0.0055), 0.0, 1.0);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
     return vec4<f32>(max(c, vec3<f32>(0.0)), max(i.color.a, 0.01));
 }
