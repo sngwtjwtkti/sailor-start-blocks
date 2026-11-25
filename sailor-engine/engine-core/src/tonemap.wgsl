@@ -17,10 +17,50 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     c += vec3<f32>(1.0, 0.9, 0.7) * (pow(mu, 64.0) * 0.8 + select(0.0, 40.0, mu > 0.9995));
     return c;
 }
+fn bh(p: vec2<f32>) -> f32 { return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453); }
+fn bn(p: vec2<f32>) -> f32 {
+    let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(bh(i), bh(i + vec2<f32>(1.0, 0.0)), u.x), mix(bh(i + vec2<f32>(0.0, 1.0)), bh(i + vec2<f32>(1.0, 1.0)), u.x), u.y);
+}
+fn fbm(p: vec2<f32>) -> f32 { return bn(p) * 0.55 + bn(p * 2.1 + 3.7) * 0.3 + bn(p * 4.3 + 9.1) * 0.15; }
+// Defocused sunlit forest behind a portrait (screen space, already "out of focus"): canopy masses, a sun-gap glow at the top
+// left, a diagonal trunk, warm foreground leaves lower right, cool shade lower left and round bokeh highlights.
+fn forest(uv: vec2<f32>) -> vec3<f32> {
+    let a = vec2<f32>(uv.x * 1.78, uv.y);
+    let n1 = fbm(a * 3.0); let n2 = fbm(a * 7.0 + 11.0);
+    let glow = exp(-length((uv - vec2<f32>(0.18, 0.08)) * vec2<f32>(1.3, 1.6)) * 2.6);
+    var c = mix(vec3<f32>(0.010, 0.035, 0.030), vec3<f32>(0.055, 0.13, 0.07), smoothstep(0.30, 0.75, n1));
+    c = mix(c, vec3<f32>(0.20, 0.34, 0.10), smoothstep(0.55, 0.85, n2) * (0.35 + 0.9 * glow));
+    c += vec3<f32>(0.70, 0.80, 0.35) * glow * smoothstep(0.45, 0.8, n2) * 0.7;
+    // Trunk and branch: a soft dark diagonal band, lit on its upper edge.
+    let tr = uv.x - (0.70 + (0.55 - uv.y) * 0.32) + (n1 - 0.5) * 0.05;
+    let trunk = smoothstep(0.07, 0.03, abs(tr)) * smoothstep(0.95, 0.55, uv.y);
+    c = mix(c, vec3<f32>(0.035, 0.025, 0.02), trunk * 0.85) + vec3<f32>(0.35, 0.30, 0.22) * smoothstep(0.03, 0.0, abs(tr + 0.05)) * trunk * 0.25;
+    // Cool blue shade lower left, warm red-orange foreground leaves lower right.
+    c = mix(c, vec3<f32>(0.04, 0.10, 0.22) * (0.6 + n2), smoothstep(0.55, 1.0, uv.y) * smoothstep(0.45, 0.05, uv.x) * 0.8);
+    let leaf = smoothstep(0.55, 0.75, fbm(a * 5.0 + 23.0)) * smoothstep(0.62, 0.95, uv.y) * smoothstep(0.62, 0.85, uv.x);
+    c = mix(c, vec3<f32>(0.55, 0.12, 0.05) * (0.7 + 0.6 * n2), leaf);
+    c = mix(c, vec3<f32>(0.35, 0.45, 0.10), smoothstep(0.85, 1.0, uv.y) * smoothstep(0.55, 0.9, uv.x) * (1.0 - leaf) * 0.6);
+    // Bokeh: discs on a jittered grid, denser and brighter toward the sun gap.
+    for (var s = 0; s < 2; s++) {
+        let scale = select(9.0, 15.0, s == 1); let g = a * scale; let cell = floor(g);
+        for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+            let id = cell + vec2<f32>(f32(x), f32(y)); let h = bh(id + f32(s) * 17.0);
+            let ctr = id + vec2<f32>(bh(id + 3.1), bh(id + 7.3));
+            let rad = 0.22 + 0.28 * bh(id + 5.5); let d = length(g - ctr);
+            let disc = smoothstep(rad, rad * 0.82, d) * (0.75 + 0.25 * smoothstep(rad * 0.5, rad * 0.95, d));
+            let on = step(0.90 - 0.30 * glow, h);
+            let tint = mix(vec3<f32>(0.60, 0.85, 0.30), vec3<f32>(1.0, 0.90, 0.60), bh(id + 9.9));
+            c += tint * disc * on * (0.06 + 1.1 * glow) * select(1.0, 0.5, s == 1);
+        } }
+    }
+    return c;
+}
 fn scene(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let q = clamp(p, vec2<i32>(0), size - vec2<i32>(1));
     let s = textureLoad(hdr_scene, q, 0);
     if (s.a > 0.001) { return s.rgb; }
+    if (post.ao.w > 0.5) { return forest((vec2<f32>(q) + 0.5) / vec2<f32>(size)); }
     let ndc = vec2<f32>((f32(q.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(q.y) + 0.5) / f32(size.y) * 2.0);
     let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
     return sky(far.xyz / far.w - post.eye.xyz) * post.sun_dir.w;

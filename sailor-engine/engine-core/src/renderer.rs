@@ -51,6 +51,14 @@ fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
 #[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4], pub ao: [f32; 4] }
 /// SSAO settings: [radius m, strength, samples, 0]. SAILOR_SSAO=0 turns it off, =low uses 6 samples (fast software renders).
+/// SAILOR_BACKDROP selects the cinematic portrait set (forest backdrop, back-lit sun) used by character close-ups.
+pub fn portrait_set() -> bool { std::env::var("SAILOR_BACKDROP").is_ok() }
+pub const PORTRAIT_SUN: [f32; 3] = [3.4, 2.75, 1.9];
+/// Sun travel direction for the portrait set: from behind the subject, high and to the camera's left.
+pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
+    let back = (eye - target).normalize_or(Vec3::Z); let left = back.cross(Vec3::Y).normalize_or(Vec3::X);
+    (back * 0.55 - Vec3::Y * 0.8 - left * 0.5).normalize()
+}
 pub fn ao_settings() -> [f32; 4] {
     match std::env::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
 }
@@ -363,14 +371,19 @@ impl Scene {
             let mut eye = copy_item(d); eye.mesh_id = crate::character::CORNEA_MESH; eye.color = [1.0, 1.0, 1.0, 0.16]; eye
         }));
         let items = optical_items.as_slice();
-        let mood = crate::lighting::TimeOfDay::from_env().mood(); let sun = mood.sun_dir.normalize();
+        let mood = crate::lighting::TimeOfDay::from_env().mood();
+        // Portrait set: a sunlit forest backdrop, with the sun behind the subject from the upper left (hair and shoulder rim).
+        let portrait = portrait_set();
+        let sun = if portrait { portrait_sun(cam.eye, cam.target) } else { mood.sun_dir.normalize() };
+        let sun_color = if portrait { PORTRAIT_SUN } else { mood.sun_color };
         let light_proj = shadow_frustum(cam.target, sun);
-        let (light_count, lights) = gpu_lights(&self.lights);
+        let (mut light_count, lights) = gpu_lights(&self.lights);
+        if portrait { light_count[1] = 1.0; }
         let ep = crate::character::eye_parameters_for(&crate::character::CharacterParams::selected());
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [mood.sun_color[0], mood.sun_color[1], mood.sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [SKY[0] * mood.sky, SKY[1] * mood.sky, SKY[2] * mood.sky, self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [SKY[0] * mood.sky, SKY[1] * mood.sky, SKY[2] * mood.sky, self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(1.0).into(), ao: ao_settings() };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(1.0).into(), ao: { let mut a = ao_settings(); a[3] = if portrait { 1.0 } else { 0.0 }; a } };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let mut raws = vec![]; let mut ranges = vec![]; let mut glass_ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
@@ -616,6 +629,10 @@ fn verify_hardware(device_type: wgpu::DeviceType) -> Result<(), String> {
 #[cfg(test)]
 mod hardware_tests {
     use super::*;
+    #[test] fn portrait_sun_back_lights_the_subject_from_above_left() {
+        let (eye, target) = (Vec3::new(0.0, 1.6, 2.0), Vec3::new(0.0, 1.6, 0.0)); let d = portrait_sun(eye, target);
+        assert!(d.z > 0.2 && d.y < -0.5 && d.x > 0.2, "travels toward the camera, downward, left to right: {d}");
+    }
     #[test] fn hardware_verification_rejects_software_and_unidentified_adapters() {
         for t in [wgpu::DeviceType::Cpu,wgpu::DeviceType::Other,wgpu::DeviceType::VirtualGpu] { assert!(verify_hardware(t).is_err()); }
     }

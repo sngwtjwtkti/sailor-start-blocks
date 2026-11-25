@@ -173,6 +173,7 @@ fn headless(path: &str) {
         let at = s.player_pos(); cam.target = at + glam::Vec3::Y * 0.3; cam.eye = at + glam::Vec3::new(1.6, 1.2, 2.8);
     }
     let face_inspect = std::env::var("SAILOR_FACE").is_ok() || std::env::args().any(|a| a == "--face-inspect");
+    if face_inspect && std::env::var("SAILOR_BACKDROP").is_err() { std::env::set_var("SAILOR_BACKDROP", "forest"); }
     let assets = face_inspect || std::env::args().any(|a| a == "--asset-inspect");
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list();
@@ -183,7 +184,7 @@ fn headless(path: &str) {
         if face_inspect { // Portrait: frame the face from the front three-quarter, whichever way the player ended up facing.
             let f = s.player_forward(); let side = f.cross(glam::Vec3::Y).normalize_or_zero();
             let eye_y = character::eye_parameters_for(&character::CharacterParams::selected())[0];
-            cam.target = at + glam::Vec3::Y * (eye_y - 0.9 - 0.045); cam.eye = cam.target + f * 0.50 + side * 0.10 + glam::Vec3::Y * 0.02; }
+            cam.target = at + glam::Vec3::Y * (eye_y - 0.9 - 0.045); cam.eye = cam.target + f * 0.58 + side * 0.12 + glam::Vec3::Y * 0.02; }
         let d = |m: u32, mat: u32, x: f32, z: f32, s: glam::Vec3, ry: f32, c: [f32; 4]| sim::DrawItem { mesh_id: m, material_id: mat, color: c, skin: vec![],
             model: glam::Mat4::from_scale_rotation_translation(s, glam::Quat::from_rotation_y(ry + std::f32::consts::PI), g + glam::Vec3::new(x, 0.0, -z)) };
         items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 1.4, -0.4, glam::Vec3::new(1.1, 0.8, 0.9), 0.4, [1.0; 4]));

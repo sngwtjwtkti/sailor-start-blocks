@@ -162,7 +162,7 @@ fn hair_spec(n: vec3<f32>, tangent: vec3<f32>, l: vec3<f32>, v: vec3<f32>, base:
     let s2 = pow(sqrt(max(1.0 - pow(dot(t2, hh), 2.0), 0.0)), 22.0);
     let soft = clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0);
     let fair = clamp(dot(sqrt(base), vec3<f32>(0.5, 0.35, 0.15)) * 1.8, 0.0, 1.0); // dark hair: narrower, dimmer primary lobe
-    return (vec3<f32>(1.0, 0.95, 0.86) * s1 * mix(0.16, 0.6, fair) + sqrt(base) * s2 * 0.9) * mix(0.55, 0.30, realism) * soft;
+    return (vec3<f32>(1.0, 0.95, 0.86) * s1 * mix(0.16, 0.6, fair) * mix(0.45, 1.0, realism) + sqrt(base) * s2 * mix(0.55, 0.9, realism)) * mix(0.36, 0.30, realism) * soft;
 }
 // Skin subsurface: wrapped diffuse past the terminator with a warm haemoglobin tint.
 fn skin_sss(n: vec3<f32>, l: vec3<f32>, base: vec3<f32>, realism: f32) -> vec3<f32> {
@@ -200,7 +200,7 @@ const HUMANOID_FLAG: u32 = 1024u;
         let r = clamp(region, -1, 3); skin = region == 0; hair = region == -1; cornea = region == 7;
         // uv.y: lips up to 0.6 (soft rose blend), sclera -0.4, iris/pupil -1.
         let lips = clamp(i.uv.y, 0.0, 1.0);
-        base = mix(ta * tint[r + 1], ta * mix(vec3<f32>(0.84, 0.49, 0.46), vec3<f32>(0.66, 0.38, 0.34), g.ambient.w), lips);
+        base = mix(ta * tint[r + 1], ta * mix(vec3<f32>(0.86, 0.56, 0.58), vec3<f32>(0.66, 0.38, 0.34), g.ambient.w), lips * mix(0.7, 1.0, g.ambient.w));
         roughness = clamp(to.g * select(1.0, 0.7, r == 3), 0.1, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
         n = normalize(mix(n, detail_n, select(0.55, mix(0.12, 0.30, g.ambient.w), skin)));
         if (hair) {
@@ -212,7 +212,7 @@ const HUMANOID_FLAG: u32 = 1024u;
             let across = normalize(cross(i.tangent.xyz, normalize(i.normal)) + vec3<f32>(1e-5));
             let k = dot(i.obj, vec3<f32>(across.x, across.y, across.z));
             let strand = t_noise(k * 2600.0, 0.5, 41u) * 0.6 + t_noise(k * 700.0, 1.5, 43u) * 0.4;
-            base *= 0.72 + 0.5 * strand;
+            base *= mix(0.86 + 0.26 * strand, 0.72 + 0.5 * strand, g.ambient.w);
             roughness = 0.42; n = normalize(i.normal);
         }
         if (skin) {
@@ -220,9 +220,12 @@ const HUMANOID_FLAG: u32 = 1024u;
             let tone = clamp(i.tangent.w, 0.0, 1.0);
             base *= exp(mix(vec3<f32>(0.0), log(vec3<f32>(0.30, 0.20, 0.15)), tone));
             base = mix(base, vec3<f32>(dot(base, vec3<f32>(0.3, 0.59, 0.11))), 0.18 * g.ambient.w); // photoreal skin is less saturated than stylized
-            let cheek = exp(-pow((abs(i.obj.x)-0.048)/0.026, 2.0)-pow((i.obj.y-g.ambient.y+0.030)/0.022, 2.0));
-            let blush = mix(0.16, 0.05, g.ambient.w);
-            base *= vec3<f32>(1.0 + cheek*blush*0.4, 1.0-cheek*blush, 1.0-cheek*blush*0.8);
+            let lum = dot(base, vec3<f32>(0.2126, 0.7152, 0.0722));
+            base = mix(base, vec3<f32>(0.86, 0.55, 0.52) * (0.55 + 0.45 * lum / max(dot(vec3<f32>(0.86, 0.55, 0.52), vec3<f32>(0.2126, 0.7152, 0.0722)), 0.01)) * 0.75, 0.75 * (1.0 - g.ambient.w)); // feature-animation skin: porcelain rose, not peach
+            let cheek = exp(-pow((abs(i.obj.x)-g.ambient.z*1.35)/0.026, 2.0)-pow((i.obj.y-g.ambient.y+0.036)/0.022, 2.0));
+            let blush = mix(0.24, 0.05, g.ambient.w);
+            base *= vec3<f32>(1.0 + cheek*blush*0.3, 1.0-cheek*blush, 1.0-cheek*blush*0.55);
+            roughness = mix(0.62, roughness, g.ambient.w); // stylized skin is velvety, never oily
             let freckle = smoothstep(0.83, 0.92, t_noise(i.obj.x*2000.0, i.obj.y*2000.0, 83u));
             base *= 1.0 - freckle*cheek*0.12*g.ambient.w;
         }
@@ -238,7 +241,7 @@ const HUMANOID_FLAG: u32 = 1024u;
                 let outer = mix(mix(vec3<f32>(0.05,0.28,0.70), vec3<f32>(0.05,0.12,0.05), smoothstep(0.0,0.5,pig)), vec3<f32>(0.07,0.032,0.012), smoothstep(0.5,1.0,pig));
                 let inner = mix(mix(vec3<f32>(0.42,0.74,1.0), vec3<f32>(0.32,0.30,0.10), smoothstep(0.0,0.5,pig)), vec3<f32>(0.30,0.16,0.05), smoothstep(0.5,1.0,pig));
                 base = mix(inner, outer, smoothstep(0.15, 0.85, radial)) * (0.72 + 0.56*fibers);
-                base *= 1.0-0.7*smoothstep(0.86,1.0,radial); roughness=0.30;
+                base *= mix(2.4, 1.0, g.ambient.w); base *= 1.0-0.7*smoothstep(0.86,1.0,radial); roughness=0.30;
             }
             if (region == 6) { base=vec3<f32>(0.002,0.003,0.002); roughness=0.20; }
             if (cornea) { base=vec3<f32>(0.0); roughness=0.07; if (!front) { discard; } }
@@ -289,7 +292,7 @@ const HUMANOID_FLAG: u32 = 1024u;
         let wrap = clamp((dot(n,l)+0.4)/1.4,0.0,1.0)-ndl;
         let thin = smoothstep(0.07,0.115,abs(i.obj.x))*smoothstep(g.ambient.y-0.07,g.ambient.y,i.obj.y);
         let transmitted = pow(max(dot(-n,l),0.0),2.0)*thin*0.16;
-        c += base*vec3<f32>(1.0,0.34,0.20)*(max(wrap,0.0)*0.40+transmitted)*g.sun_color.rgb*mix(0.5,1.0,sun_vis);
+        c += base*mix(vec3<f32>(1.0,0.55,0.55),vec3<f32>(1.0,0.34,0.20),g.ambient.w)*(max(wrap,0.0)*0.40+transmitted)*g.sun_color.rgb*mix(0.5,1.0,sun_vis);
     }
     if (hair) {
         c += hair_spec(n, i.tangent.xyz, l, v, base, g.ambient.w) * g.sun_color.rgb * mix(0.35, 1.0, sun_vis);
@@ -309,9 +312,18 @@ const HUMANOID_FLAG: u32 = 1024u;
         }
     }
     let env_f = select(fresnel(ndv, f0), vec3<f32>(water_reflect(ndv)), water);
-    let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
+    let portrait = g.light_count.y > 0.5;
+    let rdir = reflect(-v, n);
+    var reflected = textureSampleLevel(sky_map, sky_sampler, rdir, roughness * 5.0).rgb;
     // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
-    let irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
+    var irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
+    if (portrait) {
+        // Forest set: green bounce from the foliage below, soft sunlit canopy above (mirrors the tonemap backdrop palette).
+        irradiance = mix(vec3<f32>(0.20, 0.24, 0.12), vec3<f32>(0.46, 0.56, 0.44), smoothstep(-0.4, 0.9, n.y));
+        reflected = mix(vec3<f32>(0.10, 0.16, 0.08), vec3<f32>(0.55, 0.62, 0.45), smoothstep(-0.2, 0.8, rdir.y));
+        // Back-lit rim: the sun wraps the silhouette of hair, skin and cloth toward the camera.
+        if (humanoid) { c += sqrt(max(base, vec3<f32>(0.0))) * pow(1.0 - ndv, 3.0) * max(dot(-v, l) + 0.25, 0.0) * 0.45 * g.sun_color.rgb * mix(0.4, 1.0, sun_vis); }
+    }
     let amb = select(0.6, 0.25, water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
     let env_spec = select(1.0, 0.08, hair); // hair specular comes from its own fibre lobes, not a grey sky mirror
     c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x * env_spec) * orm.r;

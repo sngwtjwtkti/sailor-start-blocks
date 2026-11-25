@@ -599,7 +599,9 @@ mod tests {
         assert!(mark(-1.0) > 8 && mark(-0.4) > 20 && mark(0.6) > 20, "iris {} sclera {} lips {}", mark(-1.0), mark(-0.4), mark(0.6));
         let rig = Rig::humanoid(); let head = crate::character::head_origin(&rig);
         // The face has relief: the nose tip sticks out in front of the eyes, the eyes sit in front of the brow-socket depth.
-        let front = |lo: f32, hi: f32| v.iter().filter(|x| x.pos[1] > head.y + lo && x.pos[1] < head.y + hi && x.pos[0].abs() < 0.015).map(|x| x.pos[2]).fold(9f32, f32::min);
+        // Head-local heights go through the character's head proportion transform (bigger stylized heads sit lower).
+        let tf = crate::character::head_transform(&crate::character::CharacterParams::selected(), head); let y = |l: f32| tf(head + Vec3::Y * l).y;
+        let front = |lo: f32, hi: f32| v.iter().filter(|x| x.pos[1] > y(lo) && x.pos[1] < y(hi) && x.pos[0].abs() < 0.015).map(|x| x.pos[2]).fold(9f32, f32::min);
         let (nose, brow) = (front(0.08, 0.095), front(0.185, 0.2));
         assert!(nose < brow - 0.008, "nose {nose} protrudes past the forehead {brow}"); // a stylized button nose still projects
         // Ears stick out sideways beyond the cranium.
