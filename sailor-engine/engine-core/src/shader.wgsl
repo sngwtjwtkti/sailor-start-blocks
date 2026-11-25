@@ -89,6 +89,8 @@ fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
         + wave_grad(p, t, vec2<f32>(0.1, -1.0), 3.1, 0.025, 3.6);
     return normalize(vec3<f32>(-g.x, 1.0, -g.y));
 }
+const WATER_SHALLOW = vec3<f32>(0.018, 0.075, 0.11);
+const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let mode = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
     let terrain = mode == 100; let water = mode == 101;
@@ -113,8 +115,8 @@ fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
     if (water) {
         n = water_normal(i.world.xz, g.sky.w); if (!front) { n = -n; }
         let absorb = 1.0 - exp(-i.uv.x * 0.9); // uv.x = depth above the lake bed
-        base = mix(vec3<f32>(0.10, 0.22, 0.20), vec3<f32>(0.005, 0.03, 0.06), absorb);
-        roughness = 0.06; metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
+        base = mix(WATER_SHALLOW, WATER_DEEP, absorb); // deep emerald -> midnight navy (Beer-Lambert)
+        roughness = 0.045; metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
     }
     // Degenerate/missing tangents (zero length, NaN) would produce NaN normals -> speckle; fall back to the geometric normal.
     let t_raw = i.tangent.xyz - n * dot(n, i.tangent.xyz); let t_len = length(t_raw);
@@ -140,8 +142,9 @@ fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
     let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
     // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
     let irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
-    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * 0.6 + reflected * env_f * mix(1.0, 0.03, roughness * roughness)) * orm.r;
-    let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0);
+    let amb = select(0.6, 0.25, water); // water body is lit by depth, not by milky sky ambient
+    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness)) * orm.r;
+    let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0) * select(1.0, 0.6, water);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
     return vec4<f32>(max(c, vec3<f32>(0.0)), max(i.color.a, 0.01));
 }

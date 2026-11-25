@@ -22,14 +22,16 @@ pub struct SceneSpec {
     pub version: u32, pub gravity: f32, pub time_scale: f32, pub score: u32,
     /// Index into `entities` of the controlled player.
     pub player: Option<usize>, pub camera: CameraSpec, pub streaming: StreamSpec, pub entities: Vec<EntitySpec>,
+    /// Optional verified economy snapshot (wallets, entitlements, ledger); validated by ledger replay on load.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub economy: Option<serde_json::Value>,
 }
 
 #[derive(Debug)]
-pub enum SceneError { Json(serde_json::Error), Version(u32), BadPlayer(usize) }
+pub enum SceneError { Json(serde_json::Error), Version(u32), BadPlayer(usize), Economy(String) }
 impl std::fmt::Display for SceneError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self { Self::Json(e) => write!(f, "invalid scene json: {e}"), Self::Version(v) => write!(f, "unsupported scene version {v}"),
-            Self::BadPlayer(i) => write!(f, "player index {i} out of range") }
+            Self::BadPlayer(i) => write!(f, "player index {i} out of range"), Self::Economy(e) => write!(f, "invalid scene economy: {e}") }
     }
 }
 
@@ -47,7 +49,7 @@ impl SceneSpec {
             }
         }).collect();
         Self { version: SCENE_VERSION, gravity: s.gravity, time_scale: s.time_scale, score: s.score, player,
-            camera: CameraSpec { yaw: s.input.cam_yaw }, streaming: StreamSpec { chunk_size: s.streamer.chunk_size, radius: s.streamer.radius }, entities }
+            camera: CameraSpec { yaw: s.input.cam_yaw }, streaming: StreamSpec { chunk_size: s.streamer.chunk_size, radius: s.streamer.radius }, entities, economy: None }
     }
     pub fn instantiate(&self) -> Result<Sim, SceneError> {
         if self.version != SCENE_VERSION { return Err(SceneError::Version(self.version)); }
@@ -74,7 +76,21 @@ impl SceneSpec {
         Ok(s)
     }
     pub fn to_json(&self) -> String { serde_json::to_string_pretty(self).expect("scene serializes") }
-    pub fn from_json(text: &str) -> Result<Self, SceneError> { serde_json::from_str(text).map_err(SceneError::Json) }
+    pub fn from_json(text: &str) -> Result<Self, SceneError> {
+        let spec: Self = serde_json::from_str(text).map_err(SceneError::Json)?;
+        spec.economy()?; // a tampered wallet rejects the whole scene
+        Ok(spec)
+    }
+    pub fn with_economy(mut self, e: &crate::monetization::Economy) -> Self {
+        self.economy = Some(serde_json::from_str(&e.snapshot()).expect("economy snapshot is json")); self
+    }
+    /// Restores the embedded economy through ledger replay; None when the scene carries none.
+    pub fn economy(&self) -> Result<Option<crate::monetization::Economy>, SceneError> {
+        match &self.economy {
+            None => Ok(None),
+            Some(v) => crate::monetization::Economy::restore(&v.to_string()).map(Some).map_err(|e| SceneError::Economy(format!("{e:?}"))),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -101,5 +117,23 @@ mod tests {
         spec.version = SCENE_VERSION; spec.player = Some(10_000);
         assert!(matches!(spec.instantiate(), Err(SceneError::BadPlayer(_))));
         assert!(SceneSpec::from_json("{not json").is_err());
+    }
+
+    #[test]
+    fn scene_carries_verified_economy_and_rejects_tampered_wallets() {
+        use crate::monetization::{Economy, Item};
+        let mut e = Economy::new(vec![Item { id: "cape".into(), price_coins: 50 }], 3000);
+        e.grant_ad_reward("ava", "tok1", 1).unwrap();
+        let json = SceneSpec::capture(&Sim::demo()).with_economy(&e).to_json();
+        let back = SceneSpec::from_json(&json).unwrap();
+        assert_eq!(back.to_json(), json, "byte-identical re-save with economy");
+        let eco = back.economy().unwrap().unwrap();
+        assert_eq!(eco.balance("ava"), e.balance("ava"));
+        let bal = e.balance("ava");
+        let forged = json.replacen(&format!("\"ava\": {bal}"), "\"ava\": 999999", 1);
+        assert_ne!(forged, json);
+        assert!(matches!(SceneSpec::from_json(&forged), Err(SceneError::Economy(_))));
+        assert!(SceneSpec::capture(&Sim::demo()).economy().unwrap().is_none());
+        assert!(!SceneSpec::capture(&Sim::demo()).to_json().contains("economy"), "old scenes unchanged");
     }
 }

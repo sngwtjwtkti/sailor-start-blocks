@@ -102,7 +102,14 @@ fn headless(path: &str) {
         follow.update(s.player_pos(), sim::STEP as f32, &mut cam);
     }
     if let Some(out) = std::env::args().skip_while(|a| a != "--save-scene").nth(1) {
-        std::fs::write(&out, scene::SceneSpec::capture(&s).to_json()).expect("write scene");
+        let mut spec = scene::SceneSpec::capture(&s);
+        if let Some(f) = std::env::args().skip_while(|a| a != "--economy").nth(1) {
+            match monetization::Economy::restore(&std::fs::read_to_string(&f).expect("read economy")) {
+                Ok(e) => spec = spec.with_economy(&e),
+                Err(e) => { eprintln!("economy rejected: {e:?}"); std::process::exit(1) }
+            }
+        }
+        std::fs::write(&out, spec.to_json()).expect("write scene");
         println!("saved scene {out}");
     }
     if let Some(out) = std::env::args().skip_while(|a| a != "--audio-out").nth(1) {
@@ -116,6 +123,12 @@ fn headless(path: &str) {
             ("scene.json".to_string(), "scene".to_string(), scene::SceneSpec::capture(&s).to_json().into_bytes()),
             ("audio/session.wav".to_string(), "audio".to_string(), audio::wav_bytes(&mixer.sink.samples)),
         ];
+        // --economy <file>: a verified economy snapshot travels with the build (rejected if its ledger doesn't replay).
+        if let Some(f) = std::env::args().skip_while(|a| a != "--economy").nth(1) {
+            let json = std::fs::read_to_string(&f).expect("read economy");
+            if let Err(e) = monetization::Economy::restore(&json) { eprintln!("economy rejected: {e:?}"); std::process::exit(1) }
+            files.push(("economy.json".into(), "economy".into(), json.into_bytes()));
+        }
         if let Some(glb) = std::env::var_os("SAILOR_GLB") {
             let p = std::path::PathBuf::from(glb);
             match std::fs::read(&p) {

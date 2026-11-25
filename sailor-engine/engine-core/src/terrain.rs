@@ -241,4 +241,17 @@ mod tests {
             }
         }
     }
+    #[test] fn water_is_deep_not_milky() {
+        let src = include_str!("shader.wgsl");
+        let rgb = |name: &str| -> [f32; 3] {
+            let l = src.lines().find(|l| l.starts_with(&format!("const {name}"))).expect(name);
+            let inner = &l[l.find('(').unwrap() + 1..l.rfind(')').unwrap()];
+            let v: Vec<f32> = inner.split(',').map(|x| x.trim().parse().unwrap()).collect(); [v[0], v[1], v[2]]
+        };
+        let (sh, dp) = (rgb("WATER_SHALLOW"), rgb("WATER_DEEP"));
+        let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!(lum(sh) < 0.08 && lum(dp) < lum(sh) * 0.3, "water body stays dark and darkens with depth");
+        assert!(sh[2] > sh[0] && dp[2] > dp[0], "blue-dominant, never grey/milky");
+        assert!(src.contains("roughness = 0.045"), "tight crest highlights");
+    }
 }
