@@ -154,6 +154,21 @@ fn tri_normal(n: vec3<f32>, w: vec3<f32>, tx: vec3<f32>, ty: vec3<f32>, tz: vec3
     let a = vec3<f32>(tx.xy + n.zy, abs(tx.z) * n.x); let b = vec3<f32>(ty.xy + n.xz, abs(ty.z) * n.y); let c = vec3<f32>(tz.xy + n.xy, abs(tz.z) * n.z);
     return normalize(a.zyx * w.x + b.xzy * w.y + c.xyz * w.z);
 }
+// Kajiya-Kay with two shifted lobes (Marschner R: white, toward the root; TRT: pigment-tinted, toward the tip).
+fn hair_spec(n: vec3<f32>, tangent: vec3<f32>, l: vec3<f32>, v: vec3<f32>, base: vec3<f32>, realism: f32) -> vec3<f32> {
+    let tt = normalize(tangent - n * dot(n, tangent) + vec3<f32>(1e-5));
+    let t1 = normalize(tt + n * 0.12); let t2 = normalize(tt - n * 0.10); let hh = normalize(l + v);
+    let s1 = pow(sqrt(max(1.0 - pow(dot(t1, hh), 2.0), 0.0)), 90.0);
+    let s2 = pow(sqrt(max(1.0 - pow(dot(t2, hh), 2.0), 0.0)), 22.0);
+    let soft = clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0);
+    let fair = clamp(dot(sqrt(base), vec3<f32>(0.5, 0.35, 0.15)) * 1.8, 0.0, 1.0); // dark hair: narrower, dimmer primary lobe
+    return (vec3<f32>(1.0, 0.95, 0.86) * s1 * mix(0.16, 0.6, fair) + sqrt(base) * s2 * 0.9) * mix(0.55, 0.30, realism) * soft;
+}
+// Skin subsurface: wrapped diffuse past the terminator with a warm haemoglobin tint.
+fn skin_sss(n: vec3<f32>, l: vec3<f32>, base: vec3<f32>, realism: f32) -> vec3<f32> {
+    let wrap = clamp((dot(n, l) + 0.5) / 1.5, 0.0, 1.0) - max(dot(n, l), 0.0);
+    return base * vec3<f32>(1.0, 0.30, 0.18) * max(wrap, 0.0) * mix(0.55, 0.40, realism);
+}
 const HUMANOID_FLAG: u32 = 1024u;
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let mode = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
@@ -185,28 +200,45 @@ const HUMANOID_FLAG: u32 = 1024u;
         let r = clamp(region, -1, 3); skin = region == 0; hair = region == -1; cornea = region == 7;
         // uv.y: lips up to 0.6 (soft rose blend), sclera -0.4, iris/pupil -1.
         let lips = clamp(i.uv.y, 0.0, 1.0);
-        base = mix(ta * tint[r + 1], ta * vec3<f32>(0.84, 0.49, 0.46), lips);
+        base = mix(ta * tint[r + 1], ta * mix(vec3<f32>(0.84, 0.49, 0.46), vec3<f32>(0.66, 0.38, 0.34), g.ambient.w), lips);
         roughness = clamp(to.g * select(1.0, 0.7, r == 3), 0.1, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
         n = normalize(mix(n, detail_n, select(0.55, mix(0.12, 0.30, g.ambient.w), skin)));
         if (hair) {
-            base = vec3<f32>(0.045, 0.019, 0.010) * (0.8 + 0.2 * sin(i.obj.x * 2400.0 + i.obj.z * 800.0));
-            roughness = 0.50; n = normalize(mix(normalize(i.normal), n, 0.08));
+            // Pigment (tangent.w): 0 platinum/golden blonde .. 1 near-black brown, blended in log space like melanin.
+            let pig = clamp(i.tangent.w, 0.0, 1.0);
+            let light = vec3<f32>(0.62, 0.40, 0.14); let dark = vec3<f32>(0.013, 0.0065, 0.004);
+            base = exp(mix(log(light), log(dark), pig));
+            // Strand-to-strand albedo variation across the flow direction.
+            let across = normalize(cross(i.tangent.xyz, normalize(i.normal)) + vec3<f32>(1e-5));
+            let k = dot(i.obj, vec3<f32>(across.x, across.y, across.z));
+            let strand = t_noise(k * 2600.0, 0.5, 41u) * 0.6 + t_noise(k * 700.0, 1.5, 43u) * 0.4;
+            base *= 0.72 + 0.5 * strand;
+            roughness = 0.42; n = normalize(i.normal);
         }
         if (skin) {
-            let cheek = exp(-pow((abs(i.obj.x)-0.055)/0.030, 2.0)-pow((i.obj.y-g.ambient.y+0.045)/0.028, 2.0));
-            base *= vec3<f32>(1.0 + cheek*0.035, 1.0-cheek*0.07, 1.0-cheek*0.055);
+            // Skin pigment (tangent.w): 0 fair .. 1 deep brown.
+            let tone = clamp(i.tangent.w, 0.0, 1.0);
+            base *= exp(mix(vec3<f32>(0.0), log(vec3<f32>(0.30, 0.20, 0.15)), tone));
+            base = mix(base, vec3<f32>(dot(base, vec3<f32>(0.3, 0.59, 0.11))), 0.18 * g.ambient.w); // photoreal skin is less saturated than stylized
+            let cheek = exp(-pow((abs(i.obj.x)-0.048)/0.026, 2.0)-pow((i.obj.y-g.ambient.y+0.030)/0.022, 2.0));
+            let blush = mix(0.16, 0.05, g.ambient.w);
+            base *= vec3<f32>(1.0 + cheek*blush*0.4, 1.0-cheek*blush, 1.0-cheek*blush*0.8);
             let freckle = smoothstep(0.83, 0.92, t_noise(i.obj.x*2000.0, i.obj.y*2000.0, 83u));
             base *= 1.0 - freckle*cheek*0.12*g.ambient.w;
         }
         if (region >= 4 && region <= 7) {
             skin = false; n = normalize(i.normal); orm = vec3<f32>(1.0); roughness = 0.36;
-            let q = vec2<f32>(i.obj.x-select(-0.038, 0.038, i.obj.x>0.0), i.obj.y-g.ambient.y);
-            let radial = length(q)/max(g.ambient.z*0.40, 0.001); let angle = atan2(q.y,q.x);
+            let q = vec2<f32>(i.obj.x-select(-g.ambient.z, g.ambient.z, i.obj.x>0.0), i.obj.y-g.ambient.y);
+            let radial = clamp(-i.uv.y - 1.0, 0.0, 1.0); let angle = atan2(q.y,q.x);
             let fibers = 0.5 + 0.5*sin(angle*93.0 + radial*28.0) * sin(angle*47.0-radial*13.0);
-            base = vec3<f32>(0.80,0.78,0.72);
+            base = vec3<f32>(0.80,0.78,0.74);
             if (region == 5) {
-                base = mix(vec3<f32>(0.10,0.052,0.018),vec3<f32>(0.32,0.19,0.060),fibers);
-                base *= 1.0-0.7*smoothstep(0.83,1.0,radial); roughness=0.28;
+                // Iris pigment (tangent.w): 0 blue .. 0.5 green/hazel .. 1 brown. Lighter inner ring, dark limbal ring.
+                let pig = clamp(i.tangent.w, 0.0, 1.0);
+                let outer = mix(mix(vec3<f32>(0.05,0.28,0.70), vec3<f32>(0.05,0.12,0.05), smoothstep(0.0,0.5,pig)), vec3<f32>(0.07,0.032,0.012), smoothstep(0.5,1.0,pig));
+                let inner = mix(mix(vec3<f32>(0.42,0.74,1.0), vec3<f32>(0.32,0.30,0.10), smoothstep(0.0,0.5,pig)), vec3<f32>(0.30,0.16,0.05), smoothstep(0.5,1.0,pig));
+                base = mix(inner, outer, smoothstep(0.15, 0.85, radial)) * (0.72 + 0.56*fibers);
+                base *= 1.0-0.7*smoothstep(0.86,1.0,radial); roughness=0.30;
             }
             if (region == 6) { base=vec3<f32>(0.002,0.003,0.002); roughness=0.20; }
             if (cornea) { base=vec3<f32>(0.0); roughness=0.07; if (!front) { discard; } }
@@ -260,22 +292,29 @@ const HUMANOID_FLAG: u32 = 1024u;
         c += base*vec3<f32>(1.0,0.34,0.20)*(max(wrap,0.0)*0.40+transmitted)*g.sun_color.rgb*mix(0.5,1.0,sun_vis);
     }
     if (hair) {
-        let strand = normalize(i.tangent.xyz); let h=normalize(l+v);
-        let sheen=pow(max(1.0-pow(dot(strand,h),2.0),0.0),24.0)*0.05;
-        c += vec3<f32>(0.38,0.20,0.085)*g.sun_color.rgb*(sheen*max(ndl,0.2)*sun_vis + pow(1.0-ndv,3.0)*max(dot(-v,l),0.0)*0.07);
+        c += hair_spec(n, i.tangent.xyz, l, v, base, g.ambient.w) * g.sun_color.rgb * mix(0.35, 1.0, sun_vis);
+        c += sqrt(base) * pow(1.0 - ndv, 3.0) * max(dot(-v, l), 0.0) * 0.25 * g.sun_color.rgb;
     }
+    if (cornea) { c += pow(max(dot(reflect(-v, n), l), 0.0), 900.0) * g.sun_color.rgb * sun_vis * 6.0; }
     if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
     for (var li = 0u; li < u32(g.light_count.x); li++) {
         let lt = g.lights[li]; let d = lt.pos_radius.xyz - i.world; let dist = length(d); let ll = d / max(dist, 0.0001);
         let reach = lt.color_intensity.w * light_falloff(dist, lt.pos_radius.w) * spot_factor(dot(-ll, lt.dir_cone.xyz), lt.dir_cone.w);
-        if (reach > 0.0) { c += shade(n, v, ll, base, roughness, metallic, f0, coat) * lt.color_intensity.rgb * reach; }
+        if (reach > 0.0) {
+            c += shade(n, v, ll, base, roughness, metallic, f0, coat) * lt.color_intensity.rgb * reach;
+            if (hair) { c += hair_spec(n, i.tangent.xyz, ll, v, base, g.ambient.w) * lt.color_intensity.rgb * reach; }
+            if (skin) { c += skin_sss(n, ll, base, g.ambient.w) * lt.color_intensity.rgb * reach; }
+            // Catchlight: the cornea mirrors each studio light as a crisp bright spot.
+            if (cornea) { c += pow(max(dot(reflect(-v, n), ll), 0.0), 900.0) * lt.color_intensity.rgb * lt.color_intensity.w * 14.0; }
+        }
     }
     let env_f = select(fresnel(ndv, f0), vec3<f32>(water_reflect(ndv)), water);
     let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
     // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
     let irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
     let amb = select(0.6, 0.25, water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
-    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x) * orm.r;
+    let env_spec = select(1.0, 0.08, hair); // hair specular comes from its own fibre lobes, not a grey sky mirror
+    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x * env_spec) * orm.r;
     // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
     c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
     let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0) * select(1.0, 0.6, water);

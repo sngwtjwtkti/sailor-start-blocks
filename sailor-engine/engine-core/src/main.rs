@@ -182,7 +182,8 @@ fn headless(path: &str) {
         cam.target = at + glam::Vec3::new(0.6, 0.0, 0.0); cam.eye = at + glam::Vec3::new(0.6, 1.5, -5.2); // front three-quarter: the face looks at the lens
         if face_inspect { // Portrait: frame the face from the front three-quarter, whichever way the player ended up facing.
             let f = s.player_forward(); let side = f.cross(glam::Vec3::Y).normalize_or_zero();
-            cam.target = at + glam::Vec3::new(0.0, 0.79, 0.0); cam.eye = cam.target + f * 0.60 + side * 0.13 + glam::Vec3::Y * 0.025; }
+            let eye_y = character::eye_parameters_for(&character::CharacterParams::selected())[0];
+            cam.target = at + glam::Vec3::Y * (eye_y - 0.9 - 0.045); cam.eye = cam.target + f * 0.50 + side * 0.10 + glam::Vec3::Y * 0.02; }
         let d = |m: u32, mat: u32, x: f32, z: f32, s: glam::Vec3, ry: f32, c: [f32; 4]| sim::DrawItem { mesh_id: m, material_id: mat, color: c, skin: vec![],
             model: glam::Mat4::from_scale_rotation_translation(s, glam::Quat::from_rotation_y(ry + std::f32::consts::PI), g + glam::Vec3::new(x, 0.0, -z)) };
         items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 1.4, -0.4, glam::Vec3::new(1.1, 0.8, 0.9), 0.4, [1.0; 4]));
@@ -207,6 +208,9 @@ fn headless(path: &str) {
     if face_inspect {
         let player_model=s.player.and_then(|p|s.ecs.transforms.get(p)).map(|t|glam::Mat4::from_rotation_translation(t.rotation,t.position-glam::Vec3::Y*0.9));
         items.retain(|d|d.mesh_id==renderer::HUMANOID_MESH && Some(d.model)==player_model);
+        // Portrait wardrobe colour follows the character: warm brown dress for stylized, white top for realistic.
+        let realism = character::CharacterParams::selected().realism;
+        for d in &mut items { d.color = [0.30 + 0.55 * realism, 0.17 + 0.68 * realism, 0.09 + 0.73 * realism, 1.0]; }
         lights = vec![lighting::LocalLight::point(cam.eye+glam::Vec3::new(-0.5,0.4,0.0),glam::Vec3::new(1.0,0.89,0.78),0.6,3.0),
             lighting::LocalLight::point(cam.eye+glam::Vec3::new(0.6,0.1,0.0),glam::Vec3::new(0.75,0.85,1.0),0.4,3.0),
             lighting::LocalLight::point(cam.target-glam::Vec3::new(0.0,-0.3,0.5),glam::Vec3::new(1.0,0.90,0.75),0.8,2.0)];
@@ -222,6 +226,10 @@ fn main() {
     if let Some(style) = std::env::args().skip_while(|a| a != "--character-style").nth(1) {
         if character::CharacterStyle::parse(&style).is_none() { eprintln!("--character-style must be stylized or realistic"); std::process::exit(2); }
         std::env::set_var("SAILOR_CHARACTER_STYLE", style);
+    }
+    if let Some(seed) = std::env::args().skip_while(|a| a != "--character-seed").nth(1) {
+        if seed.parse::<u32>().is_err() { eprintln!("--character-seed must be a whole number"); std::process::exit(2); }
+        std::env::set_var("SAILOR_CHARACTER_SEED", seed);
     }
     if let Some(t) = std::env::args().skip_while(|a| a != "--time-of-day").nth(1) {
         if crate::lighting::TimeOfDay::parse(&t).is_none() { eprintln!("--time-of-day must be day, dusk or night"); std::process::exit(2); }

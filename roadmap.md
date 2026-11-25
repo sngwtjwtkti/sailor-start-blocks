@@ -1,5 +1,7 @@
 # Roadmap
 - [x] Character synthesis architecture: smooth parametric head, distinct eyes/lids/lashes/mouth, layered spline hair, constructed garment trim, stylized/realistic presets; app untouched. Reference-level art fidelity is not established; skin uses an approximation, not full screen-space SSS.
+- [x] Character generator rebuilt on a parameter space with SDF-sculpted heads, lid-wrapped optical eyes, sculpted hair masses, per-character pigments and seed-generated characters; MakeHuman base removed
+- [ ] Close the remaining gap to the two reference images (realistic face/skin/hair fidelity, ponytail visibility, neck-to-body join, body proportions); needs repeated render-and-compare rounds
 - [x] Character verification: sealed topology, repeatable geometry, shader validation, warning-free check and 130 release tests; both presets captured through software Vulkan
 - [ ] Real hardware graphics verification: blocked unless an actual GPU is available; software Vulkan is not hardware validation
 - [x] Standalone Sailor Engine Stage 4: mipmapped procedural albedo/normal/ORM textures, GGX PBR/procedural environment, HDR/ACES, directional PCF shadows and a GPU-skinned humanoid; cargo check is warning-free, all 24 tests pass, running/jumping frames verified on software Vulkan. App untouched; hardware GPU/live keyboard verification not performed.

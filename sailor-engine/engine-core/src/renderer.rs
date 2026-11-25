@@ -331,7 +331,7 @@ impl Scene {
         for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh(),
             crate::mesh_gen::creature(INSPECT_CREATURE_SEED), crate::mesh_gen::vehicle_body(), crate::mesh_gen::wheel(), crate::mesh_gen::arch(),
             crate::mesh_gen::vehicle_glass(), crate::mesh_gen::creature(crate::mesh_gen::mythic_seed()), crate::mesh_gen::vehicle_interior()] { sources.push((m, None)); }
-        let cornea = crate::character::cornea_mesh(crate::character::CharacterStyle::selected());
+        let cornea = crate::character::cornea_for(&crate::character::CharacterParams::selected());
         sources.push(((cornea.vertices, cornea.indices), None));
         let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
             vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
@@ -366,7 +366,7 @@ impl Scene {
         let mood = crate::lighting::TimeOfDay::from_env().mood(); let sun = mood.sun_dir.normalize();
         let light_proj = shadow_frustum(cam.target, sun);
         let (light_count, lights) = gpu_lights(&self.lights);
-        let ep = crate::character::eye_parameters(crate::character::CharacterStyle::selected());
+        let ep = crate::character::eye_parameters_for(&crate::character::CharacterParams::selected());
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [mood.sun_color[0], mood.sun_color[1], mood.sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [SKY[0] * mood.sky, SKY[1] * mood.sky, SKY[2] * mood.sky, self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
