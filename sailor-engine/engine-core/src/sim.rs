@@ -25,7 +25,11 @@ pub struct Sim {
     pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
     pub brains: Storage<Brain>, pub pickups: Storage<Pickup>, pub triggers: Storage<Trigger>, pub chunks: Storage<ChunkCoord>,
     pub streamer: Streamer, pub score: u32, pub events: Vec<GameEvent>,
+    /// Player vitals for the HUD: health drops when a guard catches you, stamina drains while sprinting.
+    pub health: f32, pub stamina: f32, stride: f32,
 }
+pub const MAX_HEALTH: f32 = 100.0;
+pub const MAX_STAMINA: f32 = 100.0;
 
 /// Contact normal (pointing out of `b` toward `a`) and penetration depth.
 fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)> {
@@ -61,7 +65,8 @@ impl Sim {
     pub fn empty() -> Self {
         Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
             brains: Storage::default(), pickups: Storage::default(), triggers: Storage::default(), chunks: Storage::default(),
-            streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new() }
+            streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
+            health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0 }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
         self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
@@ -157,7 +162,7 @@ impl Sim {
         } }
         // Imported asset slot (mesh 4): SAILOR_GLB model, or the built-in cube when none is given.
         let asset = s.spawn_box(Vec3::new(-10.0, 1.0, -10.0), Vec3::splat(1.0), BodyType::Static, [0.9, 0.9, 0.9, 1.0]);
-        s.ecs.renderables.get_mut(asset).unwrap().mesh_id = 4;
+        { let r = s.ecs.renderables.get_mut(asset).unwrap(); r.mesh_id = 4; r.material_id = 4; }
         let focus = s.player_pos(); s.streamer.update(focus);
         s
     }
@@ -173,10 +178,11 @@ impl Sim {
         for &e in &ids {
             let Some(me) = self.ecs.transforms.get(e).map(|t| t.position) else { continue };
             let Some(brain) = self.brains.get_mut(e) else { continue };
-            let before = brain.catches;
+            let before = brain.catches; let was_chasing = brain.state == crate::ai::AiState::Chase;
             let want = brain.think(me, player, dt);
             let caught = brain.catches > before; let tint = brain.tint();
-            if caught { self.events.push(GameEvent::Caught); }
+            if !was_chasing && brain.state == crate::ai::AiState::Chase { self.events.push(GameEvent::GuardAlert); }
+            if caught { self.events.push(GameEvent::Caught); self.health = (self.health - 25.0).max(0.0); }
             if let Some(r) = self.ecs.renderables.get_mut(e) { r.color = tint; }
             if let Some(v) = self.ecs.velocities.get_mut(e) {
                 let k = (10.0 * dt).min(1.0);
@@ -191,12 +197,20 @@ impl Sim {
             let fwd = Vec3::new(-inp.cam_yaw.sin(), 0.0, -inp.cam_yaw.cos());
             let right = Vec3::new(inp.cam_yaw.cos(), 0.0, -inp.cam_yaw.sin());
             let m = inp.move_input.clamp_length_max(1.0);
-            let speed = pc.move_speed * if inp.sprint { 1.8 } else { 1.0 };
+            let moving = inp.move_input.length_squared() > 0.01;
+            let sprinting = inp.sprint && moving && self.stamina > 0.0;
+            self.stamina = if sprinting { (self.stamina - 25.0 * dt).max(0.0) } else { (self.stamina + 15.0 * dt).min(MAX_STAMINA) };
+            let speed = pc.move_speed * if sprinting { 1.8 } else { 1.0 };
             let want = (fwd * m.y + right * m.x) * speed;
             let k = (14.0 * dt).min(1.0);
             v.linear.x += (want.x - v.linear.x) * k;
             v.linear.z += (want.z - v.linear.z) * k;
-            if inp.jump_queued && b.grounded() { v.linear.y = pc.jump_speed; }
+            if inp.jump_queued && b.grounded() { v.linear.y = pc.jump_speed; self.events.push(GameEvent::Jumped); }
+            let ground_speed = Vec2::new(v.linear.x, v.linear.z).length();
+            if b.grounded() && ground_speed > 1.0 {
+                self.stride += ground_speed * dt;
+                if self.stride >= 1.4 { self.stride -= 1.4; self.events.push(GameEvent::Footstep); }
+            }
         }
         self.input.jump_queued = false;
         // Integrate.

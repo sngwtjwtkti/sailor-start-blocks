@@ -1,5 +1,5 @@
 //! Instanced GPU skinning, procedural PBR maps/environment, directional PCF shadows and HDR/ACES.
-use crate::{camera::Camera, sim::DrawItem, material::{self, MATERIALS}, mesh::{self, Vertex}};
+use crate::{camera::Camera, sim::DrawItem, hud::HudVertex, material::{self, MATERIALS}, mesh::{self, Vertex}};
 use glam::{Mat4, Vec3};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
@@ -27,6 +27,11 @@ pub struct Scene {
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
     inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
     hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout,
+    hud_pipeline: wgpu::RenderPipeline, hud_buf: wgpu::Buffer, hud_cap: usize,
+}
+fn hud_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some("hud"), size: (cap * std::mem::size_of::<HudVertex>()) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
 }
 fn texture_view(device: &wgpu::Device, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
     device.create_texture(&wgpu::TextureDescriptor {
@@ -54,14 +59,15 @@ fn sampler_entry(binding: u32, kind: wgpu::SamplerBindingType) -> wgpu::BindGrou
     wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(kind), count: None }
 }
 fn array_texture(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], format: wgpu::TextureFormat) -> wgpu::TextureView {
+    let bytes = (material::SIZE * material::SIZE * 4) as usize;
+    let layers = (data.len() / bytes) as u32;
     let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("procedural PBR array"), size: wgpu::Extent3d { width: material::SIZE, height: material::SIZE, depth_or_array_layers: material::LAYERS },
+        label: Some("procedural PBR array"), size: wgpu::Extent3d { width: material::SIZE, height: material::SIZE, depth_or_array_layers: layers },
         mip_level_count: 7, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
     });
     // Build mip chains in memory; average albedo in linear space and re-encode sRGB.
-    for layer in 0..material::LAYERS {
-        let bytes = (material::SIZE * material::SIZE * 4) as usize;
+    for layer in 0..layers {
         let mut pixels = data[layer as usize * bytes..(layer as usize + 1) * bytes].to_vec();
         let mut size = material::SIZE;
         for mip in 0..7 {
@@ -129,7 +135,13 @@ impl Scene {
             texture_entry(4, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth), sampler_entry(5, wgpu::SamplerBindingType::Comparison),
             texture_entry(6, wgpu::TextureViewDimension::Cube, float), sampler_entry(7, wgpu::SamplerBindingType::Filtering),
         ] });
-        let t = material::generate();
+        let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
+        let (asset, layer, err) = crate::asset_loader::asset_or_fallback(glb.as_deref(), material::SIZE);
+        if let Some(e) = err { eprintln!("SAILOR_GLB: {e}; using fallback mesh"); }
+        let mut t = material::generate();
+        // The imported asset's own maps become the extra array layer (material 4).
+        t.albedo.extend(&layer.albedo); t.normal.extend(&layer.normal); t.orm.extend(&layer.orm);
+        assert_eq!(t.albedo.len(), (material::SIZE * material::SIZE * 4 * material::TOTAL_LAYERS) as usize);
         let albedo = array_texture(&device, &queue, &t.albedo, wgpu::TextureFormat::Rgba8UnormSrgb);
         let normal = array_texture(&device, &queue, &t.normal, wgpu::TextureFormat::Rgba8Unorm);
         let orm = array_texture(&device, &queue, &t.orm, wgpu::TextureFormat::Rgba8Unorm);
@@ -179,26 +191,34 @@ impl Scene {
             fragment: Some(wgpu::FragmentState { module: &tone_shader, entry_point: Some("fs"), compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
+        let hud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("HUD"), source: wgpu::ShaderSource::Wgsl(include_str!("hud.wgsl").into()) });
+        let hud_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[], push_constant_ranges: &[] });
+        let hud_attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
+        let hud_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("HUD overlay"), layout: Some(&hud_pl),
+            vertex: wgpu::VertexState { module: &hud_shader, entry_point: Some("vs"), compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<HudVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &hud_attrs }] },
+            fragment: Some(wgpu::FragmentState { module: &hud_shader, entry_point: Some("fs"), compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
+        let hud_buf = hud_buffer(&device, 4096);
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr);
-        let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
-        let (asset, err) = crate::asset_loader::mesh_or_fallback(glb.as_deref());
-        if let Some(e) = err { eprintln!("SAILOR_GLB: {e}; using fallback mesh"); }
-        let meshes = [mesh::cube(), mesh::crossing_quads(), mesh::sphere(32, 24), mesh::humanoid(), asset].into_iter().map(|(v, i)| Mesh {
+        let wide = |(v, i): (Vec<Vertex>, Vec<u16>)| (v, i.into_iter().map(u32::from).collect::<Vec<u32>>());
+        let meshes = [wide(mesh::cube()), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), wide(mesh::humanoid()), asset].into_iter().map(|(v, i)| Mesh {
             vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }), count: i.len() as u32,
         }).collect();
         let inst = inst_buffer(&device, 256);
         let depth = texture_view(&device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
         Self { device, queue, pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
-            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout }
+            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, hud_pipeline, hud_buf, hud_cap: 4096 }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
         self.depth = texture_view(&self.device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
         self.hdr = texture_view(&self.device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr);
     }
-    pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem]) {
+    pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
         let sun = Vec3::new(-0.4, -1.0, -0.3).normalize();
         let light_proj = Mat4::orthographic_rh(-28.0, 28.0, -28.0, 28.0, 0.1, 100.0) * Mat4::look_at_rh(-sun * 45.0, Vec3::ZERO, Vec3::Y);
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
@@ -222,6 +242,8 @@ impl Scene {
         self.queue.write_buffer(&self.skin, 0, bytemuck::cast_slice(&palette));
         if raws.len() > self.inst_cap { self.inst_cap = raws.len().next_power_of_two(); self.inst = inst_buffer(&self.device, self.inst_cap); }
         if !raws.is_empty() { self.queue.write_buffer(&self.inst, 0, bytemuck::cast_slice(&raws)); }
+        if hud.len() > self.hud_cap { self.hud_cap = hud.len().next_power_of_two(); self.hud_buf = hud_buffer(&self.device, self.hud_cap); }
+        if !hud.is_empty() { self.queue.write_buffer(&self.hud_buf, 0, bytemuck::cast_slice(hud)); }
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("shadow"), color_attachments: &[],
@@ -229,7 +251,7 @@ impl Scene {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
             for (m, r) in self.meshes.iter().zip(&ranges) {
-                if r.is_empty() { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint16); pass.draw_indexed(0..m.count, 0, r.clone());
+                if r.is_empty() { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32); pass.draw_indexed(0..m.count, 0, r.clone());
             }
         }
         {
@@ -240,7 +262,7 @@ impl Scene {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
             for (m, r) in self.meshes.iter().zip(&ranges) {
-                if r.is_empty() { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint16); pass.draw_indexed(0..m.count, 0, r.clone());
+                if r.is_empty() { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32); pass.draw_indexed(0..m.count, 0, r.clone());
             }
         }
         {
@@ -248,6 +270,7 @@ impl Scene {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })], ..Default::default() });
             pass.set_pipeline(&self.tone_pipeline); pass.set_bind_group(0, &self.tone_bg, &[]); pass.draw(0..3, 0..1);
+            if !hud.is_empty() { pass.set_pipeline(&self.hud_pipeline); pass.set_vertex_buffer(0, self.hud_buf.slice(..)); pass.draw(0..hud.len() as u32, 0..1); }
         }
         self.queue.submit(Some(enc.finish()));
     }
@@ -275,19 +298,20 @@ impl Renderer {
         self.scene.resize(w, h);
         self.camera.aspect = w as f32 / h as f32;
     }
-    pub fn render(&mut self, items: &[DrawItem]) {
+    pub fn render(&mut self, items: &[DrawItem], hud: &crate::hud::HudState) {
         let frame = match self.surface.get_current_texture() {
             Ok(f) => f,
             Err(_) => { self.surface.configure(&self.scene.device, &self.config); return; }
         };
         let view = frame.texture.create_view(&Default::default());
-        self.scene.draw(&view, &self.camera, items);
+        let verts = hud.layout(self.config.width, self.config.height);
+        self.scene.draw(&view, &self.camera, items, &verts);
         frame.present();
     }
 }
 
 /// Render one frame offscreen and save it as PNG. Works on software adapters (lavapipe/llvmpipe).
-pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem]) -> Result<String, String> {
+pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) -> Result<String, String> {
     if w == 0 || h == 0 { return Err("screenshot dimensions must be positive".into()); }
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok_or("no adapter (install a Vulkan/GL driver, e.g. Mesa lavapipe)")?;
@@ -300,7 +324,7 @@ pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem]) 
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
     });
     let mut scene = Scene::new(device, queue, format, w, h);
-    scene.draw(&tex.create_view(&Default::default()), cam, items);
+    scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
     let row = (w * 4).div_ceil(256) * 256;
     let buf = scene.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let mut enc = scene.device.create_command_encoder(&Default::default());
@@ -329,7 +353,7 @@ mod tests {
     use super::*;
     #[test]
     fn shader_modules_parse_and_validate() {
-        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl")] {
+        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl")] {
             let module = naga::front::wgsl::parse_str(source).expect("WGSL parses");
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                 .validate(&module).expect("WGSL is valid");
@@ -351,6 +375,6 @@ mod tests {
     }
     #[test]
     fn zero_sized_capture_fails_before_requesting_gpu() {
-        assert!(screenshot("unused.png", 0, 720, &Camera::new(1.0), &[]).is_err());
+        assert!(screenshot("unused.png", 0, 720, &Camera::new(1.0), &[], &[]).is_err());
     }
 }

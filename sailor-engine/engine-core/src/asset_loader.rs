@@ -153,17 +153,57 @@ pub fn fallback_normal_rgba8() -> RgbaImage { RgbaImage { width: 4, height: 4, p
 /// R = occlusion, G = roughness (~0.7), B = metallic.
 pub fn fallback_orm_rgba8() -> RgbaImage { RgbaImage { width: 4, height: 4, pixels: [255u8, 180, 0, 255].repeat(16) } }
 
-/// Load a glTF into the renderer's u16 mesh format, or fall back to the built-in cube so runs never fail on a missing file.
-pub fn mesh_or_fallback(path: Option<&Path>) -> ((Vec<Vertex>, Vec<u16>), Option<String>) {
-    let Some(p) = path else { return (crate::mesh::cube(), None) };
+/// One SIZE×SIZE RGBA8 layer per map, ready to append to the renderer's material arrays.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AssetLayer { pub albedo: Vec<u8>, pub normal: Vec<u8>, pub orm: Vec<u8> }
+
+/// Box-filter (downscale) or nearest (upscale) an image to `size`×`size`.
+pub fn resample(img: &RgbaImage, size: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity((size * size * 4) as usize);
+    if img.width == 0 || img.height == 0 || img.pixels.len() < (img.width * img.height * 4) as usize { return [255u8; 4].repeat((size * size) as usize); }
+    for y in 0..size { for x in 0..size {
+        let (x0, x1) = (x * img.width / size, ((x + 1) * img.width / size).max(x * img.width / size + 1).min(img.width));
+        let (y0, y1) = (y * img.height / size, ((y + 1) * img.height / size).max(y * img.height / size + 1).min(img.height));
+        let mut sum = [0u32; 4]; let mut n = 0;
+        for sy in y0..y1 { for sx in x0..x1 { let i = ((sy * img.width + sx) * 4) as usize; for c in 0..4 { sum[c] += img.pixels[i + c] as u32; } n += 1; } }
+        out.extend(sum.map(|v| (v / n.max(1)) as u8));
+    } }
+    out
+}
+fn neutral_layer(size: u32) -> AssetLayer {
+    AssetLayer { albedo: resample(&fallback_albedo_rgba8(), size), normal: resample(&fallback_normal_rgba8(), size), orm: resample(&fallback_orm_rgba8(), size) }
+}
+/// Build the asset's GPU layer from its first material: embedded maps when present, neutral 4×4 fallbacks otherwise,
+/// with glTF base colour / roughness / metallic factors baked in.
+pub fn asset_layer(b: &ImportedMeshBundle, size: u32) -> AssetLayer {
+    let mut l = neutral_layer(size);
+    let Some(m) = b.meshes.iter().find_map(|m| m.material).and_then(|i| b.materials.get(i)).or(b.materials.first()) else { return l };
+    let pick = |i: Option<usize>| i.and_then(|i| b.images.get(i)).map(|img| resample(img, size));
+    if let Some(a) = pick(m.albedo) { l.albedo = a; }
+    if let Some(n) = pick(m.normal) { l.normal = n; }
+    if let Some(mr) = pick(m.metallic_roughness) { for (o, s) in l.orm.chunks_exact_mut(4).zip(mr.chunks_exact(4)) { o[1] = s[1]; o[2] = s[2]; } }
+    for p in l.albedo.chunks_exact_mut(4) {
+        for c in 0..3 { let lin = (p[c] as f32 / 255.0).powf(2.2) * m.base_color[c].clamp(0.0, 1.0); p[c] = (lin.powf(1.0 / 2.2) * 255.0).round() as u8; }
+    }
+    for p in l.orm.chunks_exact_mut(4) {
+        p[1] = (p[1] as f32 * m.roughness.clamp(0.0, 1.0)).round() as u8; p[2] = (p[2] as f32 * m.metallic.clamp(0.0, 1.0)).round() as u8;
+    }
+    l
+}
+/// Load a glTF into the renderer's u32 mesh format plus its texture layer, or fall back to the built-in cube
+/// and neutral maps so runs never fail on a missing file.
+pub fn asset_or_fallback(path: Option<&Path>, size: u32) -> ((Vec<Vertex>, Vec<u32>), AssetLayer, Option<String>) {
+    let cube = || { let (v, i) = crate::mesh::cube(); (v, i.into_iter().map(u32::from).collect::<Vec<u32>>()) };
+    let Some(p) = path else { return (cube(), neutral_layer(size), None) };
     match load_glb(p) {
         Ok(b) => {
             let (mut v, mut i) = (vec![], vec![]);
             for m in &b.meshes { let base = v.len() as u32; v.extend_from_slice(&m.vertices); i.extend(m.indices.iter().map(|x| x + base)); }
-            if v.len() > u16::MAX as usize { return (crate::mesh::cube(), Some(format!("{} has {} vertices (max 65535)", p.display(), v.len()))); }
-            ((v, i.into_iter().map(|x| x as u16).collect()), None)
+            if v.is_empty() { return (cube(), neutral_layer(size), Some(format!("{} has no meshes", p.display()))); }
+            let layer = asset_layer(&b, size);
+            ((v, i), layer, None)
         }
-        Err(e) => (crate::mesh::cube(), Some(e.to_string())),
+        Err(e) => (cube(), neutral_layer(size), Some(e.to_string())),
     }
 }
 
@@ -189,8 +229,48 @@ mod tests {
     #[test]
     fn missing_file_is_a_clean_error_and_falls_back() {
         assert!(matches!(load_glb(Path::new("/nope/missing.glb")), Err(AssetError::Import(_))));
-        let ((v, i), err) = mesh_or_fallback(Some(Path::new("/nope/missing.glb")));
+        let ((v, i), layer, err) = asset_or_fallback(Some(Path::new("/nope/missing.glb")), 8);
         assert!(err.is_some() && !v.is_empty() && !i.is_empty());
+        assert_eq!(layer.albedo.len(), 8 * 8 * 4);
+        assert_eq!(&layer.normal[..3], &[128, 128, 255]);
+    }
+    #[test]
+    fn meshes_over_65535_vertices_load_with_u32_indices() {
+        // 300×300 grid = 90,000 vertices, far beyond the old u16 cap.
+        let n = 300u32; let mut bin: Vec<u8> = vec![];
+        for y in 0..n { for x in 0..n { for f in [x as f32, y as f32, 0.0] { bin.extend(f.to_le_bytes()); } } }
+        let pos_len = bin.len();
+        let mut count = 0;
+        for y in 0..n - 1 { for x in 0..n - 1 { let a = y * n + x; for i in [a, a + 1, a + n + 1, a, a + n + 1, a + n] { bin.extend(i.to_le_bytes()); count += 1; } } }
+        let dir = std::env::temp_dir().join(format!("sailor-big-{}", std::process::id())); std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("big.bin"), &bin).unwrap();
+        let json = format!(r#"{{"asset":{{"version":"2.0"}},"buffers":[{{"uri":"big.bin","byteLength":{}}}],
+          "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":{pos_len}}},{{"buffer":0,"byteOffset":{pos_len},"byteLength":{}}}],
+          "accessors":[{{"bufferView":0,"componentType":5126,"count":{},"type":"VEC3","min":[0,0,0],"max":[{m},{m},0]}},
+                       {{"bufferView":1,"componentType":5125,"count":{count},"type":"SCALAR"}}],
+          "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],"nodes":[{{"mesh":0}}],"scenes":[{{"nodes":[0]}}],"scene":0}}"#,
+          bin.len(), bin.len() - pos_len, n * n, m = n - 1);
+        std::fs::write(dir.join("big.gltf"), json).unwrap();
+        let ((v, i), _, err) = asset_or_fallback(Some(&dir.join("big.gltf")), 8);
+        assert!(err.is_none(), "{err:?}");
+        assert_eq!(v.len(), 90_000);
+        assert_eq!(i.len(), count);
+        assert!(i.iter().copied().max().unwrap() > u16::MAX as u32);
+        std::fs::remove_dir_all(dir).ok();
+    }
+    #[test]
+    fn embedded_maps_become_the_asset_layer_with_factors_baked_in() {
+        let red = RgbaImage { width: 2, height: 2, pixels: [255u8, 0, 0, 255].repeat(4) };
+        let mr = RgbaImage { width: 2, height: 2, pixels: [0u8, 200, 100, 255].repeat(4) };
+        let mesh = ImportedMesh { vertices: crate::mesh::cube().0, indices: vec![0, 1, 2], material: Some(0) };
+        let mat = ImportedMaterial { base_color: [1.0, 1.0, 1.0, 1.0], metallic: 0.5, roughness: 1.0, normal_scale: 1.0,
+            albedo: Some(0), normal: None, metallic_roughness: Some(1) };
+        let b = ImportedMeshBundle { meshes: vec![mesh], materials: vec![mat], images: vec![red, mr] };
+        let l = asset_layer(&b, 4);
+        assert_eq!(&l.albedo[..4], &[255, 0, 0, 255]);
+        assert_eq!(&l.orm[..3], &[255, 200, 50], "AO kept, roughness from map, metallic × factor");
+        assert_eq!(&l.normal[..3], &[128, 128, 255], "missing normal map falls back to flat");
+        assert_eq!(asset_layer(&ImportedMeshBundle::default(), 4), asset_layer(&ImportedMeshBundle::default(), 4));
     }
     #[test]
     fn loads_real_gltf_and_synthesises_finite_tangents() {

@@ -1,6 +1,10 @@
 //! Sailor Engine — window, input, fixed-step simulation and rendering.
 //! `cargo run` opens the playable demo; `cargo run -- --screenshot out.png` renders headless.
 mod ai;
+mod audio;
+#[cfg_attr(not(test), allow(dead_code))]
+mod bot_qa;
+mod hud;
 mod animation;
 #[allow(dead_code)]
 mod asset_loader;
@@ -20,7 +24,7 @@ use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent},
     keyboard::{KeyCode, PhysicalKey}, window::{Window, WindowId}};
 
 struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim,
-    follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant }
+    follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
 
 impl App {
     fn gather_input(&mut self, dt: f32) {
@@ -61,10 +65,10 @@ impl ApplicationHandler for App {
                 let dt = (now - self.last).as_secs_f64();
                 self.last = now;
                 self.gather_input(dt as f32);
-                for _ in 0..self.clock.advance(dt) { self.sim.step(); }
+                for _ in 0..self.clock.advance(dt) { self.sim.step(); self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP); }
                 if let Some(r) = &mut self.renderer {
                     self.follow.update(self.sim.player_pos(), dt as f32, &mut r.camera);
-                    r.render(&self.sim.draw_list());
+                    r.render(&self.sim.draw_list(), &hud::HudState::from_sim(&self.sim));
                 }
                 if let Some(w) = &self.window { w.request_redraw(); }
             }
@@ -82,20 +86,27 @@ fn headless(path: &str) {
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
     follow.yaw = 0.6;
+    let mut mixer = audio::Mixer::new(audio::CaptureSink::default());
     let ticks = std::env::args().skip_while(|s| s != "--ticks").nth(1).and_then(|s| s.parse().ok()).unwrap_or(85);
     for i in 0..ticks {
         s.input.cam_yaw = follow.yaw;
         s.input.move_input = if i < 110 { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
         if i == 70 { s.input.jump_queued = true; }
-        s.step();
+        s.step(); mixer.consume(&s.events); mixer.render(sim::STEP);
         follow.update(s.player_pos(), sim::STEP as f32, &mut cam);
     }
     if let Some(out) = std::env::args().skip_while(|a| a != "--save-scene").nth(1) {
         std::fs::write(&out, scene::SceneSpec::capture(&s).to_json()).expect("write scene");
         println!("saved scene {out}");
     }
+    if let Some(out) = std::env::args().skip_while(|a| a != "--audio-out").nth(1) {
+        std::fs::write(&out, audio::wav_bytes(&mixer.sink.samples)).expect("write wav");
+        println!("saved audio {out} ({} cues, {:.2} s)", mixer.played.len(), mixer.sink.samples.len() as f32 / audio::SAMPLE_RATE as f32);
+    }
+    let hud = hud::HudState::from_sim(&s);
+    println!("hud {hud:?}");
     println!("score {} events {:?} active chunks {} drawn {}", s.score, s.events, s.streamer.active_count(), s.draw_list().len());
-    match renderer::screenshot(path, 1280, 720, &cam, &s.draw_list()) {
+    match renderer::screenshot(path, 1280, 720, &cam, &s.draw_list(), &hud.layout(1280, 720)) {
         Ok(a) => println!("saved {path} using {a}"),
         Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); }
     }
@@ -108,6 +119,6 @@ fn main() {
     }
     let el = EventLoop::new().expect("event loop");
     let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: sim::Sim::demo(),
-        follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now() };
+        follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");
 }

@@ -1,0 +1,102 @@
+//! Deterministic headless bot: plays the demo (coins → zone), checking world invariants every fixed step.
+use crate::{ai::{AiState, GameEvent}, sim::{Sim, MAX_HEALTH, MAX_STAMINA}};
+use glam::{Vec2, Vec3};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BotReport {
+    pub steps: u32, pub score: u32, pub coins: u32, pub zone_entered: bool, pub guard_states: BTreeSet<String>,
+    pub jumps: u32, pub footsteps: u32, pub max_entities: usize, pub violations: Vec<String>,
+    /// Bit-exact fingerprint of the final world, for replay determinism.
+    pub fingerprint: u64,
+}
+
+fn fingerprint(s: &Sim) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut eat = |x: u32| { h ^= x as u64; h = h.wrapping_mul(0x100000001b3); };
+    for e in s.ecs.entities() {
+        if let Some(t) = s.ecs.transforms.get(e) { for f in t.position.to_array() { eat(f.to_bits()); } for f in t.rotation.to_array() { eat(f.to_bits()); } }
+    }
+    eat(s.score); eat(s.health.to_bits()); eat(s.stamina.to_bits()); eat(s.events.len() as u32);
+    h
+}
+
+/// Check invariants; returns human-readable violations (empty = healthy).
+pub fn invariants(s: &Sim, start_entities: usize, last_score: u32) -> Vec<String> {
+    let mut v = vec![];
+    for e in s.ecs.entities() {
+        if let Some(t) = s.ecs.transforms.get(e) { if !(t.position.is_finite() && t.rotation.is_finite()) { v.push(format!("non-finite transform {e:?}")); } }
+        if let Some(vel) = s.ecs.velocities.get(e) { if !vel.linear.is_finite() || vel.linear.length() > 200.0 { v.push(format!("runaway velocity {e:?}")); } }
+    }
+    if s.draw_list().iter().any(|d| !d.model.is_finite() || d.skin.iter().any(|m| !m.is_finite())) { v.push("non-finite draw matrix".into()); }
+    let n = s.ecs.entities().count();
+    if n > start_entities { v.push(format!("entity count grew {start_entities} -> {n}")); }
+    if s.score < last_score || s.score % 10 != 0 { v.push(format!("invalid score {last_score} -> {}", s.score)); }
+    if !(0.0..=MAX_HEALTH).contains(&s.health) || !(0.0..=MAX_STAMINA).contains(&s.stamina) { v.push("vitals out of range".into()); }
+    if s.player_pos().y < -5.0 { v.push("player fell out of the world".into()); }
+    v
+}
+
+/// Drive the player: nearest coin first, then the trigger zone; hop when blocked.
+pub fn run(max_steps: u32) -> BotReport {
+    let mut s = Sim::demo();
+    let start = s.ecs.entities().count();
+    let mut r = BotReport { steps: 0, score: 0, coins: 0, zone_entered: false, guard_states: BTreeSet::new(), jumps: 0, footsteps: 0,
+        max_entities: start, violations: vec![], fingerprint: 0 };
+    let zone = s.ecs.entities().find(|&e| s.triggers.get(e).is_some()).and_then(|e| s.ecs.transforms.get(e)).map(|t| t.position).unwrap_or(Vec3::ZERO);
+    let mut last = s.player_pos(); let mut stuck = 0u32;
+    for step in 0..max_steps {
+        let p = s.player_pos();
+        let target = s.ecs.entities().filter(|&e| s.pickups.get(e).is_some()).filter_map(|e| s.ecs.transforms.get(e).map(|t| t.position))
+            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p))).unwrap_or(zone);
+        let d = Vec2::new(target.x - p.x, target.z - p.z);
+        s.input.cam_yaw = 0.0; // forward = -Z, right = +X
+        s.input.move_input = if d.length() > 0.3 { Vec2::new(d.x, -d.y).normalize() } else { Vec2::ZERO };
+        s.input.sprint = s.stamina > 30.0;
+        if Vec2::new(p.x - last.x, p.z - last.z).length() < 0.01 && d.length() > 0.5 { stuck += 1; } else { stuck = 0; }
+        if stuck > 10 { s.input.jump_queued = true; stuck = 0; }
+        last = p;
+        let score = s.score;
+        s.step();
+        r.steps = step + 1;
+        for g in s.ecs.entities().filter_map(|e| s.brains.get(e)) { r.guard_states.insert(format!("{:?}", g.state)); }
+        r.max_entities = r.max_entities.max(s.ecs.entities().count());
+        r.violations.extend(invariants(&s, start, score).into_iter().map(|v| format!("step {step}: {v}")));
+        r.zone_entered |= s.events.contains(&GameEvent::ZoneEntered);
+        if r.zone_entered && !s.ecs.entities().any(|e| s.pickups.get(e).is_some()) { break; }
+    }
+    r.score = s.score;
+    r.coins = s.events.iter().filter(|e| matches!(e, GameEvent::PickedUp { .. })).count() as u32;
+    r.jumps = s.events.iter().filter(|e| **e == GameEvent::Jumped).count() as u32;
+    r.footsteps = s.events.iter().filter(|e| **e == GameEvent::Footstep).count() as u32;
+    r.fingerprint = fingerprint(&s);
+    let _ = AiState::Idle;
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bot_clears_the_demo_with_zero_invariant_violations() {
+        let r = run(3600);
+        assert!(r.violations.is_empty(), "{:?}", &r.violations[..r.violations.len().min(5)]);
+        assert_eq!((r.coins, r.score), (4, 40), "all coins collected: {r:?}");
+        assert!(r.zone_entered, "zone fired: {r:?}");
+        assert!(r.guard_states.contains("Chase"), "guards reacted: {:?}", r.guard_states);
+        assert!(r.footsteps > 5);
+        assert!(r.max_entities <= Sim::demo().ecs.entities().count());
+    }
+    #[test]
+    fn bot_run_replays_bit_identically() {
+        assert_eq!(run(900), run(900));
+    }
+    #[test]
+    fn invariants_catch_nan_and_score_regressions() {
+        let mut s = Sim::demo(); let n = s.ecs.entities().count();
+        assert!(invariants(&s, n, 0).is_empty());
+        s.score = 5; assert!(!invariants(&s, n, 10).is_empty());
+        s.score = 0; let p = s.player.unwrap(); s.ecs.transforms.get_mut(p).unwrap().position.x = f32::NAN;
+        assert!(invariants(&s, n, 0).iter().any(|v| v.contains("non-finite")));
+    }
+}
