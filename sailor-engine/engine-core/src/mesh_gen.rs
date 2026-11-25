@@ -233,7 +233,21 @@ fn on_forearm(rig: &Rig, p: Vec3) -> Option<[usize; 3]> {
     [[3, 4, 5], [6, 7, 8]].into_iter().find(|c| { let (el, ha) = (j(c[1]), j(c[2])); seg(p, el, ha).1 < 0.05 || seg(p, ha, ha - Vec3::Y * 0.15).1 < 0.05 })
 }
 pub fn humanoid() -> (Vec<Vertex>, Vec<u32>) {
+    let (a, _) = crate::character::generate(crate::character::CharacterStyle::selected());
+    (a.vertices, a.indices)
+}
+pub fn body_mesh() -> (Vec<Vertex>, Vec<u32>) { extract_humanoid(true) }
+#[cfg(test)]
+fn legacy_humanoid() -> (Vec<Vertex>, Vec<u32>) { extract_humanoid(false) }
+fn extract_humanoid(body_only: bool) -> (Vec<Vertex>, Vec<u32>) {
     let rig = Rig::humanoid(); let f = humanoid_sdf(&rig);
+    let cap_y = crate::character::head_origin(&rig).y - 0.06;
+    let f = |p: Vec3| if body_only {
+        // Only replace the central neck/head: a global clip also sheared the tops off both shoulders.
+        let neck_limit = if p.y > cap_y-0.05 && p.x.abs()<0.12 { p.x.hypot(p.z)-(0.051+(cap_y-p.y).max(0.0)*0.35).min(0.075) } else { -1.0 };
+        let central_cap = (p.y-cap_y).min(0.13-p.x.abs());
+        f(p).max(central_cap).max(p.y-cap_y-0.08).max(neck_limit)
+    } else { f(p) };
     let (pos, nrm, tris) = surface_nets(&f, Vec3::new(-0.6, -0.12, -0.35), Vec3::new(0.6, 1.95, 0.35), HUMANOID_STEP);
     let bs = bones(&rig);
     let verts = pos.iter().zip(&nrm).map(|(p, n)| {
@@ -251,6 +265,8 @@ pub fn humanoid() -> (Vec<Vertex>, Vec<u32>) {
         let w1 = 1.0 / (second.1 + 0.05).powi(6);
         v.joints = [best[0].0 as u32, second.0 as u32, 0, 0];
         v.uv[0] = body_region(&rig, *p, best[0].0) as f32; v.uv[1] = face_mark(&rig, *p);
+        if body_only && p.y > rig.bind_world[1].w_axis.y + 0.045 && p.x.abs() < 0.085 { v.uv = [0.0,0.0]; }
+        if body_only && (p.y-rig.bind_world[1].w_axis.y-0.05).abs()<0.018 && p.x.abs()<0.10 { v.uv=[1.0,0.0]; }
         let w1n = w1 / (w0 + w1); v.weights = [1.0 - w1n, w1n, 0.0, 0.0]; v
     }).collect::<Vec<_>>();
     (verts, tris.into_iter().flatten().collect())
@@ -511,8 +527,8 @@ mod tests {
         assert!(hi - lo < 0.04, "{lo} {hi}");
     }
     #[test]
-    fn humanoid_is_one_watertight_surface_with_unit_normals() {
-        let (v, i) = humanoid(); let t = tris_u32(&i);
+    fn legacy_body_is_one_watertight_surface_with_unit_normals() {
+        let (v, i) = legacy_humanoid(); let t = tris_u32(&i);
         assert!(v.len() > 8000, "high-res: {}", v.len()); assert_watertight(&t);
         assert!(v.iter().all(|v| (Vec3::from(v.normal).length() - 1.0).abs() < 1e-3));
         assert!(outward(&v, &t) > 0.999);
@@ -581,7 +597,7 @@ mod tests {
         let mark = |m: f32| v.iter().filter(|x| x.uv[1] == m).count();
         assert!(count(3.0) > 20 && count(HAIR) > 200, "belt/shoes {} hair {}", count(3.0), count(HAIR));
         assert!(mark(-1.0) > 8 && mark(-0.4) > 20 && mark(0.6) > 20, "iris {} sclera {} lips {}", mark(-1.0), mark(-0.4), mark(0.6));
-        let rig = Rig::humanoid(); let head = rig.bind_world[2].w_axis.truncate();
+        let rig = Rig::humanoid(); let head = crate::character::head_origin(&rig);
         // The face has relief: the nose tip sticks out in front of the eyes, the eyes sit in front of the brow-socket depth.
         let front = |lo: f32, hi: f32| v.iter().filter(|x| x.pos[1] > head.y + lo && x.pos[1] < head.y + hi && x.pos[0].abs() < 0.015).map(|x| x.pos[2]).fold(9f32, f32::min);
         let (nose, brow) = (front(0.08, 0.095), front(0.185, 0.2));

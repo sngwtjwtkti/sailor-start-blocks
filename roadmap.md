@@ -1,4 +1,7 @@
 # Roadmap
+- [x] Character synthesis architecture: smooth parametric head, distinct eyes/lids/lashes/mouth, layered spline hair, constructed garment trim, stylized/realistic presets; app untouched. Reference-level art fidelity is not established; skin uses an approximation, not full screen-space SSS.
+- [x] Character verification: sealed topology, repeatable geometry, shader validation, warning-free check and 130 release tests; both presets captured through software Vulkan
+- [ ] Real hardware graphics verification: blocked unless an actual GPU is available; software Vulkan is not hardware validation
 - [x] Standalone Sailor Engine Stage 4: mipmapped procedural albedo/normal/ORM textures, GGX PBR/procedural environment, HDR/ACES, directional PCF shadows and a GPU-skinned humanoid; cargo check is warning-free, all 24 tests pass, running/jumping frames verified on software Vulkan. App untouched; hardware GPU/live keyboard verification not performed.
 - [x] Finish Godot football: licensed skinned footballer models, enforced offside, set pieces; real Godot rules and full-match checks passed
 - [x] Save Sailor FC privately in David's account; stored Godot pack played at desktop/phone sizes with no console errors. Signed-in account screen unverified (external unmanaged auth); website preview update needs publishing.

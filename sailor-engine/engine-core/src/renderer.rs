@@ -39,7 +39,7 @@ fn dqs_enabled() -> bool { std::env::var("SAILOR_SKINNING").as_deref() != Ok("li
 pub const INSPECT_CREATURE_SEED: u32 = 3;
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
     let coat = match material_id { 2 => 20, 4 => 255, _ => 0 };
-    coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 } | if mesh_id == HUMANOID_MESH { HUMANOID_FLAG } else { 0 }
+    coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 } | if mesh_id == HUMANOID_MESH || mesh_id == crate::character::CORNEA_MESH { HUMANOID_FLAG } else { 0 }
 }
 fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
     let mut out = [GpuLight::default(); MAX_LIGHTS]; let n = lights.len().min(MAX_LIGHTS);
@@ -331,6 +331,8 @@ impl Scene {
         for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh(),
             crate::mesh_gen::creature(INSPECT_CREATURE_SEED), crate::mesh_gen::vehicle_body(), crate::mesh_gen::wheel(), crate::mesh_gen::arch(),
             crate::mesh_gen::vehicle_glass(), crate::mesh_gen::creature(crate::mesh_gen::mythic_seed()), crate::mesh_gen::vehicle_interior()] { sources.push((m, None)); }
+        let cornea = crate::character::cornea_mesh(crate::character::CharacterStyle::selected());
+        sources.push(((cornea.vertices, cornea.indices), None));
         let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
             vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
@@ -354,11 +356,19 @@ impl Scene {
         self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
+        // Optical shells inherit the exact body model and skin palette in every live/capture path.
+        let copy_item = |d: &DrawItem| DrawItem { mesh_id: d.mesh_id, material_id: d.material_id, model: d.model, color: d.color, skin: d.skin.clone() };
+        let mut optical_items: Vec<_> = items.iter().map(copy_item).collect();
+        optical_items.extend(items.iter().filter(|d| d.mesh_id == HUMANOID_MESH).map(|d| {
+            let mut eye = copy_item(d); eye.mesh_id = crate::character::CORNEA_MESH; eye.color = [1.0, 1.0, 1.0, 0.16]; eye
+        }));
+        let items = optical_items.as_slice();
         let mood = crate::lighting::TimeOfDay::from_env().mood(); let sun = mood.sun_dir.normalize();
         let light_proj = shadow_frustum(cam.target, sun);
         let (light_count, lights) = gpu_lights(&self.lights);
+        let ep = crate::character::eye_parameters(crate::character::CharacterStyle::selected());
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [mood.sun_color[0], mood.sun_color[1], mood.sun_color[2], 1.0], ambient: [mood.ambient, 0.0, 0.0, 1.0], sky: [SKY[0] * mood.sky, SKY[1] * mood.sky, SKY[2] * mood.sky, self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
+            sun_color: [mood.sun_color[0], mood.sun_color[1], mood.sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [SKY[0] * mood.sky, SKY[1] * mood.sky, SKY[2] * mood.sky, self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(1.0).into(), ao: ao_settings() };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
@@ -479,6 +489,7 @@ pub fn screenshot(path: &str, w: u32, h: u32, cam: &Camera, items: &[DrawItem], 
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok_or("no adapter (install a Vulkan/GL driver, e.g. Mesa lavapipe)")?;
     let info = adapter.get_info();
+    if std::env::args().any(|a| a == "--require-hardware") { verify_hardware(info.device_type)?; }
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default(), None)).map_err(|e| e.to_string())?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -594,3 +605,21 @@ mod post_tests {
 
 /// Items whose colour alpha is below 1 render in the blended glass pass and cast no sun shadow.
 pub fn is_translucent(d: &DrawItem) -> bool { d.color[3] < 0.99 }
+
+/// A strict hardware validation may never silently use a software or unidentified adapter.
+fn verify_hardware(device_type: wgpu::DeviceType) -> Result<(), String> {
+    match device_type {
+        wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::IntegratedGpu => Ok(()),
+        _ => Err("Real GPU verification unavailable: selected adapter is not a physical discrete/integrated GPU".into()),
+    }
+}
+#[cfg(test)]
+mod hardware_tests {
+    use super::*;
+    #[test] fn hardware_verification_rejects_software_and_unidentified_adapters() {
+        for t in [wgpu::DeviceType::Cpu,wgpu::DeviceType::Other,wgpu::DeviceType::VirtualGpu] { assert!(verify_hardware(t).is_err()); }
+    }
+    #[test] fn hardware_verification_accepts_physical_gpu_adapters() {
+        for t in [wgpu::DeviceType::DiscreteGpu,wgpu::DeviceType::IntegratedGpu] { assert!(verify_hardware(t).is_ok()); }
+    }
+}

@@ -48,4 +48,5 @@
 - Wing membranes are cambered flattened sheets with rib struts, half-thickness WING_MEMBRANE kept above two creature cells — why: thinner sheets break surface nets' 2-manifold guarantee.
 - Items with colour alpha < 0.99 draw in a separate blended "HDR glass" pass after opaques (depth-tested, no depth write, no sun shadow) — why: see-through glass without sorting or a new shader.
 - The car cabin is hollowed with A/B/C pillar window openings and INTERIOR_MESH 16 (seats, dash, steering wheel) appended after MYTHIC_MESH — why: glass shows a real interior and mesh ids stay stable.
-- Facial carves must be at least one HUMANOID_STEP deep (6 mm cells; eyes are real globes, sockets stay shallow) — why: shallower features vanish in the surface-nets grid.
+- The default humanoid assembles a sealed grid-extracted body with a continuous Hermite-profile anatomical head (character.rs), style-specific eyes and spline-lofted hair/garments; the old whole-body SDF face remains only as a regression fixture — why: millimetre facial detail must not be constrained by body voxels.
+- Corneas use mesh id 17, region 7, the same head palette/model and the blended no-depth-write pass; ambient.yzw carries eye centre/radius/style derived from the bind skeleton — why: optical highlights align with both generated styles without duplicating shading coordinates.

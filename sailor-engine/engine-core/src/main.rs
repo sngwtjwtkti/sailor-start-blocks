@@ -17,6 +17,7 @@ mod streaming;
 mod material;
 mod mesh;
 mod mesh_gen;
+mod character;
 mod camera;
 #[allow(dead_code)] // public ECS API, partly unused by the demo yet
 mod ecs;
@@ -171,16 +172,17 @@ fn headless(path: &str) {
         } }
         let at = s.player_pos(); cam.target = at + glam::Vec3::Y * 0.3; cam.eye = at + glam::Vec3::new(1.6, 1.2, 2.8);
     }
-    let assets = std::env::args().any(|a| a == "--asset-inspect" || a == "--face-inspect");
+    let face_inspect = std::env::var("SAILOR_FACE").is_ok() || std::env::args().any(|a| a == "--face-inspect");
+    let assets = face_inspect || std::env::args().any(|a| a == "--asset-inspect");
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list();
     if assets {
         // Studio close-up: sculpted character beside generated boulders, a bevelled block and a foliage crown.
         let at = s.player_pos(); let g = at - glam::Vec3::Y * 0.9;
         cam.target = at + glam::Vec3::new(0.6, 0.0, 0.0); cam.eye = at + glam::Vec3::new(0.6, 1.5, -5.2); // front three-quarter: the face looks at the lens
-        if std::env::var("SAILOR_FACE").is_ok() || std::env::args().any(|a| a == "--face-inspect") { // Portrait: frame the face from the front three-quarter, whichever way the player ended up facing.
+        if face_inspect { // Portrait: frame the face from the front three-quarter, whichever way the player ended up facing.
             let f = s.player_forward(); let side = f.cross(glam::Vec3::Y).normalize_or_zero();
-            cam.target = at + glam::Vec3::new(0.0, 0.7, 0.0); cam.eye = cam.target + f * 0.7 + side * 0.22 + glam::Vec3::Y * 0.04; }
+            cam.target = at + glam::Vec3::new(0.0, 0.79, 0.0); cam.eye = cam.target + f * 0.60 + side * 0.13 + glam::Vec3::Y * 0.025; }
         let d = |m: u32, mat: u32, x: f32, z: f32, s: glam::Vec3, ry: f32, c: [f32; 4]| sim::DrawItem { mesh_id: m, material_id: mat, color: c, skin: vec![],
             model: glam::Mat4::from_scale_rotation_translation(s, glam::Quat::from_rotation_y(ry + std::f32::consts::PI), g + glam::Vec3::new(x, 0.0, -z)) };
         items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 1.4, -0.4, glam::Vec3::new(1.1, 0.8, 0.9), 0.4, [1.0; 4]));
@@ -200,14 +202,27 @@ fn headless(path: &str) {
         items.push(d(MYTHIC_MESH, crate::material::BARK_MATERIAL, 2.1, 0.9, glam::Vec3::splat(0.9), -0.7, [0.36, 0.5, 0.62, 1.0]));
         items.push(d(ARCH_MESH, crate::material::BARK_MATERIAL, 0.2, -3.2, glam::Vec3::splat(0.9), 0.0, [0.78, 0.74, 0.68, 1.0]));
     }
-    if inspect { items.extend(s.skeleton_debug()); } items.extend(terrain::scenery(&terrain::scatter(), t));
-    match renderer::screenshot(path, 1280, 720, &cam, &items, &hud.layout(1280, 720), t, &if std::env::var("SAILOR_LIGHTS").as_deref() == Ok("0") { vec![] } else { s.lights(t) }) {
+    if inspect { items.extend(s.skeleton_debug()); }
+    let mut lights = if std::env::var("SAILOR_LIGHTS").as_deref() == Ok("0") { vec![] } else { s.lights(t) };
+    if face_inspect {
+        let player_model=s.player.and_then(|p|s.ecs.transforms.get(p)).map(|t|glam::Mat4::from_rotation_translation(t.rotation,t.position-glam::Vec3::Y*0.9));
+        items.retain(|d|d.mesh_id==renderer::HUMANOID_MESH && Some(d.model)==player_model);
+        lights = vec![lighting::LocalLight::point(cam.eye+glam::Vec3::new(-0.5,0.4,0.0),glam::Vec3::new(1.0,0.89,0.78),0.6,3.0),
+            lighting::LocalLight::point(cam.eye+glam::Vec3::new(0.6,0.1,0.0),glam::Vec3::new(0.75,0.85,1.0),0.4,3.0),
+            lighting::LocalLight::point(cam.target-glam::Vec3::new(0.0,-0.3,0.5),glam::Vec3::new(1.0,0.90,0.75),0.8,2.0)];
+    } else { items.extend(terrain::scenery(&terrain::scatter(), t)); }
+    let overlay = if face_inspect { vec![] } else { hud.layout(1280,720) };
+    match renderer::screenshot(path, 1280, 720, &cam, &items, &overlay, t, &lights) {
         Ok(a) => println!("saved {path} using {a}"),
         Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); }
     }
 }
 
 fn main() {
+    if let Some(style) = std::env::args().skip_while(|a| a != "--character-style").nth(1) {
+        if character::CharacterStyle::parse(&style).is_none() { eprintln!("--character-style must be stylized or realistic"); std::process::exit(2); }
+        std::env::set_var("SAILOR_CHARACTER_STYLE", style);
+    }
     if let Some(t) = std::env::args().skip_while(|a| a != "--time-of-day").nth(1) {
         if crate::lighting::TimeOfDay::parse(&t).is_none() { eprintln!("--time-of-day must be day, dusk or night"); std::process::exit(2); }
         std::env::set_var("SAILOR_TIME_OF_DAY", t);

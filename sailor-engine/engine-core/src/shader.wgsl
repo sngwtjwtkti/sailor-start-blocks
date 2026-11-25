@@ -179,16 +179,40 @@ const HUMANOID_FLAG: u32 = 1024u;
     let tny = textureSample(normal_map, material_sampler, dp.xz, dl).xyz * 2.0 - 1.0;
     let tnz = textureSample(normal_map, material_sampler, dp.xy, dl).xyz * 2.0 - 1.0;
     let detail_n = tri_normal(n, tri_weights(n), tnx, tny, tnz);
-    var skin = false;
+    var skin = false; var hair = false; var cornea = false;
     if (humanoid) {
         let tint = array<vec3<f32>, 5>(vec3<f32>(0.11, 0.06, 0.035), vec3<f32>(1.0), pow(i.color.rgb, vec3<f32>(2.2)), vec3<f32>(0.10, 0.12, 0.17), vec3<f32>(0.07, 0.055, 0.05));
-        let r = clamp(region, -1, 3); skin = r == 0;
+        let r = clamp(region, -1, 3); skin = region == 0; hair = region == -1; cornea = region == 7;
         // uv.y: lips up to 0.6 (soft rose blend), sclera -0.4, iris/pupil -1.
-        let lips = clamp(i.uv.y, 0.0, 1.0); let sclera = clamp(-i.uv.y * 2.5, 0.0, 1.0); let iris = clamp((-i.uv.y - 0.4) / 0.6, 0.0, 1.0);
-        let eye_col = mix(vec3<f32>(0.78, 0.74, 0.7), vec3<f32>(0.09, 0.055, 0.03), iris);
-        base = mix(mix(ta * tint[r + 1], ta * vec3<f32>(0.74, 0.46, 0.43), lips), eye_col, sclera);
-        roughness = clamp(mix(to.g * select(1.0, 0.7, r == 3), 0.12, sclera), 0.1, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
-        n = normalize(mix(n, detail_n, select(0.8, 0.5, skin)));
+        let lips = clamp(i.uv.y, 0.0, 1.0);
+        base = mix(ta * tint[r + 1], ta * vec3<f32>(0.84, 0.49, 0.46), lips);
+        roughness = clamp(to.g * select(1.0, 0.7, r == 3), 0.1, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
+        n = normalize(mix(n, detail_n, select(0.55, mix(0.12, 0.30, g.ambient.w), skin)));
+        if (hair) {
+            base = vec3<f32>(0.045, 0.019, 0.010) * (0.8 + 0.2 * sin(i.obj.x * 2400.0 + i.obj.z * 800.0));
+            roughness = 0.50; n = normalize(mix(normalize(i.normal), n, 0.08));
+        }
+        if (skin) {
+            let cheek = exp(-pow((abs(i.obj.x)-0.055)/0.030, 2.0)-pow((i.obj.y-g.ambient.y+0.045)/0.028, 2.0));
+            base *= vec3<f32>(1.0 + cheek*0.035, 1.0-cheek*0.07, 1.0-cheek*0.055);
+            let freckle = smoothstep(0.83, 0.92, t_noise(i.obj.x*2000.0, i.obj.y*2000.0, 83u));
+            base *= 1.0 - freckle*cheek*0.12*g.ambient.w;
+        }
+        if (region >= 4 && region <= 7) {
+            skin = false; n = normalize(i.normal); orm = vec3<f32>(1.0); roughness = 0.36;
+            let q = vec2<f32>(i.obj.x-select(-0.038, 0.038, i.obj.x>0.0), i.obj.y-g.ambient.y);
+            let radial = length(q)/max(g.ambient.z*0.40, 0.001); let angle = atan2(q.y,q.x);
+            let fibers = 0.5 + 0.5*sin(angle*93.0 + radial*28.0) * sin(angle*47.0-radial*13.0);
+            base = vec3<f32>(0.80,0.78,0.72);
+            if (region == 5) {
+                base = mix(vec3<f32>(0.10,0.052,0.018),vec3<f32>(0.32,0.19,0.060),fibers);
+                base *= 1.0-0.7*smoothstep(0.83,1.0,radial); roughness=0.28;
+            }
+            if (region == 6) { base=vec3<f32>(0.002,0.003,0.002); roughness=0.20; }
+            if (cornea) { base=vec3<f32>(0.0); roughness=0.07; if (!front) { discard; } }
+        }
+        if (region == 8) { skin=false; base=vec3<f32>(0.65,0.51,0.30); roughness=0.48; metallic=0.15; }
+        if (region == 9) { skin=false; base=vec3<f32>(0.055,0.012,0.009); roughness=0.7; n=normalize(i.normal); }
     }
     if (world_tri) {
         base = ta * pow(i.color.rgb, vec3<f32>(2.2)); roughness = clamp(i.params.x * to.g, 0.07, 1.0); metallic = clamp(i.params.y * to.b, 0.0, 1.0);
@@ -229,7 +253,17 @@ const HUMANOID_FLAG: u32 = 1024u;
     var c = shade(n, v, l, base, roughness, metallic, f0, coat) * g.sun_color.rgb * sun_vis;
     // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
     // Skin: wrapped diffuse with a warm subsurface tint bleeding past the terminator.
-    if (skin) { let wrap = clamp((dot(n, l) + 0.45) / 1.45, 0.0, 1.0) - ndl; c += base * vec3<f32>(0.9, 0.32, 0.18) * max(wrap, 0.0) * 0.55 * g.sun_color.rgb * mix(0.45, 1.0, sun_vis); }
+    if (skin) {
+        let wrap = clamp((dot(n,l)+0.4)/1.4,0.0,1.0)-ndl;
+        let thin = smoothstep(0.07,0.115,abs(i.obj.x))*smoothstep(g.ambient.y-0.07,g.ambient.y,i.obj.y);
+        let transmitted = pow(max(dot(-n,l),0.0),2.0)*thin*0.16;
+        c += base*vec3<f32>(1.0,0.34,0.20)*(max(wrap,0.0)*0.40+transmitted)*g.sun_color.rgb*mix(0.5,1.0,sun_vis);
+    }
+    if (hair) {
+        let strand = normalize(i.tangent.xyz); let h=normalize(l+v);
+        let sheen=pow(max(1.0-pow(dot(strand,h),2.0),0.0),24.0)*0.05;
+        c += vec3<f32>(0.38,0.20,0.085)*g.sun_color.rgb*(sheen*max(ndl,0.2)*sun_vis + pow(1.0-ndv,3.0)*max(dot(-v,l),0.0)*0.07);
+    }
     if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
     for (var li = 0u; li < u32(g.light_count.x); li++) {
         let lt = g.lights[li]; let d = lt.pos_radius.xyz - i.world; let dist = length(d); let ll = d / max(dist, 0.0001);
@@ -246,5 +280,7 @@ const HUMANOID_FLAG: u32 = 1024u;
     c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
     let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0) * select(1.0, 0.6, water);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
+    // Thin optical shell: composite the physical specular lobe without an opaque grey eye veil.
+    if (cornea) { return vec4<f32>(max(c,vec3<f32>(0.0))/max(i.color.a,0.01),i.color.a); }
     return vec4<f32>(max(c, vec3<f32>(0.0)), max(i.color.a, 0.01));
 }

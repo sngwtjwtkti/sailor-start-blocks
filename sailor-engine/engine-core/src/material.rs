@@ -1,5 +1,5 @@
 //! Deterministic in-memory PBR textures: no downloads or working-directory dependencies.
-pub const SIZE: u32 = 64;
+pub const SIZE: u32 = 256;
 /// 0 floor, 1 crate, 2 gold, 3 grid, 4 skin, 5 woven fabric, 6 weathered metal, 7 rock/bark grain, 8 leaf.
 pub const LAYERS: u32 = 9;
 pub const SKIN_LAYER: u32 = 4; pub const FABRIC_LAYER: u32 = 5; pub const METAL_LAYER: u32 = 6; pub const ROCK_LAYER: u32 = 7; pub const LEAF_LAYER: u32 = 8;
@@ -78,7 +78,7 @@ pub fn synth(layer: u32, x: u32, y: u32) -> Texel {
             let tone = fbm(fx, fy, 4, 3, 11); let flush = fbm(fx, fy, 8, 2, 13);
             let pore = (fbm(fx, fy, 32, 1, 17) - 0.5).max(0.0) * 2.0;
             let base = [0.62 + tone * 0.1 + flush * 0.05, 0.42 + tone * 0.07, 0.33 + tone * 0.05];
-            Texel { albedo: base.map(|c| c * (1.0 - pore * 0.06)), height: -pore * 0.04 + tone * 0.02, rough: 0.5 + pore * 0.2 + flush * 0.08, metal: 0.0, ao: 1.0 - pore * 0.12 }
+            Texel { albedo: base.map(|c| c * (1.0 - pore * 0.025)), height: -pore * 0.012 + tone * 0.003, rough: 0.42 + pore * 0.14 + flush * 0.05, metal: 0.0, ao: 1.0 - pore * 0.035 }
         }
         FABRIC_LAYER => { // plain weave: warp and weft threads alternate over/under every 4 texels
             let (cx, cy) = ((x / 4) % 2, (y / 4) % 2); let warp = cx == cy;
