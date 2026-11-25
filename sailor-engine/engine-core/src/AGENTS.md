@@ -48,4 +48,4 @@
 - Wing membranes are cambered flattened sheets with rib struts, half-thickness WING_MEMBRANE kept above two creature cells — why: thinner sheets break surface nets' 2-manifold guarantee.
 - Items with colour alpha < 0.99 draw in a separate blended "HDR glass" pass after opaques (depth-tested, no depth write, no sun shadow) — why: see-through glass without sorting or a new shader.
 - The car cabin is hollowed with A/B/C pillar window openings and INTERIOR_MESH 16 (seats, dash, steering wheel) appended after MYTHIC_MESH — why: glass shows a real interior and mesh ids stay stable.
-- Facial carves must be at least one HUMANOID_STEP (1 cm) deep — why: shallower features vanish in the surface-nets grid.
+- Facial carves must be at least one HUMANOID_STEP deep (6 mm cells; eyes are real globes, sockets stay shallow) — why: shallower features vanish in the surface-nets grid.

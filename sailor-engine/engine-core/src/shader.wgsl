@@ -183,9 +183,11 @@ const HUMANOID_FLAG: u32 = 1024u;
     if (humanoid) {
         let tint = array<vec3<f32>, 5>(vec3<f32>(0.11, 0.06, 0.035), vec3<f32>(1.0), pow(i.color.rgb, vec3<f32>(2.2)), vec3<f32>(0.10, 0.12, 0.17), vec3<f32>(0.07, 0.055, 0.05));
         let r = clamp(region, -1, 3); skin = r == 0;
-        let lips = clamp(i.uv.y, 0.0, 1.0); let eyes = clamp(-i.uv.y, 0.0, 1.0);
-        base = mix(mix(ta * tint[r + 1], ta * vec3<f32>(0.8, 0.42, 0.4), lips), vec3<f32>(0.035, 0.028, 0.024), eyes);
-        roughness = clamp(mix(to.g * select(1.0, 0.7, r == 3), 0.18, eyes), 0.12, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
+        // uv.y: lips up to 0.6 (soft rose blend), sclera -0.4, iris/pupil -1.
+        let lips = clamp(i.uv.y, 0.0, 1.0); let sclera = clamp(-i.uv.y * 2.5, 0.0, 1.0); let iris = clamp((-i.uv.y - 0.4) / 0.6, 0.0, 1.0);
+        let eye_col = mix(vec3<f32>(0.78, 0.74, 0.7), vec3<f32>(0.09, 0.055, 0.03), iris);
+        base = mix(mix(ta * tint[r + 1], ta * vec3<f32>(0.74, 0.46, 0.43), lips), eye_col, sclera);
+        roughness = clamp(mix(to.g * select(1.0, 0.7, r == 3), 0.12, sclera), 0.1, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
         n = normalize(mix(n, detail_n, select(0.8, 0.5, skin)));
     }
     if (world_tri) {

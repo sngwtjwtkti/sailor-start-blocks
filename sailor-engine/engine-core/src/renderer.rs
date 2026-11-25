@@ -322,8 +322,10 @@ impl Scene {
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let wide = |(v, i): (Vec<Vertex>, Vec<u16>)| (v, i.into_iter().map(u32::from).collect::<Vec<u32>>());
         let asset_subs: Vec<_> = loaded.submeshes.iter().map(|s| (s.start..s.start + s.count, Some(material::IMPORTED_LAYER + s.slot))).collect();
-        let mut sources: Vec<((Vec<Vertex>, Vec<u32>), Option<Vec<_>>)> = [wide(crate::mesh_gen::bevel_box(0.03)), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), wide(mesh::humanoid())]
+        let mut sources: Vec<((Vec<Vertex>, Vec<u32>), Option<Vec<_>>)> = [wide(crate::mesh_gen::bevel_box(0.03)), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), ]
+            
             .into_iter().map(|m| (m, None)).collect();
+        sources.push((mesh::humanoid(), None));
         sources.push(((loaded.vertices, loaded.indices), Some(asset_subs)));
         // Ids 5.. are world dressing (terrain::TERRAIN_MESH etc.).
         for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh(),

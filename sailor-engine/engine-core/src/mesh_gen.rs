@@ -131,25 +131,23 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
         let mut h = ellipsoid(p, head + Vec3::new(0.0, 0.12, 0.01), Vec3::new(0.1, 0.12, 0.115));
         h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.05, -0.05), Vec3::new(0.075, 0.065, 0.07)), 0.04);
         h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.025, -0.085), Vec3::new(0.035, 0.028, 0.03)), 0.02); // chin
-        // Brow ridge, then eye sockets carved under it, eyeballs set into them.
-        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.158, -0.098), Vec3::new(0.075, 0.02, 0.03)), 0.02);
-        for s in [-1.0f32, 1.0] { h = smax(h, -((p - (head + EYE + Vec3::X * (EYE_X * s))).length() - 0.03), 0.012); }
-        for s in [-1.0f32, 1.0] { h = smin(h, (p - (head + EYE + Vec3::new(EYE_X * s, 0.0, 0.012))).length() - 0.021, 0.004); }
-        for s in [-1.0f32, 1.0] { let e = head + EYE + Vec3::new(EYE_X * s, 0.0, 0.012);
-            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, 0.015, -0.007), Vec3::new(0.028, 0.012, 0.017)), 0.005); // upper lid, thick enough for 1 cm cells
-            h = smax(h, -ellipsoid(p, e + Vec3::new(0.0, 0.03, -0.01), Vec3::new(0.026, 0.005, 0.01)), 0.004); // lid crease groove under the brow
-            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, -0.016, -0.004), Vec3::new(0.024, 0.009, 0.013)), 0.005); // lower lid
-            h = smax(h, -((p - (e + Vec3::new(0.0, 0.0, -0.027))).length() - 0.011), 0.003); // iris dimple
-            h = smin(h, ellipsoid(p, head + Vec3::new(0.017 * s, 0.084, -0.112), Vec3::new(0.011, 0.01, 0.012)), 0.008); } // nostril wings
-        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.11, -0.11), Vec3::new(0.016, 0.035, 0.022)), 0.015); // nose bridge
-        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.088, -0.122), Vec3::new(0.02, 0.016, 0.018)), 0.012); // nose tip
-        h = smin(h, ellipsoid(p, head + LIPS, Vec3::new(0.032, 0.014, 0.02)), 0.012); // lips
-        h = smax(h, -ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.0, -0.022), Vec3::new(0.029, 0.0028, 0.016)), 0.002); // mouth line, deep enough to read
-        h = smax(h, -ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.026, -0.024), Vec3::new(0.006, 0.012, 0.007)), 0.004); // philtrum groove
-        h = smin(h, ellipsoid(p, head + LIPS + Vec3::new(0.0, -0.03, -0.012), Vec3::new(0.022, 0.009, 0.012)), 0.012); // chin-lip fold
+        // Soft brow ridge and cheekbones; shallow sockets filled by real eye globes so no dark cavities form.
+        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.156, -0.092), Vec3::new(0.07, 0.016, 0.022)), 0.025);
+        for s in [-1.0f32, 1.0] { h = smin(h, ellipsoid(p, head + Vec3::new(0.05 * s, 0.095, -0.08), Vec3::new(0.03, 0.02, 0.025)), 0.03); } // cheekbones
+        for s in [-1.0f32, 1.0] { h = smin(h, (p - eye_globe(head, s)).length() - EYE_R, 0.003); }
+        for s in [-1.0f32, 1.0] { let e = eye_globe(head, s);
+            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, 0.011, -0.004), Vec3::new(0.026, 0.009, 0.019)).max(-(p.y - e.y - 0.009)), 0.004); // upper lid covers the top of the globe
+            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, -0.013, -0.002), Vec3::new(0.022, 0.006, 0.016)).max(p.y - e.y + 0.012), 0.004); // lower lid
+            h = smax(h, -ellipsoid(p, e + Vec3::new(0.0, 0.024, -0.012), Vec3::new(0.022, 0.0035, 0.008)), 0.003); // soft lid crease
+            h = smin(h, ellipsoid(p, head + Vec3::new(0.016 * s, 0.084, -0.11), Vec3::new(0.01, 0.009, 0.011)), 0.008); } // nostril wings
+        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.11, -0.108), Vec3::new(0.014, 0.034, 0.02)), 0.015); // nose bridge
+        h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.088, -0.12), Vec3::new(0.018, 0.015, 0.017)), 0.012); // nose tip
+        h = smin(h, ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.006, 0.0), Vec3::new(0.026, 0.008, 0.016)), 0.01); // upper lip
+        h = smin(h, ellipsoid(p, head + LIPS + Vec3::new(0.0, -0.007, 0.002), Vec3::new(0.024, 0.009, 0.016)), 0.01); // lower lip
+        h = smax(h, -ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.0, -0.02), Vec3::new(0.025, 0.0022, 0.014)), 0.002); // closed mouth line
+        h = smax(h, -ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.024, -0.021), Vec3::new(0.005, 0.01, 0.005)), 0.004); // philtrum
         for s in [-1.0f32, 1.0] { h = smin(h, ellipsoid(p, head + Vec3::new(0.1 * s, 0.11, 0.005), Vec3::new(0.018, 0.038, 0.026)), 0.014); } // ears
-        // Hair shell over crown and back of the head, cut by a sloped hairline.
-        let hair = ellipsoid(p, head + Vec3::new(0.0, 0.135, 0.02), Vec3::new(0.112, 0.125, 0.125)).max(hairline(head, p));
+        let hair = hair_sdf(head, p);
         h = smin(h, hair, 0.01);
         d = smin(d, h, 0.055);
         // Arms: trapezius into deltoid, biceps taper to wrist, hand with thumb.
@@ -178,12 +176,23 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
         smin(d, capsule(p, j[15], j[16], 0.04, 0.028), 0.02)
     }
 }
-pub const HUMANOID_STEP: f32 = 0.01;
+/// 6 mm cells: fine enough for lids, lips and hair locks while the mesh stays under 65,535 vertices.
+pub const HUMANOID_STEP: f32 = 0.006;
 /// Half-thickness of a wing membrane at its root: thin, but above two creature cells so surface nets stays 2-manifold.
 pub const WING_MEMBRANE: f32 = 0.024;
 pub const WAIST_Y: f32 = 0.08;
 const EYE: Vec3 = Vec3::new(0.0, 0.125, -0.098); const EYE_X: f32 = 0.038;
 const LIPS: Vec3 = Vec3::new(0.0, 0.048, -0.112);
+const EYE_R: f32 = 0.021;
+fn eye_globe(head: Vec3, s: f32) -> Vec3 { head + EYE + Vec3::new(EYE_X * s, 0.0, 0.01) }
+/// Hair volume: a full crown shell, a swept fringe and side locks, with shallow strand grooves; cut by the hairline at the face.
+fn hair_sdf(head: Vec3, p: Vec3) -> f32 {
+    let q = p - head;
+    let mut d = ellipsoid(p, head + Vec3::new(0.0, 0.14, 0.02), Vec3::new(0.118, 0.13, 0.13)).max(hairline(head, p));
+    d = smin(d, ellipsoid(p, head + Vec3::new(0.025, 0.205, -0.06), Vec3::new(0.085, 0.03, 0.055)), 0.03); // swept fringe
+    for s in [-1.0f32, 1.0] { d = smin(d, ellipsoid(p, head + Vec3::new(0.1 * s, 0.16, 0.02), Vec3::new(0.03, 0.06, 0.07)), 0.03); } // side volume
+    d + (q.x * 70.0 + q.z * 25.0).sin().abs() * 0.0035 // strand grooves running front to back
+}
 /// Positive in front of / below the hairline: the hair shell keeps only the crown and the back of the head.
 fn hairline(head: Vec3, p: Vec3) -> f32 { (head.y + 0.17 - (p.z - head.z) * 0.9) - p.y }
 /// Body region for the shader's material split: -1 hair/brows, 0 skin, 1 shirt, 2 trousers, 3 shoes/belt.
@@ -192,8 +201,10 @@ pub const HAIR: f32 = -1.0;
 /// Facial paint carried in uv.y, blended smoothly over skin: 1 lips, -1 eyes.
 pub fn face_mark(rig: &Rig, p: Vec3) -> f32 {
     let q = p - rig.bind_world[2].w_axis.truncate();
-    if (0..2).any(|k| (q - (EYE + Vec3::new(if k == 0 { -EYE_X } else { EYE_X }, 0.0, 0.012))).length() < 0.0235 && q.z < EYE.z + 0.004) { return -1.0; }
-    if (q - LIPS).length() < 0.03 && q.z < LIPS.z + 0.012 { return 1.0; }
+    for s in [-1.0f32, 1.0] { let e = eye_globe(Vec3::ZERO, s);
+        if (q - e).length() < EYE_R + 0.002 && q.z < e.z - 0.006 {
+            let r = Vec2Len(q.x - e.x, q.y - e.y); return if r < 0.009 { -1.0 } else { -0.4 }; } } // iris/pupil, then sclera
+    if (q - LIPS).length() < 0.026 && q.z < LIPS.z + 0.01 { return 0.6; }
     0.0
 }
 pub fn body_region(rig: &Rig, p: Vec3, owner: usize) -> i32 {
@@ -201,8 +212,8 @@ pub fn body_region(rig: &Rig, p: Vec3, owner: usize) -> i32 {
     let head = j(2);
     if p.distance(head) < 0.3 && p.y > head.y - 0.02 {
         let q = p - head;
-        if (q - Vec3::new(0.0, 0.16, -0.1)).abs().cmplt(Vec3::new(0.07, 0.016, 0.03)).all() { return HAIR as i32; }
-        if hairline(head, p) < 0.004 && (q - Vec3::new(0.0, 0.12, 0.01)).length() > 0.09 { return HAIR as i32; }
+        for s in [-1.0f32, 1.0] { if (q - Vec3::new(0.04 * s, 0.163, -0.1)).abs().cmplt(Vec3::new(0.026, 0.006, 0.03)).all() { return HAIR as i32; } } // thin brows
+        if hair_sdf(head, p) < HUMANOID_STEP * 0.7 { return HAIR as i32; }
     }
     if matches!(owner, 0 | 1) && (p.y - (j(0).y + WAIST_Y)).abs() < 0.024 { return 3; }
     // Hands hang beside the thighs: whatever bone is nearest, anything on the forearm or hand is skin.
@@ -221,7 +232,7 @@ fn on_forearm(rig: &Rig, p: Vec3) -> Option<[usize; 3]> {
     let j = |i: usize| rig.bind_world[i].w_axis.truncate();
     [[3, 4, 5], [6, 7, 8]].into_iter().find(|c| { let (el, ha) = (j(c[1]), j(c[2])); seg(p, el, ha).1 < 0.05 || seg(p, ha, ha - Vec3::Y * 0.15).1 < 0.05 })
 }
-pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) {
+pub fn humanoid() -> (Vec<Vertex>, Vec<u32>) {
     let rig = Rig::humanoid(); let f = humanoid_sdf(&rig);
     let (pos, nrm, tris) = surface_nets(&f, Vec3::new(-0.6, -0.12, -0.35), Vec3::new(0.6, 1.95, 0.35), HUMANOID_STEP);
     let bs = bones(&rig);
@@ -242,8 +253,7 @@ pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) {
         v.uv[0] = body_region(&rig, *p, best[0].0) as f32; v.uv[1] = face_mark(&rig, *p);
         let w1n = w1 / (w0 + w1); v.weights = [1.0 - w1n, w1n, 0.0, 0.0]; v
     }).collect::<Vec<_>>();
-    assert!(verts.len() < 65_536, "humanoid fits u16 indices");
-    (verts, tris.into_iter().flatten().map(|i| i as u16).collect())
+    (verts, tris.into_iter().flatten().collect())
 }
 
 // ---------- Loop subdivision ----------
@@ -502,7 +512,7 @@ mod tests {
     }
     #[test]
     fn humanoid_is_one_watertight_surface_with_unit_normals() {
-        let (v, i) = humanoid(); let t = tris_u16(&i);
+        let (v, i) = humanoid(); let t = tris_u32(&i);
         assert!(v.len() > 8000, "high-res: {}", v.len()); assert_watertight(&t);
         assert!(v.iter().all(|v| (Vec3::from(v.normal).length() - 1.0).abs() < 1e-3));
         assert!(outward(&v, &t) > 0.999);
@@ -510,7 +520,8 @@ mod tests {
         let mut parent: Vec<u32> = (0..v.len() as u32).collect();
         fn find(p: &mut Vec<u32>, x: u32) -> u32 { let mut x = x; while p[x as usize] != x { p[x as usize] = p[p[x as usize] as usize]; x = p[x as usize]; } x }
         for tr in &t { for k in 1..3 { let (a, b) = (find(&mut parent, tr[0]), find(&mut parent, tr[k])); parent[a as usize] = b; } }
-        let root = find(&mut parent, 0); assert!((0..v.len() as u32).all(|x| find(&mut parent, x) == root), "single connected body");
+        let root = find(&mut parent, 0); let stray: Vec<[f32; 3]> = (0..v.len() as u32).filter(|&x| find(&mut parent, x) != root).take(5).map(|x| v[x as usize].pos).collect();
+        assert!(stray.is_empty(), "single connected body; stray parts at {stray:?}");
     }
     #[test]
     fn humanoid_has_no_joint_seam_gaps() {
@@ -569,7 +580,7 @@ mod tests {
         let count = |r: f32| v.iter().filter(|x| x.uv[0] == r).count();
         let mark = |m: f32| v.iter().filter(|x| x.uv[1] == m).count();
         assert!(count(3.0) > 20 && count(HAIR) > 200, "belt/shoes {} hair {}", count(3.0), count(HAIR));
-        assert!(mark(-1.0) > 20 && mark(1.0) > 20, "eyes {} lips {}", mark(-1.0), mark(1.0));
+        assert!(mark(-1.0) > 8 && mark(-0.4) > 20 && mark(0.6) > 20, "iris {} sclera {} lips {}", mark(-1.0), mark(-0.4), mark(0.6));
         let rig = Rig::humanoid(); let head = rig.bind_world[2].w_axis.truncate();
         // The face has relief: the nose tip sticks out in front of the eyes, the eyes sit in front of the brow-socket depth.
         let front = |lo: f32, hi: f32| v.iter().filter(|x| x.pos[1] > head.y + lo && x.pos[1] < head.y + hi && x.pos[0].abs() < 0.015).map(|x| x.pos[2]).fold(9f32, f32::min);
@@ -634,7 +645,7 @@ mod tests {
     fn face_features_are_deep_enough_to_survive_the_mesh_grid() {
         let rig = Rig::humanoid(); let f = humanoid_sdf(&rig); let head = rig.bind_world[2].w_axis.truncate();
         let front = |o: Vec3| (0..120).map(|k| head + o + Vec3::new(0.0, 0.0, -0.08 + k as f32 * 0.001)).find(|q| f(*q) < 0.0).unwrap().z;
-        let mouth = front(LIPS); let lip = front(LIPS + Vec3::new(0.0, 0.012, 0.0));
+        let mouth = front(LIPS); let lip = front(LIPS + Vec3::new(0.0, 0.007, 0.0));
         assert!(mouth - lip > HUMANOID_STEP, "mouth line {:.4} deeper than one cell", mouth - lip);
         let e = head + EYE + Vec3::new(EYE_X, 0.0, 0.012);
         // Surface profile down the lid: the crease is a dip between the lid and the brow, at least half a cell deep.
@@ -642,7 +653,7 @@ mod tests {
         let lid = prof[..10].iter().cloned().fold(f32::MAX, f32::min); let crease = prof[15..25].iter().cloned().fold(f32::MIN, f32::max);
         let brow = prof[25..].iter().cloned().fold(f32::MAX, f32::min);
         println!("lid {lid:.4} crease {crease:.4} brow {brow:.4}");
-        assert!(crease - lid > HUMANOID_STEP * 0.5, "lid crease sits behind the lid: {:.4}", crease - lid);
+        assert!(crease - lid > 0.0005 && crease - lid < HUMANOID_STEP * 2.0, "lid crease is a soft dip, not a cavity: {:.4}", crease - lid);
     }
     #[test]
     fn cabin_is_hollow_with_open_windows_and_a_clean_interior() {

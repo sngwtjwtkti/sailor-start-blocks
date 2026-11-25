@@ -50,7 +50,7 @@ pub fn sphere(seg: u16, rings: u16) -> (Vec<Vertex>, Vec<u16>) {
     (v, i)
 }
 /// Continuous watertight sculpted humanoid (see mesh_gen).
-pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) { crate::mesh_gen::humanoid() }
+pub fn humanoid() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::humanoid() }
 #[cfg(test)]
 mod tests {
     use super::*;
