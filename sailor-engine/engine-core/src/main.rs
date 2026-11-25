@@ -16,6 +16,7 @@ mod scene;
 mod streaming;
 mod material;
 mod mesh;
+mod mesh_gen;
 mod camera;
 #[allow(dead_code)] // public ECS API, partly unused by the demo yet
 mod ecs;
@@ -170,8 +171,20 @@ fn headless(path: &str) {
         } }
         let at = s.player_pos(); cam.target = at + glam::Vec3::Y * 0.3; cam.eye = at + glam::Vec3::new(1.6, 1.2, 2.8);
     }
+    let assets = std::env::args().any(|a| a == "--asset-inspect");
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list();
+    if assets {
+        // Studio close-up: sculpted character beside generated boulders, a bevelled block and a foliage crown.
+        let at = s.player_pos(); let g = at - glam::Vec3::Y * 0.9;
+        cam.target = at + glam::Vec3::new(0.6, 0.0, 0.0); cam.eye = at + glam::Vec3::new(1.2, 0.9, 3.4);
+        let d = |m: u32, mat: u32, x: f32, z: f32, s: glam::Vec3, ry: f32, c: [f32; 4]| sim::DrawItem { mesh_id: m, material_id: mat, color: c, skin: vec![],
+            model: glam::Mat4::from_scale_rotation_translation(s, glam::Quat::from_rotation_y(ry), g + glam::Vec3::new(x, 0.0, z)) };
+        items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 1.4, -0.4, glam::Vec3::new(1.1, 0.8, 0.9), 0.4, [1.0; 4]));
+        items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 0.7, 0.7, glam::Vec3::splat(0.45), 2.0, [1.0; 4]));
+        items.push(d(0, 3, -1.1, -0.6, glam::Vec3::new(0.8, 0.8, 0.8), 0.3, [0.85, 0.78, 0.62, 1.0]));
+        items.push(d(terrain::CANOPY_MESH, 0, 2.3, -1.8, glam::Vec3::new(1.3, 1.9, 1.3), 0.0, [0.42, 0.68, 0.30, 1.0]));
+    }
     if inspect { items.extend(s.skeleton_debug()); } items.extend(terrain::scenery(&terrain::scatter(), t));
     match renderer::screenshot(path, 1280, 720, &cam, &items, &hud.layout(1280, 720), t, &if std::env::var("SAILOR_LIGHTS").as_deref() == Ok("0") { vec![] } else { s.lights(t) }) {
         Ok(a) => println!("saved {path} using {a}"),

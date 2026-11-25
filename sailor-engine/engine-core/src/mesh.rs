@@ -1,4 +1,5 @@
 //! Procedural UV/tangent meshes and a continuously weighted humanoid test asset.
+#[cfg(test)]
 use crate::animation::Rig;
 use glam::Vec3;
 #[repr(C)]
@@ -48,52 +49,8 @@ pub fn sphere(seg: u16, rings: u16) -> (Vec<Vertex>, Vec<u16>) {
     } }
     (v, i)
 }
-fn tube(v: &mut Vec<Vertex>, indices: &mut Vec<u16>, rig: &Rig, chain: &[usize], radii: &[f32]) {
-    const SIDES: usize = 16; const STEPS: usize = 8;
-    for segment in 0..chain.len() - 1 {
-        let j0 = chain[segment]; let j1 = chain[segment + 1];
-        let a = rig.bind_world[j0].w_axis.truncate(); let b = rig.bind_world[j1].w_axis.truncate();
-        let axis = (b - a).normalize();
-        let u = axis.cross(Vec3::Z).normalize(); let w = axis.cross(u); let start = v.len() as u16;
-        for ring in 0..=STEPS { for side in 0..=SIDES {
-            let t = ring as f32 / STEPS as f32; let angle = side as f32 / SIDES as f32 * std::f32::consts::TAU;
-            let n = u * angle.cos() + w * angle.sin();
-            let radius = radii[segment] * (1.0 - t) + radii[segment + 1] * t;
-            let mut vert = vertex(a.lerp(b, t) + n * radius, n, [side as f32 / SIDES as f32, (segment as f32 + t) * 0.5], -u * angle.sin() + w * angle.cos());
-            vert.joints = [j0 as u32, j1 as u32, 0, 0];
-            // Smooth linear blend across every limb, not one rigid mesh per bone.
-            vert.weights = [1.0 - t, t, 0.0, 0.0]; v.push(vert);
-        } }
-        for ring in 0..STEPS { for side in 0..SIDES {
-            let a = start + (ring * (SIDES + 1) + side) as u16; let b = a + (SIDES + 1) as u16;
-            indices.extend([a, a + 1, b, a + 1, b + 1, b]);
-        } }
-    }
-}
-pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) {
-    let rig = Rig::humanoid(); let (mut v, mut i) = (vec![], vec![]);
-    tube(&mut v, &mut i, &rig, &[0, 1], &[0.19, 0.25]);
-    tube(&mut v, &mut i, &rig, &[1, 2], &[0.085, 0.075]);
-    for chain in [&[3, 4, 5][..], &[6, 7, 8][..]] { tube(&mut v, &mut i, &rig, chain, &[0.10, 0.075, 0.055]); }
-    for chain in [&[9, 10, 11][..], &[12, 13, 14][..]] { tube(&mut v, &mut i, &rig, chain, &[0.12, 0.09, 0.07]); }
-    // Back strap rides the secondary spring joint.
-    tube(&mut v, &mut i, &rig, &[15, 16], &[0.045, 0.03]);
-    // Rounded head, hips, hands and shoes share the palette of the continuous limbs.
-    for (joint, scale, offset) in [(2, Vec3::new(0.27, 0.33, 0.27), Vec3::Y * 0.02),
-        (0, Vec3::new(0.4, 0.24, 0.27), Vec3::ZERO),
-        (5, Vec3::splat(0.13), Vec3::ZERO), (8, Vec3::splat(0.13), Vec3::ZERO),
-        (11, Vec3::new(0.17, 0.12, 0.32), Vec3::new(0.0, -0.01, -0.07)),
-        (14, Vec3::new(0.17, 0.12, 0.32), Vec3::new(0.0, -0.01, -0.07))] {
-        let (mut verts, inds) = sphere(20, 12); let base = v.len() as u16;
-        for vert in &mut verts {
-            vert.pos = (Vec3::from(vert.pos) * scale + rig.bind_world[joint].w_axis.truncate() + offset).into();
-            vert.normal = (Vec3::from(vert.normal) / scale).normalize().into();
-            vert.joints = [joint as u32, 0, 0, 0];
-        }
-        v.extend(verts); i.extend(inds.into_iter().map(|n| n + base));
-    }
-    (v, i)
-}
+/// Continuous watertight sculpted humanoid (see mesh_gen).
+pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) { crate::mesh_gen::humanoid() }
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,9 +69,9 @@ mod tests {
     fn weighted_vertex_deforms_when_pose_changes() {
         let (v, _) = humanoid(); let mut rig = Rig::humanoid();
         for _ in 0..20 { rig.step(1.0 / 60.0, 6.0, true, 0.0); }
-        let p = v.iter().find(|p| p.joints[0] == 9 && p.weights[0] == 0.5).unwrap();
+        let p = v.iter().find(|p| p.joints[0] == 9 && p.weights[0] > 0.9 && p.pos[1] < 0.6 && p.pos[1] > 0.4).unwrap();
         let rest = Vec3::from(p.pos);
-        let deformed = rig.skin_matrices[9].transform_point3(rest) * 0.5 + rig.skin_matrices[10].transform_point3(rest) * 0.5;
+        let deformed = rig.skin_matrices[9].transform_point3(rest);
         assert!((deformed - rest).length() > 0.02);
     }
     #[test] fn sphere_triangles_face_outward() {

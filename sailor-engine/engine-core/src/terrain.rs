@@ -7,6 +7,7 @@ pub const TERRAIN_MESH: u32 = 5;
 pub const TRUNK_MESH: u32 = 6;
 pub const CANOPY_MESH: u32 = 7;
 pub const WATER_MESH: u32 = 8;
+pub const ROCK_MESH: u32 = 9;
 pub const TERRAIN_MATERIAL: u32 = 5;
 pub const WATER_MATERIAL: u32 = 6;
 pub const WATER_LEVEL: f32 = -0.8;
@@ -120,9 +121,9 @@ fn lathe(profile: &[(f32, f32)], seg: u32) -> (Vec<Vertex>, Vec<u32>) {
     (vs, is)
 }
 pub fn trunk_mesh() -> (Vec<Vertex>, Vec<u32>) { lathe(&[(1.0, 0.0), (0.7, 1.0)], 10) }
-pub fn canopy_mesh() -> (Vec<Vertex>, Vec<u32>) {
-    lathe(&[(0.0, 0.25), (1.0, 0.3), (0.55, 0.62), (0.8, 0.6), (0.0, 1.0)], 14)
-}
+/// Lobed, watertight foliage crown (replaces the old two-tier cone).
+pub fn canopy_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::canopy() }
+pub fn rock_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::rock(5) }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Plant { pub pos: Vec3, pub scale: f32, pub kind: u8, pub tint: f32 }
@@ -162,8 +163,8 @@ pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
             }
             1 => { let sway = wind_sway(p.pos, t, 0.09); // bush
                 out.push(item(2, 0, sway_model(p.pos + Vec3::Y * 0.3 * s, sway, Vec3::new(0.9, 0.6, 0.9) * s), [0.5 * g, 0.72 * g, 0.32 * g, 1.0])); }
-            _ => out.push(item(2, TERRAIN_MATERIAL, Mat4::from_scale_rotation_translation(Vec3::new(1.3, 0.8, 1.1) * s,
-                Quat::from_rotation_y(p.tint * 6.0), p.pos), [1.0; 4])),
+            _ => out.push(item(ROCK_MESH, TERRAIN_MATERIAL, Mat4::from_scale_rotation_translation(Vec3::new(1.3, 0.8, 1.1) * s,
+                Quat::from_rotation_y(p.tint * 6.0), p.pos - Vec3::Y * 0.1 * s), [1.0; 4])),
         }
     }
     out
@@ -231,7 +232,7 @@ mod tests {
     }
     #[test]
     fn lathe_faces_point_outward() {
-        for (vs, is) in [trunk_mesh(), canopy_mesh()] {
+        for (vs, is) in [trunk_mesh()] {
             for t in is.chunks(3) {
                 let p = |k: usize| Vec3::from(vs[t[k] as usize].pos);
                 let face = (p(1) - p(0)).cross(p(2) - p(0));
