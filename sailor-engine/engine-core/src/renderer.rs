@@ -54,6 +54,17 @@ fn hud_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor { label: Some("hud"), size: (cap * std::mem::size_of::<HudVertex>()) as u64,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
 }
+/// Half-width of the sun shadow box, in metres around the camera focus.
+pub const SHADOW_HALF: f32 = 60.0;
+/// Sun shadow projection centred on `focus`, snapped to whole shadow texels so edges don't shimmer as the camera moves.
+pub fn shadow_frustum(focus: Vec3, sun: Vec3) -> Mat4 {
+    let view = Mat4::look_at_rh(-sun * 90.0, Vec3::ZERO, Vec3::Y);
+    let texel = 2.0 * SHADOW_HALF / SHADOW_SIZE as f32;
+    let c = view.transform_point3(if focus.is_finite() { focus } else { Vec3::ZERO });
+    let (x, y) = ((c.x / texel).round() * texel, (c.y / texel).round() * texel);
+    Mat4::orthographic_rh(x - SHADOW_HALF, x + SHADOW_HALF, y - SHADOW_HALF, y + SHADOW_HALF, -c.z - 120.0, -c.z + 120.0) * view
+}
+
 fn texture_view(device: &wgpu::Device, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label), size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
@@ -273,7 +284,7 @@ impl Scene {
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
         let sun = SUN_DIR.normalize();
-        let light_proj = Mat4::orthographic_rh(-28.0, 28.0, -28.0, 28.0, 0.1, 100.0) * Mat4::look_at_rh(-sun * 45.0, Vec3::ZERO, Vec3::Y);
+        let light_proj = shadow_frustum(cam.target, sun);
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [3.8, 3.5, 3.0, 1.0], ambient: [0.25, 0.3, 0.36, 1.0], sky: [SKY[0], SKY[1], SKY[2], self.time], eye: cam.eye.extend(1.0).into() };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), sun_dir: sun.extend(0.0).into(), eye: cam.eye.extend(1.0).into() };
@@ -427,6 +438,15 @@ mod tests {
     fn gpu_layout_matches_shader_offsets() {
         assert_eq!(std::mem::size_of::<Globals>(), 208);
         assert_eq!(std::mem::offset_of!(Globals, light_proj), 64);
+        // Shadows reach the hills around wherever the camera looks, not just the arena.
+        let sun = SUN_DIR.normalize();
+        for focus in [Vec3::ZERO, Vec3::new(40.0, 2.0, -30.0)] {
+            let m = shadow_frustum(focus, sun);
+            for d in [Vec3::new(45.0, 0.0, 0.0), Vec3::new(-45.0, 8.0, 0.0), Vec3::new(0.0, 12.0, 45.0), Vec3::new(30.0, -3.0, -30.0)] {
+                let p = m.project_point3(focus + d);
+                assert!(p.x.abs() <= 1.0 && p.y.abs() <= 1.0 && (0.0..=1.0).contains(&p.z), "{focus} {d} {p}");
+            }
+        }
         assert_eq!(std::mem::offset_of!(Globals, eye), 192);
         assert_eq!(std::mem::size_of::<Vertex>(), 80);
         assert_eq!(std::mem::offset_of!(Vertex, joints), 48);

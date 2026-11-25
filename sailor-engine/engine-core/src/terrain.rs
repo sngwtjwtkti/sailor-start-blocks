@@ -156,7 +156,7 @@ pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
             0 => { // tree: stiff trunk, swaying canopy hinged at its top
                 let sway = wind_sway(p.pos, t, 0.05);
                 let trunk = sway_model(p.pos, (sway.0 * 0.3, sway.1 * 0.3), Vec3::new(0.22 * s, 2.2 * s, 0.22 * s));
-                out.push(item(TRUNK_MESH, 3, trunk, [0.42, 0.29, 0.18, 1.0]));
+                out.push(item(TRUNK_MESH, 3, trunk, [0.62, 0.42, 0.25, 1.0]));
                 let top = trunk.transform_point3(Vec3::Y * 0.85);
                 out.push(item(CANOPY_MESH, 0, sway_model(top, sway, Vec3::new(1.6 * s, 3.6 * s, 1.6 * s)), [0.42 * g, 0.68 * g, 0.30 * g, 1.0]));
             }
@@ -217,5 +217,17 @@ mod tests {
         assert!(a.iter().all(|p| p.pos.x.abs().max(p.pos.z.abs()) >= 23.0 && p.pos.y > WATER_LEVEL));
         assert!(a.iter().any(|p| p.kind == 0) && a.iter().any(|p| p.kind == 2));
         let items = scenery(&a, 1.0); assert!(items.iter().all(|d| d.model.is_finite()));
+    }
+    #[test]
+    fn lathe_faces_point_outward() {
+        for (vs, is) in [trunk_mesh(), canopy_mesh()] {
+            for t in is.chunks(3) {
+                let p = |k: usize| Vec3::from(vs[t[k] as usize].pos);
+                let face = (p(1) - p(0)).cross(p(2) - p(0));
+                if face.length() < 1e-6 { continue; }
+                let n: Vec3 = (0..3).map(|k| Vec3::from(vs[t[k] as usize].normal)).sum();
+                assert!(face.dot(n) > 0.0, "inward-facing triangle {t:?}");
+            }
+        }
     }
 }

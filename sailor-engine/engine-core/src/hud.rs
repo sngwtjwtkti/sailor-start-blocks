@@ -97,6 +97,7 @@ pub fn glyph(c: char) -> [u8; 5] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3;
     #[test]
     fn hud_tracks_the_demo_world() {
         let s = Sim::demo();
@@ -105,6 +106,20 @@ mod tests {
         assert_eq!(h.health, MAX_HEALTH);
         assert_eq!(h.active_chunks, 25);
         assert_eq!(h.objective, "COLLECT COINS 4 LEFT");
+    }
+    #[test]
+    fn full_objective_loop_completes() {
+        let mut s = Sim::demo(); let p = s.player.unwrap();
+        let mut seen = vec![HudState::from_sim(&s).objective];
+        let goto = |s: &mut Sim, at: Vec3| { for _ in 0..3 { s.ecs.transforms.get_mut(p).unwrap().position = at; s.step(); } };
+        let coins: Vec<Vec3> = s.ecs.entities().filter(|&e| s.pickups.get(e).is_some()).map(|e| s.ecs.transforms.get(e).unwrap().position).collect();
+        for c in coins { goto(&mut s, c); seen.push(HudState::from_sim(&s).objective); }
+        assert_eq!(s.score > 0, true);
+        assert_eq!(seen.last().unwrap(), "REACH THE BLUE ZONE");
+        let zone = s.ecs.entities().find(|&e| s.triggers.get(e).is_some()).map(|e| s.ecs.transforms.get(e).unwrap().position).unwrap();
+        goto(&mut s, zone);
+        assert_eq!(HudState::from_sim(&s).objective, "ALL OBJECTIVES DONE");
+        assert_eq!(seen[..4], ["COLLECT COINS 4 LEFT", "COLLECT COINS 3 LEFT", "COLLECT COINS 2 LEFT", "COLLECT COINS 1 LEFT"]);
     }
     #[test]
     fn layout_is_triangles_inside_the_screen() {

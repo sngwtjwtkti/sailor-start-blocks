@@ -131,9 +131,10 @@ fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
     var c = (diffuse + specular) * g.sun_color.rgb * ndl * visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
     let env_f = fresnel(ndv, f0);
     let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
-    let irradiance = textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb;
-    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * 0.6 + reflected * env_f * mix(1.0, 0.2, roughness)) * orm.r;
-    let fog = clamp(1.0 - exp(-distance(i.world, g.eye.xyz) * 0.0055), 0.0, 1.0);
+    // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
+    let irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
+    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * 0.6 + reflected * env_f * mix(1.0, 0.03, roughness * roughness)) * orm.r;
+    let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
     return vec4<f32>(max(c, vec3<f32>(0.0)), max(i.color.a, 0.01));
 }

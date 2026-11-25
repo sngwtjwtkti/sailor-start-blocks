@@ -24,3 +24,6 @@
 - Material layers ≥ `material::SURFACE_MODE` are procedural surface modes in shader.wgsl (100 terrain splat, 101 water); terrain.rs noise/splat/wave functions are mirrored 1:1 in WGSL and tested on the CPU — why: GPU-only math can't be unit tested.
 - Terrain, lake and foliage are world dressing from `terrain::scenery(plants, t)` appended to the frame's draw list, not ECS entities — why: they are deterministic from a seed, so scenes stay small and save/load is unchanged.
 - Wind sway and water waves are driven by simulation ticks (time = ticks × STEP), never wall-clock — why: deterministic replays and captures.
+- Ambient is hemispheric (warm ground bounce on sides/undersides, sky irradiance above) and fog starts 20 m out — why: dark vertical surfaces like bark were drowned in blue sky light and haze.
+- The sun shadow box follows the camera focus, texel-snapped, 60 m half-width (`renderer::shadow_frustum`) — why: shadows across the whole visible landscape without edge shimmer.
+- Feet plant via `Rig::set_ground`: pelvis drops to the lower foot, the higher leg uses exact two-bone IK (0.84·cos a) — why: characters stand on slopes without hovering or sinking.

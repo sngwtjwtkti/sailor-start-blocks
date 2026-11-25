@@ -16,6 +16,9 @@ pub struct Rig {
     time: f32,
     phase: f32,
     stride: f32,
+    /// Terrain height under the left/right foot relative to the root, set before `step`.
+    ground: (f32, f32),
+    pub pelvis_drop: f32,
 }
 
 impl Rig {
@@ -32,7 +35,7 @@ impl Rig {
             joints.push(Joint { parent, local_bind, inverse_bind: world.inverse() });
             bind_world.push(world);
         }
-        Ok(Self { skin_matrices: vec![Mat4::IDENTITY; joints.len()], joints, bind_world, time: 0.0, phase: 0.0, stride: 0.0 })
+        Ok(Self { skin_matrices: vec![Mat4::IDENTITY; joints.len()], joints, bind_world, time: 0.0, phase: 0.0, stride: 0.0, ground: (0.0, 0.0), pelvis_drop: 0.0 })
     }
 
     pub fn humanoid() -> Self {
@@ -55,6 +58,11 @@ impl Rig {
         ]).expect("built-in hierarchy")
     }
 
+    /// Feed terrain heights (relative to the root's ground) under each foot; non-finite input is ignored.
+    pub fn set_ground(&mut self, left: f32, right: f32) {
+        if left.is_finite() && right.is_finite() { self.ground = (left.clamp(-0.6, 0.6), right.clamp(-0.6, 0.6)); }
+    }
+
     pub fn step(&mut self, dt: f32, speed: f32, grounded: bool, vertical_speed: f32) {
         if !dt.is_finite() || !speed.is_finite() || !vertical_speed.is_finite() || dt <= 0.0 { return; }
         self.time = (self.time + dt) % 1000.0;
@@ -72,6 +80,17 @@ impl Rig {
             rotations[12] = Quat::from_rotation_x(-swing);
             rotations[10] = Quat::from_rotation_x((-self.phase.sin()).max(0.0) * self.stride * 0.95);
             rotations[13] = Quat::from_rotation_x(self.phase.sin().max(0.0) * self.stride * 0.95);
+            // Ground alignment: the pelvis drops to the lower foot and the higher leg flexes to reach its ground.
+            let (gl, gr) = if grounded { self.ground } else { (0.0, 0.0) };
+            let target_drop = gl.min(gr).min(0.0).max(-0.35);
+            self.pelvis_drop += (target_drop - self.pelvis_drop) * (dt * 14.0).min(1.0);
+            // Two-bone IK for equal 0.42 m segments: bending thigh by -a and knee by 2a shortens the leg to 0.84·cos(a).
+            let flex = |h: f32, drop: f32| ((0.84 - (h - drop).clamp(0.0, 0.5)) / 0.84).acos();
+            let (fl, fr) = (flex(gl, self.pelvis_drop), flex(gr, self.pelvis_drop));
+            rotations[9] = rotations[9] * Quat::from_rotation_x(-fl);
+            rotations[10] = rotations[10] * Quat::from_rotation_x(fl * 2.0);
+            rotations[12] = rotations[12] * Quat::from_rotation_x(-fr);
+            rotations[13] = rotations[13] * Quat::from_rotation_x(fr * 2.0);
             if !grounded {
                 let tuck = (vertical_speed * 0.04).clamp(-0.15, 0.3);
                 rotations[9] = Quat::from_rotation_x(-0.35 - tuck);
@@ -85,7 +104,7 @@ impl Rig {
         let mut world = vec![Mat4::IDENTITY; self.joints.len()];
         for (i, joint) in self.joints.iter().enumerate() {
             let mut local = joint.local_bind * Mat4::from_quat(rotations[i]);
-            if i == 0 { local.w_axis.y += (self.time * 2.5).sin() * 0.008 + self.phase.cos().abs() * self.stride * 0.018; }
+            if i == 0 { local.w_axis.y += self.pelvis_drop; local.w_axis.y += (self.time * 2.5).sin() * 0.008 + self.phase.cos().abs() * self.stride * 0.018; }
             world[i] = joint.parent.map_or(local, |p| world[p] * local);
             self.skin_matrices[i] = world[i] * joint.inverse_bind;
         }
@@ -119,6 +138,26 @@ mod tests {
         assert!(!run.skin_matrices[10].abs_diff_eq(jump.skin_matrices[10], 0.01));
         for _ in 0..100_000 { run.step(1.0 / 60.0, 10.0, true, 0.0); }
         assert!(run.skin_matrices.iter().all(|m| m.is_finite()));
+    }
+    #[test]
+    fn speed_blends_idle_walk_run() {
+        let arm = |speed: f32| { let mut r = Rig::humanoid(); let mut peak = 0.0f32;
+            for _ in 0..120 { r.step(1.0 / 60.0, speed, true, 0.0); let p = r.skin_matrices[9].transform_point3(r.bind_world[11].w_axis.truncate());
+                peak = peak.max((p.z - r.bind_world[11].w_axis.z).abs()); } peak };
+        let (idle, walk, run) = (arm(0.0), arm(3.0), arm(8.0));
+        assert!(idle < 0.02 && walk > idle + 0.1 && run > walk + 0.05, "{idle} {walk} {run}");
+    }
+    #[test]
+    fn feet_plant_on_uneven_ground() {
+        let foot = |r: &Rig, j: usize| r.skin_matrices[j].transform_point3(r.bind_world[j].w_axis.truncate()).y;
+        let mut flat = Rig::humanoid(); let mut slope = Rig::humanoid();
+        slope.set_ground(-0.2, 0.1);
+        for _ in 0..60 { flat.step(1.0 / 60.0, 0.0, true, 0.0); slope.step(1.0 / 60.0, 0.0, true, 0.0); }
+        assert!((slope.pelvis_drop + 0.2).abs() < 0.01, "pelvis follows lower foot");
+        assert!((foot(&slope, 11) - (foot(&flat, 11) - 0.2)).abs() < 0.03, "left foot reaches lower ground");
+        assert!(foot(&slope, 14) > foot(&flat, 14) + 0.05, "right leg flexes up to higher ground");
+        slope.set_ground(f32::NAN, 9.0); slope.step(1.0 / 60.0, 0.0, true, 0.0);
+        assert!(slope.skin_matrices.iter().all(|m| m.is_finite()) && slope.pelvis_drop >= -0.35);
     }
     #[test]
     fn child_inherits_parent_rotation() {

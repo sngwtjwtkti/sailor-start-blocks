@@ -270,6 +270,11 @@ impl Sim {
             let Some(v) = self.ecs.velocities.get(e).copied() else { continue };
             if let Some(rig) = self.rigs.get_mut(e) {
                 let speed = Vec2::new(v.linear.x, v.linear.z).length();
+                if let Some(t) = self.ecs.transforms.get(e) {
+                    let (c, side) = (t.position, t.rotation * Vec3::X * 0.14);
+                    let h = |p: Vec3| crate::terrain::height(p.x, p.z) - crate::terrain::height(c.x, c.z);
+                    rig.set_ground(h(c - side), h(c + side));
+                }
                 rig.step(dt, speed, self.ecs.bodies.get(e).is_some_and(|b| b.grounded()), v.linear.y);
                 if speed > 0.1 {
                     if let Some(t) = self.ecs.transforms.get_mut(e) {
