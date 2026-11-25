@@ -27,3 +27,5 @@
 - Ambient is hemispheric (warm ground bounce on sides/undersides, sky irradiance above) and fog starts 20 m out — why: dark vertical surfaces like bark were drowned in blue sky light and haze.
 - The sun shadow box follows the camera focus, texel-snapped, 60 m half-width (`renderer::shadow_frustum`) — why: shadows across the whole visible landscape without edge shimmer.
 - Feet plant via `Rig::set_ground`: pelvis drops to the lower foot, the higher leg uses exact two-bone IK (0.84·cos a) — why: characters stand on slopes without hovering or sinking.
+- Water vertices are displaced in the vertex stage by `water_height` (sim time), mirroring `terrain::WAVES` exactly in both height and normal; a test checks the WGSL constants — why: the swell and its shading must never disagree.
+- Economy persists as a versioned JSON snapshot (`Economy::snapshot`/`restore`); restore rebuilds entitlements and earnings from the ledger and rejects any wallet that doesn't match a replay — why: a saved balance file must never be trusted over the ledger.

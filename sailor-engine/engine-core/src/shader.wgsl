@@ -31,7 +31,9 @@ fn skin(i: VIn) -> mat4x4<f32> {
 @vertex fn vs(i: VIn) -> VOut {
     let model = mat4x4<f32>(i.m0, i.m1, i.m2, i.m3);
     let nm = mat3x3<f32>(i.n0.xyz, i.n1.xyz, i.n2.xyz);
-    let sk = skin(i); let w = model * sk * vec4<f32>(i.pos, 1.0);
+    let sk = skin(i); var w = model * sk * vec4<f32>(i.pos, 1.0);
+    // Water vertices physically swell with the same sim-time waves that drive the fragment normal.
+    if (i32(round(i.params.w)) == 101) { w.y += water_height(w.xz, g.sky.w); }
     var o: VOut;
     o.clip = g.view_proj * w; o.world = w.xyz; o.normal = nm * (sk * vec4<f32>(i.normal, 0.0)).xyz;
     o.tangent = vec4<f32>(nm * (sk * vec4<f32>(i.tangent.xyz, 0.0)).xyz, i.tangent.w);
@@ -77,9 +79,14 @@ fn splat_weights(h: f32, slope: f32, m: f32) -> vec4<f32> {
     return w / (w.x + w.y + w.z + w.w);
 }
 fn wave_grad(p: vec2<f32>, t: f32, d: vec2<f32>, k: f32, a: f32, w: f32) -> vec2<f32> { return a * k * d * cos(k * dot(d, p) + w * t); }
+fn wave_h(p: vec2<f32>, t: f32, d: vec2<f32>, k: f32, a: f32, w: f32) -> f32 { return a * sin(k * dot(d, p) + w * t); }
+fn water_height(p: vec2<f32>, t: f32) -> f32 {
+    return wave_h(p, t, vec2<f32>(0.8, 0.6), 0.9, 0.12, 1.4) + wave_h(p, t, vec2<f32>(-0.4, 0.92), 1.7, 0.06, 2.3)
+        + wave_h(p, t, vec2<f32>(0.1, -1.0), 3.1, 0.025, 3.6);
+}
 fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
-    let g = wave_grad(p, t, vec2<f32>(0.8, 0.6), 0.9, 0.035, 1.4) + wave_grad(p, t, vec2<f32>(-0.4, 0.92), 1.7, 0.018, 2.3)
-        + wave_grad(p, t, vec2<f32>(0.1, -1.0), 3.1, 0.008, 3.6);
+    let g = wave_grad(p, t, vec2<f32>(0.8, 0.6), 0.9, 0.12, 1.4) + wave_grad(p, t, vec2<f32>(-0.4, 0.92), 1.7, 0.06, 2.3)
+        + wave_grad(p, t, vec2<f32>(0.1, -1.0), 3.1, 0.025, 3.6);
     return normalize(vec3<f32>(-g.x, 1.0, -g.y));
 }
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {

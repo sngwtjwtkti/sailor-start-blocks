@@ -11,7 +11,7 @@ pub const TERRAIN_MATERIAL: u32 = 5;
 pub const WATER_MATERIAL: u32 = 6;
 pub const WATER_LEVEL: f32 = -0.8;
 const EXTENT: f32 = 90.0;
-const LAKE: (f32, f32, f32) = (34.0, 6.0, 15.0); // centre x, z, radius
+pub const LAKE: (f32, f32, f32) = (34.0, 6.0, 15.0); // centre x, z, radius
 
 fn hash(xi: i32, zi: i32, seed: u32) -> f32 {
     let mut h = (xi as u32).wrapping_mul(374761393) ^ (zi as u32).wrapping_mul(668265263) ^ seed;
@@ -59,11 +59,11 @@ pub fn splat_weights(h: f32, slope: f32, m: f32) -> [f32; 4] {
     [grass / s, dirt / s, rock / s, snow / s]
 }
 
-/// CPU mirror of shader.wgsl `water_normal` (tested here).
+/// CPU mirror of shader.wgsl `water_height` (vertex swell) and `water_normal` (tested here).
 /// Gerstner-lite sine waves: (height offset, surface normal) at time t.
 #[cfg_attr(not(test), allow(dead_code))]
 pub const WAVES: [(f32, f32, f32, f32, f32); 3] = [ // dir x, dir z, wavenumber, amplitude, angular speed
-    (0.8, 0.6, 0.9, 0.035, 1.4), (-0.4, 0.92, 1.7, 0.018, 2.3), (0.1, -1.0, 3.1, 0.008, 3.6),
+    (0.8, 0.6, 0.9, 0.12, 1.4), (-0.4, 0.92, 1.7, 0.06, 2.3), (0.1, -1.0, 3.1, 0.025, 3.6),
 ];
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn water_wave(x: f32, z: f32, t: f32) -> (f32, Vec3) {
@@ -202,6 +202,17 @@ mod tests {
         let e = 1e-3; let (_, n) = water_wave(1.0, 2.0, 0.5);
         let gx = (water_wave(1.0 + e, 2.0, 0.5).0 - water_wave(1.0 - e, 2.0, 0.5).0) / (2.0 * e);
         assert!((n.x / n.y + gx).abs() < 1e-2);
+    }
+    #[test] fn wgsl_water_mirrors_cpu_waves_in_vertex_and_fragment() {
+        let src = include_str!("shader.wgsl");
+        assert!(src.contains("w.y += water_height(w.xz, g.sky.w)"), "vertex stage displaces water");
+        for (dx, dz, k, a, w) in WAVES {
+            let tail = format!("vec2<f32>({dx:?}, {dz:?}), {k:?}, {a:?}, {w:?})");
+            assert_eq!(src.matches(&tail).count(), 2, "wave {tail} mirrored in water_height and water_normal");
+        }
+        // The swell is a real displacement (several cm), not just shading.
+        let peak = (0..600).map(|i| water_wave(0.0, 0.0, i as f32 / 60.0).0.abs()).fold(0.0, f32::max);
+        assert!(peak > 0.08);
     }
     #[test] fn wind_sway_is_bounded_smooth_deterministic_and_varied() {
         let p = Vec3::new(30.0, 0.0, -40.0); let mut prev = wind_sway(p, 0.0, 0.05);

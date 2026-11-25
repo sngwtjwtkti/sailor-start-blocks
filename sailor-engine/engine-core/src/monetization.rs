@@ -2,11 +2,12 @@
 //! with creator revenue accounting. The engine takes 0% royalty. Client state is never trusted: every credit comes
 //! from a verified receipt or reward token, each counted at most once, and no balance can go negative.
 use std::collections::{BTreeMap, BTreeSet};
+use serde::{Deserialize, Serialize};
 
 /// Royalty the engine takes from creator revenue, in basis points. Fixed at zero.
 pub const ENGINE_ROYALTY_BPS: u32 = 0;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Item { pub id: String, pub price_coins: u64 }
 
 /// Store receipt as sent by a client; untrusted until a verifier accepts it.
@@ -21,9 +22,9 @@ pub struct Verified { pub product_id: String, pub player: String, pub gross_mino
 pub trait ReceiptVerifier { fn verify(&self, r: &Receipt) -> Option<Verified>; }
 
 #[derive(Debug, PartialEq)]
-pub enum EconomyError { UnknownItem, InsufficientFunds, AlreadyOwned, InvalidReceipt, DuplicateTransaction, RewardCapReached, Mismatch, Overflow }
+pub enum EconomyError { Corrupt(String), UnknownItem, InsufficientFunds, AlreadyOwned, InvalidReceipt, DuplicateTransaction, RewardCapReached, Mismatch, Overflow }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Entry { Iap { tx: String, player: String, coins: u64, gross_minor: u64, store_fee_minor: u64, creator_minor: u64 },
     AdReward { token: String, player: String, coins: u64 }, Purchase { player: String, item: String, coins: u64 } }
 
@@ -94,6 +95,37 @@ impl Economy {
         Ok(bal)
     }
 
+    /// Persistable snapshot (economy.json beside scene.json): the full ledger plus replay-protection sets.
+    pub fn snapshot(&self) -> String {
+        let snap = EconomySnapshot { version: ECONOMY_SNAPSHOT_VERSION, catalog: self.catalog.values().cloned().collect(),
+            store_fee_bps: self.store_fee_bps, ad_reward_coins: self.ad_reward_coins, ad_rewards_per_day: self.ad_rewards_per_day,
+            ledger: self.ledger.clone(), wallets: self.wallets.clone(), entitlements: self.entitlements.clone(),
+            creator_earnings_minor: self.creator_earnings_minor, seen_tx: self.seen_tx.clone(), seen_tokens: self.seen_tokens.clone(),
+            rewards_today: self.rewards_today.iter().map(|((p, d), n)| (p.clone(), *d, *n)).collect() };
+        serde_json::to_string_pretty(&snap).expect("economy snapshot serializes")
+    }
+    /// Restore a snapshot. Wallets, entitlements and creator earnings must match a replay of the ledger, so an edited
+    /// balance file is rejected instead of trusted.
+    pub fn restore(json: &str) -> Result<Self, EconomyError> {
+        let s: EconomySnapshot = serde_json::from_str(json).map_err(|e| EconomyError::Corrupt(e.to_string()))?;
+        if s.version != ECONOMY_SNAPSHOT_VERSION { return Err(EconomyError::Corrupt(format!("unsupported version {}", s.version))); }
+        let mut e = Economy::new(s.catalog, s.store_fee_bps);
+        e.ad_reward_coins = s.ad_reward_coins; e.ad_rewards_per_day = s.ad_rewards_per_day; e.ledger = s.ledger;
+        e.seen_tx = s.seen_tx; e.seen_tokens = s.seen_tokens;
+        e.rewards_today = s.rewards_today.into_iter().map(|(p, d, n)| ((p, d), n)).collect();
+        let mut ents: BTreeMap<String, BTreeSet<String>> = BTreeMap::new(); let mut creator = 0u64;
+        for x in &e.ledger { match x {
+            Entry::Purchase { player, item, .. } => { ents.entry(player.clone()).or_default().insert(item.clone()); }
+            Entry::Iap { creator_minor, .. } => creator += creator_minor, Entry::AdReward { .. } => {} } }
+        let replay: BTreeMap<String, u64> = e.replay_balances().into_iter().filter(|(_, b)| *b > 0).collect();
+        let stored: BTreeMap<String, u64> = s.wallets.into_iter().filter(|(_, b)| *b > 0).collect();
+        if replay != stored || ents != s.entitlements || creator != s.creator_earnings_minor {
+            return Err(EconomyError::Corrupt("balances do not match the ledger".into()));
+        }
+        e.wallets = stored; e.entitlements = ents; e.creator_earnings_minor = creator;
+        Ok(e)
+    }
+
     /// Replaying the ledger must reproduce every wallet exactly (audit invariant).
     pub fn replay_balances(&self) -> BTreeMap<String, u64> {
         let mut w: BTreeMap<String, u64> = BTreeMap::new();
@@ -103,6 +135,14 @@ impl Economy {
         } }
         w
     }
+}
+
+pub const ECONOMY_SNAPSHOT_VERSION: u32 = 1;
+#[derive(Serialize, Deserialize)]
+struct EconomySnapshot {
+    version: u32, catalog: Vec<Item>, store_fee_bps: u32, ad_reward_coins: u64, ad_rewards_per_day: u32,
+    ledger: Vec<Entry>, wallets: BTreeMap<String, u64>, entitlements: BTreeMap<String, BTreeSet<String>>, creator_earnings_minor: u64,
+    seen_tx: BTreeSet<String>, seen_tokens: BTreeSet<String>, rewards_today: Vec<(String, u32, u32)>,
 }
 
 #[cfg(test)]
@@ -164,5 +204,25 @@ mod tests {
         assert_eq!(Economy::new(vec![], 0).split(199), (0, 0, 199));
         e.redeem_receipt(&rc("t1", "signed:t1"), &Fake).unwrap();
         assert_eq!(e.creator_earnings_minor, 199 - 59);
+    }
+    #[test]
+    fn snapshot_round_trip_keeps_balances_entitlements_and_replay_protection() {
+        let mut e = eco();
+        e.redeem_receipt(&rc("t1", "signed:t1"), &Fake).unwrap(); e.buy("ava", "sword").unwrap();
+        e.grant_ad_reward("ava", "tok1", 3).unwrap();
+        let json = e.snapshot();
+        let mut back = Economy::restore(&json).unwrap();
+        assert_eq!((back.balance("ava"), back.owns("ava", "sword"), back.creator_earnings_minor), (30, true, e.creator_earnings_minor));
+        assert_eq!(back.snapshot(), json, "re-save is byte-identical");
+        assert_eq!(back.redeem_receipt(&rc("t1", "signed:t1"), &Fake), Err(EconomyError::DuplicateTransaction));
+        assert_eq!(back.grant_ad_reward("ava", "tok1", 3), Err(EconomyError::DuplicateTransaction));
+    }
+    #[test]
+    fn a_tampered_snapshot_is_rejected() {
+        let mut e = eco(); e.redeem_receipt(&rc("t1", "signed:t1"), &Fake).unwrap();
+        let forged = e.snapshot().replacen("\"ava\": 100", "\"ava\": 999999", 1);
+        assert!(forged.contains("999999"));
+        assert!(matches!(Economy::restore(&forged), Err(EconomyError::Corrupt(_))));
+        assert!(matches!(Economy::restore("not json"), Err(EconomyError::Corrupt(_))));
     }
 }

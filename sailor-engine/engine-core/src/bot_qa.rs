@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 pub struct BotReport {
     pub steps: u32, pub score: u32, pub coins: u32, pub zone_entered: bool, pub guard_states: BTreeSet<String>,
     pub jumps: u32, pub footsteps: u32, pub max_entities: usize, pub violations: Vec<String>,
+    /// HUD objective text each time it changed, in order, as reached by walking (no teleports).
+    pub objectives: Vec<String>,
     /// Bit-exact fingerprint of the final world, for replay determinism.
     pub fingerprint: u64,
 }
@@ -42,7 +44,7 @@ pub fn run(max_steps: u32) -> BotReport {
     let mut s = Sim::demo();
     let start = s.ecs.entities().count();
     let mut r = BotReport { steps: 0, score: 0, coins: 0, zone_entered: false, guard_states: BTreeSet::new(), jumps: 0, footsteps: 0,
-        max_entities: start, violations: vec![], fingerprint: 0 };
+        max_entities: start, violations: vec![], objectives: vec![crate::hud::HudState::from_sim(&s).objective], fingerprint: 0 };
     let zone = s.ecs.entities().find(|&e| s.triggers.get(e).is_some()).and_then(|e| s.ecs.transforms.get(e)).map(|t| t.position).unwrap_or(Vec3::ZERO);
     let mut last = s.player_pos(); let mut stuck = 0u32;
     for step in 0..max_steps {
@@ -63,6 +65,8 @@ pub fn run(max_steps: u32) -> BotReport {
         r.max_entities = r.max_entities.max(s.ecs.entities().count());
         r.violations.extend(invariants(&s, start, score).into_iter().map(|v| format!("step {step}: {v}")));
         r.zone_entered |= s.events.contains(&GameEvent::ZoneEntered);
+        let obj = crate::hud::HudState::from_sim(&s).objective;
+        if r.objectives.last() != Some(&obj) { r.objectives.push(obj); }
         if r.zone_entered && !s.ecs.entities().any(|e| s.pickups.get(e).is_some()) { break; }
     }
     r.score = s.score;
@@ -86,6 +90,13 @@ mod tests {
         assert!(r.guard_states.contains("Chase"), "guards reacted: {:?}", r.guard_states);
         assert!(r.footsteps > 5);
         assert!(r.max_entities <= Sim::demo().ecs.entities().count());
+    }
+    #[test]
+    fn steered_bot_walks_the_whole_objective_loop() {
+        let r = run(3600);
+        assert_eq!(r.objectives, ["COLLECT COINS 4 LEFT", "COLLECT COINS 3 LEFT", "COLLECT COINS 2 LEFT", "COLLECT COINS 1 LEFT",
+            "REACH THE BLUE ZONE", "ALL OBJECTIVES DONE"], "{r:?}");
+        assert!(r.footsteps > 10 && r.steps > 120 && r.jumps == 0, "reached by walking, not snapping: {r:?}");
     }
     #[test]
     fn bot_run_replays_bit_identically() {
