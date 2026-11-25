@@ -29,6 +29,10 @@ struct Globals {
 struct GpuLight { pos_radius: [f32; 4], color_intensity: [f32; 4], dir_cone: [f32; 4] }
 use crate::lighting::{LocalLight, MAX_LIGHTS};
 /// Per-instance surface flags in `skin_info.y`: low byte = clearcoat strength (0..255), bit 8 = foliage rim/backscatter.
+/// Bit 9 of `skin_info.y`: the instance's palette holds dual quaternions (col0 real, col1 dual), not matrices.
+pub const DQS_FLAG: u32 = 512;
+/// Rigs skin with dual quaternions by default; `SAILOR_SKINNING=linear` falls back to linear blend.
+fn dqs_enabled() -> bool { std::env::var("SAILOR_SKINNING").as_deref() != Ok("linear") }
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
     let coat = match material_id { 2 => 20, 4 => 255, _ => 0 };
     coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 }
@@ -351,11 +355,15 @@ impl Scene {
                 let start = raws.len() as u32;
                 for d in items.iter().filter(|d| d.mesh_id == mi as u32) {
                     let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
-                    let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32; palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); offset };
+                    let dqs = !d.skin.is_empty() && dqs_enabled();
+                    let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32;
+                        if dqs { palette.extend(d.skin.iter().map(|m| crate::rigging::DualQuat::from_mat4(*m).encode())); }
+                        else { palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); }
+                        offset };
                     let mut params = MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params();
                     // Imported glTF layers carry baked factors and atlas UVs: no tiling, no extra roughness/metal scaling.
                     if let Some(l) = layer { params = [1.0, 1.0, 1.0, *l as f32]; }
-                    raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, surface_flags(d.mesh_id, d.material_id)] });
+                    raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, surface_flags(d.mesh_id, d.material_id) | if dqs { DQS_FLAG } else { 0 }] });
                 }
                 per_sub.push(start..raws.len() as u32);
             }

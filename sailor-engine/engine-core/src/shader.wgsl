@@ -27,8 +27,30 @@ struct VOut {
     @location(5) params: vec4<f32>, @location(6) light_clip: vec4<f32>,
     @location(7) @interpolate(flat) surface: u32,
 };
+// Mirrors rigging::DualQuat: unit dual quaternion -> rigid matrix.
+fn dq_mat(r: vec4<f32>, d: vec4<f32>) -> mat4x4<f32> {
+    let x = r.x; let y = r.y; let z = r.z; let w = r.w;
+    let t = 2.0 * (r.w * d.xyz - d.w * r.xyz - cross(d.xyz, r.xyz));
+    return mat4x4<f32>(
+        vec4<f32>(1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y), 0.0),
+        vec4<f32>(2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x), 0.0),
+        vec4<f32>(2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y), 0.0),
+        vec4<f32>(t, 1.0));
+}
 fn skin(i: VIn) -> mat4x4<f32> {
     let j = i.joints + vec4<u32>(i.skin_info.x);
+    if ((i.skin_info.y & 512u) != 0u) {
+        // Dual-quaternion skinning: hemisphere-align to the first influence, blend, renormalize.
+        let r0 = bones[j.x][0];
+        var r = vec4<f32>(0.0); var d = vec4<f32>(0.0);
+        for (var k = 0; k < 4; k++) {
+            let b = bones[j[k]]; var wk = i.weights[k];
+            if (dot(b[0], r0) < 0.0) { wk = -wk; }
+            r += b[0] * wk; d += b[1] * wk;
+        }
+        let len = max(length(r), 1e-8); r /= len; d /= len; d -= r * dot(r, d);
+        return dq_mat(r, d);
+    }
     return bones[j.x] * i.weights.x + bones[j.y] * i.weights.y + bones[j.z] * i.weights.z + bones[j.w] * i.weights.w;
 }
 @vertex fn vs(i: VIn) -> VOut {

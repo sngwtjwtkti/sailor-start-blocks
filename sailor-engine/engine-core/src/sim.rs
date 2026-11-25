@@ -285,6 +285,20 @@ impl Sim {
         }
     }
 
+    /// Debug skeleton: a small bright sphere on every joint of every rig, placed with the same model matrix as its mesh.
+    pub fn skeleton_debug(&self) -> Vec<DrawItem> {
+        let mut out = vec![];
+        for e in self.ecs.entities() {
+            let (Some(rig), Some(t)) = (self.rigs.get(e), self.ecs.transforms.get(e)) else { continue };
+            let model = glam::Mat4::from_rotation_translation(t.rotation, t.position - Vec3::Y * 0.9);
+            for w in &rig.world {
+                out.push(DrawItem { mesh_id: 2, material_id: 0, color: [1.0, 0.25, 0.1, 1.0], skin: vec![],
+                    model: model * glam::Mat4::from_translation(w.w_axis.truncate()) * glam::Mat4::from_scale(Vec3::splat(0.11)) });
+            }
+        }
+        out
+    }
+
     pub fn draw_list(&self) -> Vec<DrawItem> {
         self.ecs.entities().filter(|&e| !self.parked(e)).filter_map(|e| {
             let r = self.ecs.renderables.get(e)?; let t = self.ecs.transforms.get(e)?;
@@ -409,7 +423,7 @@ mod tests {
         let moving = s.rigs.get(p).unwrap().skin_matrices.clone();
         assert!(!idle[9].abs_diff_eq(moving[9], 0.01));
         let rendered = s.draw_list().into_iter().find(|d| d.mesh_id == 3).unwrap();
-        assert_eq!(rendered.skin.len(), 15);
+        assert_eq!(rendered.skin.len(), 17);
         assert_eq!(rendered.material_id, 3);
         s.time_scale = 0.0;
         for _ in 0..60 { s.step(); }

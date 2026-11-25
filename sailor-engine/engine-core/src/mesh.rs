@@ -76,6 +76,8 @@ pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) {
     tube(&mut v, &mut i, &rig, &[1, 2], &[0.085, 0.075]);
     for chain in [&[3, 4, 5][..], &[6, 7, 8][..]] { tube(&mut v, &mut i, &rig, chain, &[0.10, 0.075, 0.055]); }
     for chain in [&[9, 10, 11][..], &[12, 13, 14][..]] { tube(&mut v, &mut i, &rig, chain, &[0.12, 0.09, 0.07]); }
+    // Back strap rides the secondary spring joint.
+    tube(&mut v, &mut i, &rig, &[15, 16], &[0.045, 0.03]);
     // Rounded head, hips, hands and shoes share the palette of the continuous limbs.
     for (joint, scale, offset) in [(2, Vec3::new(0.27, 0.33, 0.27), Vec3::Y * 0.02),
         (0, Vec3::new(0.4, 0.24, 0.27), Vec3::ZERO),
@@ -101,7 +103,7 @@ mod tests {
         assert!(v.iter().any(|v| v.weights[0] > 0.0 && v.weights[1] > 0.0));
         for p in &v {
             assert!((p.weights.iter().sum::<f32>() - 1.0).abs() < 1e-6);
-            assert!(p.joints.iter().all(|j| *j < 15));
+            assert!(p.joints.iter().all(|j| *j < 17));
             assert!(p.pos.iter().chain(p.normal.iter()).chain(p.uv.iter()).all(|n| n.is_finite()));
         }
         assert!(i.iter().all(|n| (*n as usize) < v.len()));

@@ -1,5 +1,6 @@
 //! Parent-before-child skeletons, inverse binds and deterministic fixed-step locomotion.
 use glam::{Mat4, Quat, Vec3};
+use crate::rigging::{two_bone_ik, Animator, Clip, Spring};
 
 #[derive(Clone, Debug)]
 pub struct Joint {
@@ -19,6 +20,15 @@ pub struct Rig {
     /// Terrain height under the left/right foot relative to the root, set before `step`.
     ground: (f32, f32),
     pub pelvis_drop: f32,
+    /// Look-at target in rig (bind) space; head and spine turn toward it smoothly, clamped.
+    pub look_target: Option<Vec3>,
+    look: (f32, f32),
+    /// Right-hand reach target in rig space, solved by pole-target two-bone IK (elbow hinted down/back).
+    pub hand_target: Option<Vec3>,
+    strap: Option<Spring>,
+    pub overlay: Animator,
+    /// Joint world matrices of the last evaluated pose (for debug skeleton inspection).
+    pub world: Vec<Mat4>,
 }
 
 impl Rig {
@@ -35,7 +45,8 @@ impl Rig {
             joints.push(Joint { parent, local_bind, inverse_bind: world.inverse() });
             bind_world.push(world);
         }
-        Ok(Self { skin_matrices: vec![Mat4::IDENTITY; joints.len()], joints, bind_world, time: 0.0, phase: 0.0, stride: 0.0, ground: (0.0, 0.0), pelvis_drop: 0.0 })
+        Ok(Self { skin_matrices: vec![Mat4::IDENTITY; joints.len()], world: bind_world.clone(), joints, bind_world, time: 0.0, phase: 0.0, stride: 0.0, ground: (0.0, 0.0), pelvis_drop: 0.0,
+            look_target: None, look: (0.0, 0.0), hand_target: None, strap: None, overlay: Animator::default() })
     }
 
     pub fn humanoid() -> Self {
@@ -55,6 +66,8 @@ impl Rig {
             (Some(0), Vec3::new(0.14, -0.03, 0.0)), // hip 12
             (Some(12), Vec3::new(0.0, -0.42, 0.0)), // knee 13
             (Some(13), Vec3::new(0.0, -0.42, 0.0)), // foot 14
+            (Some(1), Vec3::new(0.0, 0.18, 0.13)), // back strap root 15 (secondary spring)
+            (Some(15), Vec3::new(0.0, -0.34, 0.03)), // strap tip 16
         ]).expect("built-in hierarchy")
     }
 
@@ -70,7 +83,7 @@ impl Rig {
         self.phase = (self.phase + dt * (5.0 + speed.min(12.0))) % std::f32::consts::TAU;
         let swing = self.phase.sin() * self.stride * 0.62;
         let mut rotations = vec![Quat::IDENTITY; self.joints.len()];
-        if rotations.len() == 15 {
+        if rotations.len() >= 15 {
             rotations[1] = Quat::from_rotation_x(-self.stride * 0.10) * Quat::from_rotation_y(swing * 0.12);
             rotations[3] = Quat::from_rotation_x(-swing * 0.8);
             rotations[6] = Quat::from_rotation_x(swing * 0.8);
@@ -101,15 +114,69 @@ impl Rig {
                 rotations[6] = Quat::from_rotation_z(0.45);
             }
         }
-        let mut world = vec![Mat4::IDENTITY; self.joints.len()];
-        for (i, joint) in self.joints.iter().enumerate() {
-            let mut local = joint.local_bind * Mat4::from_quat(rotations[i]);
-            if i == 0 { local.w_axis.y += self.pelvis_drop; local.w_axis.y += (self.time * 2.5).sin() * 0.008 + self.phase.cos().abs() * self.stride * 0.018; }
-            world[i] = joint.parent.map_or(local, |p| world[p] * local);
-            self.skin_matrices[i] = world[i] * joint.inverse_bind;
+        let n = self.joints.len();
+        // Layer: look-at. Spine takes 30 %, neck/head 70 % of a smoothed, clamped yaw/pitch toward the target.
+        let (ty, tp) = match self.look_target.filter(|t| t.is_finite() && n >= 3) {
+            Some(t) => { let d = t - self.bind_world[2].w_axis.truncate();
+                ((-d.x).atan2(-d.z).clamp(-1.2, 1.2), (d.y.atan2(horizontal_len(d))).clamp(-0.6, 0.6)) }
+            None => (0.0, 0.0) };
+        let k = (dt * 8.0).min(1.0);
+        self.look.0 += (ty - self.look.0) * k; self.look.1 += (tp - self.look.1) * k;
+        if n >= 3 {
+            rotations[1] = Quat::from_rotation_y(self.look.0 * 0.3) * rotations[1];
+            rotations[2] = Quat::from_rotation_y(self.look.0 * 0.7) * Quat::from_rotation_x(self.look.1 * 0.7) * rotations[2];
         }
+        // Layer: clip overlay, cross-faded per joint over the procedural base.
+        self.overlay.step(dt);
+        let (pose, weights) = self.overlay.evaluate(n);
+        for j in 0..n { if weights[j] > 0.0 { rotations[j] = rotations[j].slerp(pose[j].r, weights[j]).normalize(); } }
+        let mut world = vec![Mat4::IDENTITY; n];
+        for i in 0..n { self.eval_joint(i, &rotations, &mut world); }
+        // Layer: pole-target arm IK on the right arm (6 shoulder, 7 elbow, 8 hand).
+        if let Some(target) = self.hand_target.filter(|t| t.is_finite() && n >= 9) {
+            let p = |j: usize, w: &[Mat4]| w[j].w_axis.truncate();
+            let (r, m, e) = (p(6, &world), p(7, &world), p(8, &world));
+            let pole = m + Vec3::new(0.3, -0.4, 0.5);
+            let (nm, ne) = two_bone_ik(r, m, e, target, pole);
+            rotations[6] = self.aim_local(6, &world, m - r, nm - r) * rotations[6];
+            for i in 6..9 { self.eval_joint(i, &rotations, &mut world); }
+            let m = p(7, &world);
+            rotations[7] = self.aim_local(7, &world, p(8, &world) - m, ne - m) * rotations[7];
+            for i in 7..9 { self.eval_joint(i, &rotations, &mut world); }
+        }
+        // Layer: secondary spring. The strap tip lags behind its rest position as the body moves and bobs.
+        if n >= 17 {
+            let rest = world[16].w_axis.truncate();
+            let spring = self.strap.get_or_insert_with(|| Spring::new(rest, 90.0, 9.0));
+            spring.step(rest, dt);
+            let (root, lag) = (world[15].w_axis.truncate(), spring.pos);
+            rotations[15] = self.aim_local(15, &world, rest - root, lag - root) * rotations[15];
+            for i in 15..17 { self.eval_joint(i, &rotations, &mut world); }
+        }
+        for i in 0..n { self.skin_matrices[i] = world[i] * self.joints[i].inverse_bind; }
+        self.world = world;
     }
+
+    fn eval_joint(&self, i: usize, rotations: &[Quat], world: &mut [Mat4]) {
+        let joint = &self.joints[i];
+        let mut local = joint.local_bind * Mat4::from_quat(rotations[i]);
+        if i == 0 { local.w_axis.y += self.pelvis_drop; local.w_axis.y += (self.time * 2.5).sin() * 0.008 + self.phase.cos().abs() * self.stride * 0.018; }
+        world[i] = joint.parent.map_or(local, |p| world[p] * local);
+    }
+
+    /// Local-space rotation for joint `j` turning world direction `from` onto `to`.
+    fn aim_local(&self, j: usize, world: &[Mat4], from: Vec3, to: Vec3) -> Quat {
+        if from.length_squared() < 1e-10 || to.length_squared() < 1e-10 || !to.is_finite() { return Quat::IDENTITY; }
+        let arc = Quat::from_rotation_arc(from.normalize(), to.normalize());
+        let (_, wr, _) = world[j].to_scale_rotation_translation();
+        (wr.inverse() * arc * wr).normalize()
+    }
+
+    /// Start (or stop with `None`) an upper-body overlay clip with a timed cross-fade.
+    pub fn play_overlay(&mut self, clip: Option<Clip>, fade: f32) { self.overlay.play(clip, fade); }
 }
+
+fn horizontal_len(d: Vec3) -> f32 { (d.x * d.x + d.z * d.z).sqrt() }
 
 #[cfg(test)]
 mod tests {
@@ -164,5 +231,42 @@ mod tests {
         let mut rig = Rig::humanoid(); rig.step(1.0 / 60.0, 0.0, false, 8.0);
         let hand = rig.skin_matrices[5].transform_point3(rig.bind_world[5].w_axis.truncate());
         assert!((hand - rig.bind_world[5].w_axis.truncate()).length() > 0.1);
+    }
+    #[test]
+    fn look_at_turns_head_toward_target() {
+        let mut r = Rig::humanoid(); r.look_target = Some(Vec3::new(-3.0, 1.6, -1.0));
+        for _ in 0..60 { r.step(1.0 / 60.0, 0.0, true, 0.0); }
+        let fwd = r.world[2].transform_vector3(-Vec3::Z);
+        assert!(fwd.x < -0.4, "head turned left toward target: {fwd}");
+        r.look_target = Some(Vec3::new(0.0, 1.6, 50.0)); // behind: clamped, not snapping round
+        for _ in 0..60 { r.step(1.0 / 60.0, 0.0, true, 0.0); }
+        assert!(r.world.iter().all(|m| m.is_finite()));
+    }
+    #[test]
+    fn hand_ik_reaches_target_with_bent_elbow() {
+        let mut r = Rig::humanoid(); let target = Vec3::new(0.45, 1.25, -0.25);
+        r.hand_target = Some(target); r.step(1.0 / 60.0, 0.0, true, 0.0);
+        let hand = r.world[8].w_axis.truncate();
+        assert!((hand - target).length() < 0.02, "hand {hand} target {target}");
+        let (s, e) = (r.world[6].w_axis.truncate(), r.world[7].w_axis.truncate());
+        assert!(((e - s).length() - r.joints[7].local_bind.w_axis.truncate().length()).abs() < 1e-3, "upper arm keeps length");
+    }
+    #[test]
+    fn strap_spring_trails_motion_and_settles() {
+        let mut r = Rig::humanoid();
+        for _ in 0..30 { r.step(1.0 / 60.0, 8.0, true, 0.0); }
+        let rest_dir = (r.bind_world[16].w_axis - r.bind_world[15].w_axis).truncate().normalize();
+        let mut idle = Rig::humanoid();
+        for _ in 0..600 { idle.step(1.0 / 60.0, 0.0, true, 0.0); }
+        let d = (idle.world[16].w_axis - idle.world[15].w_axis).truncate().normalize();
+        assert!(d.dot(rest_dir) > 0.99, "settles to rest when idle");
+        assert!(r.world.iter().all(|m| m.is_finite()));
+    }
+    #[test]
+    fn overlay_clip_cross_fades_onto_arm() {
+        let mut r = Rig::humanoid(); r.play_overlay(Some(Clip::wave()), 0.3);
+        for _ in 0..40 { r.step(1.0 / 60.0, 0.0, true, 0.0); }
+        let hand = r.world[8].w_axis.truncate();
+        assert!(hand.y > r.bind_world[6].w_axis.y, "waving hand is raised above the shoulder");
     }
 }

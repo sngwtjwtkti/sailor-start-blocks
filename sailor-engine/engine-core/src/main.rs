@@ -6,6 +6,7 @@ mod audio;
 mod bot_qa;
 mod hud;
 mod animation;
+mod rigging;
 #[allow(dead_code)]
 mod asset_loader;
 mod export;
@@ -158,8 +159,20 @@ fn headless(path: &str) {
         let (lx, lz, lr) = terrain::LAKE;
         cam.target = glam::Vec3::new(lx, terrain::WATER_LEVEL, lz); cam.eye = cam.target + glam::Vec3::new(-lr * 0.9, 3.0, lr * 0.9);
     }
+    let inspect = std::env::args().any(|a| a == "--pose-inspect");
+    if inspect {
+        // Rig inspection: the player waves (cross-faded clip), looks at the camera and shows its skeleton.
+        if let Some(p) = s.player { if let Some(rig) = s.rigs.get_mut(p) {
+            rig.play_overlay(Some(rigging::Clip::wave()), 0.3);
+            rig.look_target = Some(glam::Vec3::new(1.6, 1.9, 2.8));
+            for _ in 0..50 { rig.step(sim::STEP as f32, 0.0, true, 0.0); }
+            println!("pose overlay {:?}", rig.overlay.current_name());
+        } }
+        let at = s.player_pos(); cam.target = at + glam::Vec3::Y * 0.3; cam.eye = at + glam::Vec3::new(1.6, 1.2, 2.8);
+    }
     let t = ticks as f32 * sim::STEP as f32;
-    let mut items = s.draw_list(); items.extend(terrain::scenery(&terrain::scatter(), t));
+    let mut items = s.draw_list();
+    if inspect { items.extend(s.skeleton_debug()); } items.extend(terrain::scenery(&terrain::scatter(), t));
     match renderer::screenshot(path, 1280, 720, &cam, &items, &hud.layout(1280, 720), t, &if std::env::var("SAILOR_LIGHTS").as_deref() == Ok("0") { vec![] } else { s.lights(t) }) {
         Ok(a) => println!("saved {path} using {a}"),
         Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); }
