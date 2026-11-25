@@ -123,10 +123,10 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
         t = smin(t, ellipsoid(p, chest - Vec3::Y * 0.1, Vec3::new(0.2, 0.17, 0.125)), 0.07);
         for s in [-1.0f32, 1.0] { t = smin(t, ellipsoid(p, chest + Vec3::new(0.08 * s, -0.11, -0.06), Vec3::new(0.085, 0.07, 0.06)), 0.04); }
         // Waistband where shirt meets trousers: a raised band of the torso itself, hard-unioned so the seam creases.
-        let mut d = t.min((t - 0.012).max((p.y - (hip.y + WAIST_Y)).abs() - 0.022));
+        let mut d = smin(t, (t - 0.010).max((p.y - (hip.y + WAIST_Y)).abs() - 0.022), 0.006);
         // Neck with a shirt collar ridge at its base, cranium, jaw and chin.
         let neck = capsule(p, chest - Vec3::Y * 0.02, head + Vec3::Y * 0.04, 0.062, 0.05);
-        d = smin(d, neck, 0.05);
+        d = smin(d, neck, 0.07); // wider blend: neck flows into trapezius and jaw
         d = d.min((neck - 0.012).max((p.y - (chest.y + 0.05)).abs() - 0.016));
         let mut h = ellipsoid(p, head + Vec3::new(0.0, 0.12, 0.01), Vec3::new(0.1, 0.12, 0.115));
         h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.05, -0.05), Vec3::new(0.075, 0.065, 0.07)), 0.04);
@@ -135,14 +135,20 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
         h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.158, -0.098), Vec3::new(0.075, 0.02, 0.03)), 0.02);
         for s in [-1.0f32, 1.0] { h = smax(h, -((p - (head + EYE + Vec3::X * (EYE_X * s))).length() - 0.03), 0.012); }
         for s in [-1.0f32, 1.0] { h = smin(h, (p - (head + EYE + Vec3::new(EYE_X * s, 0.0, 0.012))).length() - 0.021, 0.004); }
+        for s in [-1.0f32, 1.0] { let e = head + EYE + Vec3::new(EYE_X * s, 0.0, 0.012);
+            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, 0.014, -0.006), Vec3::new(0.026, 0.009, 0.016)), 0.006); // upper lid
+            h = smin(h, ellipsoid(p, e + Vec3::new(0.0, -0.016, -0.004), Vec3::new(0.022, 0.006, 0.012)), 0.006); // lower lid
+            h = smax(h, -((p - (e + Vec3::new(0.0, 0.0, -0.024))).length() - 0.008), 0.003); // iris dimple
+            h = smin(h, ellipsoid(p, head + Vec3::new(0.017 * s, 0.084, -0.112), Vec3::new(0.011, 0.01, 0.012)), 0.008); } // nostril wings
         h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.11, -0.11), Vec3::new(0.016, 0.035, 0.022)), 0.015); // nose bridge
         h = smin(h, ellipsoid(p, head + Vec3::new(0.0, 0.088, -0.122), Vec3::new(0.02, 0.016, 0.018)), 0.012); // nose tip
         h = smin(h, ellipsoid(p, head + LIPS, Vec3::new(0.032, 0.014, 0.02)), 0.012); // lips
+        h = smax(h, -ellipsoid(p, head + LIPS + Vec3::new(0.0, 0.0, -0.02), Vec3::new(0.03, 0.0035, 0.012)), 0.003); // mouth line
         for s in [-1.0f32, 1.0] { h = smin(h, ellipsoid(p, head + Vec3::new(0.1 * s, 0.11, 0.005), Vec3::new(0.018, 0.038, 0.026)), 0.014); } // ears
         // Hair shell over crown and back of the head, cut by a sloped hairline.
         let hair = ellipsoid(p, head + Vec3::new(0.0, 0.135, 0.02), Vec3::new(0.112, 0.125, 0.125)).max(hairline(head, p));
         h = smin(h, hair, 0.01);
-        d = smin(d, h, 0.04);
+        d = smin(d, h, 0.055);
         // Arms: trapezius into deltoid, biceps taper to wrist, hand with thumb.
         for (sh, el, ha) in [(j[3], j[4], j[5]), (j[6], j[7], j[8])] {
             d = smin(d, capsule(p, chest + Vec3::new(0.0, 0.0, 0.01), sh, 0.08, 0.07), 0.06);
@@ -170,6 +176,8 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
     }
 }
 pub const HUMANOID_STEP: f32 = 0.01;
+/// Half-thickness of a wing membrane at its root: thin, but above two creature cells so surface nets stays 2-manifold.
+pub const WING_MEMBRANE: f32 = 0.024;
 pub const WAIST_Y: f32 = 0.08;
 const EYE: Vec3 = Vec3::new(0.0, 0.125, -0.098); const EYE_X: f32 = 0.038;
 const LIPS: Vec3 = Vec3::new(0.0, 0.048, -0.112);
@@ -182,7 +190,7 @@ pub const HAIR: f32 = -1.0;
 pub fn face_mark(rig: &Rig, p: Vec3) -> f32 {
     let q = p - rig.bind_world[2].w_axis.truncate();
     if (0..2).any(|k| (q - (EYE + Vec3::new(if k == 0 { -EYE_X } else { EYE_X }, 0.0, 0.012))).length() < 0.0235 && q.z < EYE.z + 0.004) { return -1.0; }
-    if (q - LIPS).length() < 0.026 && q.z < LIPS.z + 0.012 { return 1.0; }
+    if (q - LIPS).length() < 0.03 && q.z < LIPS.z + 0.012 { return 1.0; }
     0.0
 }
 pub fn body_region(rig: &Rig, p: Vec3, owner: usize) -> i32 {
@@ -376,8 +384,16 @@ pub fn creature_sdf(c: CreatureSpec) -> impl Fn(Vec3) -> f32 {
                 let sh = front.lerp(back, 0.25) + Vec3::new(c.girth * 0.5 * s, c.girth * 0.6, 0.0);
                 let tip = sh + Vec3::new(c.wings * s, c.wings * 0.45, c.wings * 0.35);
                 d = smin(d, capsule(p, sh, tip, 0.03, 0.012), 0.03);
+                // Thin cambered membrane: a flattened sheet bent downward toward the tip and trailing edge, tapering in thickness.
                 let mid = sh.lerp(tip, 0.5) + Vec3::new(0.0, -0.03, c.wings * 0.22);
-                d = smin(d, ellipsoid(p, mid, Vec3::new(c.wings * 0.5, 0.03, c.wings * 0.3)), 0.03); } }
+                let u = ((p.x - mid.x) / (c.wings * 0.5)).clamp(-1.2, 1.2); let w = ((p.z - mid.z) / (c.wings * 0.3)).clamp(-1.2, 1.2);
+                let bent = p + Vec3::Y * (c.wings * 0.07 * (u * u + w * 0.6 * w.max(0.0)));
+                let th = WING_MEMBRANE * (1.0 - 0.2 * w.max(0.0));
+                d = smin(d, ellipsoid(bent, mid, Vec3::new(c.wings * 0.5, th, c.wings * 0.3)), 0.02);
+                // Rib struts fanning from the wrist of the leading edge to the trailing edge.
+                let wrist = sh.lerp(tip, 0.55);
+                for k in 0..3 { let f = k as f32 / 2.0; let end = mid + Vec3::new(c.wings * (0.45 * f - 0.2) * s, -0.04, c.wings * 0.27);
+                    d = smin(d, capsule(p, wrist, end, 0.014, 0.012), 0.012); } } }
         if c.fin > 0.0 { d = smin(d, ellipsoid(p, back.lerp(front, 0.5) + Vec3::Y * (c.girth * 0.8), Vec3::new(0.03, c.fin + c.girth * 0.3, c.length * 0.3)), 0.03); }
         if c.tail > 0.05 { d = smin(d, capsule(p, back, back + Vec3::new(0.0, 0.05, c.tail).normalize() * c.tail, c.girth * 0.3, 0.02), 0.04); }
         d
@@ -570,6 +586,27 @@ mod tests {
         assert_eq!(creature(s).1, i, "bit-identical per seed");
         for s in (0..40).filter(|&s| { let c = creature_spec(s); c.antlers || c.fin > 0.0 || c.eyes == 4 }).take(3) {
             let (v, i) = creature(s); let t = tris_u32(&i); assert_watertight(&t); assert!(outward(&v, &t) > 0.99, "seed {s}"); }
+    }
+    #[test]
+    fn wings_are_thin_cambered_membranes_and_stay_manifold() {
+        let s = (0..200).find(|&s| creature_spec(s).wings > 0.5).unwrap(); let c = creature_spec(s);
+        let (v, i) = creature(s); let t = tris_u32(&i); assert_watertight(&t); assert!(outward(&v, &t) > 0.99);
+        let f = creature_sdf(c); let y = c.leg + c.girth * 0.6; let front = Vec3::new(0.0, y + 0.03, -c.length * 0.5); let back = Vec3::new(0.0, y, c.length * 0.5);
+        let sh = front.lerp(back, 0.25) + Vec3::new(c.girth * 0.5, c.girth * 0.6, 0.0);
+        let mid = sh.lerp(sh + Vec3::new(c.wings, c.wings * 0.45, c.wings * 0.35), 0.5) + Vec3::new(0.0, -0.03, c.wings * 0.22);
+        let probe = mid + Vec3::new(c.wings * 0.25, 0.0, c.wings * 0.05);
+        let col: Vec<f32> = (-60..60).map(|k| probe.y + k as f32 * 0.004).filter(|&yy| f(Vec3::new(probe.x, yy, probe.z)) < 0.0).collect();
+        assert!(!col.is_empty(), "membrane present");
+        let thick = col.last().unwrap() - col[0]; assert!(thick < 0.08, "membrane is thin: {thick}");
+    }
+    #[test]
+    fn face_has_lids_and_an_open_mouth_line() {
+        let rig = Rig::humanoid(); let f = humanoid_sdf(&rig); let head = rig.bind_world[2].w_axis.truncate();
+        let lip_front = (0..80).map(|k| head + LIPS + Vec3::new(0.0, 0.0, -0.06 + k as f32 * 0.001)).find(|q| f(*q) < 0.0).unwrap();
+        let above = (0..80).map(|k| head + LIPS + Vec3::new(0.0, 0.01, -0.06 + k as f32 * 0.001)).find(|q| f(*q) < 0.0).unwrap();
+        assert!(lip_front.z > above.z + 0.001, "mouth line is recessed");
+        let e = head + EYE + Vec3::new(EYE_X, 0.0, 0.012);
+        assert!(f(e + Vec3::new(0.0, 0.014, -0.012)) < 0.0, "upper lid protrudes over the eye");
     }
     #[test]
     fn car_glass_is_clean_and_wraps_the_cabin() {

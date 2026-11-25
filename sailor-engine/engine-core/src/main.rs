@@ -193,7 +193,7 @@ fn headless(path: &str) {
         for (x, z) in [(-0.85f32, -1.25f32), (0.85, -1.25), (-0.85, 1.3), (0.85, 1.3)] {
             items.push(sim::DrawItem { mesh_id: WHEEL_MESH, material_id: crate::material::BARK_MATERIAL, color: [0.12, 0.12, 0.13, 1.0], skin: vec![],
                 model: car * glam::Mat4::from_translation(glam::Vec3::new(x, 0.36, z)) }); }
-        items.push(sim::DrawItem { mesh_id: GLASS_MESH, material_id: crate::material::METAL_MATERIAL, color: [0.06, 0.1, 0.14, 1.0], skin: vec![], model: car });
+        items.push(sim::DrawItem { mesh_id: GLASS_MESH, material_id: crate::material::METAL_MATERIAL, color: [0.16, 0.34, 0.46, 1.0], skin: vec![], model: car }); // glossy blue-slate tint reads apart from the red paint and roof
         items.push(d(MYTHIC_MESH, crate::material::BARK_MATERIAL, 2.1, 0.9, glam::Vec3::splat(0.9), -0.7, [0.36, 0.5, 0.62, 1.0]));
         items.push(d(ARCH_MESH, crate::material::BARK_MATERIAL, 0.2, -3.2, glam::Vec3::splat(0.9), 0.0, [0.78, 0.74, 0.68, 1.0]));
     }
