@@ -425,7 +425,7 @@ mod tests {
         let moving = s.rigs.get(p).unwrap().skin_matrices.clone();
         assert!(!idle[9].abs_diff_eq(moving[9], 0.01));
         let rendered = s.draw_list().into_iter().find(|d| d.mesh_id == 3).unwrap();
-        assert_eq!(rendered.skin.len(), 17);
+        assert_eq!(rendered.skin.len(), crate::character::JOINT_COUNT);
         assert_eq!(rendered.material_id, 3);
         s.time_scale = 0.0;
         for _ in 0..60 { s.step(); }

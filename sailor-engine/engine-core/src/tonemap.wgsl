@@ -88,7 +88,9 @@ fn bright(c: vec3<f32>) -> vec3<f32> {
     for (var r = 1; r <= 4; r++) { for (var k = 0; k < 8; k++) {
         let a = f32(k) * 0.785398 + f32(r) * 0.39;
         let o = vec2<i32>(vec2<f32>(cos(a), sin(a)) * f32(r * r) * 3.0);
-        let w = exp(-f32(r * r) / 8.0); bloom += bright(scene(p + o, size)) * w; wsum += w;
+        // Karis-weighted: a tiny, very bright point (a catchlight) adds a soft glow, never sharp copies of itself at the taps.
+        let b = bright(scene(p + o, size));
+        let w = exp(-f32(r * r) / 8.0); bloom += b / (1.0 + dot(b, vec3<f32>(0.2126, 0.7152, 0.0722))) * w; wsum += w;
     } }
     c += bloom / max(wsum, 0.0001) * 0.6;
     let mapped = clamp((c * (2.51 * c + vec3<f32>(0.03))) / (c * (2.43 * c + vec3<f32>(0.59)) + vec3<f32>(0.14)), vec3<f32>(0.0), vec3<f32>(1.0));

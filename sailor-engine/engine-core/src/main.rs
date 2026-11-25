@@ -18,6 +18,7 @@ mod material;
 mod mesh;
 mod mesh_gen;
 mod character;
+mod wardrobe;
 mod camera;
 #[allow(dead_code)] // public ECS API, partly unused by the demo yet
 mod ecs;
@@ -185,7 +186,9 @@ fn headless(path: &str) {
         if face_inspect { // Portrait: frame the face from the front three-quarter, whichever way the player ended up facing.
             let f = s.player_forward(); let side = f.cross(glam::Vec3::Y).normalize_or_zero();
             let eye_y = character::eye_parameters_for(&character::CharacterParams::selected())[0];
-            cam.target = at + glam::Vec3::Y * (eye_y - 0.9 - 0.045); cam.eye = cam.target + f * 0.58 + side * 0.12 + glam::Vec3::Y * 0.02; }
+            cam.target = at + glam::Vec3::Y * (eye_y - 0.9 - 0.045); cam.eye = cam.target + f * 0.58 + side * 0.12 + glam::Vec3::Y * 0.02;
+            // SAILOR_FRAME=body pulls back to the whole figure: body, garments and hair in one frame.
+            if std::env::var("SAILOR_FRAME").as_deref() == Ok("body") { cam.target = at + glam::Vec3::Y * -0.05; cam.eye = cam.target + f * 3.1 + side * 0.9 + glam::Vec3::Y * 0.25; } }
         let d = |m: u32, mat: u32, x: f32, z: f32, s: glam::Vec3, ry: f32, c: [f32; 4]| sim::DrawItem { mesh_id: m, material_id: mat, color: c, skin: vec![],
             model: glam::Mat4::from_scale_rotation_translation(s, glam::Quat::from_rotation_y(ry + std::f32::consts::PI), g + glam::Vec3::new(x, 0.0, -z)) };
         items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 1.4, -0.4, glam::Vec3::new(1.1, 0.8, 0.9), 0.4, [1.0; 4]));

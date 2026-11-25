@@ -14,6 +14,18 @@ pub const PUPIL: f32 = 6.0;
 pub const CORNEA: f32 = 7.0;
 pub const TRIM: f32 = 8.0;
 pub const MOUTH: f32 = 9.0;
+/// uv.y marker for surfaces that carry their own painted colour map: tangent.xyz = linear albedo, tangent.w = roughness.
+pub const PAINTED: f32 = 2.0;
+// Skeleton: the 17 body joints, then the face rig and hair chains (all children of the head unless noted).
+pub const JAW: usize = 17;
+pub const EYE: [usize; 2] = [18, 19];
+pub const LID_UP: [usize; 2] = [20, 22];
+pub const LID_LO: [usize; 2] = [21, 23];
+pub const BROW: [usize; 2] = [24, 25];
+pub const MOUTH_CORNER: [usize; 2] = [26, 27];
+/// (root, tip) of the left, right and back hair chains.
+pub const HAIR_CHAINS: [(usize, usize); 3] = [(28, 29), (30, 31), (32, 33)];
+pub const JOINT_COUNT: usize = 34;
 /// Star-shaped sampling centre of the head and hair surfaces, head-local.
 const CENTRE: Vec3 = Vec3::new(0.0, 0.11, 0.005);
 
@@ -27,6 +39,9 @@ impl CharacterStyle {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HairStyle { SidePartBob, LongSidePart, HighPonytail, Cropped }
+/// Garments built as separate meshes over the body (see `wardrobe`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Outfit { Dress, TopAndJeans }
 
 /// The full description of a character. Presets are just points in this space; `from_seed` samples anywhere in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,19 +52,19 @@ pub struct CharacterParams {
     pub eye_radius: f32, pub eye_spacing: f32, pub eye_height: f32, pub eye_open: f32, pub eye_low: f32, pub eye_tilt: f32, pub iris: f32,
     pub nose_size: f32, pub nose_length: f32, pub bridge: f32,
     pub lip_width: f32, pub lip_full: f32, pub smile: f32, pub brow: f32, pub neck: f32,
-    pub hair: HairStyle, pub hair_tone: f32, pub iris_tone: f32, pub skin_tone: f32, pub earrings: bool,
+    pub hair: HairStyle, pub hair_tone: f32, pub iris_tone: f32, pub skin_tone: f32, pub earrings: bool, pub outfit: Outfit,
 }
 impl CharacterParams {
     /// Feature-animation girl: big cranium, low large eyes, button nose, soft cheeks, golden side-part bob.
     pub const STYLIZED: Self = Self { realism: 0.0, head_width: 1.0, cranium: 1.10, jaw_width: 0.80, chin: 0.72, cheek: 0.72, cheekbone: 0.15,
         eye_radius: 0.0262, eye_spacing: 0.0405, eye_height: 0.108, eye_open: 0.60, eye_low: 0.52, eye_tilt: 0.02, iris: 0.72,
         nose_size: 0.66, nose_length: 0.009, bridge: 0.25, lip_width: 0.0160, lip_full: 0.80, smile: 1.0, brow: 0.2, neck: 0.046,
-        hair: HairStyle::LongSidePart, hair_tone: 0.12, iris_tone: 0.0, skin_tone: 0.05, earrings: false };
+        hair: HairStyle::LongSidePart, hair_tone: 0.12, iris_tone: 0.0, skin_tone: 0.05, earrings: false, outfit: Outfit::Dress };
     /// Photoreal adult woman: anatomical proportions, defined brow/nose/lips/jaw, dark high ponytail, hoops.
     pub const REALISTIC: Self = Self { realism: 1.0, head_width: 1.03, cranium: 0.97, jaw_width: 0.92, chin: 1.1, cheek: 0.55, cheekbone: 0.8,
         eye_radius: 0.0135, eye_spacing: 0.0325, eye_height: 0.122, eye_open: 0.52, eye_low: 0.46, eye_tilt: 0.12, iris: 0.50,
         nose_size: 0.80, nose_length: 0.017, bridge: 0.9, lip_width: 0.0215, lip_full: 1.12, smile: 0.25, brow: 1.0, neck: 0.047,
-        hair: HairStyle::HighPonytail, hair_tone: 0.92, iris_tone: 0.85, skin_tone: 0.26, earrings: true };
+        hair: HairStyle::HighPonytail, hair_tone: 0.92, iris_tone: 0.85, skin_tone: 0.26, earrings: true, outfit: Outfit::TopAndJeans };
     /// Any character: a deterministic sample of the whole parameter space (realism, proportions, colouring, hair).
     pub fn from_seed(seed: u32) -> Self {
         let mut s = seed.wrapping_mul(747796405).wrapping_add(2891336453);
@@ -65,7 +80,8 @@ impl CharacterParams {
             bridge: m(a.bridge, b.bridge, (r() - 0.5) * 0.4), lip_width: m(a.lip_width, b.lip_width, (r() - 0.5) * 0.004),
             lip_full: m(a.lip_full, b.lip_full, (r() - 0.5) * 0.4), smile: r(), brow: m(a.brow, b.brow, (r() - 0.5) * 0.4), neck: m(a.neck, b.neck, 0.0),
             hair: [HairStyle::SidePartBob, HairStyle::LongSidePart, HairStyle::HighPonytail, HairStyle::Cropped][(r() * 3.999) as usize],
-            hair_tone: r(), iris_tone: r(), skin_tone: r(), earrings: r() > 0.6 };
+            hair_tone: r(), iris_tone: r(), skin_tone: r(), earrings: r() > 0.6, outfit: Outfit::Dress };
+        if r() > 0.5 { p.outfit = Outfit::TopAndJeans; }
         p.eye_spacing = p.eye_radius * (1.55 + 0.15 * r());
         p
     }
@@ -105,6 +121,63 @@ impl Expression {
     pub fn is_neutral(&self) -> bool { self.weights().iter().all(|w| *w == 0.0) }
 }
 
+/// Facial rig controls, applied to the face joints by `Rig::step`: jaw, gaze, per-eye blink, brows and mouth corners.
+/// Lids follow the gaze the way real lids do; `lid_travel` (set from the character's own aperture) closes a full blink exactly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FacePose { pub jaw_open: f32, pub look_yaw: f32, pub look_pitch: f32, pub blink: [f32; 2], pub brow: [f32; 2], pub smile: [f32; 2], pub lid_travel: f32 }
+impl Default for FacePose { fn default() -> Self { Self { jaw_open: 0.0, look_yaw: 0.0, look_pitch: 0.0, blink: [0.0; 2], brow: [0.0; 2], smile: [0.0; 2], lid_travel: 1.1 } } }
+impl FacePose {
+    /// Parses "jaw=0.4,look_yaw=0.2,blink_l=1,smile=0.5" (blink/brow/smile set both sides; _l/_r one side).
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let mut f = Self::default();
+        for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let (k, v) = part.split_once('=').ok_or_else(|| format!("expected name=value, got '{part}'"))?;
+            let w: f32 = v.trim().parse().map_err(|_| format!("'{v}' is not a number"))?; let w = if w.is_finite() { w } else { 0.0 };
+            let (u, b) = (w.clamp(0.0, 1.0), w.clamp(-1.0, 1.0));
+            match k.trim() {
+                "jaw" => f.jaw_open = u, "look_yaw" => f.look_yaw = w.clamp(-0.6, 0.6), "look_pitch" => f.look_pitch = w.clamp(-0.5, 0.5),
+                "blink" => f.blink = [u; 2], "blink_l" => f.blink[0] = u, "blink_r" => f.blink[1] = u,
+                "brow" => f.brow = [b; 2], "brow_l" => f.brow[0] = b, "brow_r" => f.brow[1] = b,
+                "smile" => f.smile = [b; 2], "smile_l" => f.smile[0] = b, "smile_r" => f.smile[1] = b,
+                o => return Err(format!("unknown face control '{o}'")),
+            }
+        }
+        Ok(f)
+    }
+    pub fn selected() -> Self { std::env::var("SAILOR_FACE_POSE").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
+    /// Local rotations of the face joints (all pivots were placed by `face_joints`).
+    pub fn apply(&self, rot: &mut [glam::Quat]) {
+        use glam::Quat;
+        if rot.len() < JOINT_COUNT { return; }
+        rot[JAW] = Quat::from_rotation_x(-0.30 * self.jaw_open);
+        let gaze = Quat::from_rotation_y(self.look_yaw) * Quat::from_rotation_x(self.look_pitch);
+        for k in 0..2 {
+            let b = self.blink[k]; let s = if k == 0 { -1.0 } else { 1.0 };
+            rot[EYE[k]] = gaze;
+            // The upper lid travels 82 % of the aperture and the lower lid 18 %, so they meet just below the eye's equator.
+            rot[LID_UP[k]] = Quat::from_rotation_y(self.look_yaw * 0.12) * Quat::from_rotation_x(-self.lid_travel * 0.82 * b + self.look_pitch * 0.6 * (1.0 - b));
+            rot[LID_LO[k]] = Quat::from_rotation_x(self.lid_travel * 0.18 * b + self.look_pitch * 0.25 * (1.0 - b));
+            rot[BROW[k]] = Quat::from_rotation_x(0.075 * self.brow[k]);
+            rot[MOUTH_CORNER[k]] = Quat::from_rotation_z(s * 0.32 * self.smile[k]) * Quat::from_rotation_y(-s * 0.12 * self.smile[k].max(0.0));
+        }
+    }
+}
+/// Angle the lids sweep to close this character's eye: from the open upper margin to the lower one, seen from the eye centre.
+pub fn lid_travel(p: &CharacterParams) -> f32 { p.eye_open.clamp(0.0, 0.99).asin() + p.eye_low.clamp(0.0, 0.99).asin() }
+/// World positions and parents of the face and hair joints (indices JAW.. in order), placed on this character's
+/// landmarks and mapped through the head transform so they sit exactly where the geometry is.
+pub fn face_joints(p: &CharacterParams, body: &Rig) -> Vec<(usize, Vec3)> {
+    let h = Head::new(*p); let o = head_origin(body); let t = head_transform(p, o); let w = |q: Vec3| t(o + q);
+    let r = p.eye_radius;
+    let mut v = vec![(2, w(Vec3::new(0.0, h.ears[0].y - 0.004, h.ears[0].z - 0.006)))]; // jaw hinge just in front of the ears
+    for k in 0..2 { v.push((2, w(h.eyes[k]))); }
+    for k in 0..2 { v.push((2, w(h.eyes[k]))); v.push((2, w(h.eyes[k]))); } // lids turn about the eyeball centre
+    for k in 0..2 { v.push((2, w(h.eyes[k] + Vec3::new(0.0, r * 0.5, 0.07)))); } // brows arc about a pivot deep in the forehead
+    for _ in 0..2 { v.push((2, w(Vec3::new(0.0, h.mouth_y, h.mouth_z + 0.035)))); }
+    for (root, tip) in h.hair_chain_anchors() { let a = v.len() + JAW; v.push((2, w(root))); v.push((a, w(tip))); }
+    v
+}
+
 pub struct Head { pub p: CharacterParams, pub eyes: [Vec3; 2], nose_y: f32, tip: Vec3, mouth_y: f32, mouth_z: f32, pub ears: [Vec3; 2], brow_lift: f32, crease_open: f32, bridge_z: f32 }
 impl Head {
     pub fn new(p: CharacterParams) -> Self {
@@ -113,7 +186,7 @@ impl Head {
         let r = p.eye_radius;
         for (k, s) in [-1.0f32, 1.0].into_iter().enumerate() {
             let x = s * p.eye_spacing; let z = h.front(x, p.eye_height);
-            h.eyes[k] = Vec3::new(x, p.eye_height, z + r * (0.50 + 0.20 * p.realism));
+            h.eyes[k] = Vec3::new(x, p.eye_height, z + r * (0.36 + 0.34 * p.realism));
             let y = p.eye_height - 0.012; let ex = h.side(y, 0.012);
             h.ears[k] = Vec3::new(s * (ex - 0.004), y, 0.012);
         }
@@ -145,7 +218,7 @@ impl Head {
         d = smin(d, ell(side - Vec3::new(0.038 * w, 0.068, -0.046), Vec3::new(0.036, 0.034, 0.034) * (0.6 + 0.4 * p.cheek)), 0.04);
         if p.cheekbone > 0.0 { d = smin(d, ell(side - Vec3::new(0.052 * w, 0.098, -0.048), Vec3::new(0.026, 0.016, 0.026) * p.cheekbone.max(0.3)), 0.022 * p.cheekbone); }
         d = smin(d, ell(q - Vec3::new(0.0, 0.022 + 0.004 * (1.0 - p.chin), -0.062), Vec3::new((0.022 + 0.008 * (1.0 - p.realism)) * p.chin.max(0.5) * p.jaw_width, 0.021, 0.025)), 0.022);
-        smin(d, capsule(q, Vec3::new(0.0, -0.16, 0.014), Vec3::new(0.0, 0.055, 0.022), p.neck), 0.03)
+        smin(d, capsule(q, Vec3::new(0.0, -0.10, 0.014), Vec3::new(0.0, 0.055, 0.022), p.neck), 0.03)
     }
     fn march(f: &impl Fn(Vec3) -> f32, from: Vec3, dir: Vec3, far: f32) -> f32 {
         let (mut t, mut prev) = (far, far);
@@ -191,14 +264,15 @@ impl Head {
             if p.realism > 0.05 { d = smax(d, -ell(q - e - Vec3::new(0.0, 0.0, -r * 0.2), Vec3::new(r * 1.3, r * 1.1, r * 0.9)), 0.008 * p.realism); }
             // Thick upper lid that sits over the globe, thin lower lid.
             let lid = 0.0004 + 0.0022 * sstep(-r * 0.2, r * 0.6, q.y - e.y) + 0.0004 * (1.0 - p.realism) * sstep(0.0, r, q.y - e.y);
-            d = smin(d, (q - e).length() - (r + lid), 0.0025);
+            // Below the eye the lid shell flows into the cheek with a wide blend: no fold line, so no puffy bag under the eye.
+            let k_lid = 0.0025 + 0.018 * sstep(e.y - r * 0.35, e.y - r * 1.15, q.y);
+            d = smin(d, (q - e).length() - (r + lid), k_lid);
             d = smax(d, -self.aperture(k, q), 0.0009);
             // Upper-lid crease and lower-lid tear-trough, as soft dips.
             let u = ((q.x - e.x) * s / r).clamp(-1.2, 1.2); let shape = (1.0 - u * u * 0.7).max(0.0);
             // The crease is anchored to the orbit, so it stays above the globe while the lid closes.
             let lid_top = e.y + r * self.crease_open * (1.0 - (u / 1.05).powi(2)).max(0.0).powf(0.62);
             d += front * shape * gauss((q.y - lid_top - r * (0.30 + 0.12 * p.realism)) / 0.0016) * 0.0011 * (0.5 + p.realism);
-            d += front * shape * gauss((q.y - e.y + r * (p.eye_low + 0.45)) / 0.0035) * 0.0008 * p.realism;
         }
         // Nose: bridge, tip and alar wings.
         let ns = p.nose_size; let t = self.tip;
@@ -284,9 +358,102 @@ impl Head {
             }
         }
     }
+    /// Head-local (root, tip) of the left, right and back hair chains for this style.
+    fn hair_chain_anchors(&self) -> [(Vec3, Vec3); 3] {
+        let long = match self.p.hair { HairStyle::LongSidePart => 0.17, HairStyle::SidePartBob => 0.08, _ => 0.06 };
+        let w = self.p.head_width;
+        let back = if self.p.hair == HairStyle::HighPonytail { let r = self.ponytail_root(); (r, r + Vec3::new(0.0, -0.20, 0.07)) }
+            else { (Vec3::new(0.0, 0.14, 0.095), Vec3::new(0.0, 0.10 - long, 0.11)) };
+        [(Vec3::new(-0.075 * w, 0.13, 0.02), Vec3::new(-0.085 * w, 0.10 - long, 0.035)), (Vec3::new(0.075 * w, 0.13, 0.02), Vec3::new(0.085 * w, 0.10 - long, 0.035)), back]
+    }
+    /// Skin weights of the face rig at a head-local skin point: (joint, weight) for the jaw, lids, brows and mouth
+    /// corners. The remainder belongs to the head. Weights fall off smoothly so every control deforms without tearing.
+    fn face_weights(&self, q: Vec3) -> Vec<(u32, f32)> {
+        let p = &self.p; let r = p.eye_radius; let mut w: Vec<(u32, f32)> = Vec::new();
+        let front = sstep(-0.005, -0.04, q.z);
+        for k in 0..2 {
+            let e = self.eyes[k]; let s = if k == 0 { -1.0 } else { 1.0 }; let d = (q - e).length();
+            let mut lid_total = 0.0;
+            if d > r * 0.97 && q.z < e.z + r * 0.35 {
+                let u = (q.x - e.x) * s / (r * 0.96); let uc = u.clamp(-1.0, 1.0); let shape = (1.0 - uc * uc).max(0.0).powf(0.62);
+                let mid = e.y + r * (p.eye_open - p.eye_low) * 0.5 * shape + p.eye_tilt * r * uc * 0.5;
+                let up = sstep(-r * 0.10, r * 0.10, q.y - mid);
+                let f = (1.0 - sstep(r * 1.22, r * 1.95, d)) * (1.0 - sstep(0.92, 1.3, u.abs()));
+                if f > 1e-4 { w.push((LID_UP[k] as u32, f * up)); w.push((LID_LO[k] as u32, f * (1.0 - up) * 0.85)); lid_total = f; }
+            }
+            let b = e + Vec3::new(s * r * 0.25, r * 1.6, 0.0);
+            let bw = gauss((q.x - b.x) / (r * 1.7)) * gauss((q.y - b.y) / (r * 0.85)) * front * (1.0 - lid_total);
+            if bw > 1e-4 { w.push((BROW[k] as u32, bw * 0.9)); }
+        }
+        let lw = p.lip_width; let line = self.mouth_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) - 0.0006;
+        let near = 1.0 - sstep(lw * 1.1, lw * 1.9, q.x.abs());
+        let below = sstep(line + 0.0007, line - 0.0007, q.y) * near + sstep(line + 0.004, line - 0.022, q.y) * (1.0 - near);
+        let jaw = below * (1.0 - sstep(0.05, 0.078, q.x.abs())) * (1.0 - sstep(-0.012, 0.03, q.z)) * sstep(-0.03, 0.008, q.y);
+        if jaw > 1e-4 { w.push((JAW as u32, jaw)); }
+        for k in 0..2 { let s = if k == 0 { -1.0 } else { 1.0 };
+            let c = Vec3::new(s * lw * 1.02, line, self.mouth_z + 0.003); let m = gauss((q - c).length() / 0.009) * 0.8;
+            if m > 1e-4 { w.push((MOUTH_CORNER[k] as u32, m)); } }
+        let total: f32 = w.iter().map(|x| x.1).sum(); if total > 1.0 { for x in &mut w { x.1 /= total; } }
+        w
+    }
+    /// The face's painted colour map at a head-local skin point: linear albedo and roughness. Skin tone, cheek and nose
+    /// flush, warm lids, lip pigment and gloss, brow fill, hair-coloured scalp under the groom, mottling and freckles.
+    pub fn paint(&self, q: Vec3) -> (Vec3, f32) {
+        let p = &self.p; let r = p.eye_radius; let real = p.realism;
+        let mut c = skin_albedo(p); let mut rough = 0.72 - 0.22 * real;
+        let tint = |c: &mut Vec3, t: Vec3, w: f32| *c *= Vec3::ONE.lerp(t, w.clamp(0.0, 1.0));
+        let front = sstep(-0.005, -0.045, q.z);
+        for s in [-1.0f32, 1.0] {
+            let w = gauss((q.x - s * p.eye_spacing * 1.3) / 0.021) * gauss((q.y - (p.eye_height - 0.032)) / 0.017) * front;
+            tint(&mut c, Vec3::new(1.05, 0.80, 0.80), w * (0.55 - 0.25 * real));
+        }
+        tint(&mut c, Vec3::new(1.03, 0.86, 0.84), gauss((q - self.tip).length() / 0.011) * front * 0.5);
+        for k in 0..2 {
+            let e = self.eyes[k]; let d = (q - e).length();
+            let lid = (1.0 - sstep(r * 1.05, r * 1.75, d)) * sstep(r * 0.9, r * 1.0, d) * sstep(e.y - r * 0.15, e.y + r * 0.45, q.y);
+            tint(&mut c, Vec3::new(0.94, 0.84, 0.86), lid * 0.55);
+            let low = (1.0 - sstep(r * 1.05, r * 1.6, d)) * sstep(e.y - r * 0.2, e.y - r * 0.6, q.y) * front;
+            tint(&mut c, Vec3::new(0.97, 0.90, 0.93), low * 0.35 * real);
+            let s = if k == 0 { -1.0 } else { 1.0 };
+            let brow = gauss((q.x - e.x - s * r * 0.25) / (r * 1.4)) * gauss((q.y - e.y - r * 1.6) / (r * 0.35)) * front;
+            c = c.lerp(hair_albedo((p.hair_tone + 0.2).min(1.0)).min(c), brow * 0.3 * p.brow.clamp(0.3, 1.0));
+        }
+        // Lips: the vermilion is the lips' own cross-section, so the colour border is crisp and follows their shape.
+        let l = self.lips(Vec3::new(q.x, q.y, self.mouth_z + 0.0045)); let vm = if q.z < -0.03 { sstep(0.0009, -0.0007, l) } else { 0.0 };
+        let lip = Vec3::new(0.66, 0.30, 0.32).lerp(Vec3::new(0.46, 0.21, 0.19), real) * (skin_albedo(p) / Vec3::new(0.68, 0.45, 0.40)).powf(0.7);
+        c = c.lerp(lip, vm * 0.92); rough += (0.30 - rough) * vm;
+        // Mouth seam: the skin band where the jaw weight hands over is the inside of the mouth. Closed it reads as the dark
+        // parting line between the lips; when the jaw opens that band is what stretches, so it shows a dark mouth interior.
+        let lw = p.lip_width; let line = self.mouth_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) - 0.0006;
+        let seam = gauss((q.y - line) / 0.0009) * (1.0 - sstep(lw * 0.9, lw * 1.15, q.x.abs())) * front;
+        c = c.lerp(Vec3::new(0.16, 0.035, 0.04), seam.min(1.0)); rough += (0.45 - rough) * seam.min(1.0);
+        // Scalp: hair-coloured under the groom, so the skin never shows between strands.
+        // The fade runs well inside the groom, so the hairline is a soft gradient under the strands, never a painted cap edge.
+        let scalp = sstep(0.0015, -0.005, self.hair_mass(q)) * sstep(0.004, 0.02, q.y - (p.eye_height + 0.03));
+        c = c.lerp(hair_albedo(p.hair_tone) * 0.8, scalp * 0.95); rough += (0.62 - rough) * scalp;
+        // Low-frequency mottling (warmth) and, on realistic skin, freckles across the nose and cheeks.
+        let n = crate::terrain::noise(q.x * 90.0 + q.z * 40.0, q.y * 90.0, 811) - 0.5;
+        c *= Vec3::new(1.0 + n * 0.08, 1.0 + n * 0.03, 1.0);
+        let fr = (gauss(q.x / 0.05) * gauss((q.y - (p.eye_height - 0.025)) / 0.02) * front).min(1.0);
+        let dots = sstep(0.80, 0.93, crate::terrain::noise(q.x * 1500.0 + 7.0, q.y * 1500.0 + q.z * 300.0, 97));
+        tint(&mut c, Vec3::new(0.80, 0.68, 0.60), dots * fr * 0.6 * real);
+        // T-zone: forehead and nose are a little shinier.
+        let tz = gauss(q.x / 0.016) * sstep(p.eye_height - 0.05, p.eye_height, q.y) * front + gauss((q.y - (p.eye_height + 0.045)) / 0.02) * front * 0.6;
+        rough -= 0.07 * tz.min(1.0);
+        (c, rough.clamp(0.2, 0.9))
+    }
     fn ponytail_root(&self) -> Vec3 { Vec3::new(0.0, 0.228, 0.088) }
     fn hair_flow(&self, q: Vec3, n: Vec3) -> Vec3 {
-        let d = match self.p.hair { HairStyle::SidePartBob | HairStyle::LongSidePart => q - self.hair_part(), _ => self.ponytail_root() - q };
+        let d = match self.p.hair {
+            // A real parting is a line from the hairline back over the crown: hair combs away from the line on each side,
+            // with a slight downward lean, so no strands radiate from a single point (the "starburst" look).
+            HairStyle::SidePartBob | HairStyle::LongSidePart => {
+                let (a, b) = (self.hair_part() + Vec3::new(0.0, -0.02, -0.12), self.hair_part() + Vec3::new(0.0, -0.02, 0.07));
+                let t = ((q - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0); let c = a + (b - a) * t;
+                let side = if q.x >= self.hair_part().x { 1.0 } else { -1.0 };
+                q - c + Vec3::new(side * 0.012, -0.010, 0.0)
+            }
+            _ => self.ponytail_root() - q };
         let t = d - n * d.dot(n); t.normalize_or(n.any_orthonormal_vector())
     }
 }
@@ -315,6 +482,22 @@ impl Assembly {
             let c = Vec3::from(p.pivot);
             for v in &mut self.vertices[p.first_vertex as usize..(p.first_vertex + p.vertex_count) as usize] {
                 v.pos = (c + rot * (Vec3::from(v.pos) - c)).into(); v.normal = (rot * Vec3::from(v.normal)).into(); } }
+    }
+    /// Adds a mesh (positions, normals, triangles) as its own part; `f` gives each vertex its skin weights and painted colour.
+    pub(crate) fn mesh_part(&mut self, name: &str, joint: u32, pivot: Vec3, pos: &[Vec3], nrm: &[Vec3], tris: &[[u32; 3]], region: f32,
+        f: impl Fn(Vec3) -> ([u32; 4], [f32; 4], Vec3, f32) + Sync) {
+        self.part(name, joint, pivot); let first = self.vertices.len() as u32;
+        let attrs = par_map(pos, &|q: &Vec3| f(*q));
+        for ((p, n), (j, w, c, r)) in pos.iter().zip(nrm).zip(attrs) {
+            let mut v = vert(*p, *n, [region, PAINTED]); v.joints = j; v.weights = w; v.tangent = [c.x, c.y, c.z, r]; self.vertices.push(v); }
+        for t in tris { self.tri(first + t[0], first + t[1], first + t[2]); }
+    }
+    /// Re-binds every vertex of a part to one joint (eyes to their eye bone, lashes to their lid, brows to their brow).
+    fn bind_part(&mut self, name: &str, joint: usize) {
+        let Some(k) = self.parts.iter().position(|p| p.name == name) else { return };
+        self.parts[k].joint = joint as u32; let p = self.parts[k].clone();
+        let end = if p.vertex_count > 0 { p.first_vertex + p.vertex_count } else { self.vertices.len() as u32 };
+        for v in &mut self.vertices[p.first_vertex as usize..end as usize] { v.joints = [joint as u32, 0, 0, 0]; v.weights = [1.0, 0.0, 0.0, 0.0]; }
     }
     fn vertex(&mut self, p: Vec3, region: f32, mark: f32, joint: u32) -> u32 {
         let mut v = vert(p, Vec3::Y, [region, mark]); v.joints[0] = joint; v.tangent[3] = self.pigment;
@@ -369,17 +552,23 @@ impl Assembly {
         for x in 0..sides { self.tri(a, start + (x + 1) % sides, start + x); self.tri(b, start + steps * sides + x, start + steps * sides + (x + 1) % sides); }
     }
     /// A hair fibre: a sealed 3-sided tube along a polyline, tapering to a fine tip; tangents run root to tip.
-    fn fibre(&mut self, pts: &[Vec3], radius: f32, joint: u32) {
+    fn fibre(&mut self, pts: &[Vec3], radius: f32, joint: u32) { self.fibre_with(pts, radius, joint, &[], &[]); }
+    /// A fibre with per-point pigment (root-to-tip colour) and per-point skin weights (head at the root, hair chains toward the tip).
+    fn fibre_with(&mut self, pts: &[Vec3], radius: f32, joint: u32, pig: &[f32], wts: &[([u32; 4], [f32; 4])]) {
         let sides = 3u32; let start = self.vertices.len() as u32; let n = pts.len() as u32; let mut axis = Vec3::X;
+        let base = self.pigment;
+        let stamp = |a: &mut Self, id: u32, k: usize, tangent: Vec3| { let v = &mut a.vertices[id as usize];
+            v.tangent = tangent.extend(pig.get(k).copied().unwrap_or(base)).into();
+            if let Some((j, w)) = wts.get(k) { v.joints = *j; v.weights = *w; } };
         for (k, p) in pts.iter().enumerate() {
             let tangent = (pts[(k + 1).min(pts.len() - 1)] - pts[k.saturating_sub(1)]).normalize_or(Vec3::Y);
             axis = (axis - tangent * axis.dot(tangent)).normalize_or(tangent.any_orthonormal_vector());
             let b = tangent.cross(axis).normalize(); let t = k as f32 / (n - 1) as f32; let r = radius * (1.0 - 0.8 * t * t);
             for x in 0..sides { let a = TAU * x as f32 / sides as f32;
-                let id = self.vertex(*p + (axis * a.cos() + b * a.sin()) * r, -1.0, 0.0, joint);
-                let w = self.pigment; self.vertices[id as usize].tangent = tangent.extend(w).into(); }
+                let id = self.vertex(*p + (axis * a.cos() + b * a.sin()) * r, -1.0, 0.0, joint); stamp(self, id, k, tangent); }
         }
-        let a = self.vertex(pts[0], -1.0, 0.0, joint); let z = self.vertex(pts[pts.len() - 1], -1.0, 0.0, joint);
+        let a = self.vertex(pts[0], -1.0, 0.0, joint); stamp(self, a, 0, (pts[1] - pts[0]).normalize_or(Vec3::Y));
+        let z = self.vertex(pts[pts.len() - 1], -1.0, 0.0, joint); stamp(self, z, pts.len() - 1, (pts[pts.len() - 1] - pts[pts.len() - 2]).normalize_or(Vec3::Y));
         for k in 0..n - 1 { for x in 0..sides { let i = start + k * sides + x; let j = start + k * sides + (x + 1) % sides;
             self.tri(i, j, i + sides); self.tri(j, j + sides, i + sides); } }
         for x in 0..sides { self.tri(a, start + (x + 1) % sides, start + x); self.tri(z, start + (n - 1) * sides + x, start + (n - 1) * sides + (x + 1) % sides); }
@@ -423,7 +612,23 @@ fn star_surface(f: &(impl Fn(Vec3) -> f32 + Sync), rings: u32, sides: u32) -> (V
     out.into_iter().unzip()
 }
 
+/// Maps `f` over `xs` on every core, keeping order.
+pub(crate) fn par_map<T: Sync, R: Send + Default + Clone>(xs: &[T], f: &(impl Fn(&T) -> R + Sync)) -> Vec<R> where T: Copy {
+    let mut out = vec![R::default(); xs.len()]; if xs.is_empty() { return out; }
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16); let chunk = xs.len().div_ceil(threads).max(1);
+    std::thread::scope(|s| { for (a, b) in xs.chunks(chunk).zip(out.chunks_mut(chunk)) { s.spawn(move || for (x, o) in a.iter().zip(b.iter_mut()) { *o = f(x); }); } });
+    out
+}
 fn bezier(a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: f32) -> Vec3 { let u = 1.0 - t; a*u*u*u + b*3.0*u*u*t + c*3.0*u*t*t + d*t*t*t }
+fn log_mix(a: Vec3, b: Vec3, t: f32) -> Vec3 { Vec3::new((a.x.ln() * (1.0 - t) + b.x.ln() * t).exp(), (a.y.ln() * (1.0 - t) + b.y.ln() * t).exp(), (a.z.ln() * (1.0 - t) + b.z.ln() * t).exp()) }
+/// Linear skin albedo for the character's tone: fair .. deep, blended like melanin; stylized skin leans porcelain rose.
+pub fn skin_albedo(p: &CharacterParams) -> Vec3 {
+    let real = log_mix(Vec3::new(0.70, 0.47, 0.38), Vec3::new(0.20, 0.11, 0.07), p.skin_tone);
+    let sty = log_mix(Vec3::new(0.70, 0.46, 0.41), Vec3::new(0.22, 0.12, 0.085), p.skin_tone);
+    sty.lerp(real, p.realism)
+}
+/// Linear hair albedo for a pigment (0 golden blonde .. 1 near-black), the same melanin curve the shader uses.
+pub fn hair_albedo(pig: f32) -> Vec3 { log_mix(Vec3::new(0.62, 0.40, 0.14), Vec3::new(0.013, 0.0065, 0.004), pig.clamp(0.0, 1.0)) }
 pub fn head_origin(rig: &Rig) -> Vec3 { rig.bind_world[2].w_axis.truncate() - Vec3::Y * 0.09 }
 /// Head-to-body proportion: feature-animation characters carry a larger head on a shorter neck. Applied as one uniform
 /// transform about the chin to every head part (skin, eyes, hair, brows, ears), so landmarks keep their relations.
@@ -437,7 +642,8 @@ fn transform_from(a: &mut Assembly, first: usize, f: &impl Fn(Vec3) -> Vec3) {
     for p in &mut a.parts { if p.first_vertex as usize >= first { p.pivot = f(Vec3::from(p.pivot)).into(); } }
 }
 
-/// Layered optical eye: sclera globe, iris lens following the globe, pupil cap, cornea dome (glass pass).
+/// Layered optical eye: sclera globe, iris lens following the globe, pupil cap, cornea dome and wet tearline (glass pass),
+/// pink caruncle in the inner corner. Each eye, lash row, brow and caruncle is its own part bound to its own face joint.
 fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
     let p = &h.p; let r = p.eye_radius;
     let cap = |c: Vec3, outer: f32, inner: f32, amax: f32| move |th: f32, ph: f32| {
@@ -446,22 +652,23 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
     };
     for k in 0..2 {
         let e = o + h.eyes[k]; let side = if k == 0 { "l" } else { "r" }; // the character faces -Z, so its left eye is at -X
-        out.part(&format!("eye_{side}"), 2, e);
-        out.pigment = 0.0; out.sphere(|th, ph| e + Vec3::new(th.sin() * ph.sin(), th.cos(), th.sin() * ph.cos()) * r, 40, 64, SCLERA, -0.4, 2);
+        let ej = EYE[k] as u32;
+        out.part(&format!("eye_{side}"), ej, e);
+        out.pigment = 0.0; out.sphere(|th, ph| e + Vec3::new(th.sin() * ph.sin(), th.cos(), th.sin() * ph.cos()) * r, 40, 64, SCLERA, -0.4, ej);
         let ai = p.iris.asin(); let ap = (p.iris * (0.40 - 0.06 * (1.0 - p.realism))).asin();
         out.pigment = p.iris_tone;
         let first = out.vertices.len();
-        out.sphere(cap(e, r + 0.00030, r - 0.0012, ai), 24, 64, IRIS, -1.0, 2);
+        out.sphere(cap(e, r + 0.00030, r - 0.0012, ai), 32, 96, IRIS, -1.0, ej);
         // Radial iris coordinate for the shader: uv.y = -1 - radius/iris radius.
         for v in &mut out.vertices[first..] { let d = (Vec3::from(v.pos) - e).normalize(); v.uv[1] = -1.0 - (d.z.clamp(-1.0, 1.0).acos() / ai).min(0.999); }
-        out.sphere(cap(e, r + 0.00032, r - 0.0004, ap), 12, 48, PUPIL, -1.0, 2);
+        out.sphere(cap(e, r + 0.00032, r - 0.0004, ap), 12, 48, PUPIL, -1.0, ej);
         glass.pigment = 0.0;
         // Cornea: a bulge over the iris that blends into the sclera at the limbus, so it has no visible rim.
         let ac = ai * 1.35;
         glass.sphere(move |th: f32, ph: f32| { let outer = th <= PI * 0.5;
             let a = if outer { th / (PI * 0.5) * ac } else { (PI - th) / (PI * 0.5) * ac };
             let rad = if outer { r + 0.00012 + 0.0014 * (1.0 - (a / ai).powi(2)).max(0.0).powf(0.8) } else { r - 0.0002 };
-            e + Vec3::new(a.sin() * ph.cos(), a.sin() * ph.sin(), -a.cos()) * rad }, 24, 64, CORNEA, 0.0, 2);
+            e + Vec3::new(a.sin() * ph.cos(), a.sin() * ph.sin(), -a.cos()) * rad }, 48, 128, CORNEA, 0.0, ej);
         // Upper lash line (liner) and lashes along the true aperture edge on the lid shell.
         let s = if k == 0 { -1.0 } else { 1.0 }; let lr = r + 0.0021;
         let edge = |t: f32, upper: bool| {
@@ -474,7 +681,15 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
             let mut t = 0.0; while t < 0.06 && h.sdf(start - o + Vec3::Z * t) > 0.0 { t += 0.0002; }
             start + Vec3::Z * (t - 0.0003)
         };
-        out.part(&format!("lashes_{side}"), 2, e);
+        // Tearline: the wet meniscus along the lower lid margin, drawn with the corneas so it glints.
+        glass.lock_taper(|t| edge(0.06 + 0.88 * t, false) + Vec3::new(0.0, 0.0004, 0.0006), 0.00055, 0.00045, CORNEA, LID_LO[k] as u32, 40, |t| 0.35 + 0.65 * (PI * t).sin().max(0.0).sqrt());
+        // Caruncle: the soft pink tissue in the inner corner.
+        out.part(&format!("caruncle_{side}"), 2, e);
+        let inner = edge(0.0, false).lerp(edge(0.0, true), 0.5) + Vec3::new(-s * r * 0.06, 0.0, r * 0.12);
+        let first = out.vertices.len();
+        out.ellipsoid(inner, Vec3::new(r * 0.11, r * 0.13, r * 0.10), 0.0, PAINTED, 2);
+        for v in &mut out.vertices[first..] { v.tangent = [0.66, 0.30, 0.30, 0.25]; }
+        out.part(&format!("lashes_{side}"), LID_UP[k] as u32, e);
         out.pigment = 1.0;
         let st = 1.0 - p.realism;
         out.lock_taper(|t| edge(t, true) + Vec3::new(0.0, 0.0004 + 0.0006 * st, -0.0002 - 0.0004 * st), 0.0009 + 0.0016 * st, 0.0006 + 0.0006 * st, -1.0, 2, 48,
@@ -487,52 +702,84 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
         let n_lash = if p.realism > 0.5 { 22 } else { 0 };
         for i in 0..n_lash {
             let f = i as f32 / (n_lash - 1) as f32; let t = if p.realism > 0.5 { 0.08 + 0.86 * f } else { 0.38 + 0.58 * f }; let root = edge(t, true);
-            let out_dir = (-Vec3::Z + Vec3::Y * (0.45 - 0.1 * p.realism) + Vec3::X * s * (t - 0.4) * 0.9).normalize(); let lat = Vec3::ZERO;
+            let out_dir = (-Vec3::Z + Vec3::Y * (0.45 - 0.1 * p.realism) + Vec3::X * s * (t - 0.4) * 0.9).normalize();
             let len = (0.0045 + 0.0030 * (1.0 - p.realism)) * (0.6 + 0.4 * (PI * t).sin());
             let wid = if p.realism > 0.5 { 0.00028 } else { 0.00075 };
-            out.lock(|u| root + (out_dir + lat) * len * u + Vec3::Y * len * 0.9 * u * u - Vec3::Z * len * 0.2 * u * u, wid, wid * 0.8, -1.0, 2, 8);
+            out.lock(|u| root + out_dir * len * u + Vec3::Y * len * 0.9 * u * u - Vec3::Z * len * 0.2 * u * u, wid, wid * 0.8, -1.0, 2, 8);
         }
-        if p.realism > 0.5 { for i in 0..14 { let t = 0.2 + 0.7 * i as f32 / 13.0; let root = edge(t, false);
-            out.lock(|u| root + Vec3::new(0.0, -0.0022 * u, -0.0012 * u), 0.00012, 0.0001, -1.0, 2, 4); } }
-        // Eyebrow: a fan of strands following the brow ridge arch.
-        out.part(&format!("brow_{side}"), 2, e + Vec3::Y * r * 1.6);
-        out.pigment = (p.hair_tone + 0.18 + 0.08 * (1.0 - p.realism)).min(1.0);
-        let strands = if p.realism > 0.5 { 26 } else { 12 };
-        for i in 0..strands {
-            let f = i as f32 / (strands - 1) as f32; let jitter = ((i as f32 * 12.9898).sin() * 43758.5).fract() - 0.5;
-            let arch = |t: f32| { let x = h.eyes[k].x + s * (-r * 0.85 + t * r * 2.25); let y = h.eyes[k].y + r * (1.55 + 0.35 * (PI * t * 0.85).sin() + 0.45 * h.brow_lift * (1.0 - 0.3 * t)) + 0.0016 * (f - 0.5) * (1.0 + p.brow);
-                o + h.on_skin(Vec3::new(x, y, h.eyes[k].z - 0.05), 0.0005) };
-            let (t0, t1) = (f * 0.25 + 0.0 + jitter * 0.05, 0.75 + f * 0.25);
-            if p.realism < 0.5 {
-                // Feature-animation brow: one soft painted mass, full at the head and tapering to a fine tail.
-                if i == 0 { out.lock_taper(|t| arch(0.02 + 0.96 * t), 0.0040 + 0.0012 * p.brow, 0.0011, -1.0, 2, 48, |t| (1.0 - t).powf(0.6) * 0.85 + 0.15 * (1.0 - t) + 0.08); }
-                continue;
-            }
-            let w = (0.0009 + 0.0006 * p.brow) * 0.45;
-            out.lock(|t| arch(t0 + (t1 - t0) * t), w, w * 0.5, -1.0, 2, 24);
+        out.bind_part(&format!("lashes_{side}"), LID_UP[k]);
+        out.part(&format!("lower_lashes_{side}"), LID_LO[k] as u32, e);
+        let n_low = if p.realism > 0.5 { 14 } else { 7 };
+        for i in 0..n_low { let t = 0.2 + 0.7 * i as f32 / (n_low - 1) as f32; let root = edge(t, false);
+            let len = 0.0022 + 0.0008 * st;
+            out.lock(|u| root + Vec3::new(s * 0.0004 * u * (t - 0.3), -len * u, -0.0012 * u), 0.00012 + 0.0002 * st, 0.0001 + 0.00015 * st, -1.0, 2, 4); }
+        out.bind_part(&format!("lower_lashes_{side}"), LID_LO[k]);
+        // Eyebrow: individual hairs rooted along the brow arch, rising at the inner head and sweeping outward along the arch,
+        // lying close to the skin. Dense enough on a stylized face to read as one soft shape.
+        out.part(&format!("brow_{side}"), BROW[k] as u32, e + Vec3::Y * r * 1.6);
+        let tone = (p.hair_tone + 0.18 + 0.20 * (1.0 - p.realism)).min(1.0);
+        let arch = |t: f32, dy: f32, lift: f32| { let x = h.eyes[k].x + s * (-r * 0.85 + t * r * 2.25);
+            let y = h.eyes[k].y + r * (1.55 + 0.35 * (PI * t * 0.85).sin() + 0.45 * h.brow_lift * (1.0 - 0.3 * t)) + dy;
+            o + h.on_skin(Vec3::new(x, y, h.eyes[k].z - 0.05), lift) };
+        let hairs = if p.realism > 0.5 { 200 } else { 280 };
+        for i in 0..hairs {
+            let seed = (i as u32) * 131 + k as u32 * 7919;
+            let t = hash01(seed).powf(0.9); let band = (0.0026 + 0.0022 * p.brow) * (1.0 - 0.55 * t) * (1.0 + 0.3 * (1.0 - p.realism));
+            let dy = (hash01(seed ^ 0x55) - 0.5) * band;
+            let len = (0.0055 + 0.003 * hash01(seed ^ 0x99)) * (1.0 - 0.35 * t);
+            let along = len / (r * 2.25) * if t < 0.15 { 0.3 } else { 1.0 };
+            let rise = if t < 0.15 { len * 0.8 } else { len * (0.25 - 0.5 * t) };
+            let pts: Vec<Vec3> = (0..5).map(|u| { let f = u as f32 / 4.0; arch((t + along * f).min(1.02), dy + rise * f, 0.0003 + 0.0006 * f) }).collect();
+            let pig = (tone + (hash01(seed ^ 0x33) - 0.5) * 0.1).clamp(0.0, 1.0);
+            out.fibre_with(&pts, if p.realism > 0.5 { 0.00024 } else { 0.00058 }, BROW[k] as u32, &[pig; 5], &[]);
         }
+        out.bind_part(&format!("brow_{side}"), BROW[k]);
     }
 }
 
+/// Skin weights for a hair point: the head at the root, handing over to the hair chains along the strand (left, right
+/// or back by where it hangs), so strands swing from their roots.
+fn hair_weights(q: Vec3, along: f32) -> ([u32; 4], [f32; 4]) {
+    let dynamic = sstep(0.02, 0.20, along);
+    let wl = sstep(-0.012, -0.05, q.x); let wr = sstep(0.012, 0.05, q.x); let wb = (1.0 - wl - wr).max(0.0);
+    let (l, r, b) = (HAIR_CHAINS[0].0 as u32, HAIR_CHAINS[1].0 as u32, HAIR_CHAINS[2].0 as u32);
+    ([2, l, r, b], [1.0 - dynamic, dynamic * wl, dynamic * wr, dynamic * wb])
+}
 fn hair(out: &mut Assembly, o: Vec3, h: &Head) {
     let p = &h.p;
-    out.part("hair_locks", 2, o + h.ponytail_root());
-    out.pigment = p.hair_tone;
     if p.hair == HairStyle::HighPonytail {
+        // Ponytail: real fibres in clumps, gathered at the tie and fanning out, each clump converging toward its tip.
+        out.part("ponytail_strands", HAIR_CHAINS[2].0 as u32, o + h.ponytail_root());
         let root = o + h.ponytail_root();
-        for k in 0..11 {
-            let a = k as f32 * 2.399; let off = Vec3::new(a.sin() * 0.008, a.cos() * 0.006, 0.0);
-            let swing = ((k as f32 * 1.7).sin()) * 0.010;
-            out.lock_taper(|t| bezier(root + off, root + off * 1.6 + Vec3::new(0.0, 0.045, 0.040), root + Vec3::new(swing, -0.040, 0.115), root + Vec3::new(swing * 2.0, -0.215, 0.070), t),
-                0.0085, 0.0065, -1.0, 2, 48, |t| 0.55 + 0.45 * (1.0 - t).powf(0.7) + 0.25 * (PI * t * 1.2).sin().max(0.0));
+        let curve = |t: f32, sw: f32| bezier(root, root + Vec3::new(0.0, 0.045, 0.040), root + Vec3::new(sw, -0.040, 0.115), root + Vec3::new(sw * 2.0, -0.215, 0.070), t);
+        let n = (strand_count() / 4).max(200); let clumps = 28u32;
+        for i in 0..n {
+            let seed = i * 2654435761u32.wrapping_add(0) ^ 0xC0FFEE; let c = i % clumps;
+            let ca = hash01(c * 97 + 1) * TAU; let cr = hash01(c * 31 + 5).sqrt() * 0.75;
+            let sa = hash01(seed) * TAU; let sr = hash01(seed ^ 0x1234).sqrt() * 0.35;
+            let sw = (hash01(c * 13 + 7) - 0.5) * 0.02; let len = 0.85 + 0.15 * hash01(seed ^ 0x777);
+            let steps = 40; let mut pts = Vec::with_capacity(steps + 1); let mut pig = Vec::with_capacity(steps + 1); let mut wts = Vec::with_capacity(steps + 1);
+            for k in 0..=steps { let t = k as f32 / steps as f32 * len;
+                let a = curve(t, sw); let tan = (curve((t + 0.01).min(1.0), sw) - curve((t - 0.01).max(0.0), sw)).normalize();
+                let x = tan.cross(Vec3::X).normalize_or(Vec3::Z); let y = tan.cross(x);
+                let radius = 0.0095 * (0.55 + 0.45 * (1.0 - t).powf(0.7) + 0.25 * (PI * t * 1.2).sin().max(0.0));
+                let clump = 1.0 - 0.75 * sstep(0.2, 1.0, t);
+                let off = (x * ca.cos() + y * ca.sin()) * cr + (x * sa.cos() + y * sa.sin()) * sr * clump;
+                let frizz = Vec3::new(hash01(seed ^ (k as u32 * 3)) - 0.5, hash01(seed ^ (k as u32 * 5 + 1)) - 0.5, hash01(seed ^ (k as u32 * 7 + 2)) - 0.5) * 0.0006 * t;
+                pts.push(a + off * radius + frizz);
+                pig.push((p.hair_tone + 0.08 * (1.0 - t) - 0.05 * t + (hash01(c * 71) - 0.5) * 0.08).clamp(0.0, 1.0));
+                wts.push(([2, HAIR_CHAINS[2].0 as u32, 0, 0], [1.0 - sstep(0.0, 0.45, t), sstep(0.0, 0.45, t), 0.0, 0.0]));
+            }
+            out.fibre_with(&pts, 0.00042 + 0.00015 * hash01(seed ^ 0x3131), 2, &pig, &wts);
         }
-        out.pigment = 1.0;
+        out.part("hair_tie", 2, root); out.pigment = 1.0;
         out.lock_taper(|t| { let a = TAU * t; root + Vec3::new(a.cos() * 0.014, a.sin() * 0.012, 0.004) }, 0.0035, 0.0045, -1.0, 2, 48, |_| 1.0);
         out.pigment = p.hair_tone;
         // Loose baby hairs and flyaways at the temples.
-        for (k, s) in [-1.0f32, 1.0, -1.0, 1.0].into_iter().enumerate() {
-            let a = o + h.on_skin(Vec3::new(s * 0.060, 0.170 + k as f32 * 0.006, -0.06), 0.002);
-            out.lock(|t| a + Vec3::new(s * 0.004 * t, -0.020 * t, -0.004 * t * t), 0.00025, 0.0002, -1.0, 2, 12);
+        out.part("baby_hairs", 2, o + CENTRE);
+        for (k, s) in [-1.0f32, 1.0, -1.0, 1.0, -1.0, 1.0].into_iter().enumerate() {
+            let a = o + h.on_skin(Vec3::new(s * 0.060, 0.168 + k as f32 * 0.005, -0.06), 0.002);
+            out.fibre(&(0..10).map(|i| { let t = i as f32 / 9.0; a + Vec3::new(s * 0.004 * t, -0.020 * t, -0.004 * t * t) }).collect::<Vec<_>>(), 0.00028, 2);
         }
     }
     if p.earrings { out.part("earrings", 2, o); }
@@ -555,8 +802,24 @@ pub fn export_parts(a: &Assembly, glass: &Assembly, dir: &std::path::Path) -> Re
         for v in vs { let _ = writeln!(obj, "v {:.6} {:.6} {:.6}", v.pos[0], v.pos[1], v.pos[2]); }
         for v in vs { let _ = writeln!(obj, "vn {:.5} {:.5} {:.5}", v.normal[0], v.normal[1], v.normal[2]);
             let _ = writeln!(w, "{},{},{},{},{:.5},{:.5},{:.5},{:.5}", v.joints[0], v.joints[1], v.joints[2], v.joints[3], v.weights[0], v.weights[1], v.weights[2], v.weights[3]); }
-        for t in src.indices[p.first_index as usize..(p.first_index + p.index_count) as usize].chunks_exact(3) {
-            let l = |i: u32| i - p.first_vertex + 1; let _ = writeln!(obj, "f {0}//{0} {1}//{1} {2}//{2}", l(t[0]), l(t[1]), l(t[2])); }
+        let tris = &src.indices[p.first_index as usize..(p.first_index + p.index_count) as usize];
+        if p.name == "head_skin" && vs.len() as u32 == 2 + (HEAD_RINGS - 1) * HEAD_SIDES {
+            // The head grid is its own UV layout: column = longitude, row = latitude. One extra column at u = 1 closes the seam.
+            let (rings, sides) = (HEAD_RINGS, HEAD_SIDES);
+            let uv = |k: u32| if k == 0 { (0.5, 1.0) } else if k as usize == vs.len() - 1 { (0.5, 0.0) } else { let i = k - 1; ((i % sides) as f32 / sides as f32, 1.0 - (1 + i / sides) as f32 / rings as f32) };
+            for k in 0..vs.len() as u32 { let (u, v) = uv(k); let _ = writeln!(obj, "vt {u:.6} {v:.6}"); }
+            for y in 1..rings { let _ = writeln!(obj, "vt 1.0 {:.6}", 1.0 - y as f32 / rings as f32); }
+            let seam = |k: u32| vs.len() as u32 + (k - 1) / sides;
+            for t in tris.chunks_exact(3) { let l: Vec<u32> = t.iter().map(|i| i - p.first_vertex).collect();
+                let col = |k: u32| if k == 0 || k as usize == vs.len() - 1 { None } else { Some((k - 1) % sides) };
+                let wraps = l.iter().any(|&k| col(k) == Some(0)) && l.iter().any(|&k| col(k) == Some(sides - 1));
+                let tv = |k: u32| if wraps && col(k) == Some(0) { seam(k) } else { k };
+                let _ = writeln!(obj, "f {}/{}/{} {}/{}/{} {}/{}/{}", l[0] + 1, tv(l[0]) + 1, l[0] + 1, l[1] + 1, tv(l[1]) + 1, l[1] + 1, l[2] + 1, tv(l[2]) + 1, l[2] + 1); }
+            write_face_maps(vs, rings, sides, dir)?; files.push("head_skin_albedo.png".into()); files.push("head_skin_roughness.png".into());
+        } else {
+            for t in tris.chunks_exact(3) {
+                let l = |i: u32| i - p.first_vertex + 1; let _ = writeln!(obj, "f {0}//{0} {1}//{1} {2}//{2}", l(t[0]), l(t[1]), l(t[2])); }
+        }
         for (ext, body) in [("obj", &obj), ("weights.csv", &w)] { let f = format!("{}.{ext}", p.name); std::fs::write(dir.join(&f), body).map_err(|e| e.to_string())?; files.push(f); }
         let _ = write!(manifest, "    {{ \"name\": \"{}\", \"joint\": {}, \"pivot\": [{:.5}, {:.5}, {:.5}], \"vertices\": {}, \"triangles\": {}, \"mesh\": \"{}.obj\", \"weights\": \"{}.weights.csv\" }}{}\n",
             p.name, p.joint, p.pivot[0], p.pivot[1], p.pivot[2], p.vertex_count, p.index_count / 3, p.name, p.name, if n + 1 < all.len() { "," } else { "" });
@@ -564,8 +827,19 @@ pub fn export_parts(a: &Assembly, glass: &Assembly, dir: &std::path::Path) -> Re
     manifest.push_str("  ]\n}\n"); std::fs::write(dir.join("parts.json"), &manifest).map_err(|e| e.to_string())?; files.push("parts.json".into());
     Ok(files)
 }
-/// Strand budget: `SAILOR_HAIR_STRANDS` scales quality (default 3,600 fibres).
-pub fn strand_count() -> u32 { std::env::var("SAILOR_HAIR_STRANDS").ok().and_then(|s| s.parse().ok()).unwrap_or(3600).clamp(0, 40_000) }
+/// The head's painted maps as images in its grid UV layout (sRGB albedo, linear roughness), rows = latitude rings.
+fn write_face_maps(vs: &[Vertex], rings: u32, sides: u32, dir: &std::path::Path) -> Result<(), String> {
+    let (w, hgt) = (sides, rings + 1);
+    let mut alb = image::RgbImage::new(w, hgt); let mut rough = image::GrayImage::new(w, hgt);
+    let enc = |x: f32| { let x = x.clamp(0.0, 1.0); (255.0 * if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 } + 0.5) as u8 };
+    for y in 0..hgt { for x in 0..w {
+        let k = if y == 0 { 0 } else if y == rings { vs.len() - 1 } else { (1 + (y - 1) * sides + x) as usize };
+        let t = vs[k].tangent; alb.put_pixel(x, y, image::Rgb([enc(t[0]), enc(t[1]), enc(t[2])])); rough.put_pixel(x, y, image::Luma([(t[3].clamp(0.0, 1.0) * 255.0) as u8]));
+    } }
+    alb.save(dir.join("head_skin_albedo.png")).map_err(|e| e.to_string())?; rough.save(dir.join("head_skin_roughness.png")).map_err(|e| e.to_string())
+}
+/// Strand budget: `SAILOR_HAIR_STRANDS` scales quality (default 9,000 fibres).
+pub fn strand_count() -> u32 { std::env::var("SAILOR_HAIR_STRANDS").ok().and_then(|s| s.parse().ok()).unwrap_or(9000).clamp(0, 40_000) }
 fn hash01(i: u32) -> f32 { let mut x = i.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B; x ^= x >> 15; x = x.wrapping_mul(0x2C1B_3C6D); x ^= x >> 12; (x & 0xFFFF) as f32 / 65535.0 }
 /// Roots of the hair: scalp points where the sculpted style has real thickness, spread evenly over the head.
 fn strand_roots(h: &Head, count: u32) -> Vec<(Vec3, f32)> {
@@ -610,54 +884,67 @@ fn grow_strand(h: &Head, root: Vec3, seed: u32, max_len: f32) -> Vec<Vec3> {
         let mut q = prev[i] * 0.5 + (prev[i - 1] + nx) * 0.25; let ds = h.sdf(q); if ds < 0.0022 { q += Head::normal(&skin, q) * (0.0022 - ds); } pts[i] = q; } }
     pts
 }
-/// Returns shading normals for the fibres: the groom's outward direction (perpendicular to the strand), so a mass of
-/// fibres lights as one soft volume with Kajiya-Kay highlights instead of each tube's own facets.
+/// Head-local fibres of the groom: (points root to tip, guide index, is a flyaway). Guides are grown through the sculpted
+/// volume; every other strand follows its nearest guide with a clump factor that pulls it in toward the tip.
+fn groom(h: &Head, count: u32, max_len: f32) -> Vec<(Vec<Vec3>, u32, bool)> {
+    let guide_roots = strand_roots(h, (count / 10).max(60));
+    let guides: Vec<Vec<Vec3>> = par_map(&(0..guide_roots.len()).collect::<Vec<_>>(), &|&g: &usize| grow_strand(h, guide_roots[g].0, g as u32 * 7919 + 17, max_len));
+    let roots = strand_roots(h, count);
+    let skin = |q: Vec3| h.sdf(q);
+    par_map(&(0..roots.len()).collect::<Vec<_>>(), &|&i: &usize| {
+        let root = roots[i].0; let seed = i as u32 * 2246822519 ^ 0x9E37;
+        let g = (0..guide_roots.len()).filter(|&g| guides[g].len() >= 4).min_by(|&a, &b| guide_roots[a].0.distance_squared(root).total_cmp(&guide_roots[b].0.distance_squared(root))).unwrap_or(0);
+        let gp = &guides[g]; if gp.len() < 4 { return (Vec::new(), g as u32, false); }
+        let off = root - gp[0];
+        let flyaway = hash01(seed ^ 0xF1F1) < 0.035;
+        let clump = 0.55 + 0.35 * hash01(g as u32 * 977 + 3);
+        let keep = ((gp.len() as f32) * (0.80 + 0.20 * hash01(seed ^ 0x51))) as usize;
+        let n0 = Head::normal(&skin, root);
+        let mut pts = Vec::new();
+        for (k, q) in gp.iter().take(keep.max(4)).enumerate() {
+            if k % 2 == 1 && k + 1 < keep { continue; }
+            let t = k as f32 / (gp.len() - 1) as f32;
+            let mut c = *q + off * (1.0 - clump * t.powf(0.6));
+            let wob = |m: u32| hash01(seed ^ m ^ (k as u32).wrapping_mul(0x45d9f3b)) - 0.5;
+            c += Vec3::new(wob(1), wob(2), wob(3)) * 0.0011 * t;
+            if flyaway { c += (n0 * 0.6 + Vec3::new(wob(4), wob(5).abs() * 0.3, wob(6))).normalize_or(n0) * 0.012 * t * t; }
+            let ds = h.sdf(c); if ds < 0.0019 { c += Head::normal(&skin, c) * (0.0019 - ds); }
+            pts.push(c);
+        }
+        (pts, g as u32, flyaway)
+    })
+}
+/// The groom: guide strands grown through the sculpted hair volume, then thousands of child strands clumped around
+/// their nearest guide (converging toward the tips), with frizz and a few percent of flyaways. Returns shading normals:
+/// the groom's outward direction, so the fibre mass lights as one soft volume with Kajiya-Kay highlights.
 fn strands(out: &mut Assembly, o: Vec3, h: &Head, count: u32) -> Vec<(usize, Vec3)> {
     let p = &h.p; let mut shading = Vec::new(); if count == 0 { return shading; }
-    let max_len = match p.hair { HairStyle::LongSidePart => 0.34, HairStyle::SidePartBob => 0.20, _ => 0.13 };
+    let max_len = match p.hair { HairStyle::LongSidePart => 0.52, HairStyle::SidePartBob => 0.24, _ => 0.14 };
     out.part("hair_strands", 2, o + CENTRE);
-    let roots = strand_roots(h, count);
-    let mut fibres: Vec<Vec<Vec3>> = vec![Vec::new(); roots.len()];
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16); let chunk = roots.len().div_ceil(threads).max(1);
-    std::thread::scope(|s| { for (k, (rs, fs)) in roots.chunks(chunk).zip(fibres.chunks_mut(chunk)).enumerate() {
-        s.spawn(move || for (i, (r, f)) in rs.iter().zip(fs.iter_mut()).enumerate() { *f = grow_strand(h, r.0, (k * chunk + i) as u32 * 7919 + 17, max_len); }); } });
-    for (k, f) in fibres.iter().enumerate() {
-        if f.len() < 4 { continue; }
+    let fibres = groom(h, count, max_len);
+    for (k, (f, g, fly)) in fibres.iter().enumerate() {
+        if f.len() < 3 { continue; }
         let pts: Vec<Vec3> = f.iter().map(|q| o + *q).collect();
-        out.pigment = (p.hair_tone + (hash01(k as u32 ^ 0x5151) - 0.5) * 0.16).clamp(0.0, 1.0);
+        // Melanin varies per clump and per strand, deepest at the root and sun-lifted toward the tips.
+        let clump_tone = (hash01(*g * 53 + 11) - 0.5) * 0.16; let own = (hash01(k as u32 ^ 0x5151) - 0.5) * 0.10;
+        let n = f.len(); let mut along = 0.0; let mut wts = Vec::with_capacity(n); let mut pig = Vec::with_capacity(n);
+        for (i, q) in f.iter().enumerate() { if i > 0 { along += q.distance(f[i - 1]); } let t = i as f32 / (n - 1) as f32;
+            pig.push((p.hair_tone + clump_tone + own + 0.12 * (1.0 - t).powi(2) - 0.05 * t).clamp(0.0, 1.0)); wts.push(hair_weights(*q, along)); }
         let first = out.vertices.len();
-        out.fibre(&pts, 0.00045 + 0.0002 * hash01(k as u32 ^ 0x3131), 2);
+        out.fibre_with(&pts, (0.00045 + 0.0002 * hash01(k as u32 ^ 0x3131)) * if *fly { 0.6 } else { 1.0 }, 2, &pig, &wts);
         for i in first..out.vertices.len() { let v = &out.vertices[i]; let t = Vec3::new(v.tangent[0], v.tangent[1], v.tangent[2]);
             let away = Vec3::from(v.pos) - o - CENTRE; shading.push((i, (away - t * away.dot(t)).normalize_or(away.normalize_or(Vec3::Y)))); }
     }
     out.pigment = p.hair_tone; shading
 }
 
-fn garments(out: &mut Assembly, rig: &Rig) {
-    let j = |i: usize| rig.bind_world[i].w_axis.truncate(); let chest = j(1); let hip = j(0);
-    out.part("garment_trim", 1, chest);
-    out.pigment = 0.0;
-    for s in [-1.0, 1.0] {
-        let a = chest + Vec3::new(s*0.034, 0.064, -0.052); let b = chest + Vec3::new(s*0.079, -0.022, -0.126);
-        out.lock(|t| a.lerp(b,t) + Vec3::new(0.0, 0.006*(PI*t).sin(), -0.008*(PI*t).sin()), 0.014, 0.004, 1.0, 1, 24);
-        out.lock(|t| a.lerp(b,t) - Vec3::Z*0.006, 0.0011, 0.0008, TRIM, 1, 24);
-        for k in 0..16 { let p = a.lerp(b, k as f32/16.0) - Vec3::Z*0.007;
-            out.lock(|t| p + Vec3::new(s*0.003*(t-0.5), 0.0, -0.0005), 0.0004, 0.0003, TRIM, 1, 3); }
-    }
-    for k in 0..4 { out.ellipsoid(chest + Vec3::new(0.0, -0.07-k as f32*0.035, -0.152), Vec3::new(0.003, 0.003, 0.0018), TRIM, 0.0, 1); }
-    for (el, sh) in [(4,3),(7,6)] { let a = j(el); let axis = (a-j(sh)).normalize(); let x = Vec3::Z; let z = axis.cross(x).normalize();
-        out.lock(|t| a + (x*(TAU*t).cos()+z*(TAU*t).sin())*0.048, 0.0016, 0.0014, TRIM, sh as u32, 64); }
-    out.lock(|t| hip + Vec3::new((TAU*t).sin()*0.174, 0.085, (TAU*t).cos()*0.133), 0.0018, 0.0013, TRIM, 0, 64);
-    for s in [-1.0, 1.0] { out.lock(|t| hip + Vec3::new(s*(0.082+t*0.025), 0.058-t*0.08, -0.128+t*0.010), 0.0009, 0.0007, TRIM, 0, 20); }
-}
-
 pub fn cornea_for(p: &CharacterParams) -> Assembly {
-    let rig = Rig::humanoid(); let h = Head::new(*p); let mut unused = Assembly::default(); let mut glass = Assembly::default();
+    let rig = Rig::humanoid_for(p); let h = Head::new(*p); let mut unused = Assembly::default(); let mut glass = Assembly::default();
     let o = head_origin(&rig); eyes(&mut unused, &mut glass, o, &h); transform_from(&mut glass, 0, &head_transform(p, o)); glass.finish()
 }
 /// Shader eye height, eye spacing and realism, derived from the same bind skeleton as the geometry.
 pub fn eye_parameters_for(p: &CharacterParams) -> [f32; 3] {
-    let o = head_origin(&Rig::humanoid()); let (s, _) = head_scale(p);
+    let o = head_origin(&Rig::body()); let (s, _) = head_scale(p);
     [head_transform(p, o)(o + Vec3::Y * p.eye_height).y, p.eye_spacing * s, p.realism]
 }
 
@@ -676,7 +963,7 @@ fn face_blendshapes_at(p: &CharacterParams, rings: u32, sides: u32) -> (Vec<Vec3
     (base, shapes)
 }
 
-const HEAD_RINGS: u32 = 420; const HEAD_SIDES: u32 = 512; const HAIR_RINGS: u32 = 360; const HAIR_SIDES: u32 = 512;
+pub const HEAD_RINGS: u32 = 420; pub const HEAD_SIDES: u32 = 512;
 #[cfg(test)]
 fn generate(style: CharacterStyle) -> (Assembly, Assembly) { generate_params(&style.params()) }
 pub fn generate_params(p: &CharacterParams) -> (Assembly, Assembly) {
@@ -685,11 +972,11 @@ pub fn generate_params(p: &CharacterParams) -> (Assembly, Assembly) {
 /// A character wearing an expression. Skin is the neutral surface plus weighted blendshapes; lashes and brows follow the
 /// posed lids and brow, so the same identity is kept across every expression.
 pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assembly) {
-    let rig = Rig::humanoid(); let o = head_origin(&rig); let h = Head::posed(*p, expr);
-    let (v, i) = crate::mesh_gen::body_mesh();
-    let mut out = Assembly::default(); out.part("body_and_clothes", 0, rig.bind_world[0].w_axis.truncate()); out.vertices = v; out.indices = i;
+    let rig = Rig::humanoid_for(p); let o = head_origin(&rig); let h = Head::posed(*p, expr);
+    let mut out = Assembly::default();
+    // Body and every garment: separate sealed parts.
+    crate::wardrobe::dress(&mut out, &rig, p);
     let mut glass = Assembly::default();
-    for v in &mut out.vertices { v.tangent[3] = if v.uv[0] == 0.0 { p.skin_tone } else { 0.0 }; }
     // Skin: sculpted SDF head sampled as a continuous surface with analytic normals.
     let neutral = Head::new(*p); let skin = |q: Vec3| neutral.sdf(q);
     let (mut pts, mut nrm) = star_surface(&skin, HEAD_RINGS, HEAD_SIDES);
@@ -700,40 +987,65 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     }
     out.pigment = p.skin_tone;
     let head_start = out.vertices.len(); out.part("head_skin", 2, o);
-    let world: Vec<Vec3> = pts.iter().map(|q| o + *q).collect();
-    let head_first = out.grid(&world, HEAD_RINGS, HEAD_SIDES, 0.0, 0.0, 2) as usize;
+    let world: Vec<Vec3> = pts.iter().map(|q| o + *q).collect(); let head_idx = out.indices.len();
+    let head_first = out.grid(&world, HEAD_RINGS, HEAD_SIDES, 0.0, PAINTED, 2) as usize;
     let mut fixed: Vec<(usize, Vec3)> = nrm.iter().enumerate().map(|(k, n)| (head_first + k, *n)).collect();
-    for (k, q) in pts.iter().enumerate() { let v = &mut out.vertices[head_first + k];
-        if q.y < 0.0 { let blend = ((q.y + 0.13) / 0.13).clamp(0.0, 1.0); v.joints = [2, 1, 0, 0]; v.weights = [blend, 1.0 - blend, 0.0, 0.0]; }
-        // Vermilion: the lips' cross-section seen from the front, so the colour border is crisp and follows the lip shape.
-        let l = h.lips(Vec3::new(q.x, q.y, h.mouth_z + 0.0045)); if q.z < -0.03 { v.uv[1] = 0.6 * sstep(0.0009, -0.0007, l); }
-    }
-    // Hair cap: a scalp layer 2 mm above the skin under the strands, the sculpted outer shell only where hair hangs free
-    // of the head, falling back just inside the skin where there is no hair.
-    let hair_sdf = |q: Vec3| h.hair_mass(q).max(h.sdf(q) - 0.002).min(h.sdf(q) + 0.0045);
-    let (hp, hn) = star_surface(&hair_sdf, HAIR_RINGS, HAIR_SIDES);
-    out.pigment = p.hair_tone; out.part("hair_cap", 2, o + CENTRE);
-    let hw: Vec<Vec3> = hp.iter().map(|q| o + *q).collect();
-    let hair_first = out.grid(&hw, HAIR_RINGS, HAIR_SIDES, -1.0, 0.0, 2) as usize;
-    for (k, (q, n)) in hp.iter().zip(&hn).enumerate() {
-        fixed.push((hair_first + k, *n)); let t = h.hair_flow(*q, *n);
-        out.vertices[hair_first + k].tangent = t.extend(p.hair_tone).into();
-    }
-    // Ears.
-    out.pigment = p.skin_tone; out.part("ears", 2, o);
+    // Painted colour map and face-rig weights, one texel/weight set per grid vertex (the grid is the head's UV layout).
+    let attrs = par_map(&pts, &|q: &Vec3| (neutral.paint(*q), face_skin_weights(&neutral, *q)));
+    for (k, (paint, (j, w))) in attrs.into_iter().enumerate() { let v = &mut out.vertices[head_first + k];
+        v.tangent = [paint.0.x, paint.0.y, paint.0.z, paint.1]; v.joints = j; v.weights = w; }
+    // Inner mouth: every triangle that spans the lip split (upper lip on the head, lower lip on the jaw) is the part that
+    // stretches when the mouth opens, so its corners are painted as the dark mouth interior. Closed, it is the thin dark
+    // parting line between the lips.
+    let jaw_w = |v: &Vertex| v.joints.iter().zip(v.weights).filter(|(j, _)| **j == JAW as u32).map(|x| x.1).sum::<f32>();
+    let mut inner = std::collections::HashSet::new();
+    for t in out.indices[head_idx..].chunks_exact(3) { let w: Vec<f32> = t.iter().map(|i| jaw_w(&out.vertices[*i as usize])).collect();
+        if w.iter().cloned().fold(0.0, f32::max) - w.iter().cloned().fold(1.0, f32::min) > 0.5 { inner.extend(t.iter().copied()); } }
+    for i in inner { let v = &mut out.vertices[i as usize]; let c = Vec3::new(v.tangent[0], v.tangent[1], v.tangent[2]).lerp(Vec3::new(0.10, 0.025, 0.03), 0.9); v.tangent = [c.x, c.y, c.z, 0.85];
+        // The interior faces forward and is matte, so the stretched opening shades as one dark cavity, not streaks.
+        if let Some(f) = fixed.get_mut(i as usize - head_first) { f.1 = (f.1 * 0.25 - Vec3::Z).normalize(); } }
+    // Ears, painted with the skin map and a little extra warmth where light passes through them.
+    out.part("ears", 2, o); let ears_first = out.vertices.len();
     for k in 0..2 { let s = if k == 0 { -1.0 } else { 1.0 }; let e = o + h.ears[k];
-        out.ellipsoid(e + Vec3::new(s * 0.004, 0.0, 0.0), Vec3::new(0.010, 0.027 - 0.003 * p.realism, 0.019), 0.0, 0.0, 2);
-        out.ellipsoid(e + Vec3::new(s * 0.0125, 0.0, -0.003), Vec3::new(0.0035, 0.017, 0.0024), 0.0, 0.28, 2); }
-    // Sealed mouth line tube sitting in the carved crease.
-    out.part("mouth_line", 2, o + Vec3::new(0.0, h.mouth_y, h.mouth_z)); let lw = p.lip_width;
+        out.ellipsoid(e + Vec3::new(s * 0.004, 0.0, 0.0), Vec3::new(0.010, 0.027 - 0.003 * p.realism, 0.019), 0.0, PAINTED, 2);
+        out.ellipsoid(e + Vec3::new(s * 0.0125, 0.0, -0.003), Vec3::new(0.0035, 0.017, 0.0024), 0.0, PAINTED, 2); }
+    let base = skin_albedo(p) * Vec3::new(1.04, 0.86, 0.86);
+    for v in &mut out.vertices[ears_first..] { v.tangent = [base.x, base.y, base.z, 0.55]; }
+    // Sealed mouth line tube sitting in the carved crease, weighted like the lips around it so it opens with the jaw.
+    out.part("mouth_line", 2, o + Vec3::new(0.0, h.mouth_y, h.mouth_z)); let lw = p.lip_width; let ml_first = out.vertices.len();
     out.pigment = p.skin_tone;
     out.lock_taper(|t| { let x = (t - 0.5) * 2.0 * lw * 0.98; let y = h.mouth_y + p.smile * 0.0045 * (x / lw).powi(2) - 0.0006;
         o + h.on_skin(Vec3::new(x, y, h.mouth_z - 0.02), -0.0002) }, 0.00075, 0.0006, MOUTH, 2, 64, |t| 0.4 + 0.6 * (PI * t).sin().max(0.0).sqrt());
+    // The tube is the mouth interior: dark, its upper half riding the upper lip and its lower half the jaw, so opening the
+    // mouth stretches it into a dark opening instead of pulling skin into stripes.
+    let centre_y = h.mouth_y - 0.0006;
+    for i in ml_first..out.vertices.len() { let q = Vec3::from(out.vertices[i].pos) - o;
+        let side = if q.y >= centre_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) { 0.004 } else { -0.004 };
+        let (j, w) = face_skin_weights(&neutral, q + Vec3::Y * side); let v = &mut out.vertices[i];
+        v.joints = j; v.weights = w; v.uv = [0.0, PAINTED]; v.tangent = [0.13, 0.03, 0.035, 0.5]; }
     eyes(&mut out, &mut glass, o, &h); hair(&mut out, o, &h); fixed.extend(strands(&mut out, o, &h, strand_count()));
-    transform_from(&mut out, head_start, &head_transform(p, o)); garments(&mut out, &rig);
+    let tf = head_transform(p, o);
+    transform_from(&mut out, head_start, &tf); transform_from(&mut glass, 0, &tf);
     let mut out = out.finish();
     for (k, n) in fixed { out.vertices[k].normal = n.into(); }
     (out, glass.finish())
+}
+/// Four strongest influences for a head-skin point: face-rig joints, the head, and the chest across the neck.
+fn face_skin_weights(h: &Head, q: Vec3) -> ([u32; 4], [f32; 4]) {
+    let mut w = h.face_weights(q); let face: f32 = w.iter().map(|x| x.1).sum::<f32>().min(1.0);
+    let rest = 1.0 - face; let blend = if q.y < 0.0 { ((q.y + 0.13) / 0.13).clamp(0.0, 1.0) } else { 1.0 };
+    w.push((2, rest * blend)); w.push((1, rest * (1.0 - blend)));
+    w.sort_by(|a, b| b.1.total_cmp(&a.1)); w.truncate(4);
+    let total: f32 = w.iter().map(|x| x.1).sum::<f32>().max(1e-6);
+    let mut j = [0u32; 4]; let mut ws = [0f32; 4];
+    for (k, (jj, ww)) in w.into_iter().enumerate() { j[k] = jj; ws[k] = ww / total; }
+    (j, ws)
+}
+/// Linear-blend skinning on the CPU with the rig's current skin matrices (tests, exporters, offline poses).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn skinned_positions(a: &Assembly, skin: &[glam::Mat4]) -> Vec<Vec3> {
+    a.vertices.iter().map(|v| { let p = Vec3::from(v.pos).extend(1.0); let mut o = glam::Vec4::ZERO;
+        for k in 0..4 { if v.weights[k] > 0.0 { o += skin[v.joints[k] as usize] * p * v.weights[k]; } } o.truncate() }).collect()
 }
 
 #[cfg(test)]
@@ -749,7 +1061,7 @@ mod tests {
         use std::collections::HashMap;
         let mut edges = HashMap::new();
         for t in a.indices.chunks_exact(3) { let p = |i: u32| Vec3::from(a.vertices[i as usize].pos);
-            assert!((p(t[1])-p(t[0])).cross(p(t[2])-p(t[0])).length_squared() > 1e-24, "no collapsed triangles");
+            assert!((p(t[1])-p(t[0])).cross(p(t[2])-p(t[0])).length_squared() > 1e-24, "no collapsed triangles: {:?} in {:?}", [p(t[0]), p(t[1]), p(t[2])], a.parts.iter().find(|q| t[0] >= q.first_vertex && t[0] < q.first_vertex + q.vertex_count).map(|q| q.name.clone()));
             for k in 0..3 { let (x,y)=(t[k],t[(k+1)%3]); let e=edges.entry((x.min(y),x.max(y))).or_insert((0,0i32)); e.0+=1; e.1+=if x<y {1} else {-1}; }
         }
         assert!(edges.values().all(|&(n,w)| n==2 && w==0), "every component is sealed and consistently wound");
@@ -757,7 +1069,8 @@ mod tests {
     }
     #[test] fn characters_are_built_from_separate_riggable_parts() {
         for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let (a, _) = generate_params(&p);
-            for n in ["body_and_clothes", "head_skin", "hair_cap", "ears", "mouth_line", "eye_l", "eye_r", "lashes_l", "lashes_r", "brow_l", "brow_r", "hair_strands", "garment_trim"] {
+            let garments: &[&str] = if p.outfit == Outfit::Dress { &["dress", "sash", "boots"] } else { &["top", "jeans", "shoes"] };
+            for n in ["body", "head_skin", "ears", "mouth_line", "eye_l", "eye_r", "caruncle_l", "caruncle_r", "lashes_l", "lashes_r", "lower_lashes_l", "lower_lashes_r", "brow_l", "brow_r", "hair_strands"].iter().chain(garments) {
                 assert!(a.part_named(n).is_some(), "missing part {n}"); }
             // Parts tile the mesh exactly, and no triangle reaches outside its own part.
             let mut next = (0u32, 0u32);
@@ -800,6 +1113,10 @@ mod tests {
     #[test] fn exported_parts_are_separate_meshes_with_weights() {
         let (a, g) = generate_params(&CharacterParams::REALISTIC); let dir = std::env::temp_dir().join("sailor-parts-test");
         let files = export_parts(&a, &g, &dir).unwrap(); assert!(files.contains(&"eye_l.obj".to_string()) && files.contains(&"parts.json".to_string()));
+        // The head carries a UV layout and its painted colour and roughness maps.
+        let head = std::fs::read_to_string(dir.join("head_skin.obj")).unwrap(); assert!(head.lines().any(|l| l.starts_with("vt ")) && head.lines().any(|l| l.starts_with("f ") && !l.contains("//")));
+        let map = image::open(dir.join("head_skin_albedo.png")).unwrap(); assert_eq!((map.width(), map.height()), (HEAD_SIDES, HEAD_RINGS + 1));
+        assert!(image::open(dir.join("head_skin_roughness.png")).is_ok());
         let obj = std::fs::read_to_string(dir.join("brow_r.obj")).unwrap(); let b = a.part_named("brow_r").unwrap();
         assert_eq!(obj.lines().filter(|l| l.starts_with("v ")).count(), b.vertex_count as usize);
         assert_eq!(obj.lines().filter(|l| l.starts_with("f ")).count(), (b.index_count / 3) as usize);
@@ -808,8 +1125,12 @@ mod tests {
     }
     #[test] fn both_character_styles_have_sealed_face_eyes_hair_and_garments() {
         for style in [CharacterStyle::Stylized,CharacterStyle::Realistic] { let (a,g)=generate(style); manifold(&a); manifold(&g);
-            for r in [-1.0,0.0,1.0,2.0,3.0,SCLERA,IRIS,PUPIL,TRIM,MOUTH] { assert!(a.vertices.iter().filter(|v|v.uv[0]==r).count()>20,"region {r}"); }
-            assert!(g.vertices.iter().all(|v|v.uv[0]==CORNEA && v.joints[0]==2));
+            let regions: &[f32] = if style == CharacterStyle::Stylized { &[-1.0,0.0,1.0,3.0,SCLERA,IRIS,PUPIL] } else { &[-1.0,0.0,1.0,2.0,3.0,SCLERA,IRIS,PUPIL,TRIM] };
+            for r in regions { assert!(a.vertices.iter().filter(|v|v.uv[0]==*r).count()>20,"region {r}"); }
+            // The mouth interior (parting tube) is painted dark so an open mouth reads as a cavity.
+            let ml = a.part_named("mouth_line").unwrap(); assert!(a.vertices[ml.first_vertex as usize..(ml.first_vertex + ml.vertex_count) as usize].iter().all(|v| v.uv[1] == PAINTED && v.tangent[0] < 0.2));
+            // Corneas follow their eyeball and the tearlines their lower lid.
+            assert!(g.vertices.iter().all(|v|v.uv[0]==CORNEA && (EYE.contains(&(v.joints[0] as usize)) || LID_LO.contains(&(v.joints[0] as usize)))));
         }
     }
     #[test] fn style_changes_proportions_and_hair_without_changing_bone_ownership() {
@@ -819,7 +1140,7 @@ mod tests {
         // The realistic nose projects further from the face.
         assert!(b.tip.z < a.tip.z - 0.004);
         let (x,_) = generate(CharacterStyle::Stylized); let (y,_) = generate(CharacterStyle::Realistic);
-        assert!(x.vertices.iter().chain(&y.vertices).all(|v|v.joints.iter().all(|j|*j<17)));
+        assert!(x.vertices.iter().chain(&y.vertices).all(|v|v.joints.iter().all(|j|(*j as usize)<JOINT_COUNT)));
     }
     #[test] fn eyes_sit_behind_the_lid_aperture_and_lids_cover_the_globe_edge() {
         for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let h = Head::new(p);
@@ -870,5 +1191,198 @@ mod tests {
         for style in [CharacterStyle::Stylized,CharacterStyle::Realistic] { let (a,g)=generate(style); let (b,hh)=generate(style);
             assert_eq!(a.indices,b.indices); assert_eq!(g.indices,hh.indices); assert_eq!(bytemuck::cast_slice::<Vertex,u8>(&a.vertices),bytemuck::cast_slice::<Vertex,u8>(&b.vertices));
             assert_eq!(bytemuck::cast_slice::<Vertex,u8>(&g.vertices),bytemuck::cast_slice::<Vertex,u8>(&hh.vertices)); }
+    }
+
+    // ---------- Hair is strands only, clumped, with flyaways, colour depth and movement ----------
+    #[test] fn hair_is_only_strands_with_no_sculpted_shell_underneath() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let (a, _) = generate_params(&p);
+            assert!(a.part_named("hair_cap").is_none() && a.part_named("hair_locks").is_none(), "no modelled hair mesh");
+            // Every hair-coloured surface is a fibre (3-sided tube rings), the hair tie or lashes/brows: nothing is a sheet.
+            for part in a.parts.iter().filter(|p| p.name.contains("strands")) {
+                assert!(a.vertices[part.first_vertex as usize..(part.first_vertex + part.vertex_count) as usize].iter().all(|v| v.uv[0] == -1.0)); }
+            // Under the groom the scalp is painted hair-coloured, so gaps between strands show hair, not skin.
+            let h = Head::new(p); let crown = h.on_skin(Vec3::new(0.0, 0.26, 0.02), 0.0); let (c, _) = h.paint(crown);
+            assert!(c.distance(hair_albedo(p.hair_tone) * 0.8) < c.distance(skin_albedo(&p)), "scalp at the crown is hair-coloured: {c} hair {} skin {}", hair_albedo(p.hair_tone) * 0.8, skin_albedo(&p));
+        }
+    }
+    #[test] fn strands_gather_into_clumps_and_a_few_fly_away() {
+        let p = CharacterParams::STYLIZED; let h = Head::new(p); let g = groom(&h, 1500, 0.52);
+        let guides: Vec<Vec3> = strand_roots(&h, 150).iter().map(|r| r.0).collect();
+        let _ = guides;
+        let fly = g.iter().filter(|f| f.2).count() as f32 / g.len() as f32;
+        assert!(fly > 0.01 && fly < 0.07, "flyaway share {fly}");
+        // Strands sharing a guide converge toward the tips: their spread at the tip is well under their spread at the root.
+        let mut by: std::collections::HashMap<u32, Vec<&Vec<Vec3>>> = Default::default();
+        for f in g.iter().filter(|f| !f.2 && f.0.len() > 8) { by.entry(f.1).or_default().push(&f.0); }
+        let (mut root, mut tip, mut n) = (0.0, 0.0, 0);
+        for fs in by.values().filter(|v| v.len() >= 3) { let m = fs.iter().map(|f| f.len()).min().unwrap() - 1;
+            let spread = |k: usize| { let c = fs.iter().map(|f| f[k]).sum::<Vec3>() / fs.len() as f32; fs.iter().map(|f| f[k].distance(c)).sum::<f32>() / fs.len() as f32 };
+            root += spread(0); tip += spread(m); n += 1; }
+        assert!(n > 20 && tip < root * 0.75, "clumps: root spread {root} tip spread {tip} over {n} clumps");
+    }
+    #[test] fn hair_is_darker_at_the_root_and_varies_between_clumps() {
+        let (a, _) = generate_params(&CharacterParams::STYLIZED); let s = a.part_named("hair_strands").unwrap();
+        let vs = &a.vertices[s.first_vertex as usize..(s.first_vertex + s.vertex_count) as usize];
+        let h = Head::new(CharacterParams::STYLIZED); let o = head_origin(&Rig::body()); let tf = head_transform(&CharacterParams::STYLIZED, o);
+        let crown_y = tf(o + Vec3::Y * 0.2).y;
+        let high: Vec<f32> = vs.iter().filter(|v| v.pos[1] > crown_y).map(|v| v.tangent[3]).collect();
+        let low: Vec<f32> = vs.iter().filter(|v| v.pos[1] < tf(o + Vec3::Y * 0.0).y).map(|v| v.tangent[3]).collect();
+        let mean = |x: &[f32]| x.iter().sum::<f32>() / x.len() as f32;
+        assert!(mean(&high) > mean(&low) + 0.04, "roots {} tips {}", mean(&high), mean(&low));
+        let sd = { let m = mean(&low); (low.iter().map(|x| (x - m).powi(2)).sum::<f32>() / low.len() as f32).sqrt() };
+        assert!(sd > 0.03, "per-clump and per-strand colour variation {sd}"); let _ = h;
+    }
+    #[test] fn hair_swings_on_its_chains_when_the_character_moves() {
+        let p = CharacterParams::STYLIZED; let (a, _) = generate_params(&p); let mut rig = Rig::humanoid_for(&p);
+        let s = a.part_named("hair_strands").unwrap(); let range = s.first_vertex as usize..(s.first_vertex + s.vertex_count) as usize;
+        // Roots belong to the head; tips hand over to the hair chains.
+        assert!(a.vertices[range.clone()].iter().any(|v| v.joints[0] == 2 && v.weights[0] > 0.999));
+        assert!(a.vertices[range.clone()].iter().any(|v| v.joints.iter().zip(v.weights).any(|(j, w)| HAIR_CHAINS.iter().any(|c| c.0 as u32 == *j) && w > 0.5)));
+        let head_only = |r: &Rig, v: &Vertex| r.skin_matrices[2].transform_point3(Vec3::from(v.pos));
+        for _ in 0..20 { rig.step(1.0 / 60.0, 0.0, true, 0.0); }
+        let still = skinned_positions(&a, &rig.skin_matrices);
+        for _ in 0..25 { rig.step(1.0 / 60.0, 7.0, true, 0.0); }
+        let moving = skinned_positions(&a, &rig.skin_matrices);
+        let lag = range.clone().map(|i| (moving[i] - head_only(&rig, &a.vertices[i])).length()).fold(0.0, f32::max);
+        assert!(lag > 0.01, "running makes the hair trail the head by {lag}");
+        let _ = still;
+    }
+    // ---------- Clothes are separate from the body; the body is slender ----------
+    #[test] fn garments_are_separate_closed_pieces_outside_the_body() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let (a, _) = generate_params(&p); let rig = Rig::humanoid_for(&p);
+            let body = crate::wardrobe::body_sdf(&rig, &p);
+            let b = a.part_named("body").unwrap(); let skin: Vec<Vec3> = a.vertices[b.first_vertex as usize..(b.first_vertex + b.vertex_count) as usize].iter().map(|v| Vec3::from(v.pos)).collect();
+            for g in crate::wardrobe::garments(&rig, &p) { let part = a.part_named(g.name).unwrap_or_else(|| panic!("{} is its own part", g.name));
+                let vs = &a.vertices[part.first_vertex as usize..(part.first_vertex + part.vertex_count) as usize];
+                assert!(vs.iter().all(|v| v.uv[0] >= 1.0 && v.uv[1] == PAINTED), "{} carries its own fabric colour map", g.name);
+                // Wherever the garment covers the body, the fabric stands off the skin: walking out of the skin along its
+                // normal, the fabric surface is at least 1 mm away (no poke-through or flicker).
+                let n = |q: Vec3| { let e = 0.0005; Vec3::new(body(q + Vec3::X * e) - body(q - Vec3::X * e), body(q + Vec3::Y * e) - body(q - Vec3::Y * e), body(q + Vec3::Z * e) - body(q - Vec3::Z * e)).normalize_or(Vec3::Y) };
+                let gaps: Vec<f32> = skin.iter().filter(|q| (g.sdf)(**q) < 0.0).map(|q| { let d = n(*q); let mut t = 0.0; while t < 0.03 && (g.sdf)(*q + d * t) < 0.0 { t += 0.00025; } t }).collect();
+                let tight = gaps.iter().filter(|t| **t < 0.001).count();
+                assert!(gaps.len() > 500 && (tight as f32) < gaps.len() as f32 * 0.01, "{}: {tight} of {} covered skin points are within 1 mm of the fabric", g.name, gaps.len()); }
+            let _ = &body;
+            // The skin body is complete underneath: it still covers the torso where the clothes are.
+            let chest = rig.bind_world[1].w_axis.truncate();
+            assert!(a.vertices[b.first_vertex as usize..(b.first_vertex + b.vertex_count) as usize].iter().any(|v| (Vec3::from(v.pos) - (chest - Vec3::Y * 0.1)).length() < 0.2 && v.pos[2] < chest.z - 0.05));
+        }
+    }
+    #[test] fn the_body_is_slender_with_a_narrow_waist() {
+        let p = CharacterParams::STYLIZED; let rig = Rig::humanoid_for(&p); let (t, _) = (crate::wardrobe::body_layers(&rig, &p), 0);
+        let width = |y: f32| { let mut x = 0.0; while x < 0.4 { if t(Vec3::new(x, y, 0.0)).0 > 0.0 { break; } x += 0.001; } x * 2.0 };
+        let hip = rig.bind_world[0].w_axis.y; let waist = width(crate::wardrobe::waist_y(&rig)); let hips = width(hip);
+        assert!(waist < 0.23, "waist {waist}"); assert!(hips > waist * 1.2, "hips {hips} waist {waist}");
+        let shoulders = rig.bind_world[6].w_axis.x - rig.bind_world[3].w_axis.x; assert!(shoulders < 0.42, "shoulder joints {shoulders} apart");
+    }
+    // ---------- Face rig ----------
+    fn posed(p: &CharacterParams, f: FacePose) -> (Assembly, Vec<Vec3>, Vec<Vec3>) {
+        let (a, _) = generate_params(p); let mut rig = Rig::humanoid_for(p); rig.step(1.0 / 60.0, 0.0, true, 0.0);
+        // Compare in head space, so breathing and idle sway of the body don't count as face motion.
+        let local = |r: &Rig| { let inv = r.skin_matrices[2].inverse(); skinned_positions(&a, &r.skin_matrices).into_iter().map(|q| inv.transform_point3(q)).collect::<Vec<_>>() };
+        let rest = local(&rig); rig.face = FacePose { lid_travel: lid_travel(p), ..f }; rig.step(1.0 / 60.0, 0.0, true, 0.0);
+        let moved = local(&rig); (a, rest, moved)
+    }
+    fn part_range(a: &Assembly, n: &str) -> std::ops::Range<usize> { let p = a.part_named(n).unwrap(); p.first_vertex as usize..(p.first_vertex + p.vertex_count) as usize }
+    #[test] fn the_face_has_its_own_bones_under_the_head() {
+        let rig = Rig::humanoid_for(&CharacterParams::STYLIZED); assert_eq!(rig.joints.len(), JOINT_COUNT);
+        for j in [JAW, EYE[0], EYE[1], LID_UP[0], LID_LO[0], LID_UP[1], LID_LO[1], BROW[0], BROW[1], MOUTH_CORNER[0], MOUTH_CORNER[1]] { assert_eq!(rig.joints[j].parent, Some(2)); }
+        let (a, _) = generate_params(&CharacterParams::STYLIZED);
+        for (n, j) in [("eye_l", EYE[0]), ("eye_r", EYE[1]), ("lashes_l", LID_UP[0]), ("lower_lashes_r", LID_LO[1]), ("brow_l", BROW[0])] {
+            assert!(a.vertices[part_range(&a, n)].iter().all(|v| v.joints[0] as usize == j && v.weights[0] == 1.0), "{n} is bound to its own bone"); }
+        // The face skin is weighted to the jaw, lids, brows and mouth corners, not glued to the skull.
+        let skin = &a.vertices[part_range(&a, "head_skin")];
+        for j in [JAW, LID_UP[0], LID_LO[1], BROW[1], MOUTH_CORNER[0]] { assert!(skin.iter().filter(|v| v.joints.iter().zip(v.weights).any(|(x, w)| *x as usize == j && w > 0.3)).count() > 50, "joint {j} drives skin"); }
+    }
+    #[test] fn opening_the_jaw_drops_the_chin_and_leaves_the_skull() {
+        let p = CharacterParams::STYLIZED; let (a, rest, moved) = posed(&p, FacePose { jaw_open: 1.0, ..Default::default() });
+        let r = part_range(&a, "head_skin"); let o = head_origin(&Rig::body()); let tf = head_transform(&p, o);
+        // The chin: the most forward point of the midline just above the jaw line.
+        let (lo, hi) = (tf(o + Vec3::Y * 0.0).y, tf(o + Vec3::Y * 0.03).y);
+        let chin = r.clone().filter(|&i| rest[i].x.abs() < 0.004 && rest[i].y > lo && rest[i].y < hi).min_by(|&i, &j| rest[i].z.total_cmp(&rest[j].z)).unwrap();
+        assert!(rest[chin].y - moved[chin].y > 0.008, "chin drops {}", rest[chin].y - moved[chin].y);
+        let top = r.clone().max_by(|&i, &j| rest[i].y.total_cmp(&rest[j].y)).unwrap(); assert!(rest[top].distance(moved[top]) < 1e-5, "crown stays");
+    }
+    #[test] fn closing_the_lid_bones_covers_the_eye_and_gaze_turns_only_the_eyes() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] {
+            let (a, rest, shut) = posed(&p, FacePose { blink: [1.0, 0.0], ..Default::default() });
+            let rig = Rig::humanoid_for(&p); let e = rig.bind_world[EYE[0]].w_axis.truncate();
+            // The upper lash line (riding on the lid margin) sweeps from above the eye centre to below it.
+            let lash = part_range(&a, "lashes_l"); let y = |v: &[Vec3]| lash.clone().map(|i| v[i].y).sum::<f32>() / lash.len() as f32;
+            assert!(y(&rest) > e.y && y(&shut) < e.y, "left lid closes: {} -> {} (eye {})", y(&rest), y(&shut), e.y);
+            let other = part_range(&a, "lashes_r"); assert!(other.clone().all(|i| rest[i].distance(shut[i]) < 1e-5), "the right eye stays open");
+            let (_, rest, look) = posed(&p, FacePose { look_yaw: 0.3, ..Default::default() });
+            let eye = part_range(&a, "eye_r"); assert!(eye.clone().any(|i| rest[i].distance(look[i]) > 0.002), "the eye turns");
+            assert!(part_range(&a, "ears").all(|i| rest[i].distance(look[i]) < 1e-5), "the head does not");
+        }
+    }
+    #[test] fn brow_and_smile_controls_move_their_features() {
+        let p = CharacterParams::STYLIZED; let (a, rest, up) = posed(&p, FacePose { brow: [1.0; 2], smile: [1.0; 2], ..Default::default() });
+        let brow = part_range(&a, "brow_l"); assert!(brow.clone().all(|i| up[i].y > rest[i].y + 0.002), "brows rise");
+        let ml = part_range(&a, "mouth_line"); let corner = ml.clone().min_by(|&i, &j| rest[i].x.total_cmp(&rest[j].x)).unwrap();
+        assert!(up[corner].y > rest[corner].y + 0.002, "mouth corner lifts {}", up[corner].y - rest[corner].y);
+    }
+    #[test] fn face_controls_parse_and_reject_unknown_names() {
+        let f = FacePose::parse("jaw=0.5, blink_l=1, smile=0.3, look_yaw=2").unwrap();
+        assert_eq!((f.jaw_open, f.blink, f.smile, f.look_yaw), (0.5, [1.0, 0.0], [0.3, 0.3], 0.6));
+        assert!(FacePose::parse("wink=1").is_err() && FacePose::parse("jaw=x").is_err());
+    }
+    // ---------- Painted face maps ----------
+    #[test] fn the_face_has_its_own_painted_colour_map() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let h = Head::new(p);
+            let at = |x: f32, y: f32| h.paint(h.on_skin(Vec3::new(x, y, -0.05), 0.0));
+            let (lip, lip_r) = at(0.0, h.mouth_y - 0.004); let (cheek, _) = at(p.eye_spacing * 1.3, p.eye_height - 0.032); let (brow_mid, _) = at(0.0, p.eye_height + 0.05);
+            let redness = |c: Vec3| c.x / (c.y + 1e-4);
+            assert!(redness(lip) > redness(cheek) + 0.1, "lips are their own colour");
+            assert!(redness(cheek) > redness(brow_mid) + 0.02, "cheeks are flushed");
+            assert!(lip_r < at(p.eye_spacing * 1.5, p.eye_height - 0.04).1, "lips are glossier than the cheek");
+            let (_, rough) = at(0.0, p.eye_height - 0.012); assert!(rough < at(p.eye_spacing * 1.5, p.eye_height - 0.04).1, "the nose bridge (T-zone) is shinier than the cheek");
+        }
+        let (a, _) = generate_params(&CharacterParams::STYLIZED);
+        let skin = &a.vertices[part_range(&a, "head_skin")]; assert!(skin.iter().all(|v| v.uv[1] == PAINTED));
+        let cs: Vec<[f32; 4]> = skin.iter().map(|v| v.tangent).collect(); assert!(cs.iter().any(|c| c != &cs[0]), "the map varies across the face");
+    }
+    // ---------- No puffy eye bags ----------
+    #[test] fn under_the_eye_the_skin_flows_into_the_cheek_without_a_bag() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC, CharacterParams::from_seed(3)] { let h = Head::new(p); let f = |q: Vec3| h.sdf(q);
+            let r = p.eye_radius; let e = h.eyes[1];
+            let depth: Vec<f32> = (0..40).map(|k| Head::march(&f, Vec3::new(e.x, e.y - r * (p.eye_low + 0.15) - k as f32 * r * 0.04, 0.0), -Vec3::Z, 0.2)).collect();
+            // A bag is a bulge followed by a fold: protrusion that drops and then rises again. Allow only sub-0.2 mm ripples.
+            let mut peak = depth[0]; let mut worst = 0.0f32;
+            for d in &depth { peak = peak.max(*d); } let _ = peak;
+            for i in 1..depth.len() { let before = depth[..i].iter().cloned().fold(f32::MIN, f32::max); let after = depth[i..].iter().cloned().fold(f32::MIN, f32::max);
+                worst = worst.max(before.min(after) - depth[i]); }
+            assert!(worst < 0.0002, "under-eye fold {worst} m (realism {})", p.realism);
+        }
+    }
+    // ---------- Living eyes ----------
+    #[test] fn eyes_have_a_tearline_and_a_pink_inner_corner() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let (a, g) = generate_params(&p);
+            assert!(g.vertices.iter().filter(|v| LID_LO.contains(&(v.joints[0] as usize))).count() > 200, "wet tearlines in the glass pass");
+            for n in ["caruncle_l", "caruncle_r"] { let c = a.vertices[part_range(&a, n)][0].tangent; assert!(c[0] > c[1] * 1.6, "{n} is pink"); }
+        }
+    }
+    #[test] fn clothes_stay_over_the_skin_while_walking() {
+        for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let (a, _) = generate_params(&p); let rig = Rig::humanoid_for(&p);
+            let mut r = Rig::humanoid_for(&p); for _ in 0..40 { r.step(1.0 / 60.0, 3.0, true, 0.0); }
+            let posed = skinned_positions(&a, &r.skin_matrices);
+            let body = part_range(&a, "body");
+            for g in crate::wardrobe::garments(&rig, &p) { let gr = part_range(&a, g.name);
+                // Bucket the garment's bind positions so each covered skin point finds the fabric right above it.
+                let mut grid: std::collections::HashMap<(i32, i32, i32), Vec<usize>> = Default::default();
+                let key = |q: Vec3| ((q.x / 0.01).floor() as i32, (q.y / 0.01).floor() as i32, (q.z / 0.01).floor() as i32);
+                for i in gr.clone() { grid.entry(key(Vec3::from(a.vertices[i].pos))).or_default().push(i); }
+                let (mut total, mut poke) = (0, 0);
+                for i in body.clone().step_by(3) { let v = &a.vertices[i]; let q = Vec3::from(v.pos); if (g.sdf)(q) >= -0.002 { continue; }
+                    let n = Vec3::from(v.normal); let above = q + n * 0.006; let k = key(above); let mut best = (f32::MAX, usize::MAX);
+                    for x in -1..=1 { for y in -1..=1 { for z in -1..=1 { for &j in grid.get(&(k.0 + x, k.1 + y, k.2 + z)).into_iter().flatten() {
+                        let d = Vec3::from(a.vertices[j].pos).distance_squared(above); if d < best.0 { best = (d, j); } } } } }
+                    if best.1 == usize::MAX { continue; }
+                    // Skin and the fabric over it must move together: their relative drift stays well inside the gap between them.
+                    let gap = Vec3::from(a.vertices[best.1].pos).distance(q);
+                    let drift = ((posed[best.1] - Vec3::from(a.vertices[best.1].pos)) - (posed[i] - q)).length();
+                    total += 1; if drift > gap * 0.5 { poke += 1; } }
+                assert!(total > 200 && (poke as f32) < total as f32 * 0.005, "{}: skin drifts through the fabric at {poke} of {total} covered points", g.name);
+            }
+        }
     }
 }

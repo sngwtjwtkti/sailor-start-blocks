@@ -60,7 +60,7 @@ mod tests {
         assert!(v.iter().any(|v| v.weights[0] > 0.0 && v.weights[1] > 0.0));
         for p in &v {
             assert!((p.weights.iter().sum::<f32>() - 1.0).abs() < 1e-6);
-            assert!(p.joints.iter().all(|j| *j < 17));
+            assert!(p.joints.iter().all(|j| (*j as usize) < crate::character::JOINT_COUNT));
             assert!(p.pos.iter().chain(p.normal.iter()).chain(p.uv.iter()).all(|n| n.is_finite()));
         }
         assert!(i.iter().all(|n| (*n as usize) < v.len()));

@@ -61,7 +61,9 @@ fn skin(i: VIn) -> mat4x4<f32> {
     if (i32(round(i.params.w)) == 101) { w.y += water_height(w.xz, g.sky.w); }
     var o: VOut;
     o.clip = g.view_proj * w; o.world = w.xyz; o.normal = nm * (sk * vec4<f32>(i.normal, 0.0)).xyz;
-    o.tangent = vec4<f32>(nm * (sk * vec4<f32>(i.tangent.xyz, 0.0)).xyz, i.tangent.w);
+    // Painted character surfaces carry their colour map in tangent (xyz albedo, w roughness): pass it through untransformed.
+    let painted = (i.skin_info.y & 1024u) != 0u && i.uv.y > 1.5;
+    o.tangent = select(vec4<f32>(nm * (sk * vec4<f32>(i.tangent.xyz, 0.0)).xyz, i.tangent.w), i.tangent, painted);
     o.color = i.color; o.uv = i.uv * i.params.z; o.params = i.params; o.light_clip = g.light_proj * w;
     o.surface = i.skin_info.y; o.obj = i.pos; // bind-pose position: detail sticks to skin and cloth instead of swimming
     return o;
@@ -199,7 +201,8 @@ const HUMANOID_FLAG: u32 = 1024u;
         let tint = array<vec3<f32>, 5>(vec3<f32>(0.11, 0.06, 0.035), vec3<f32>(1.0), pow(i.color.rgb, vec3<f32>(2.2)), vec3<f32>(0.10, 0.12, 0.17), vec3<f32>(0.07, 0.055, 0.05));
         let r = clamp(region, -1, 3); skin = region == 0; hair = region == -1; cornea = region == 7;
         // uv.y: lips up to 0.6 (soft rose blend), sclera -0.4, iris/pupil -1.
-        let lips = clamp(i.uv.y, 0.0, 1.0);
+        let painted = i.uv.y / max(i.params.z, 0.001) > 1.5;
+        let lips = select(clamp(i.uv.y, 0.0, 1.0), 0.0, painted);
         base = mix(ta * tint[r + 1], ta * mix(vec3<f32>(0.86, 0.56, 0.58), vec3<f32>(0.66, 0.38, 0.34), g.ambient.w), lips * mix(0.7, 1.0, g.ambient.w));
         roughness = clamp(to.g * select(1.0, 0.7, r == 3), 0.1, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
         n = normalize(mix(n, detail_n, select(0.55, mix(0.12, 0.30, g.ambient.w), skin)));
@@ -215,7 +218,14 @@ const HUMANOID_FLAG: u32 = 1024u;
             base *= mix(0.86 + 0.26 * strand, 0.72 + 0.5 * strand, g.ambient.w);
             roughness = 0.42; n = normalize(i.normal);
         }
-        if (skin) {
+        if (painted && !hair) {
+            // Painted colour map (skin, scalp, lips, cloth): the triplanar detail layer only modulates its brightness.
+            let ref_lum = select(0.585, 0.229, skin);
+            let detail = clamp(dot(ta, vec3<f32>(0.2126, 0.7152, 0.0722)) / ref_lum, 0.6, 1.4);
+            base = max(i.tangent.xyz, vec3<f32>(0.0)) * mix(1.0, detail, select(0.6, 0.35, skin));
+            roughness = clamp(i.tangent.w * mix(1.0, to.g / 0.6, 0.25), 0.15, 1.0);
+        }
+        if (skin && !painted) {
             // Skin pigment (tangent.w): 0 fair .. 1 deep brown.
             let tone = clamp(i.tangent.w, 0.0, 1.0);
             base *= exp(mix(vec3<f32>(0.0), log(vec3<f32>(0.30, 0.20, 0.15)), tone));
@@ -235,13 +245,26 @@ const HUMANOID_FLAG: u32 = 1024u;
             let radial = clamp(-i.uv.y - 1.0, 0.0, 1.0); let angle = atan2(q.y,q.x);
             let fibers = 0.5 + 0.5*sin(angle*93.0 + radial*28.0) * sin(angle*47.0-radial*13.0);
             base = vec3<f32>(0.80,0.78,0.74);
+            if (region == 4) {
+                // Sclera: off-white, warmer and pinker toward the corners, with faint vessels.
+                let side = clamp(abs(q.x) / max(g.ambient.z * 0.9, 0.001), 0.0, 1.0);
+                let vessel = smoothstep(0.92, 0.99, t_noise(i.obj.x * 3200.0, i.obj.y * 3200.0 + i.obj.z * 900.0, 151u)) * side;
+                base = mix(vec3<f32>(0.82, 0.80, 0.76), vec3<f32>(0.80, 0.66, 0.62), side * side * 0.6) * (1.0 - 0.25 * vessel * g.ambient.w) + vec3<f32>(0.05, 0.0, 0.0) * vessel * g.ambient.w;
+            }
             if (region == 5) {
                 // Iris pigment (tangent.w): 0 blue .. 0.5 green/hazel .. 1 brown. Lighter inner ring, dark limbal ring.
                 let pig = clamp(i.tangent.w, 0.0, 1.0);
                 let outer = mix(mix(vec3<f32>(0.05,0.28,0.70), vec3<f32>(0.05,0.12,0.05), smoothstep(0.0,0.5,pig)), vec3<f32>(0.07,0.032,0.012), smoothstep(0.5,1.0,pig));
                 let inner = mix(mix(vec3<f32>(0.42,0.74,1.0), vec3<f32>(0.32,0.30,0.10), smoothstep(0.0,0.5,pig)), vec3<f32>(0.30,0.16,0.05), smoothstep(0.5,1.0,pig));
-                base = mix(inner, outer, smoothstep(0.15, 0.85, radial)) * (0.72 + 0.56*fibers);
-                base *= mix(2.4, 1.0, g.ambient.w); base *= 1.0-0.7*smoothstep(0.86,1.0,radial); roughness=0.30;
+                // Stroma: radial fibre bundles with crypts (dark lacunae), a bright collarette ring around the pupil zone,
+                // a darker pupillary ruff at the pupil edge and a dark limbal ring at the rim.
+                let a8 = angle * 8.0;
+                let bundles = 0.5 + 0.5 * sin(angle * 61.0 + 3.0 * sin(a8 + radial * 6.0));
+                let crypt = smoothstep(0.55, 0.8, t_noise(angle * 9.0 + 40.0, radial * 7.0, 131u)) * smoothstep(0.35, 0.5, radial) * (1.0 - smoothstep(0.75, 0.85, radial));
+                let collarette = exp(-pow((radial - 0.38) / 0.05, 2.0)) * (0.7 + 0.3 * sin(angle * 23.0));
+                base = mix(inner, outer, smoothstep(0.15, 0.85, radial)) * (0.62 + 0.38 * fibers + 0.30 * bundles) * (1.0 - 0.45 * crypt) * (1.0 + 0.55 * collarette);
+                base *= 1.0 - 0.45 * smoothstep(0.12, 0.0, radial - 0.02);
+                base *= mix(2.4, 1.0, g.ambient.w); base *= 1.0-0.82*smoothstep(0.80,1.0,radial); roughness=0.30;
             }
             if (region == 6) { base=vec3<f32>(0.002,0.003,0.002); roughness=0.20; }
             if (cornea) { base=vec3<f32>(0.0); roughness=0.07; if (!front) { discard; } }

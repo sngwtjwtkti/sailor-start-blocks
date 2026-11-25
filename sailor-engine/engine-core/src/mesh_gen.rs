@@ -28,6 +28,22 @@ pub fn surface_nets(f: &dyn Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> (
     let at = |x: usize, y: usize, z: usize| lo + Vec3::new(x as f32, y as f32, z as f32) * step;
     let mut s = vec![0f32; nx * ny * nz]; let id = |x: usize, y: usize, z: usize| (z * ny + y) * nx + x;
     for z in 0..nz { for y in 0..ny { for x in 0..nx { s[id(x, y, z)] = f(at(x, y, z)); } } }
+    nets_from_samples(f, s, lo, step, (nx, ny, nz))
+}
+/// Surface nets with the SDF sampled on every core in parallel (same output as `surface_nets`).
+pub fn surface_nets_par(f: &(dyn Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, step: f32) -> (Vec<Vec3>, Vec<Vec3>, Vec<[u32; 3]>) {
+    let n = ((hi - lo) / step).ceil().as_ivec3() + 1; let (nx, ny, nz) = (n.x as usize, n.y as usize, n.z as usize);
+    let mut s = vec![0f32; nx * ny * nz];
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    let slab = nx * ny; let per = nz.div_ceil(threads).max(1);
+    std::thread::scope(|sc| { for (c, chunk) in s.chunks_mut(slab * per).enumerate() { sc.spawn(move || {
+        for (k, v) in chunk.iter_mut().enumerate() { let i = c * slab * per + k; let (x, y, z) = (i % nx, (i / nx) % ny, i / slab);
+            *v = f(lo + Vec3::new(x as f32, y as f32, z as f32) * step); } }); } });
+    nets_from_samples(f, s, lo, step, (nx, ny, nz))
+}
+fn nets_from_samples(f: &dyn Fn(Vec3) -> f32, s: Vec<f32>, lo: Vec3, step: f32, (nx, ny, nz): (usize, usize, usize)) -> (Vec<Vec3>, Vec<Vec3>, Vec<[u32; 3]>) {
+    let at = |x: usize, y: usize, z: usize| lo + Vec3::new(x as f32, y as f32, z as f32) * step;
+    let id = |x: usize, y: usize, z: usize| (z * ny + y) * nx + x;
     let mut cell = HashMap::new(); let mut pos = vec![];
     for z in 0..nz - 1 { for y in 0..ny - 1 { for x in 0..nx - 1 {
         let c: Vec<(Vec3, f32)> = (0..8).map(|k| { let (a, b, d) = (x + (k & 1), y + ((k >> 1) & 1), z + (k >> 2)); (at(a, b, d), s[id(a, b, d)]) }).collect();
@@ -102,7 +118,7 @@ pub fn split_pinches(pos: &mut Vec<Vec3>, nrm: &mut Vec<Vec3>, tris: &mut [[u32;
 
 // ---------- Humanoid ----------
 /// Bones as (owning joint, start, end) in bind space; the extra end points cover head, hands and feet.
-fn bones(rig: &Rig) -> Vec<(usize, Vec3, Vec3, f32)> {
+pub fn bones(rig: &Rig) -> Vec<(usize, Vec3, Vec3, f32)> {
     let j = |i: usize| rig.bind_world[i].w_axis.truncate();
     // (owner, start, end, flesh radius): distance is measured in units of the bone's own thickness.
     let mut b = vec![(0, j(0), j(1) - Vec3::Y * 0.14, 0.16), (1, j(1) - Vec3::Y * 0.14, j(2), 0.17), (2, j(2), j(2) + Vec3::Y * 0.26, 0.1),
@@ -113,6 +129,7 @@ fn bones(rig: &Rig) -> Vec<(usize, Vec3, Vec3, f32)> {
         (15, j(15), j(16), 0.035)];
     b.retain(|x| (x.2 - x.1).length() > 1e-4); b
 }
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
     let j: Vec<Vec3> = (0..rig.joints.len()).map(|i| rig.bind_world[i].w_axis.truncate()).collect();
     move |p: Vec3| {
@@ -177,15 +194,22 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
     }
 }
 /// 6 mm cells: fine enough for lids, lips and hair locks while the mesh stays under 65,535 vertices.
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 pub const HUMANOID_STEP: f32 = 0.006;
 /// Half-thickness of a wing membrane at its root: thin, but above two creature cells so surface nets stays 2-manifold.
 pub const WING_MEMBRANE: f32 = 0.024;
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 pub const WAIST_Y: f32 = 0.08;
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 const EYE: Vec3 = Vec3::new(0.0, 0.125, -0.098); const EYE_X: f32 = 0.038;
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 const LIPS: Vec3 = Vec3::new(0.0, 0.048, -0.112);
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 const EYE_R: f32 = 0.021;
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 fn eye_globe(head: Vec3, s: f32) -> Vec3 { head + EYE + Vec3::new(EYE_X * s, 0.0, 0.01) }
 /// Hair volume: a full crown shell, a swept fringe and side locks, with shallow strand grooves; cut by the hairline at the face.
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 fn hair_sdf(head: Vec3, p: Vec3) -> f32 {
     let q = p - head;
     let mut d = ellipsoid(p, head + Vec3::new(0.0, 0.14, 0.02), Vec3::new(0.118, 0.13, 0.13)).max(hairline(head, p));
@@ -194,11 +218,14 @@ fn hair_sdf(head: Vec3, p: Vec3) -> f32 {
     d + (q.x * 70.0 + q.z * 25.0).sin().abs() * 0.0035 // strand grooves running front to back
 }
 /// Positive in front of / below the hairline: the hair shell keeps only the crown and the back of the head.
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 fn hairline(head: Vec3, p: Vec3) -> f32 { (head.y + 0.17 - (p.z - head.z) * 0.9) - p.y }
 /// Body region for the shader's material split: -1 hair/brows, 0 skin, 1 shirt, 2 trousers, 3 shoes/belt.
 /// Region codes interpolate across triangles, so hair sits at -1 (next to skin) and never shows a shirt-coloured rim.
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 pub const HAIR: f32 = -1.0;
 /// Facial paint carried in uv.y, blended smoothly over skin: 1 lips, -1 eyes.
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 pub fn face_mark(rig: &Rig, p: Vec3) -> f32 {
     let q = p - rig.bind_world[2].w_axis.truncate();
     for s in [-1.0f32, 1.0] { let e = eye_globe(Vec3::ZERO, s);
@@ -207,6 +234,7 @@ pub fn face_mark(rig: &Rig, p: Vec3) -> f32 {
     if (q - LIPS).length() < 0.026 && q.z < LIPS.z + 0.01 { return 0.6; }
     0.0
 }
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 pub fn body_region(rig: &Rig, p: Vec3, owner: usize) -> i32 {
     let j = |i: usize| rig.bind_world[i].w_axis.truncate();
     let head = j(2);
@@ -232,13 +260,28 @@ fn on_forearm(rig: &Rig, p: Vec3) -> Option<[usize; 3]> {
     let j = |i: usize| rig.bind_world[i].w_axis.truncate();
     [[3, 4, 5], [6, 7, 8]].into_iter().find(|c| { let (el, ha) = (j(c[1]), j(c[2])); seg(p, el, ha).1 < 0.05 || seg(p, ha, ha - Vec3::Y * 0.15).1 < 0.05 })
 }
+/// Two nearest bones by thickness-relative distance, inverse^6 blended: smooth deformation across every joint.
+/// Forearms and hands only ever take weight from their own arm chain, even where they hang against the thighs.
+pub fn bone_weights(rig: &Rig, bs: &[(usize, Vec3, Vec3, f32)], p: Vec3) -> ([u32; 4], [f32; 4]) {
+    let arm = on_forearm(rig, p);
+    let mut best: Vec<(usize, f32)> = bs.iter().filter(|b| arm.map_or(true, |c| c.contains(&b.0))).map(|(o, a, b, r)| (*o, seg(p, *a, *b).1 / r)).collect();
+    best.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let w0 = 1.0 / (best[0].1 + 0.05).powi(6);
+    // The second influence must be a direct parent or child of the first: a hand hanging by the hip never takes hip weight.
+    let linked = |a: usize, b: usize| rig.joints[a].parent == Some(b) || rig.joints[b].parent == Some(a);
+    let second = best.iter().find(|b| b.0 != best[0].0 && linked(b.0, best[0].0)).copied()
+        .unwrap_or_else(|| best.iter().find(|b| b.0 != best[0].0).copied().unwrap());
+    let w1 = 1.0 / (second.1 + 0.05).powi(6);
+    let w1n = w1 / (w0 + w1);
+    ([best[0].0 as u32, second.0 as u32, 0, 0], [1.0 - w1n, w1n, 0.0, 0.0])
+}
 pub fn humanoid() -> (Vec<Vertex>, Vec<u32>) {
     let (a, _) = crate::character::generate_params(&crate::character::CharacterParams::selected());
     (a.vertices, a.indices)
 }
-pub fn body_mesh() -> (Vec<Vertex>, Vec<u32>) { extract_humanoid(true) }
 #[cfg(test)]
 fn legacy_humanoid() -> (Vec<Vertex>, Vec<u32>) { extract_humanoid(false) }
+#[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
 fn extract_humanoid(body_only: bool) -> (Vec<Vertex>, Vec<u32>) {
     let rig = Rig::humanoid(); let f = humanoid_sdf(&rig);
     let cap_y = crate::character::head_origin(&rig).y - 0.06;
@@ -252,22 +295,11 @@ fn extract_humanoid(body_only: bool) -> (Vec<Vertex>, Vec<u32>) {
     let bs = bones(&rig);
     let verts = pos.iter().zip(&nrm).map(|(p, n)| {
         let mut v = vert(*p, *n, [0.0, 0.0]);
-        // Two nearest bones by thickness-relative distance, inverse^6 blended: smooth deformation across every joint.
-        // Forearms and hands only ever take weight from their own arm chain, even where they hang against the thighs.
-        let arm = on_forearm(&rig, *p);
-        let mut best: Vec<(usize, f32)> = bs.iter().filter(|b| arm.map_or(true, |c| c.contains(&b.0))).map(|(o, a, b, r)| (*o, seg(*p, *a, *b).1 / r)).collect();
-        best.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let w0 = 1.0 / (best[0].1 + 0.05).powi(6);
-        // The second influence must be a direct parent or child of the first: a hand hanging by the hip never takes hip weight.
-        let linked = |a: usize, b: usize| rig.joints[a].parent == Some(b) || rig.joints[b].parent == Some(a);
-        let second = best.iter().find(|b| b.0 != best[0].0 && linked(b.0, best[0].0)).copied()
-            .unwrap_or_else(|| best.iter().find(|b| b.0 != best[0].0).copied().unwrap());
-        let w1 = 1.0 / (second.1 + 0.05).powi(6);
-        v.joints = [best[0].0 as u32, second.0 as u32, 0, 0];
-        v.uv[0] = body_region(&rig, *p, best[0].0) as f32; v.uv[1] = face_mark(&rig, *p);
+        let (j, w) = bone_weights(&rig, &bs, *p); v.joints = j; v.weights = w;
+        v.uv[0] = body_region(&rig, *p, j[0] as usize) as f32; v.uv[1] = face_mark(&rig, *p);
         if body_only && p.y > rig.bind_world[1].w_axis.y + 0.045 && p.x.abs() < 0.085 { v.uv = [0.0,0.0]; }
         if body_only && (p.y-rig.bind_world[1].w_axis.y-0.05).abs()<0.018 && p.x.abs()<0.10 { v.uv=[1.0,0.0]; }
-        let w1n = w1 / (w0 + w1); v.weights = [1.0 - w1n, w1n, 0.0, 0.0]; v
+        v
     }).collect::<Vec<_>>();
     (verts, tris.into_iter().flatten().collect())
 }
@@ -550,23 +582,29 @@ mod tests {
     }
     #[test]
     fn humanoid_is_dressed_and_hands_never_follow_the_hips() {
-        let rig = Rig::humanoid(); let (v, _) = humanoid();
+        let p = crate::character::CharacterParams::selected(); let rig = Rig::humanoid_for(&p);
+        let (a, _) = crate::character::generate_params(&p); let b = a.part_named("body").unwrap();
+        let v = &a.vertices[b.first_vertex as usize..(b.first_vertex + b.vertex_count) as usize];
         let hand = rig.bind_world[5].w_axis.truncate();
-        for x in &v {
+        for x in v {
             let p = Vec3::from(x.pos);
             if p.distance(hand) < 0.06 { assert_eq!(x.uv[0], 0.0, "hands are skin"); assert!(!x.joints[..2].contains(&0) || x.weights[x.joints.iter().position(|j| *j == 0).unwrap()] < 0.01, "hand takes no pelvis weight"); }
         }
-        let count = |r: f32| v.iter().filter(|x| x.uv[0] == r).count();
-        for r in 0..4 { assert!(count(r as f32) > 100, "region {r} present"); }
+        let count = |r: f32| a.vertices.iter().filter(|x| x.uv[0] == r).count();
+        for r in [0, 1, 3] { assert!(count(r as f32) > 100, "region {r} present"); }
     }
     #[test]
     fn humanoid_weights_blend_and_follow_bones() {
         let (v, _) = humanoid();
-        for p in &v { assert!((p.weights.iter().sum::<f32>() - 1.0).abs() < 1e-5); assert!(p.joints.iter().all(|j| *j < 17)); }
+        for p in &v { assert!((p.weights.iter().sum::<f32>() - 1.0).abs() < 1e-5); assert!(p.joints.iter().all(|j| (*j as usize) < crate::character::JOINT_COUNT)); }
         assert!(v.iter().any(|p| p.weights[0] > 0.3 && p.weights[1] > 0.3), "joints blend smoothly");
-        let thigh = v.iter().find(|p| p.pos[1] > 0.6 && p.pos[1] < 0.75 && p.pos[0] < -0.1).unwrap();
+        let (a, _) = crate::character::generate_params(&crate::character::CharacterParams::selected()); let b = a.part_named("body").unwrap();
+        let body = &a.vertices[b.first_vertex as usize..(b.first_vertex + b.vertex_count) as usize];
+        let thigh = body.iter().find(|p| p.pos[1] > 0.6 && p.pos[1] < 0.75 && p.pos[0] < -0.08).unwrap();
         assert!(thigh.joints[0] == 9, "left thigh follows the left hip joint");
+        assert!(v.iter().all(|v| v.pos[1] > -0.1 && v.pos[1] < 2.1 && v.pos[0].abs() <= 1.05));
     }
+
     #[test]
     fn rocks_are_closed_faceted_and_finite() {
         for seed in [1, 2, 3] { let (v, i) = rock(seed); let t = tris_u32(&i); assert_watertight(&t);
@@ -596,7 +634,7 @@ mod tests {
         let count = |r: f32| v.iter().filter(|x| x.uv[0] == r).count();
         let mark = |m: f32| v.iter().filter(|x| x.uv[1] == m).count();
         assert!(count(3.0) > 20 && count(HAIR) > 200, "belt/shoes {} hair {}", count(3.0), count(HAIR));
-        assert!(mark(-1.0) > 8 && mark(-0.4) > 20 && mark(0.6) > 20, "iris {} sclera {} lips {}", mark(-1.0), mark(-0.4), mark(0.6));
+        assert!(mark(-1.0) > 8 && mark(-0.4) > 20 && mark(crate::character::PAINTED) > 1000, "iris {} sclera {} painted {}", mark(-1.0), mark(-0.4), mark(crate::character::PAINTED));
         let rig = Rig::humanoid(); let head = crate::character::head_origin(&rig);
         // The face has relief: the nose tip sticks out in front of the eyes, the eyes sit in front of the brow-socket depth.
         // Head-local heights go through the character's head proportion transform (bigger stylized heads sit lower).

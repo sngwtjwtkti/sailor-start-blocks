@@ -26,6 +26,10 @@ pub struct Rig {
     /// Right-hand reach target in rig space, solved by pole-target two-bone IK (elbow hinted down/back).
     pub hand_target: Option<Vec3>,
     strap: Option<Spring>,
+    /// Hair secondary motion: one spring per hair chain (root joint, tip joint), with a gentle deterministic breeze.
+    hair: Vec<(usize, usize, Spring)>,
+    /// Facial rig controls (jaw, gaze, lids, brows, mouth corners), applied to the face joints every step.
+    pub face: crate::character::FacePose,
     pub overlay: Animator,
     /// Joint world matrices of the last evaluated pose (for debug skeleton inspection).
     pub world: Vec<Mat4>,
@@ -46,24 +50,40 @@ impl Rig {
             bind_world.push(world);
         }
         Ok(Self { skin_matrices: vec![Mat4::IDENTITY; joints.len()], world: bind_world.clone(), joints, bind_world, time: 0.0, phase: 0.0, stride: 0.0, ground: (0.0, 0.0), pelvis_drop: 0.0,
-            look_target: None, look: (0.0, 0.0), hand_target: None, strap: None, overlay: Animator::default() })
+            look_target: None, look: (0.0, 0.0), hand_target: None, strap: None, hair: vec![], face: Default::default(), overlay: Animator::default() })
     }
 
-    pub fn humanoid() -> Self {
+    /// The character skeleton for the selected character: the 17-joint body plus its face and hair joints.
+    pub fn humanoid() -> Self { Self::humanoid_for(&crate::character::CharacterParams::selected()) }
+    /// Body skeleton plus face joints (jaw, eyes, four lids, brows, mouth corners) and hair chains placed on this
+    /// character's own landmarks, so the same skin weights drive every generated face.
+    pub fn humanoid_for(p: &crate::character::CharacterParams) -> Self {
+        let body = Self::body();
+        let mut binds: Vec<(Option<usize>, Vec3)> = (0..body.joints.len()).map(|i| (body.joints[i].parent, body.joints[i].local_bind.w_axis.truncate())).collect();
+        let mut world: Vec<Vec3> = body.bind_world.iter().map(|m| m.w_axis.truncate()).collect();
+        for (parent, at) in crate::character::face_joints(p, &body) {
+            binds.push((Some(parent), at - world[parent])); world.push(at);
+        }
+        let mut rig = Self::new(&binds).expect("face joints follow the head");
+        rig.face = crate::character::FacePose::selected(); rig.face.lid_travel = crate::character::lid_travel(p);
+        rig
+    }
+    /// The 17-joint body skeleton (hips, chest, head, arms, legs, back strap).
+    pub fn body() -> Self {
         Self::new(&[
             (None, Vec3::new(0.0, 0.94, 0.0)), // hips 0
             (Some(0), Vec3::new(0.0, 0.42, 0.0)), // chest 1
             (Some(1), Vec3::new(0.0, 0.27, 0.0)), // head 2
-            (Some(1), Vec3::new(-0.26, 0.05, 0.0)), // shoulder 3
+            (Some(1), Vec3::new(-0.20, 0.05, 0.0)), // shoulder 3
             (Some(3), Vec3::new(-0.06, -0.28, 0.0)), // elbow 4
             (Some(4), Vec3::new(0.0, -0.27, 0.0)), // hand 5
-            (Some(1), Vec3::new(0.26, 0.05, 0.0)), // shoulder 6
+            (Some(1), Vec3::new(0.20, 0.05, 0.0)), // shoulder 6
             (Some(6), Vec3::new(0.06, -0.28, 0.0)), // elbow 7
             (Some(7), Vec3::new(0.0, -0.27, 0.0)), // hand 8
-            (Some(0), Vec3::new(-0.14, -0.03, 0.0)), // hip 9
+            (Some(0), Vec3::new(-0.095, -0.03, 0.0)), // hip 9
             (Some(9), Vec3::new(0.0, -0.42, 0.0)), // knee 10
             (Some(10), Vec3::new(0.0, -0.42, 0.0)), // foot 11
-            (Some(0), Vec3::new(0.14, -0.03, 0.0)), // hip 12
+            (Some(0), Vec3::new(0.095, -0.03, 0.0)), // hip 12
             (Some(12), Vec3::new(0.0, -0.42, 0.0)), // knee 13
             (Some(13), Vec3::new(0.0, -0.42, 0.0)), // foot 14
             (Some(1), Vec3::new(0.0, 0.18, 0.13)), // back strap root 15 (secondary spring)
@@ -126,6 +146,8 @@ impl Rig {
             rotations[1] = Quat::from_rotation_y(self.look.0 * 0.3) * rotations[1];
             rotations[2] = Quat::from_rotation_y(self.look.0 * 0.7) * Quat::from_rotation_x(self.look.1 * 0.7) * rotations[2];
         }
+        // Layer: facial rig (jaw, gaze, lids, brows, mouth corners) on the face joints.
+        if n > crate::character::JAW { self.face.apply(&mut rotations); }
         // Layer: clip overlay, cross-faded per joint over the procedural base.
         self.overlay.step(dt);
         let (pose, weights) = self.overlay.evaluate(n);
@@ -138,10 +160,10 @@ impl Rig {
             let (r, m, e) = (p(6, &world), p(7, &world), p(8, &world));
             let pole = m + Vec3::new(0.3, -0.4, 0.5);
             let (nm, ne) = two_bone_ik(r, m, e, target, pole);
-            rotations[6] = self.aim_local(6, &world, m - r, nm - r) * rotations[6];
+            rotations[6] = rotations[6] * self.aim_local(6, &world, m - r, nm - r);
             for i in 6..9 { self.eval_joint(i, &rotations, &mut world); }
             let m = p(7, &world);
-            rotations[7] = self.aim_local(7, &world, p(8, &world) - m, ne - m) * rotations[7];
+            rotations[7] = rotations[7] * self.aim_local(7, &world, p(8, &world) - m, ne - m);
             for i in 7..9 { self.eval_joint(i, &rotations, &mut world); }
         }
         // Layer: secondary spring. The strap tip lags behind its rest position as the body moves and bobs.
@@ -150,8 +172,22 @@ impl Rig {
             let spring = self.strap.get_or_insert_with(|| Spring::new(rest, 90.0, 9.0));
             spring.step(rest, dt);
             let (root, lag) = (world[15].w_axis.truncate(), spring.pos);
-            rotations[15] = self.aim_local(15, &world, rest - root, lag - root) * rotations[15];
+            rotations[15] = rotations[15] * self.aim_local(15, &world, rest - root, lag - root);
             for i in 15..17 { self.eval_joint(i, &rotations, &mut world); }
+        }
+        // Layer: hair chains. Each tip is a damped spring lagging its rest position (plus a soft breeze); the chain root aims at it.
+        if n > crate::character::HAIR_CHAINS[2].1 {
+            if self.hair.is_empty() { self.hair = crate::character::HAIR_CHAINS.iter().map(|&(a, b)| (a, b, Spring::new(world[b].w_axis.truncate(), 38.0, 5.5))).collect(); }
+            let t = self.time;
+            for c in 0..self.hair.len() {
+                let (a, b) = (self.hair[c].0, self.hair[c].1);
+                let rest = world[b].w_axis.truncate();
+                let breeze = Vec3::new((t * 1.3 + c as f32 * 2.1).sin() * 0.006, 0.0, (t * 0.9 + c as f32).sin() * 0.004);
+                self.hair[c].2.step(rest + breeze, dt);
+                let root = world[a].w_axis.truncate(); let lag = self.hair[c].2.pos;
+                rotations[a] = rotations[a] * self.aim_local(a, &world, rest - root, lag - root);
+                self.eval_joint(a, &rotations, &mut world); self.eval_joint(b, &rotations, &mut world);
+            }
         }
         for i in 0..n { self.skin_matrices[i] = world[i] * self.joints[i].inverse_bind; }
         self.world = world;
@@ -169,6 +205,7 @@ impl Rig {
         if from.length_squared() < 1e-10 || to.length_squared() < 1e-10 || !to.is_finite() { return Quat::IDENTITY; }
         let arc = Quat::from_rotation_arc(from.normalize(), to.normalize());
         let (_, wr, _) = world[j].to_scale_rotation_translation();
+        // World rotation W = parent·R, so R·(W⁻¹·arc·W) turns the joint's world frame by exactly `arc`.
         (wr.inverse() * arc * wr).normalize()
     }
 
