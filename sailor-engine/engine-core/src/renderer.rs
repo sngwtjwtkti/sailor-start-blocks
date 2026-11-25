@@ -19,6 +19,21 @@ struct Globals {
     view_proj: [[f32; 4]; 4], light_proj: [[f32; 4]; 4], sun_dir: [f32; 4], sun_color: [f32; 4],
     ambient: [f32; 4], sky: [f32; 4], eye: [f32; 4],
 }
+#[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4] }
+#[cfg_attr(not(test), allow(dead_code))]
+/// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the procedural sky for a view direction.
+pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 {
+    let d = dir.normalize(); let l = (-sun_dir).normalize();
+    let up = d.y.max(0.0);
+    let zenith = Vec3::new(0.10, 0.25, 0.62); let horizon = Vec3::new(0.62, 0.74, 0.88);
+    let mut c = horizon.lerp(zenith, up.powf(0.45));
+    let haze = (1.0 - d.y.abs()).powf(8.0); c += Vec3::new(0.9, 0.82, 0.7) * haze * 0.35;
+    if d.y < 0.0 { c = c.lerp(Vec3::new(0.22, 0.24, 0.22), (-d.y * 4.0).min(1.0)); }
+    let mu = d.dot(l).max(0.0);
+    c += Vec3::new(1.0, 0.9, 0.7) * (mu.powf(64.0) * 0.8 + if mu > 0.9995 { 40.0 } else { 0.0 });
+    c
+}
 /// `subs`: index ranges with an optional array-layer override (multi-material imported assets).
 struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)> }
 pub struct Scene {
@@ -27,7 +42,7 @@ pub struct Scene {
     meshes: Vec<Mesh>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
     inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
-    hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout,
+    hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout, post: wgpu::Buffer,
     hud_pipeline: wgpu::RenderPipeline, hud_buf: wgpu::Buffer, hud_cap: usize,
 }
 fn hud_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
@@ -114,9 +129,10 @@ fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView 
     }
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
 }
-fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView) -> wgpu::BindGroup {
+fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("HDR frame"), layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr) }] })
+        entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr) },
+            wgpu::BindGroupEntry { binding: 1, resource: post.as_entire_binding() }] })
 }
 impl Scene {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Self {
@@ -184,7 +200,11 @@ impl Scene {
                 format: DEPTH, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 } }), multisample: Default::default(), multiview: None, cache: None });
         let tone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("HDR source"), entries: &[
-            texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false })] });
+            texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
+        let post = device.create_buffer(&wgpu::BufferDescriptor { label: Some("post globals"), size: std::mem::size_of::<PostGlobals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let tone_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ACES"), source: wgpu::ShaderSource::Wgsl(include_str!("tonemap.wgsl").into()) });
         let tone_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&tone_layout], push_constant_ranges: &[] });
         let tone_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("ACES to sRGB"), layout: Some(&tone_pl),
@@ -203,7 +223,7 @@ impl Scene {
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let hud_buf = hud_buffer(&device, 4096);
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let tone_bg = tone_bg(&device, &tone_layout, &hdr);
+        let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post);
         let wide = |(v, i): (Vec<Vertex>, Vec<u16>)| (v, i.into_iter().map(u32::from).collect::<Vec<u32>>());
         let asset_subs: Vec<_> = loaded.submeshes.iter().map(|s| (s.start..s.start + s.count, Some(material::IMPORTED_LAYER + s.slot))).collect();
         let mut sources: Vec<((Vec<Vertex>, Vec<u32>), Option<Vec<_>>)> = [wide(mesh::cube()), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), wide(mesh::humanoid())]
@@ -217,18 +237,20 @@ impl Scene {
         let inst = inst_buffer(&device, 256);
         let depth = texture_view(&device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
         Self { device, queue, pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
-            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, hud_pipeline, hud_buf, hud_cap: 4096 }
+            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096 }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
         self.depth = texture_view(&self.device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
         self.hdr = texture_view(&self.device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr);
+        self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post);
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
         let sun = Vec3::new(-0.4, -1.0, -0.3).normalize();
         let light_proj = Mat4::orthographic_rh(-28.0, 28.0, -28.0, 28.0, 0.1, 100.0) * Mat4::look_at_rh(-sun * 45.0, Vec3::ZERO, Vec3::Y);
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [3.8, 3.5, 3.0, 1.0], ambient: [0.25, 0.3, 0.36, 1.0], sky: SKY, eye: cam.eye.extend(1.0).into() };
+        let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), sun_dir: sun.extend(0.0).into(), eye: cam.eye.extend(1.0).into() };
+        self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let mut raws = vec![]; let mut ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
         // One instance run per (mesh, submesh) so each imported material slot samples its own layer.
@@ -240,7 +262,8 @@ impl Scene {
                     let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
                     let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32; palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); offset };
                     let mut params = MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params();
-                    if let Some(l) = layer { params[3] = *l as f32; }
+                    // Imported glTF layers carry baked factors and atlas UVs: no tiling, no extra roughness/metal scaling.
+                    if let Some(l) = layer { params = [1.0, 1.0, 1.0, *l as f32]; }
                     raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, 0] });
                 }
                 per_sub.push(start..raws.len() as u32);
@@ -270,7 +293,7 @@ impl Scene {
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("HDR main"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.hdr, resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.32, g: 0.48, b: 0.72, a: 1.0 }), store: wgpu::StoreOp::Store } })],
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }), store: wgpu::StoreOp::Store } })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
@@ -390,5 +413,22 @@ mod tests {
     #[test]
     fn zero_sized_capture_fails_before_requesting_gpu() {
         assert!(screenshot("unused.png", 0, 720, &Camera::new(1.0), &[], &[]).is_err());
+    }
+}
+#[cfg(test)]
+mod post_tests {
+    use super::*;
+    #[test] fn post_globals_match_wgsl_layout() { assert_eq!(std::mem::size_of::<PostGlobals>(), 96); }
+    #[test] fn sky_is_finite_and_brighter_at_sun() {
+        let sun = Vec3::new(-0.4, -1.0, -0.3);
+        for y in -10..=10 { for x in -10..=10 { let c = sky_radiance(Vec3::new(x as f32, y as f32 * 0.5, 1.0), sun); assert!(c.is_finite() && c.min_element() >= 0.0); } }
+        let at_sun = sky_radiance(-sun, sun); let away = sky_radiance(Vec3::new(0.4, 0.3, 0.3), sun);
+        assert!(at_sun.length() > 10.0 * away.length());
+        assert!(sky_radiance(Vec3::Y, sun).z > sky_radiance(Vec3::Y, sun).x, "zenith is blue");
+        assert!(sky_radiance(-Vec3::Y, sun).length() < sky_radiance(Vec3::new(0.0, 0.05, 1.0), sun).length(), "ground darker than horizon");
+    }
+    #[test] fn tonemap_shader_validates() {
+        let m = naga::front::wgsl::parse_str(include_str!("tonemap.wgsl")).expect("parse");
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&m).expect("valid");
     }
 }

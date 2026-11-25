@@ -47,22 +47,26 @@ fn fresnel(cosine: f32, f0: vec3<f32>) -> vec3<f32> {
 fn visibility(light_clip: vec4<f32>, ndl: f32) -> f32 {
     let p = light_clip.xyz / light_clip.w; let uv = p.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
     if (p.z <= 0.0 || p.z >= 1.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return 1.0; }
-    let bias = max(0.00015, 0.0006 * (1.0 - ndl)); var result = 0.0;
+    let bias = max(0.005 * (1.0 - ndl), 0.001) * 0.25; var result = 0.0;
     for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
         result += textureSampleCompareLevel(sun_depth, shadow_sampler, uv + vec2<f32>(f32(x), f32(y)) / 2048.0, p.z - bias);
     } }
     return result / 9.0;
 }
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let layer = i32(i.params.w);
+    let layer = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
     let base = textureSample(albedo_map, material_sampler, i.uv, layer).rgb * pow(i.color.rgb, vec3<f32>(2.2));
     let orm = textureSample(orm_map, material_sampler, i.uv, layer).rgb;
     let roughness = clamp(i.params.x * orm.g, 0.07, 1.0); let metallic = clamp(i.params.y * orm.b, 0.0, 1.0);
     var n = normalize(i.normal); if (!front) { n = -n; }
-    let tangent = normalize(i.tangent.xyz - n * dot(n, i.tangent.xyz));
-    let bitangent = cross(n, tangent) * i.tangent.w;
+    // Degenerate/missing tangents (zero length, NaN) would produce NaN normals -> speckle; fall back to the geometric normal.
+    let t_raw = i.tangent.xyz - n * dot(n, i.tangent.xyz); let t_len = length(t_raw);
     let normal_sample = normalize(textureSample(normal_map, material_sampler, i.uv, layer).xyz * 2.0 - vec3<f32>(1.0));
-    n = normalize(mat3x3<f32>(tangent, bitangent, n) * normal_sample);
+    if (t_len > 0.0001 && t_len == t_len) {
+        let tangent = t_raw / t_len; let bitangent = cross(n, tangent) * select(-1.0, 1.0, i.tangent.w >= 0.0);
+        let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
+        if (dot(mapped, mapped) > 0.0001) { n = normalize(mapped); }
+    }
     let l = normalize(-g.sun_dir.xyz); let v = normalize(g.eye.xyz - i.world); let h = normalize(l + v);
     let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001); let ndh = max(dot(n, h), 0.0);
     let f0 = mix(vec3<f32>(0.04), base, metallic); let f = fresnel(max(dot(h, v), 0.0), f0);
@@ -74,12 +78,12 @@ fn visibility(light_clip: vec4<f32>, ndl: f32) -> f32 {
     let gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
     let specular = distribution * f * 0.5 / max(gv + gl, 0.00001);
     let diffuse = (vec3<f32>(1.0) - f) * (1.0 - metallic) * base / 3.14159265;
-    var c = (diffuse + specular) * g.sun_color.rgb * ndl * visibility(i.light_clip, ndl);
+    var c = (diffuse + specular) * g.sun_color.rgb * ndl * visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
     let env_f = fresnel(ndv, f0);
     let reflected = textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), roughness * 5.0).rgb;
     let irradiance = textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb;
     c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * 0.6 + reflected * env_f * (1.0 - roughness * 0.5)) * orm.r;
     let fog = clamp(1.0 - exp(-distance(i.world, g.eye.xyz) * 0.009), 0.0, 1.0);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
-    return vec4<f32>(max(c, vec3<f32>(0.0)), i.color.a);
+    return vec4<f32>(max(c, vec3<f32>(0.0)), max(i.color.a, 0.01));
 }
