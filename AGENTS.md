@@ -46,5 +46,6 @@
 - A bundle_path ending in godot.json is served as the Sailor Godot player shell (src/lib/godot-shell.ts); /gx/engine/<hash>/* is immutable and shared, /gx/<game>/<version>.pck serves only the currently public version; the sailor.games worker passes /gx/* through with upstream caching — why: fast cached Godot delivery without exposing private or old versions.
 - Godot game pages show only the shell loader (#sl-load) with the Sailor SVG mark and "Made with Sailor"; the store-layer splash is skipped for Godot and Godot's boot image is off — why: players saw two splash screens and a Godot logo.
 - sailor-engine/ holds the from-scratch Rust Sailor Engine (wgpu + winit, fixed 1/60 s sim step); grow it one stage at a time and never touch the app frontend from it — why: the user wants a royalty-free engine built incrementally while the interface stays as is.
-- sailor-engine headless checks render through `sailor-engine/engine-core/shot.sh` (Mesa lavapipe via nix + `--screenshot`) — why: the sandbox has no screen or GPU, and frames must be visually verified.
+- sailor-engine headless renders use `sailor-engine/engine-core/shot.sh` (lavapipe) — why: no screen/GPU here.
 - Engine Stage 4 uses procedural PBR maps and shared GPU skinning for shadows — why: portable, consistent captures.
+- Chat deliverables (renders, captures) go in /mnt/documents — why: project-root files show "unavailable".
