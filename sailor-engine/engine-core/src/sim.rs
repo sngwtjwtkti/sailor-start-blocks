@@ -1,5 +1,5 @@
 //! Fixed-timestep clock, physics/collision solver and the demo world.
-use crate::ecs::*;
+use crate::{ecs::*, animation::Rig};
 use glam::{Quat, Vec2, Vec3};
 
 pub const STEP: f64 = 1.0 / 60.0;
@@ -19,9 +19,9 @@ impl Clock {
 #[derive(Copy, Clone, Debug, Default)]
 pub struct Input { pub move_input: Vec2, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32 }
 
-pub struct DrawItem { pub mesh_id: u32, pub model: glam::Mat4, pub color: [f32; 4] }
+pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::Mat4, pub color: [f32; 4], pub skin: Vec<glam::Mat4> }
 
-pub struct Sim { pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId> }
+pub struct Sim { pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig> }
 
 /// Contact normal (pointing out of `b` toward `a`) and penetration depth.
 fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)> {
@@ -54,7 +54,7 @@ fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)
 }
 
 impl Sim {
-    pub fn empty() -> Self { Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None } }
+    pub fn empty() -> Self { Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default() } }
 
     pub fn spawn_box(&mut self, pos: Vec3, half: Vec3, body: BodyType, color: [f32; 4]) -> EntityId {
         let e = self.ecs.spawn();
@@ -62,20 +62,21 @@ impl Sim {
         self.ecs.velocities.insert(e, Velocity::default());
         self.ecs.colliders.insert(e, Collider::Aabb { half_extents: half });
         self.ecs.bodies.insert(e, body);
-        self.ecs.renderables.insert(e, Renderable { mesh_id: 0, material_id: 0, color });
+        self.ecs.renderables.insert(e, Renderable { mesh_id: 0, material_id: 1, color });
         e
     }
     pub fn spawn_sphere(&mut self, pos: Vec3, r: f32, body: BodyType, color: [f32; 4]) -> EntityId {
         let e = self.spawn_box(pos, Vec3::splat(r), body, color);
         self.ecs.colliders.insert(e, Collider::Sphere { radius: r });
-        self.ecs.renderables.insert(e, Renderable { mesh_id: 2, material_id: 0, color });
+        self.ecs.renderables.insert(e, Renderable { mesh_id: 2, material_id: 2, color });
         e
     }
 
     /// Demo level: floor, walls, obstacles, player, falling props and the spinning crossing quads.
     pub fn demo() -> Self {
         let mut s = Self::empty();
-        s.spawn_box(Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0), BodyType::Static, [0.36, 0.62, 0.32, 1.0]);
+        let ground = s.spawn_box(Vec3::new(0.0, -0.5, 0.0), Vec3::new(20.0, 0.5, 20.0), BodyType::Static, [0.36, 0.62, 0.32, 1.0]);
+        s.ecs.renderables.get_mut(ground).unwrap().material_id = 0;
         for (p, h) in [(Vec3::new(0.0, 1.0, -20.0), Vec3::new(20.0, 1.0, 0.5)), (Vec3::new(0.0, 1.0, 20.0), Vec3::new(20.0, 1.0, 0.5)),
                        (Vec3::new(-20.0, 1.0, 0.0), Vec3::new(0.5, 1.0, 20.0)), (Vec3::new(20.0, 1.0, 0.0), Vec3::new(0.5, 1.0, 20.0))] {
             s.spawn_box(p, h, BodyType::Static, [0.85, 0.78, 0.62, 1.0]);
@@ -86,7 +87,8 @@ impl Sim {
         }
         for i in 0..5 {
             let x = -4.0 + i as f32 * 2.0;
-            s.spawn_box(Vec3::new(x, 6.0 + i as f32 * 1.5, 2.0), Vec3::splat(0.4), BodyType::dynamic(1.0, 0.2, 0.6), [0.95, 0.75, 0.2, 1.0]);
+            let prop = s.spawn_box(Vec3::new(x, 6.0 + i as f32 * 1.5, 2.0), Vec3::splat(0.4), BodyType::dynamic(1.0, 0.2, 0.6), [0.95, 0.75, 0.2, 1.0]);
+            s.ecs.renderables.get_mut(prop).unwrap().material_id = 2;
         }
         s.spawn_sphere(Vec3::new(2.0, 8.0, -1.0), 0.5, BodyType::dynamic(1.0, 0.6, 0.3), [0.9, 0.9, 0.95, 1.0]);
         let quads = s.ecs.spawn();
@@ -96,12 +98,15 @@ impl Sim {
         s.ecs.renderables.insert(quads, Renderable { mesh_id: 1, material_id: 0, color: [0.3, 0.6, 1.0, 1.0] });
         let p = s.spawn_box(Vec3::new(0.0, 2.0, 6.0), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
         s.ecs.players.insert(p, PlayerController { move_speed: 6.0, jump_speed: 8.5 });
+        s.ecs.renderables.insert(p, Renderable { mesh_id: 3, material_id: 3, color: [0.23, 0.55, 0.96, 1.0] });
+        s.rigs.insert(p, Rig::humanoid());
         s.player = Some(p);
         s
     }
 
     pub fn step(&mut self) {
         let dt = STEP as f32 * self.time_scale;
+        if !dt.is_finite() || dt <= 0.0 { return; }
         let ids: Vec<EntityId> = self.ecs.entities().collect();
         // Player control: camera-relative movement and jump.
         let inp = self.input;
@@ -160,12 +165,31 @@ impl Sim {
             self.ecs.velocities.get_mut(e).unwrap().linear = v;
             self.ecs.bodies.insert(e, BodyType::Dynamic { mass, restitution, friction, grounded });
         }
+        // Animation belongs to simulation time, so pause/slow motion affect physics and pose together.
+        for &e in &ids {
+            let Some(v) = self.ecs.velocities.get(e).copied() else { continue };
+            if let Some(rig) = self.rigs.get_mut(e) {
+                let speed = Vec2::new(v.linear.x, v.linear.z).length();
+                rig.step(dt, speed, self.ecs.bodies.get(e).is_some_and(|b| b.grounded()), v.linear.y);
+                if speed > 0.1 {
+                    if let Some(t) = self.ecs.transforms.get_mut(e) {
+                        t.rotation = Quat::from_rotation_y((-v.linear.x).atan2(-v.linear.z));
+                    }
+                }
+            }
+        }
     }
 
     pub fn draw_list(&self) -> Vec<DrawItem> {
         self.ecs.entities().filter_map(|e| {
             let r = self.ecs.renderables.get(e)?; let t = self.ecs.transforms.get(e)?;
-            Some(DrawItem { mesh_id: r.mesh_id, model: t.model_matrix(), color: r.color })
+            let rig = self.rigs.get(e);
+            let model = if rig.is_some() {
+                // Physics proxy is a box; the mesh lives in metre-scale bind coordinates from its feet.
+                glam::Mat4::from_rotation_translation(t.rotation, t.position - Vec3::Y * 0.9)
+            } else { t.model_matrix() };
+            Some(DrawItem { mesh_id: r.mesh_id, material_id: r.material_id, model, color: r.color,
+                skin: rig.map_or_else(Vec::new, |r| r.skin_matrices.clone()) })
         }).collect()
     }
     pub fn player_pos(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position).unwrap_or(Vec3::ZERO) }
@@ -247,5 +271,22 @@ mod tests {
         for _ in 0..1000 { s.step(); }
         assert!(s.draw_list().iter().all(|d| d.model.is_finite()));
         assert!(s.player_pos().y > 0.5);
+    }
+    #[test]
+    fn fixed_step_drives_skin_and_paused_time_freezes_pose() {
+        let mut s = Sim::demo();
+        for _ in 0..120 { s.step(); }
+        let p = s.player.unwrap();
+        let idle = s.rigs.get(p).unwrap().skin_matrices.clone();
+        s.input.move_input = Vec2::X;
+        for _ in 0..30 { s.step(); }
+        let moving = s.rigs.get(p).unwrap().skin_matrices.clone();
+        assert!(!idle[9].abs_diff_eq(moving[9], 0.01));
+        let rendered = s.draw_list().into_iter().find(|d| d.mesh_id == 3).unwrap();
+        assert_eq!(rendered.skin.len(), 15);
+        assert_eq!(rendered.material_id, 3);
+        s.time_scale = 0.0;
+        for _ in 0..60 { s.step(); }
+        assert_eq!(s.rigs.get(p).unwrap().skin_matrices, moving);
     }
 }

@@ -1,5 +1,8 @@
 //! Sailor Engine — window, input, fixed-step simulation and rendering.
 //! `cargo run` opens the playable demo; `cargo run -- --screenshot out.png` renders headless.
+mod animation;
+mod material;
+mod mesh;
 mod camera;
 #[allow(dead_code)] // public ECS API, partly unused by the demo yet
 mod ecs;
@@ -70,9 +73,10 @@ fn headless(path: &str) {
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
     follow.yaw = 0.6;
-    for i in 0..120 {
+    let ticks = std::env::args().skip_while(|s| s != "--ticks").nth(1).and_then(|s| s.parse().ok()).unwrap_or(85);
+    for i in 0..ticks {
         s.input.cam_yaw = follow.yaw;
-        s.input.move_input = if i < 60 { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
+        s.input.move_input = if i < 110 { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
         if i == 70 { s.input.jump_queued = true; }
         s.step();
         follow.update(s.player_pos(), sim::STEP as f32, &mut cam);

@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Standalone Sailor Engine Stage 4: mipmapped procedural albedo/normal/ORM textures, GGX PBR/procedural environment, HDR/ACES, directional PCF shadows and a GPU-skinned humanoid; cargo check is warning-free, all 24 tests pass, running/jumping frames verified on software Vulkan. App untouched; hardware GPU/live keyboard verification not performed.
 - [x] Finish Godot football: licensed skinned footballer models, enforced offside, set pieces; real Godot rules and full-match checks passed
 - [x] Save Sailor FC privately in David's account; stored Godot pack played at desktop/phone sizes with no console errors. Signed-in account screen unverified (external unmanaged auth); website preview update needs publishing.
 - [x] Climbing build wasted four cut-off 24k-token answers: cut submit_game/write_files answers now keep details, finished files and the cut file up to its last line (continued with append); asset browsing allowed before the first file; release 51734d18 approved
