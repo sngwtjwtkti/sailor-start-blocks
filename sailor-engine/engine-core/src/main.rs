@@ -182,8 +182,8 @@ fn headless(path: &str) {
             model: glam::Mat4::from_scale_rotation_translation(s, glam::Quat::from_rotation_y(ry), g + glam::Vec3::new(x, 0.0, z)) };
         items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 1.4, -0.4, glam::Vec3::new(1.1, 0.8, 0.9), 0.4, [1.0; 4]));
         items.push(d(terrain::ROCK_MESH, terrain::TERRAIN_MATERIAL, 0.7, 0.7, glam::Vec3::splat(0.45), 2.0, [1.0; 4]));
-        items.push(d(0, 3, -1.1, -0.6, glam::Vec3::new(0.8, 0.8, 0.8), 0.3, [0.85, 0.78, 0.62, 1.0]));
-        items.push(d(terrain::CANOPY_MESH, 0, 2.3, -1.8, glam::Vec3::new(1.3, 1.9, 1.3), 0.0, [0.42, 0.68, 0.30, 1.0]));
+        items.push(d(0, crate::material::METAL_MATERIAL, -1.1, -0.6, glam::Vec3::new(0.8, 0.8, 0.8), 0.3, [1.0, 0.97, 0.92, 1.0]));
+        items.push(d(terrain::CANOPY_MESH, crate::material::LEAF_MATERIAL, 2.3, -1.8, glam::Vec3::new(1.3, 1.9, 1.3), 0.0, [0.42, 0.68, 0.30, 1.0]));
     }
     if inspect { items.extend(s.skeleton_debug()); } items.extend(terrain::scenery(&terrain::scatter(), t));
     match renderer::screenshot(path, 1280, 720, &cam, &items, &hud.layout(1280, 720), t, &if std::env::var("SAILOR_LIGHTS").as_deref() == Ok("0") { vec![] } else { s.lights(t) }) {

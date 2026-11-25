@@ -115,19 +115,35 @@ pub fn humanoid_sdf(rig: &Rig) -> impl Fn(Vec3) -> f32 {
     }
 }
 pub const HUMANOID_STEP: f32 = 0.012;
+/// Body region for the shader's material split: 0 skin (head, neck, forearms, hands), 1 shirt, 2 trousers, 3 shoes.
+pub fn body_region(rig: &Rig, p: Vec3, owner: usize) -> u32 {
+    let j = |i: usize| rig.bind_world[i].w_axis.truncate();
+    match owner {
+        2 | 4 | 5 | 7 | 8 => 0,
+        11 | 14 => 3,
+        9 | 10 | 12 | 13 => 2,
+        0 => if p.y > j(0).y + 0.07 { 1 } else { 2 },
+        1 => if p.y > j(2).y - 0.03 { 0 } else { 1 },
+        _ => 1,
+    }
+}
 pub fn humanoid() -> (Vec<Vertex>, Vec<u16>) {
     let rig = Rig::humanoid(); let f = humanoid_sdf(&rig);
     let (pos, nrm, tris) = surface_nets(&f, Vec3::new(-0.6, -0.12, -0.35), Vec3::new(0.6, 1.95, 0.35), HUMANOID_STEP);
     let bs = bones(&rig);
     let verts = pos.iter().zip(&nrm).map(|(p, n)| {
-        let mut v = vert(*p, *n, [p.x.atan2(p.z) / std::f32::consts::TAU + 0.5, p.y * 0.5]);
+        let mut v = vert(*p, *n, [0.0, p.y * 0.5]);
         // Two nearest bones by thickness-relative distance, inverse^6 blended: smooth deformation across every joint.
         let mut best: Vec<(usize, f32)> = bs.iter().map(|(o, a, b, r)| (*o, seg(*p, *a, *b).1 / r)).collect();
         best.sort_by(|a, b| a.1.total_cmp(&b.1));
         let w0 = 1.0 / (best[0].1 + 0.05).powi(6);
-        let second = best.iter().find(|b| b.0 != best[0].0).copied().unwrap();
+        // The second influence must be a direct parent or child of the first: a hand hanging by the hip never takes hip weight.
+        let linked = |a: usize, b: usize| rig.joints[a].parent == Some(b) || rig.joints[b].parent == Some(a);
+        let second = best.iter().find(|b| b.0 != best[0].0 && linked(b.0, best[0].0)).copied()
+            .unwrap_or_else(|| best.iter().find(|b| b.0 != best[0].0).copied().unwrap());
         let w1 = 1.0 / (second.1 + 0.05).powi(6);
         v.joints = [best[0].0 as u32, second.0 as u32, 0, 0];
+        v.uv[0] = body_region(&rig, *p, best[0].0) as f32;
         let w1n = w1 / (w0 + w1); v.weights = [1.0 - w1n, w1n, 0.0, 0.0]; v
     }).collect::<Vec<_>>();
     assert!(verts.len() < 65_536, "humanoid fits u16 indices");
@@ -280,6 +296,17 @@ mod tests {
         for (a, b) in [(0, 1), (1, 2), (1, 3), (3, 4), (4, 5), (1, 6), (6, 7), (7, 8), (0, 9), (9, 10), (10, 11), (0, 12), (12, 13), (13, 14), (15, 16)] {
             for k in 0..=40 { let p = j(a).lerp(j(b), k as f32 / 40.0); assert!(f(p) < -0.008, "gap between joints {a}-{b} at {p}: {}", f(p)); }
         }
+    }
+    #[test]
+    fn humanoid_is_dressed_and_hands_never_follow_the_hips() {
+        let rig = Rig::humanoid(); let (v, _) = humanoid();
+        let hand = rig.bind_world[5].w_axis.truncate();
+        for x in &v {
+            let p = Vec3::from(x.pos);
+            if p.distance(hand) < 0.06 { assert_eq!(x.uv[0], 0.0, "hands are skin"); assert!(!x.joints[..2].contains(&0) || x.weights[x.joints.iter().position(|j| *j == 0).unwrap()] < 0.01, "hand takes no pelvis weight"); }
+        }
+        let count = |r: f32| v.iter().filter(|x| x.uv[0] == r).count();
+        for r in 0..4 { assert!(count(r as f32) > 100, "region {r} present"); }
     }
     #[test]
     fn humanoid_weights_blend_and_follow_bones() {

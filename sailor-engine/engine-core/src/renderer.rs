@@ -31,11 +31,13 @@ use crate::lighting::{LocalLight, MAX_LIGHTS};
 /// Per-instance surface flags in `skin_info.y`: low byte = clearcoat strength (0..255), bit 8 = foliage rim/backscatter.
 /// Bit 9 of `skin_info.y`: the instance's palette holds dual quaternions (col0 real, col1 dual), not matrices.
 pub const DQS_FLAG: u32 = 512;
+/// Bit 10: the instance is the sculpted humanoid; its uv.x carries body regions (skin, shirt, trousers, shoes) for the shader.
+pub const HUMANOID_FLAG: u32 = 1024; pub const HUMANOID_MESH: u32 = 3;
 /// Rigs skin with dual quaternions by default; `SAILOR_SKINNING=linear` falls back to linear blend.
 fn dqs_enabled() -> bool { std::env::var("SAILOR_SKINNING").as_deref() != Ok("linear") }
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
     let coat = match material_id { 2 => 20, 4 => 255, _ => 0 };
-    coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 }
+    coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 } | if mesh_id == HUMANOID_MESH { HUMANOID_FLAG } else { 0 }
 }
 fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
     let mut out = [GpuLight::default(); MAX_LIGHTS]; let n = lights.len().min(MAX_LIGHTS);

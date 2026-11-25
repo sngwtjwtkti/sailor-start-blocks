@@ -157,12 +157,12 @@ pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
             0 => { // tree: stiff trunk, swaying canopy hinged at its top
                 let sway = wind_sway(p.pos, t, 0.05);
                 let trunk = sway_model(p.pos, (sway.0 * 0.3, sway.1 * 0.3), Vec3::new(0.22 * s, 2.2 * s, 0.22 * s));
-                out.push(item(TRUNK_MESH, 3, trunk, [0.62, 0.42, 0.25, 1.0]));
+                out.push(item(TRUNK_MESH, crate::material::BARK_MATERIAL, trunk, [0.62, 0.42, 0.25, 1.0]));
                 let top = trunk.transform_point3(Vec3::Y * 0.85);
-                out.push(item(CANOPY_MESH, 0, sway_model(top, sway, Vec3::new(1.6 * s, 3.6 * s, 1.6 * s)), [0.42 * g, 0.68 * g, 0.30 * g, 1.0]));
+                out.push(item(CANOPY_MESH, crate::material::LEAF_MATERIAL, sway_model(top, sway, Vec3::new(1.6 * s, 3.6 * s, 1.6 * s)), [0.42 * g, 0.68 * g, 0.30 * g, 1.0]));
             }
             1 => { let sway = wind_sway(p.pos, t, 0.09); // bush
-                out.push(item(2, 0, sway_model(p.pos + Vec3::Y * 0.3 * s, sway, Vec3::new(0.9, 0.6, 0.9) * s), [0.5 * g, 0.72 * g, 0.32 * g, 1.0])); }
+                out.push(item(2, crate::material::LEAF_MATERIAL, sway_model(p.pos + Vec3::Y * 0.3 * s, sway, Vec3::new(0.9, 0.6, 0.9) * s), [0.5 * g, 0.72 * g, 0.32 * g, 1.0])); }
             _ => out.push(item(ROCK_MESH, TERRAIN_MATERIAL, Mat4::from_scale_rotation_translation(Vec3::new(1.3, 0.8, 1.1) * s,
                 Quat::from_rotation_y(p.tint * 6.0), p.pos - Vec3::Y * 0.1 * s), [1.0; 4])),
         }

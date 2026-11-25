@@ -25,7 +25,7 @@ struct VOut {
     @builtin(position) clip: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>,
     @location(2) world: vec3<f32>, @location(3) uv: vec2<f32>, @location(4) tangent: vec4<f32>,
     @location(5) params: vec4<f32>, @location(6) light_clip: vec4<f32>,
-    @location(7) @interpolate(flat) surface: u32,
+    @location(7) @interpolate(flat) surface: u32, @location(8) obj: vec3<f32>,
 };
 // Mirrors rigging::DualQuat: unit dual quaternion -> rigid matrix.
 fn dq_mat(r: vec4<f32>, d: vec4<f32>) -> mat4x4<f32> {
@@ -63,7 +63,7 @@ fn skin(i: VIn) -> mat4x4<f32> {
     o.clip = g.view_proj * w; o.world = w.xyz; o.normal = nm * (sk * vec4<f32>(i.normal, 0.0)).xyz;
     o.tangent = vec4<f32>(nm * (sk * vec4<f32>(i.tangent.xyz, 0.0)).xyz, i.tangent.w);
     o.color = i.color; o.uv = i.uv * i.params.z; o.params = i.params; o.light_clip = g.light_proj * w;
-    o.surface = i.skin_info.y;
+    o.surface = i.skin_info.y; o.obj = i.pos; // bind-pose position: detail sticks to skin and cloth instead of swimming
     return o;
 }
 @vertex fn vs_shadow(i: VIn) -> @builtin(position) vec4<f32> {
@@ -148,6 +148,13 @@ const WATER_REFL_MAX: f32 = 0.35;
 fn water_reflect(ndv: f32) -> f32 { return mix(WATER_REFL_MIN, WATER_REFL_MAX, pow(clamp(1.0 - ndv, 0.0, 1.0), 4.0)); }
 const WATER_SHALLOW = vec3<f32>(0.018, 0.075, 0.11);
 const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
+// Triplanar weights and whiteout-blended normals (planes x: zy, y: xz, z: xy) for UV-less synthesized surfaces.
+fn tri_weights(n: vec3<f32>) -> vec3<f32> { let w = pow(abs(n), vec3<f32>(4.0)); return w / max(w.x + w.y + w.z, 1e-5); }
+fn tri_normal(n: vec3<f32>, w: vec3<f32>, tx: vec3<f32>, ty: vec3<f32>, tz: vec3<f32>) -> vec3<f32> {
+    let a = vec3<f32>(tx.xy + n.zy, abs(tx.z) * n.x); let b = vec3<f32>(ty.xy + n.xz, abs(ty.z) * n.y); let c = vec3<f32>(tz.xy + n.xy, abs(tz.z) * n.z);
+    return normalize(a.zyx * w.x + b.xzy * w.y + c.xyz * w.z);
+}
+const HUMANOID_FLAG: u32 = 1024u;
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let mode = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
     let terrain = mode == 100; let water = mode == 101;
@@ -158,16 +165,42 @@ const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
     var orm = textureSample(orm_map, material_sampler, uv, layer).rgb;
     var roughness = clamp(i.params.x * orm.g, 0.07, 1.0); var metallic = clamp(i.params.y * orm.b, 0.0, 1.0);
     var n = normalize(i.normal); if (!front) { n = -n; }
+    // Synthesized detail layer, always sampled (uniform control flow): character skin/cloth, world metal/rock/leaf, terrain rock.
+    let humanoid = (i.surface & HUMANOID_FLAG) != 0u;
+    let region = i32(round(i.uv.x / max(i.params.z, 0.001))); // humanoid uv.x carries 0 skin, 1 shirt, 2 trousers, 3 shoes
+    let world_tri = layer >= 6 && layer <= 8;
+    var dl = layer; var dp = i.world * i.params.z * 0.5; var tn = n;
+    if (humanoid) { dl = select(5, 4, region == 0); dp = i.obj * select(9.0, 5.0, region == 0); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
+    if (terrain) { dl = 7; dp = i.world * 0.55; }
+    let tw = tri_weights(select(n, tn, humanoid));
+    let ta = textureSample(albedo_map, material_sampler, dp.zy, dl).rgb * tw.x + textureSample(albedo_map, material_sampler, dp.xz, dl).rgb * tw.y + textureSample(albedo_map, material_sampler, dp.xy, dl).rgb * tw.z;
+    let to = textureSample(orm_map, material_sampler, dp.zy, dl).rgb * tw.x + textureSample(orm_map, material_sampler, dp.xz, dl).rgb * tw.y + textureSample(orm_map, material_sampler, dp.xy, dl).rgb * tw.z;
+    let tnx = textureSample(normal_map, material_sampler, dp.zy, dl).xyz * 2.0 - 1.0;
+    let tny = textureSample(normal_map, material_sampler, dp.xz, dl).xyz * 2.0 - 1.0;
+    let tnz = textureSample(normal_map, material_sampler, dp.xy, dl).xyz * 2.0 - 1.0;
+    let detail_n = tri_normal(n, tri_weights(n), tnx, tny, tnz);
+    var skin = false;
+    if (humanoid) {
+        let tint = array<vec3<f32>, 4>(vec3<f32>(1.0), pow(i.color.rgb, vec3<f32>(2.2)), vec3<f32>(0.10, 0.12, 0.17), vec3<f32>(0.07, 0.055, 0.05));
+        let r = clamp(region, 0, 3); skin = r == 0;
+        base = ta * tint[r]; roughness = clamp(to.g * select(1.0, 0.7, r == 3), 0.2, 1.0); metallic = 0.0; orm = vec3<f32>(to.r, 1.0, 0.0);
+        n = normalize(mix(n, detail_n, select(0.8, 0.5, skin)));
+    }
+    if (world_tri) {
+        base = ta * pow(i.color.rgb, vec3<f32>(2.2)); roughness = clamp(i.params.x * to.g, 0.07, 1.0); metallic = clamp(i.params.y * to.b, 0.0, 1.0);
+        orm = vec3<f32>(to.r, 1.0, 0.0); n = detail_n;
+    }
     if (terrain) {
         let w = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz));
         let detail = dot(base, vec3<f32>(0.33)) * 1.6; // layer-0 luminance as micro detail
         let rock_n = t_noise(i.world.x * 1.3, i.world.z * 1.3 + i.world.y, 23u);
         let grass = vec3<f32>(0.11, 0.25, 0.05) * (0.8 + detail * 0.4);
         let dirt = vec3<f32>(0.24, 0.15, 0.08) * (0.75 + t_noise(i.world.x * 2.0, i.world.z * 2.0, 29u) * 0.5);
-        let rock = vec3<f32>(0.20, 0.19, 0.18) * (0.6 + rock_n * 0.8);
+        let rock = vec3<f32>(0.20, 0.19, 0.18) * (0.6 + rock_n * 0.8) * (0.45 + dot(ta, vec3<f32>(0.33)) * 1.3);
         let snow = vec3<f32>(0.85, 0.88, 0.93);
         base = grass * w.x + dirt * w.y + rock * w.z + snow * w.w;
-        roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
+        roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0; orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
+        n = normalize(mix(n, detail_n, w.z)); // rock grain and cracks on steep faces and boulders
     }
     if (water) {
         n = water_normal(i.world.xz, g.sky.w); if (!front) { n = -n; }
@@ -178,7 +211,7 @@ const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
     // Degenerate/missing tangents (zero length, NaN) would produce NaN normals -> speckle; fall back to the geometric normal.
     let t_raw = i.tangent.xyz - n * dot(n, i.tangent.xyz); let t_len = length(t_raw);
     let normal_sample = normalize(textureSample(normal_map, material_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0));
-    if (!water && t_len > 0.0001 && t_len == t_len) {
+    if (!water && !humanoid && !world_tri && t_len > 0.0001 && t_len == t_len) {
         let tangent = t_raw / t_len; let bitangent = cross(n, tangent) * select(-1.0, 1.0, i.tangent.w >= 0.0);
         let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
         // A mapped normal that turns away from the surface (bad mesh tangents) would make Fresnel go white; keep the geometric one.
@@ -191,6 +224,8 @@ const WATER_DEEP = vec3<f32>(0.002, 0.012, 0.032);
     let sun_vis = visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
     var c = shade(n, v, l, base, roughness, metallic, f0, coat) * g.sun_color.rgb * sun_vis;
     // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
+    // Skin: wrapped diffuse with a warm subsurface tint bleeding past the terminator.
+    if (skin) { let wrap = clamp((dot(n, l) + 0.45) / 1.45, 0.0, 1.0) - ndl; c += base * vec3<f32>(0.9, 0.32, 0.18) * max(wrap, 0.0) * 0.55 * g.sun_color.rgb * mix(0.45, 1.0, sun_vis); }
     if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
     for (var li = 0u; li < u32(g.light_count.x); li++) {
         let lt = g.lights[li]; let d = lt.pos_radius.xyz - i.world; let dist = length(d); let ll = d / max(dist, 0.0001);
