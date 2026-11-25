@@ -19,7 +19,8 @@ struct Globals {
     view_proj: [[f32; 4]; 4], light_proj: [[f32; 4]; 4], sun_dir: [f32; 4], sun_color: [f32; 4],
     ambient: [f32; 4], sky: [f32; 4], eye: [f32; 4],
 }
-struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, count: u32 }
+/// `subs`: index ranges with an optional array-layer override (multi-material imported assets).
+struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)> }
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
@@ -136,11 +137,11 @@ impl Scene {
             texture_entry(6, wgpu::TextureViewDimension::Cube, float), sampler_entry(7, wgpu::SamplerBindingType::Filtering),
         ] });
         let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
-        let (asset, layer, err) = crate::asset_loader::asset_or_fallback(glb.as_deref(), material::SIZE);
-        if let Some(e) = err { eprintln!("SAILOR_GLB: {e}; using fallback mesh"); }
+        let loaded = crate::asset_loader::load_asset(glb.as_deref(), material::SIZE);
+        if let Some(e) = &loaded.error { eprintln!("SAILOR_GLB: {e}; using fallback mesh"); }
         let mut t = material::generate();
-        // The imported asset's own maps become the extra array layer (material 4).
-        t.albedo.extend(&layer.albedo); t.normal.extend(&layer.normal); t.orm.extend(&layer.orm);
+        // Each imported material slot becomes its own array layer (IMPORTED_LAYER + slot).
+        for layer in &loaded.layers { t.albedo.extend(&layer.albedo); t.normal.extend(&layer.normal); t.orm.extend(&layer.orm); }
         assert_eq!(t.albedo.len(), (material::SIZE * material::SIZE * 4 * material::TOTAL_LAYERS) as usize);
         let albedo = array_texture(&device, &queue, &t.albedo, wgpu::TextureFormat::Rgba8UnormSrgb);
         let normal = array_texture(&device, &queue, &t.normal, wgpu::TextureFormat::Rgba8Unorm);
@@ -204,9 +205,14 @@ impl Scene {
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr);
         let wide = |(v, i): (Vec<Vertex>, Vec<u16>)| (v, i.into_iter().map(u32::from).collect::<Vec<u32>>());
-        let meshes = [wide(mesh::cube()), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), wide(mesh::humanoid()), asset].into_iter().map(|(v, i)| Mesh {
+        let asset_subs: Vec<_> = loaded.submeshes.iter().map(|s| (s.start..s.start + s.count, Some(material::IMPORTED_LAYER + s.slot))).collect();
+        let mut sources: Vec<((Vec<Vertex>, Vec<u32>), Option<Vec<_>>)> = [wide(mesh::cube()), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), wide(mesh::humanoid())]
+            .into_iter().map(|m| (m, None)).collect();
+        sources.push(((loaded.vertices, loaded.indices), Some(asset_subs)));
+        let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
             vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
-            ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }), count: i.len() as u32,
+            ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
+            subs: subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]),
         }).collect();
         let inst = inst_buffer(&device, 256);
         let depth = texture_view(&device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
@@ -225,15 +231,21 @@ impl Scene {
             sun_color: [3.8, 3.5, 3.0, 1.0], ambient: [0.25, 0.3, 0.36, 1.0], sky: SKY, eye: cam.eye.extend(1.0).into() };
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let mut raws = vec![]; let mut ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
-        for m in 0..self.meshes.len() as u32 {
-            let start = raws.len() as u32;
-            for d in items.iter().filter(|d| d.mesh_id == m) {
-                let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
-                let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32; palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); offset };
-                raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color,
-                    params: MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params(), skin_info: [offset, 0] });
+        // One instance run per (mesh, submesh) so each imported material slot samples its own layer.
+        for (mi, mesh) in self.meshes.iter().enumerate() {
+            let mut per_sub = vec![];
+            for (_, layer) in &mesh.subs {
+                let start = raws.len() as u32;
+                for d in items.iter().filter(|d| d.mesh_id == mi as u32) {
+                    let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
+                    let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32; palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); offset };
+                    let mut params = MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params();
+                    if let Some(l) = layer { params[3] = *l as f32; }
+                    raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, 0] });
+                }
+                per_sub.push(start..raws.len() as u32);
             }
-            ranges.push(start..raws.len() as u32);
+            ranges.push(per_sub);
         }
         if palette.len() > self.skin_cap {
             self.skin_cap = palette.len().next_power_of_two(); self.skin = skin_buffer(&self.device, self.skin_cap);
@@ -251,7 +263,8 @@ impl Scene {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
             for (m, r) in self.meshes.iter().zip(&ranges) {
-                if r.is_empty() { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32); pass.draw_indexed(0..m.count, 0, r.clone());
+                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
             }
         }
         {
@@ -262,7 +275,8 @@ impl Scene {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
             for (m, r) in self.meshes.iter().zip(&ranges) {
-                if r.is_empty() { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32); pass.draw_indexed(0..m.count, 0, r.clone());
+                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
             }
         }
         {

@@ -8,6 +8,9 @@ mod hud;
 mod animation;
 #[allow(dead_code)]
 mod asset_loader;
+mod export;
+#[allow(dead_code)]
+mod monetization;
 mod scene;
 mod streaming;
 mod material;
@@ -102,6 +105,28 @@ fn headless(path: &str) {
     if let Some(out) = std::env::args().skip_while(|a| a != "--audio-out").nth(1) {
         std::fs::write(&out, audio::wav_bytes(&mixer.sink.samples)).expect("write wav");
         println!("saved audio {out} ({} cues, {:.2} s)", mixer.played.len(), mixer.sink.samples.len() as f32 / audio::SAMPLE_RATE as f32);
+    }
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--export-bundle").nth(1) {
+        let target = std::env::args().skip_while(|a| a != "--target").nth(1).map(|t| export::Target::parse(&t).unwrap_or_else(|| {
+            eprintln!("unknown target {t}; use desktop, web or mobile"); std::process::exit(2) })).unwrap_or(export::Target::Desktop);
+        let mut files = vec![
+            ("scene.json".to_string(), "scene".to_string(), scene::SceneSpec::capture(&s).to_json().into_bytes()),
+            ("audio/session.wav".to_string(), "audio".to_string(), audio::wav_bytes(&mixer.sink.samples)),
+        ];
+        if let Some(glb) = std::env::var_os("SAILOR_GLB") {
+            let p = std::path::PathBuf::from(glb);
+            match std::fs::read(&p) {
+                Ok(b) => files.push((format!("assets/{}", p.file_name().unwrap().to_string_lossy()), "model".into(), b)),
+                Err(e) => eprintln!("SAILOR_GLB not bundled: {e}"),
+            }
+        }
+        match export::write(std::path::Path::new(&dir), export::BundleInput { target, files }).and_then(|_| export::verify(std::path::Path::new(&dir))) {
+            Ok(m) => println!("exported {} files to {dir} ({:?}, bundle {})", m.files.len(), m.target, &m.bundle_sha256[..16]),
+            Err(e) => { eprintln!("export failed: {e}"); std::process::exit(1) }
+        }
+    }
+    if std::env::args().any(|a| a == "--look-at-asset") {
+        cam.target = glam::Vec3::new(-10.0, 1.0, -10.0); cam.eye = cam.target + glam::Vec3::new(7.5, 4.0, 8.5);
     }
     let hud = hud::HudState::from_sim(&s);
     println!("hud {hud:?}");

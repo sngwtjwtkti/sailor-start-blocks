@@ -40,7 +40,22 @@ pub fn load_glb(path: &Path) -> Result<ImportedMeshBundle, AssetError> {
         }
     }).collect();
     let mut meshes = vec![];
-    for mesh in doc.meshes() { for prim in mesh.primitives() {
+    // Walk the default scene so node transforms (wheels, sub-parts) are baked in; skinned nodes stay in bind space.
+    let roots: Vec<gltf::Node> = doc.default_scene().or_else(|| doc.scenes().next()).map(|sc| sc.nodes().collect()).unwrap_or_default();
+    let mut stack: Vec<(gltf::Node, glam::Mat4)> = roots.into_iter().map(|n| (n, glam::Mat4::IDENTITY)).collect();
+    let mut seen = false;
+    while let Some((node, parent)) = stack.pop() {
+        let world = parent * glam::Mat4::from_cols_array_2d(&node.transform().matrix());
+        if let Some(mesh) = node.mesh() { seen = true; add_mesh(&mesh, &buffers, if node.skin().is_some() { None } else { Some(world) }, &mut meshes)?; }
+        for c in node.children() { stack.push((c, world)); }
+    }
+    if !seen { for mesh in doc.meshes() { add_mesh(&mesh, &buffers, None, &mut meshes)?; } }
+    if meshes.is_empty() { return Err(AssetError::Invalid("no triangle primitives".into())); }
+    Ok(ImportedMeshBundle { meshes, materials, images })
+}
+
+fn add_mesh(mesh: &gltf::Mesh, buffers: &[gltf::buffer::Data], world: Option<glam::Mat4>, meshes: &mut Vec<ImportedMesh>) -> Result<(), AssetError> {
+    for prim in mesh.primitives() {
         if prim.mode() != gltf::mesh::Mode::Triangles { continue; }
         let r = prim.reader(|b| buffers.get(b.index()).map(|d| &d.0[..]));
         let pos: Vec<[f32; 3]> = r.read_positions().ok_or_else(|| AssetError::Invalid("primitive without POSITION".into()))?.collect();
@@ -59,11 +74,23 @@ pub fn load_glb(path: &Path) -> Result<ImportedMeshBundle, AssetError> {
         validate(&v, &indices)?;
         if normals.is_none() { compute_normals(&mut v, &indices); }
         if tangents.is_none() { compute_tangents(&mut v, &indices); }
+        if let Some(w) = world { bake_transform(&mut v, w); }
         sanitize(&mut v);
         meshes.push(ImportedMesh { vertices: v, indices, material: prim.material().index() });
-    } }
-    if meshes.is_empty() { return Err(AssetError::Invalid("no triangle primitives".into())); }
-    Ok(ImportedMeshBundle { meshes, materials, images })
+    }
+    Ok(())
+}
+
+/// Bake a node's world matrix into positions, normals and tangents (inverse-transpose for normals).
+pub fn bake_transform(v: &mut [Vertex], world: glam::Mat4) {
+    let nm = glam::Mat3::from_mat4(world).inverse().transpose();
+    let flip = glam::Mat3::from_mat4(world).determinant() < 0.0;
+    for x in v.iter_mut() {
+        x.pos = world.transform_point3(Vec3::from(x.pos)).into();
+        x.normal = (nm * Vec3::from(x.normal)).normalize_or_zero().into();
+        let t = (glam::Mat3::from_mat4(world) * Vec3::new(x.tangent[0], x.tangent[1], x.tangent[2])).normalize_or_zero();
+        x.tangent = [t.x, t.y, t.z, if flip { -x.tangent[3] } else { x.tangent[3] }];
+    }
 }
 
 /// Decode a standalone PNG/JPEG texture to RGBA8.
@@ -176,8 +203,12 @@ fn neutral_layer(size: u32) -> AssetLayer {
 /// Build the asset's GPU layer from its first material: embedded maps when present, neutral 4×4 fallbacks otherwise,
 /// with glTF base colour / roughness / metallic factors baked in.
 pub fn asset_layer(b: &ImportedMeshBundle, size: u32) -> AssetLayer {
+    material_layer(b, b.meshes.iter().find_map(|m| m.material).and_then(|i| b.materials.get(i)).or(b.materials.first()), size)
+}
+/// One GPU layer for one glTF material (None = neutral).
+pub fn material_layer(b: &ImportedMeshBundle, m: Option<&ImportedMaterial>, size: u32) -> AssetLayer {
     let mut l = neutral_layer(size);
-    let Some(m) = b.meshes.iter().find_map(|m| m.material).and_then(|i| b.materials.get(i)).or(b.materials.first()) else { return l };
+    let Some(m) = m else { return l };
     let pick = |i: Option<usize>| i.and_then(|i| b.images.get(i)).map(|img| resample(img, size));
     if let Some(a) = pick(m.albedo) { l.albedo = a; }
     if let Some(n) = pick(m.normal) { l.normal = n; }
@@ -190,6 +221,57 @@ pub fn asset_layer(b: &ImportedMeshBundle, size: u32) -> AssetLayer {
     }
     l
 }
+/// A contiguous index range of the merged asset drawn with one material slot (array layer IMPORTED_LAYER + slot).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AssetSubmesh { pub start: u32, pub count: u32, pub slot: u32 }
+
+/// A merged, renderer-ready asset: one vertex/index buffer, per-material submeshes and exactly
+/// `material::IMPORTED_SLOTS` texture layers (unused slots are neutral).
+pub struct LoadedAsset { pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub submeshes: Vec<AssetSubmesh>, pub layers: Vec<AssetLayer>, pub error: Option<String> }
+
+/// Map each distinct glTF material (in first-use order) to a slot; materials beyond the slot budget share the last slot.
+pub fn material_slots(b: &ImportedMeshBundle, max: usize) -> Vec<(Option<usize>, u32)> {
+    let mut order: Vec<Option<usize>> = vec![];
+    for m in &b.meshes { if !order.contains(&m.material) { order.push(m.material); } }
+    order.into_iter().enumerate().map(|(i, m)| (m, i.min(max - 1) as u32)).collect()
+}
+
+/// Merge every primitive, group indices by material slot, and build one texture layer per slot.
+pub fn build_asset(b: &ImportedMeshBundle, size: u32) -> LoadedAsset {
+    let max = crate::material::IMPORTED_SLOTS as usize;
+    let slots = material_slots(b, max);
+    let slot_of = |m: Option<usize>| slots.iter().find(|(k, _)| *k == m).map_or(0, |(_, s)| *s);
+    let mut vertices = vec![]; let mut per_slot: Vec<Vec<u32>> = vec![vec![]; max];
+    for m in &b.meshes {
+        let base = vertices.len() as u32; vertices.extend_from_slice(&m.vertices);
+        per_slot[slot_of(m.material) as usize].extend(m.indices.iter().map(|x| x + base));
+    }
+    let (mut indices, mut submeshes) = (vec![], vec![]);
+    for (slot, idx) in per_slot.into_iter().enumerate() {
+        if idx.is_empty() { continue; }
+        submeshes.push(AssetSubmesh { start: indices.len() as u32, count: idx.len() as u32, slot: slot as u32 }); indices.extend(idx);
+    }
+    let mut layers: Vec<AssetLayer> = (0..max).map(|_| neutral_layer(size)).collect();
+    for (m, slot) in slots.iter().rev() { // reverse so the first material wins a shared overflow slot
+        layers[*slot as usize] = material_layer(b, m.and_then(|i| b.materials.get(i)), size);
+    }
+    LoadedAsset { vertices, indices, submeshes, layers, error: None }
+}
+
+/// Load a .glb into a multi-material asset, or the built-in cube with neutral maps on any failure.
+pub fn load_asset(path: Option<&Path>, size: u32) -> LoadedAsset {
+    let fallback = |error: Option<String>| {
+        let (v, i) = crate::mesh::cube(); let indices: Vec<u32> = i.into_iter().map(u32::from).collect();
+        LoadedAsset { vertices: v, submeshes: vec![AssetSubmesh { start: 0, count: indices.len() as u32, slot: 0 }], indices,
+            layers: (0..crate::material::IMPORTED_SLOTS).map(|_| neutral_layer(size)).collect(), error }
+    };
+    let Some(p) = path else { return fallback(None) };
+    match load_glb(p) {
+        Ok(b) => { let a = build_asset(&b, size); if a.vertices.is_empty() { fallback(Some(format!("{} has no meshes", p.display()))) } else { a } }
+        Err(e) => fallback(Some(e.to_string())),
+    }
+}
+
 /// Load a glTF into the renderer's u32 mesh format plus its texture layer, or fall back to the built-in cube
 /// and neutral maps so runs never fail on a missing file.
 pub fn asset_or_fallback(path: Option<&Path>, size: u32) -> ((Vec<Vertex>, Vec<u32>), AssetLayer, Option<String>) {
@@ -310,5 +392,41 @@ mod tests {
         let decoded = Vec3::new(n[0] as f32, n[1] as f32, n[2] as f32) / 255.0 * 2.0 - Vec3::ONE;
         assert!(decoded.x.abs() < 0.01 && decoded.y.abs() < 0.01 && (decoded.z - 1.0).abs() < 1e-6);
         assert_eq!(&fallback_orm_rgba8().pixels[..3], &[255, 180, 0]);
+    }
+    fn tri(material: Option<usize>, x: f32) -> ImportedMesh {
+        let v = |p: [f32; 3]| Vertex { pos: p, normal: [0., 0., 1.], uv: [0.; 2], tangent: [1., 0., 0., 1.], joints: [0; 4], weights: [1., 0., 0., 0.] };
+        ImportedMesh { vertices: vec![v([x, 0., 0.]), v([x + 1., 0., 0.]), v([x, 1., 0.])], indices: vec![0, 1, 2], material }
+    }
+    fn mat(c: [f32; 4]) -> ImportedMaterial { ImportedMaterial { base_color: c, metallic: 0.0, roughness: 1.0, normal_scale: 1.0, albedo: None, normal: None, metallic_roughness: None } }
+    #[test]
+    fn each_material_gets_its_own_submesh_and_texture_layer() {
+        let b = ImportedMeshBundle { meshes: vec![tri(Some(1), 0.), tri(Some(0), 2.), tri(Some(1), 4.)],
+            materials: vec![mat([1., 0., 0., 1.]), mat([0., 0., 1., 1.])], images: vec![] };
+        let a = build_asset(&b, 4);
+        assert_eq!(a.layers.len(), crate::material::IMPORTED_SLOTS as usize);
+        // Material 1 is used first -> slot 0 (two triangles), material 0 -> slot 1.
+        assert_eq!(a.submeshes, vec![AssetSubmesh { start: 0, count: 6, slot: 0 }, AssetSubmesh { start: 6, count: 3, slot: 1 }]);
+        assert_eq!(&a.layers[0].albedo[..3], &[0, 0, 255]);
+        assert_eq!(&a.layers[1].albedo[..3], &[255, 0, 0]);
+        assert_eq!(a.layers[2], neutral_layer(4));
+        // Indices still address the right vertices after regrouping.
+        assert_eq!(&a.indices[..6], &[0, 1, 2, 6, 7, 8]);
+        assert_eq!(&a.indices[6..], &[3, 4, 5]);
+    }
+    #[test]
+    fn materials_beyond_the_slot_budget_share_the_last_slot() {
+        let b = ImportedMeshBundle { meshes: (0..6).map(|i| tri(Some(i), i as f32)).collect(), materials: (0..6).map(|_| mat([1.; 4])).collect(), images: vec![] };
+        let slots = material_slots(&b, 4);
+        assert_eq!(slots.iter().map(|s| s.1).collect::<Vec<_>>(), vec![0, 1, 2, 3, 3, 3]);
+        let a = build_asset(&b, 4);
+        assert_eq!(a.submeshes.iter().map(|s| s.count).sum::<u32>(), 18);
+        assert!(a.submeshes.iter().all(|s| s.slot < 4));
+    }
+    #[test]
+    fn node_transforms_are_baked_into_positions_and_normals() {
+        let mut v = tri(None, 0.).vertices;
+        bake_transform(&mut v, glam::Mat4::from_translation(Vec3::new(5., 0., 0.)) * glam::Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2));
+        assert!((Vec3::from(v[1].pos) - Vec3::new(5., 0., -1.)).length() < 1e-5);
+        assert!((Vec3::from(v[0].normal) - Vec3::X).length() < 1e-5);
     }
 }

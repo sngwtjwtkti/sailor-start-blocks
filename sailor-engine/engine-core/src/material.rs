@@ -1,9 +1,10 @@
 //! Deterministic in-memory PBR textures: no downloads or working-directory dependencies.
 pub const SIZE: u32 = 64;
 pub const LAYERS: u32 = 4;
-/// Layer 4 holds the imported .glb asset's own maps (or neutral fallbacks).
+/// Layers 4.. hold the imported .glb asset's per-material maps (or neutral fallbacks), one per slot.
 pub const IMPORTED_LAYER: u32 = LAYERS;
-pub const TOTAL_LAYERS: u32 = LAYERS + 1;
+pub const IMPORTED_SLOTS: u32 = 4;
+pub const TOTAL_LAYERS: u32 = LAYERS + IMPORTED_SLOTS;
 
 #[derive(Copy, Clone)]
 pub struct Material { pub roughness: f32, pub metallic: f32, pub tiling: f32, pub layer: u32 }
