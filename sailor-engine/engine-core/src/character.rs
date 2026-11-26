@@ -25,7 +25,8 @@ pub const BROW: [usize; 2] = [24, 25];
 pub const MOUTH_CORNER: [usize; 2] = [26, 27];
 /// (root, tip) of the left, right and back hair chains.
 pub const HAIR_CHAINS: [(usize, usize); 3] = [(28, 29), (30, 31), (32, 33)];
-pub const JOINT_COUNT: usize = 34;
+pub const TONGUE: usize = 34;
+pub const JOINT_COUNT: usize = 35;
 /// Star-shaped sampling centre of the head and hair surfaces, head-local.
 const CENTRE: Vec3 = Vec3::new(0.0, 0.11, 0.005);
 
@@ -177,6 +178,7 @@ pub fn face_joints(p: &CharacterParams, body: &Rig) -> Vec<(usize, Vec3)> {
     for k in 0..2 { v.push((2, w(h.eyes[k] + Vec3::new(0.0, r * 0.5, 0.07)))); } // brows arc about a pivot deep in the forehead
     for _ in 0..2 { v.push((2, w(Vec3::new(0.0, h.mouth_y, h.mouth_z + 0.035)))); }
     for (root, tip) in h.hair_chain_anchors() { let a = v.len() + JAW; v.push((2, w(root))); v.push((a, w(tip))); }
+    v.push((JAW, w(h.mouth() + Vec3::new(0.0, -p.lip_width * 0.58, p.lip_width * 1.12))));
     v
 }
 
@@ -886,7 +888,8 @@ pub fn export_parts(a: &Assembly, glass: &Assembly, dir: &std::path::Path) -> Re
                 let u = 0.5 + d.x.atan2(-d.z) / std::f32::consts::TAU; let t = 1.0 - d.y.clamp(-1.0, 1.0).acos() / std::f32::consts::PI;
                 uvs.push((u, t)); let _ = writeln!(obj, "vt {u:.6} {t:.6}"); }
             for t in tris.chunks_exact(3) { let l = |i: u32| i - p.first_vertex + 1; let _ = writeln!(obj, "f {0}/{0}/{0} {1}/{1}/{1} {2}/{2}/{2}", l(t[0]), l(t[1]), l(t[2])); }
-            write_loop_maps(vs, &uvs, w, hgt, dir)?; files.push("head_skin_albedo.png".into()); files.push("head_skin_roughness.png".into());
+            write_loop_maps(vs, &uvs, w, hgt, dir)?;
+            files.extend(["head_skin_albedo.png","head_skin_roughness.png","head_skin_micro_normal.png","head_skin_micro_displacement.png"].map(str::to_string));
         } else {
             for t in tris.chunks_exact(3) {
                 let l = |i: u32| i - p.first_vertex + 1; let _ = writeln!(obj, "f {0}//{0} {1}//{1} {2}//{2}", l(t[0]), l(t[1]), l(t[2])); }
@@ -921,9 +924,12 @@ fn write_loop_maps(vs: &[Vertex], uvs: &[(f32, f32)], w: u32, hgt: u32, dir: &st
     for y in 0..hgt as usize { let row = &mut best[y * w as usize..(y + 1) * w as usize];
         let mut last = row.iter().find(|b| b.1 != usize::MAX).map_or(0, |b| b.1); for b in row.iter_mut() { if b.1 == usize::MAX { b.1 = last } else { last = b.1 } } }
     let mut alb = image::RgbImage::new(w, hgt); let mut rough = image::GrayImage::new(w, hgt);
-    for y in 0..hgt { for x in 0..w { let t = vs[best[(y * w + x) as usize].1.min(vs.len() - 1)].tangent;
+    let mut positions=Vec::with_capacity((w*hgt) as usize);let mut lip_flags=Vec::with_capacity((w*hgt) as usize);
+    for y in 0..hgt { for x in 0..w { let v=&vs[best[(y * w + x) as usize].1.min(vs.len() - 1)];let t=v.tangent;
+        positions.push(Vec3::from(v.pos));lip_flags.push(v.uv[0]==13.0);
         alb.put_pixel(x, y, image::Rgb([enc(t[0]), enc(t[1]), enc(t[2])])); rough.put_pixel(x, y, image::Luma([(t[3].clamp(0.0, 1.0) * 255.0) as u8])); } }
-    alb.save(dir.join("head_skin_albedo.png")).map_err(|e| e.to_string())?; rough.save(dir.join("head_skin_roughness.png")).map_err(|e| e.to_string())
+    alb.save(dir.join("head_skin_albedo.png")).map_err(|e| e.to_string())?; rough.save(dir.join("head_skin_roughness.png")).map_err(|e| e.to_string())?;
+    crate::skin_micro::write_maps(dir,&positions,&lip_flags,w,hgt)
 }
 /// Strand budget: `SAILOR_HAIR_STRANDS` scales quality (default 9,000 fibres).
 pub fn strand_count() -> u32 { std::env::var("SAILOR_HAIR_STRANDS").ok().and_then(|s| s.parse().ok()).unwrap_or(9000).clamp(0, 40_000) }
@@ -1066,6 +1072,9 @@ pub fn generate_params(p: &CharacterParams) -> (Assembly, Assembly) {
 /// A character wearing an expression. Skin is the neutral surface plus weighted blendshapes; lashes and brows follow the
 /// posed lids and brow, so the same identity is kept across every expression.
 pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assembly) {
+    generate_controlled(p,expr,&crate::facial_channels::Controls::selected())
+}
+pub fn generate_controlled(p: &CharacterParams, expr: Expression, controls: &crate::facial_channels::Controls) -> (Assembly, Assembly) {
     let rig = Rig::humanoid_for(p); let o = head_origin(&rig); let h = Head::posed(*p, expr);
     let mut out = Assembly::default();
     // Body and every garment: separate sealed parts.
@@ -1093,7 +1102,13 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     // Painted colour map and face-rig weights, one texel/weight set per grid vertex (the grid is the head's UV layout).
     let attrs = par_map(&pts, &|q: &Vec3| (neutral.paint(*q), face_skin_weights(&neutral, *q)));
     for (k, (paint, (j, w))) in attrs.into_iter().enumerate() { let v = &mut out.vertices[head_first + k];
-        v.tangent = [paint.0.x, paint.0.y, paint.0.z, paint.1]; v.joints = j; v.weights = w; }
+        v.tangent = [paint.0.x, paint.0.y, paint.0.z, paint.1]; v.joints = j; v.weights = w;
+        if neutral.lips(pts[k]) < 0.001 && pts[k].z < -0.03 { v.uv[0] = 13.0; }
+        let q=pts[k]; let m=neutral.mouth();
+        if q.x.abs()<p.lip_width*1.1 && (q.y-m.y).abs()<p.lip_width*0.5 && q.z>m.z+0.006 && q.z<m.z+0.035 {
+            v.uv[0]=9.0;v.tangent=[0.055,0.012,0.009,0.7];
+        }
+    }
     // Inner mouth: every triangle that spans the lip split (upper lip on the head, lower lip on the jaw) is the part that
     // stretches when the mouth opens, so its corners are painted as the dark mouth interior. Closed, it is the thin dark
     // parting line between the lips.
@@ -1123,12 +1138,36 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
         let side = if q.y >= centre_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) + smirk(p, q.x) { 0.004 } else { -0.004 };
         let (j, w) = face_skin_weights(&neutral, q + Vec3::Y * side); let v = &mut out.vertices[i];
         v.joints = j; v.weights = w; v.uv = [0.0, PAINTED]; v.tangent = [0.13, 0.03, 0.035, 0.5]; }
+    crate::character_anatomy::assemble(&mut out, &neutral, o);
     eyes(&mut out, &mut glass, o, &h); hair(&mut out, o, &h); fixed.extend(strands(&mut out, o, &h, strand_count()));
+    out.close_part(); glass.close_part();
+    if !controls.neutral() {
+        apply_channels(&mut out, &neutral, o, controls);
+        apply_channels(&mut glass, &neutral, o, controls);
+        // Recompute normals from the deformed geometry instead of restoring neutral-head normals.
+        fixed.retain(|(i, _)| *i < head_start);
+    }
     let tf = head_transform(p, o);
     transform_from(&mut out, head_start, &tf); transform_from(&mut glass, 0, &tf);
     let mut out = out.finish();
     for (k, n) in fixed { out.vertices[k].normal = n.into(); }
     (out, glass.finish())
+}
+pub fn facial_landmarks(h: &Head) -> crate::facs::Landmarks {
+    let flip = |q: Vec3| Vec3::new(q.x, q.y, -q.z);
+    crate::facs::Landmarks { eyes: h.eyes.map(flip), eye_radius: h.p.eye_radius, nose_tip: flip(h.nose_tip()), mouth: flip(h.mouth()),
+        mouth_half_width: h.p.lip_width, chin: flip(h.mouth() - Vec3::Y * 0.035) }
+}
+fn apply_channels(a: &mut Assembly, h: &Head, origin: Vec3, c: &crate::facial_channels::Controls) {
+    let l = facial_landmarks(h); let flip = |q: Vec3| Vec3::new(q.x, q.y, -q.z);
+    for part in &a.parts {
+        if part.name == "body" || part.name.starts_with("garment") || part.name == "ears" || part.name.contains("hair") || part.name.contains("headband") {continue;}
+        let start=part.first_vertex as usize; let end=(part.first_vertex+part.vertex_count) as usize;
+        let base:Vec<Vec3>=a.vertices[start..end].iter().map(|v|flip(Vec3::from(v.pos)-origin)).collect();
+        let posed = if part.name=="head_skin" { crate::facial_channels::ShapeBank::bake(&l,&base).apply(&base,c) }
+            else {base.iter().map(|q|crate::facial_channels::part_point(&l,&part.name,*q,c)).collect()};
+        for (v,q) in a.vertices[start..end].iter_mut().zip(posed) {v.pos=(origin+flip(q)).to_array();}
+    }
 }
 /// Edge-loop layout for any head: orbital loops sized from the eye, oral loops from the lips; patches scale to the grid.
 pub fn loop_spec(h: &Head, levels: u32) -> crate::face_loops::LoopSpec {
@@ -1141,7 +1180,14 @@ pub fn loop_spec(h: &Head, levels: u32) -> crate::face_loops::LoopSpec {
     let e = h.p.eye_radius;
     let mut openings = vec![open(h.eyes[0], e * 0.95, e * 0.62 * (0.6 + h.p.eye_open), e * 0.9), open(h.eyes[1], e * 0.95, e * 0.62 * (0.6 + h.p.eye_open), e * 0.9)];
     openings.push(open(h.mouth(), h.p.lip_width * 1.05, 0.0012, 0.02));
-    crate::face_loops::LoopSpec { centre: CENTRE, openings, rings, sides, loops: 6, levels, far: 0.3 }
+    let mut support=Vec::new();
+    for s in [-1.0f32,1.0] {
+        let n=h.nose_tip();let m=h.mouth();let corner=m+Vec3::X*s*h.p.lip_width*1.5;
+        support.push(vec![n+Vec3::new(s*h.p.lip_width*0.70,0.0,0.006),
+            corner+Vec3::Y*h.p.lip_width*0.75,corner-Vec3::Y*h.p.lip_width*0.25]);
+        support.push(vec![m-Vec3::Y*0.03,Vec3::new(s*0.042*h.p.jaw_width,0.028,-0.030),h.ears[if s<0.0 {0}else{1}]-Vec3::Y*0.034]);
+    }
+    crate::face_loops::LoopSpec { centre: CENTRE, openings, rings, sides, loops: 6, levels, far: 0.3, support }
 }
 /// Head skin from the feature-aligned quad cage (loops gathered around the eyes and mouth), posed with FACS action units.
 pub fn cage_surface(h: &Head, expr: Expression) -> (Vec<Vec3>, Vec<Vec3>, Vec<[u32; 3]>) {

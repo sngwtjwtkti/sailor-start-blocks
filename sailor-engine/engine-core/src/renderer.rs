@@ -89,6 +89,10 @@ pub struct Scene {
     pub lights: Vec<LocalLight>,
     /// Simulation time in seconds (water waves); set by the caller each frame.
     pub time: f32,
+    pub facial_controls: crate::facial_channels::Controls,
+    facial_clip: Option<crate::character_face_rig::FacialClip>,
+    facial_mesh: crate::character_face_rig::MeshRig,
+    facial_glass: crate::character_face_rig::MeshRig,
 }
 fn hud_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor { label: Some("hud"), size: (cap * std::mem::size_of::<HudVertex>()) as u64,
@@ -339,16 +343,19 @@ impl Scene {
         let mut sources: Vec<((Vec<Vertex>, Vec<u32>), Option<Vec<_>>)> = [wide(crate::mesh_gen::bevel_box(0.03)), wide(mesh::crossing_quads()), wide(mesh::sphere(32, 24)), ]
             
             .into_iter().map(|m| (m, None)).collect();
-        sources.push((mesh::humanoid(), None));
+        let params=crate::character::CharacterParams::selected();
+        let (character,cornea)=crate::character::generate_controlled(&params,crate::character::Expression::selected(),&crate::facial_channels::Controls::default());
+        let facial_mesh=crate::character_face_rig::MeshRig::bake(&character,&params);
+        let facial_glass=crate::character_face_rig::MeshRig::bake(&cornea,&params);
+        sources.push(((character.vertices,character.indices), None));
         sources.push(((loaded.vertices, loaded.indices), Some(asset_subs)));
         // Ids 5.. are world dressing (terrain::TERRAIN_MESH etc.).
         for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh(),
             crate::mesh_gen::creature(INSPECT_CREATURE_SEED), crate::mesh_gen::vehicle_body(), crate::mesh_gen::wheel(), crate::mesh_gen::arch(),
             crate::mesh_gen::vehicle_glass(), crate::mesh_gen::creature(crate::mesh_gen::mythic_seed()), crate::mesh_gen::vehicle_interior()] { sources.push((m, None)); }
-        let cornea = crate::character::cornea_for(&crate::character::CharacterParams::selected());
         sources.push(((cornea.vertices, cornea.indices), None));
         let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
-            vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
+            vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
             subs: subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]),
         }).collect();
@@ -359,7 +366,8 @@ impl Scene {
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
         Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
-            ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![] }
+            ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,
+            facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
         let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -370,6 +378,12 @@ impl Scene {
         self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
+        let controls=self.facial_clip.as_ref().map_or_else(||self.facial_controls.clone(),|clip|clip.sample(self.time));
+        for (id,rig) in [(HUMANOID_MESH,&mut self.facial_mesh),(crate::character::CORNEA_MESH,&mut self.facial_glass)] {
+            if rig.evaluate(&controls) {if let Some(mesh)=self.meshes.get(id as usize) {for part in &rig.parts {
+                self.queue.write_buffer(&mesh.vbuf,(part.range.start*std::mem::size_of::<Vertex>()) as u64,bytemuck::cast_slice(&rig.vertices[part.range.clone()]));
+            }}}
+        }
         // Optical shells inherit the exact body model and skin palette in every live/capture path.
         let copy_item = |d: &DrawItem| DrawItem { mesh_id: d.mesh_id, material_id: d.material_id, model: d.model, color: d.color, skin: d.skin.clone() };
         let mut optical_items: Vec<_> = items.iter().map(copy_item).collect();

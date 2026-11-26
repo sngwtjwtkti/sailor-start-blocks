@@ -24,6 +24,10 @@ mod character_groom;
 mod face_cage;
 mod face_loops;
 mod facs;
+mod facial_channels;
+mod character_anatomy;
+mod character_face_rig;
+mod skin_micro;
 mod cloth;
 mod body_plan;
 mod wardrobe;
@@ -252,11 +256,19 @@ fn main() {
         if crate::lighting::TimeOfDay::parse(&t).is_none() { eprintln!("--time-of-day must be day, dusk or night"); std::process::exit(2); }
         std::env::set_var("SAILOR_TIME_OF_DAY", t);
     }
+    if let Some(s) = std::env::args().skip_while(|a|a!="--face-channels").nth(1) {
+        if let Err(e)=facial_channels::Controls::parse(&s) {eprintln!("--face-channels: {e}");std::process::exit(2);}
+        std::env::set_var("SAILOR_FACE_CHANNELS",s);
+    }
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--export-character") {
         let dir = args.get(i + 1).map(String::as_str).unwrap_or("character-parts");
-        let (a, g) = character::generate_params(&character::CharacterParams::selected());
-        match character::export_parts(&a, &g, std::path::Path::new(dir)) {
+        let params=character::CharacterParams::selected();
+        // Morph targets must use a neutral rest mesh, never a pre-mixed expression exported as identity.
+        let (a, g) = character::generate_controlled(&params,character::Expression::default(),&facial_channels::Controls::default());
+        let path=std::path::Path::new(dir);
+        let result=character::export_parts(&a,&g,path).and_then(|mut files|{files.extend(character_face_rig::export(&a,&g,&params,path)?);Ok(files)});
+        match result {
             Ok(files) => { for p in &a.parts { println!("{:<18} joint {:>2}  {:>7} vertices", p.name, p.joint, p.vertex_count); } println!("wrote {} files to {dir}", files.len()); return; }
             Err(e) => { eprintln!("export failed: {e}"); std::process::exit(1); }
         }

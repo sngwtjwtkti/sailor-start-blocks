@@ -26,6 +26,7 @@ struct VOut {
     @location(2) world: vec3<f32>, @location(3) uv: vec2<f32>, @location(4) tangent: vec4<f32>,
     @location(5) params: vec4<f32>, @location(6) light_clip: vec4<f32>,
     @location(7) @interpolate(flat) surface: u32, @location(8) obj: vec3<f32>,
+    @location(9) @interpolate(flat) region: i32,
 };
 // Mirrors rigging::DualQuat: unit dual quaternion -> rigid matrix.
 fn dq_mat(r: vec4<f32>, d: vec4<f32>) -> mat4x4<f32> {
@@ -66,6 +67,7 @@ fn skin(i: VIn) -> mat4x4<f32> {
     o.tangent = select(vec4<f32>(nm * (sk * vec4<f32>(i.tangent.xyz, 0.0)).xyz, i.tangent.w), i.tangent, painted);
     o.color = i.color; o.uv = i.uv * i.params.z; o.params = i.params; o.light_clip = g.light_proj * w;
     o.surface = i.skin_info.y; o.obj = i.pos; // bind-pose position: detail sticks to skin and cloth instead of swimming
+    o.region = i32(round(i.uv.x)); // material identities cannot interpolate through eye/hair/cloth codes
     return o;
 }
 @vertex fn vs_shadow(i: VIn) -> @builtin(position) vec4<f32> {
@@ -156,6 +158,20 @@ fn tri_normal(n: vec3<f32>, w: vec3<f32>, tx: vec3<f32>, ty: vec3<f32>, tz: vec3
     let a = vec3<f32>(tx.xy + n.zy, abs(tx.z) * n.x); let b = vec3<f32>(ty.xy + n.xz, abs(ty.z) * n.y); let c = vec3<f32>(tz.xy + n.xy, abs(tz.z) * n.z);
     return normalize(a.zyx * w.x + b.xzy * w.y + c.xyz * w.z);
 }
+// CPU mirror: skin_micro.rs. Continuous pore relief in metres, never pigment speckles.
+fn micro_hash(c: vec3<i32>, seed: u32) -> f32 {
+    var h = bitcast<u32>(c.x)*374761393u ^ bitcast<u32>(c.y)*668265263u ^ bitcast<u32>(c.z)*2246822519u ^ seed;
+    h = (h ^ (h >> 13u))*1274126177u; return f32(h & 65535u)/65535.0;
+}
+fn micro_relief(p: vec3<f32>, lips: bool) -> f32 {
+    if (lips) { return -0.000018*pow(0.5+0.5*sin(p.x*18000.0+sin(p.y*1600.0)*0.7),8.0); }
+    let q=p*2200.0; let c=vec3<i32>(floor(q)); var nearest=4.0;
+    for (var x=-1; x<=1; x++) { for (var y=-1; y<=1; y++) { for (var z=-1; z<=1; z++) {
+        let a=c+vec3<i32>(x,y,z); let centre=vec3<f32>(a)+vec3<f32>(micro_hash(a,31u),micro_hash(a,47u),micro_hash(a,59u));
+        nearest=min(nearest,dot(q-centre,q-centre));
+    } } }
+    return -0.000012*exp(-nearest*24.0);
+}
 // Fibre lobes: longitudinal Gaussian R / TT / TRT approximation, not a full Marschner BSDF.
 fn hair_spec(n: vec3<f32>, tangent: vec3<f32>, l: vec3<f32>, v: vec3<f32>, base: vec3<f32>, realism: f32) -> vec3<f32> {
     let t = normalize(tangent + vec3<f32>(1e-6));
@@ -201,10 +217,10 @@ const HUMANOID_FLAG: u32 = 1024u;
     var n = normalize(i.normal); if (!front) { n = -n; }
     // Synthesized detail layer, always sampled (uniform control flow): character skin/cloth, world metal/rock/leaf, terrain rock.
     let humanoid = (i.surface & HUMANOID_FLAG) != 0u;
-    let region = i32(round(i.uv.x / max(i.params.z, 0.001))); // humanoid uv.x: -1 hair, 0 skin, 1 shirt, 2 trousers, 3 shoes/belt; uv.y: 1 lips, -1 eyes
+    let region = i.region; // flat material regions; uv.y remains the smoothly varying paint/iris coordinate
     let world_tri = layer >= 6 && layer <= 8;
     var dl = layer; var dp = i.world * i.params.z * 0.5; var tn = n;
-    if (humanoid) { let skinlike = region == 0; dl = select(5, 4, skinlike); dp = i.obj * select(9.0, 5.0, skinlike); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
+    if (humanoid) { let skinlike = region == 0 || region == 13; dl = select(5, 4, skinlike); dp = i.obj * select(9.0, 5.0, skinlike); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
     if (terrain) { dl = 7; dp = i.world * 0.55; }
     let tw = tri_weights(select(n, tn, humanoid));
     let ta = textureSample(albedo_map, material_sampler, dp.zy, dl).rgb * tw.x + textureSample(albedo_map, material_sampler, dp.xz, dl).rgb * tw.y + textureSample(albedo_map, material_sampler, dp.xy, dl).rgb * tw.z;
@@ -213,10 +229,15 @@ const HUMANOID_FLAG: u32 = 1024u;
     let tny = textureSample(normal_map, material_sampler, dp.xz, dl).xyz * 2.0 - 1.0;
     let tnz = textureSample(normal_map, material_sampler, dp.xy, dl).xyz * 2.0 - 1.0;
     let detail_n = tri_normal(n, tri_weights(n), tnx, tny, tnz);
+    // Uniform derivative evaluation avoids derivative-uniformity violations across material boundaries.
+    let mh=micro_relief(i.obj,region==13);
+    let wx=dpdx(i.world); let wy=dpdy(i.world); let hx=dpdx(mh); let hy=dpdy(mh);
+    let r1=cross(wy,n); let r2=cross(n,wx); let det=dot(wx,r1);
+    let micro_n=normalize(n-(hx*r1+hy*r2)/select(0.000001,det,abs(det)>0.000001));
     var skin = false; var hair = false; var cornea = false;
     if (humanoid) {
         let tint = array<vec3<f32>, 5>(vec3<f32>(0.11, 0.06, 0.035), vec3<f32>(1.0), pow(i.color.rgb, vec3<f32>(2.2)), vec3<f32>(0.10, 0.12, 0.17), vec3<f32>(0.07, 0.055, 0.05));
-        let r = clamp(region, -1, 3); skin = region == 0; hair = region == -1; cornea = region == 7;
+        let r = clamp(region, -1, 3); skin = region == 0 || region == 13; hair = region == -1; cornea = region == 7;
         // uv.y: lips up to 0.6 (soft rose blend), sclera -0.4, iris/pupil -1.
         let painted = i.uv.y / max(i.params.z, 0.001) > 1.5;
         let lips = select(clamp(i.uv.y, 0.0, 1.0), 0.0, painted);
@@ -288,6 +309,8 @@ const HUMANOID_FLAG: u32 = 1024u;
         }
         if (region == 8) { skin=false; base=vec3<f32>(0.65,0.51,0.30); roughness=0.48; metallic=0.15; }
         if (region == 9) { skin=false; base=vec3<f32>(0.055,0.012,0.009); roughness=0.7; n=normalize(i.normal); }
+        if (region >= 10 && region <= 12) { skin=false; base=i.tangent.xyz; roughness=i.tangent.w; metallic=0.0; orm=vec3<f32>(1.0); n=normalize(i.normal); }
+        if (skin) { n=normalize(mix(n,micro_n,0.25+g.ambient.w*0.5)); }
     }
     if (world_tri) {
         base = ta * pow(i.color.rgb, vec3<f32>(2.2)); roughness = clamp(i.params.x * to.g, 0.07, 1.0); metallic = clamp(i.params.y * to.b, 0.0, 1.0);

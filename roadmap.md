@@ -1,4 +1,7 @@
 # Roadmap
+- [ ] Character Phase 1/2 production fidelity: finish fold-free open mouth, visible dentition and sculpted lid shelf; current render is not AAA
+- [x] Character Phase 1 foundation: integrated dentition/gums/tongue, mouth lining, anatomical support contours, directional skin/lip relief and export
+- [x] Character Phase 2 foundation: 52 ARKit-compatible channels (distinct from FACS), sparse deltas, jaw/eye/tongue controls, corrective combinations, exports and multi-identity deformation validation
 - [x] Character shading/optical/guide foundations: generated curvature-aware diffusion LUT, weighted skin specular, fibre R/TT/TRT approximation, recessed subdivided quad irises, cubic guide resampling; 167 release tests and five software-Vulkan capture cases verified; AAA art acceptance NOT reached
 - [x] Character portrait set: forest backdrop, back-lit rim, bigger stylized head, long side-part hair, winged lashes, soft brows, rosier skin
 - [x] Strand hair: ~3,600 generated fibres grown from the scalp over a scalp cap; next: clumping, flyaways, hair physics

@@ -7,7 +7,9 @@ use glam::Vec3;
 
 #[derive(Clone, Copy)]
 pub struct Opening { pub at: Vec3, pub rx: f32, pub ry: f32, pub depth: f32, pub span: (usize, usize) } // radii in radians, span = (cols, rows) half-extent
-pub struct LoopSpec { pub centre: Vec3, pub openings: Vec<Opening>, pub rings: usize, pub sides: usize, pub loops: usize, pub levels: u32, pub far: f32 }
+pub struct LoopSpec { pub centre: Vec3, pub openings: Vec<Opening>, pub rings: usize, pub sides: usize, pub loops: usize, pub levels: u32, pub far: f32,
+    /// Nasolabial and mandibular guide curves. Paths use actual connected cage edges.
+    pub support: Vec<Vec<Vec3>> }
 
 fn march(sdf: &dyn Fn(Vec3) -> f32, c: Vec3, d: Vec3, far: f32) -> f32 {
     let (mut t, mut prev) = (far, far);
@@ -36,7 +38,7 @@ fn metric(c: Vec3, o: &Opening, d: Vec3) -> f32 {
 }
 
 pub struct LoopHead { pub mesh: QuadMesh, /// per opening: vertex rings of the cage before subdivision (outer to inner)
-    pub loops: Vec<Vec<Vec<u32>>> }
+    pub loops: Vec<Vec<Vec<u32>>>, pub support_paths: Vec<Vec<u32>> }
 
 pub fn build(sdf: &dyn Fn(Vec3) -> f32, s: &LoopSpec) -> Result<LoopHead, String> {
     let (rings, sides) = (s.rings, s.sides);
@@ -104,13 +106,46 @@ pub fn build(sdf: &dyn Fn(Vec3) -> f32, s: &LoopSpec) -> Result<LoopHead, String
     for f in &mut mesh.faces { for v in f.iter_mut() { *v = map[*v as usize]; } }
     for l in &mut all_loops { for r in l.iter_mut() { for v in r.iter_mut() { *v = map[*v as usize]; } } }
     mesh.positions = pos;
+    let support_paths = redirect_support(&mut mesh, &s.support, s.centre, &surf)?;
     let mut cage_ok = mesh.clone();
     for _ in 0..s.levels { mesh = mesh.subdivide()?; }
     // Re-project the outer skin onto the SDF; keep the folded socket/bag interior as smoothed.
     for q in &mut mesh.positions { let d = (*q - s.centre).normalize_or(Vec3::Y);
         if s.openings.iter().all(|o| metric(s.centre, o, d) > 1.15) { *q = surf(d); } }
     mesh.validate()?; cage_ok.positions.clear();
-    Ok(LoopHead { mesh, loops: all_loops })
+    Ok(LoopHead { mesh, loops: all_loops, support_paths })
+}
+
+/// Route feature guides along a connected edge chain, then fit that chain to the sculpt.
+/// This retains the shared cage and subdivision adjacency; it does not import a template.
+fn redirect_support(m: &mut QuadMesh, guides: &[Vec<Vec3>], centre: Vec3, surf: &dyn Fn(Vec3)->Vec3) -> Result<Vec<Vec<u32>>,String> {
+    use std::collections::BinaryHeap;
+    #[derive(Clone,Copy)] struct Node(f32,usize);
+    impl PartialEq for Node { fn eq(&self,o:&Self)->bool {self.0==o.0&&self.1==o.1} }
+    impl Eq for Node {}
+    impl PartialOrd for Node {fn partial_cmp(&self,o:&Self)->Option<std::cmp::Ordering>{Some(self.cmp(o))}}
+    impl Ord for Node {fn cmp(&self,o:&Self)->std::cmp::Ordering{o.0.total_cmp(&self.0).then_with(||o.1.cmp(&self.1))}}
+    let mut adjacent=vec![Vec::new();m.positions.len()];
+    for f in &m.faces { for i in 0..4 {let(a,b)=(f[i] as usize,f[(i+1)%4] as usize);adjacent[a].push(b);adjacent[b].push(a);} }
+    let mut paths=Vec::new();
+    for guide in guides {
+        if guide.len()<2 {continue;}
+        let nearest=|p:Vec3| (0..m.positions.len()).min_by(|a,b|m.positions[*a].distance_squared(p).total_cmp(&m.positions[*b].distance_squared(p))).unwrap_or(0);
+        let start=nearest(guide[0]);let end=nearest(*guide.last().unwrap_or(&guide[0]));
+        let mut cost=vec![f32::INFINITY;m.positions.len()];let mut prev=vec![usize::MAX;m.positions.len()];let mut heap=BinaryHeap::new();
+        cost[start]=0.0;heap.push(Node(0.0,start));
+        while let Some(Node(d,a))=heap.pop() {if a==end {break;}if d>cost[a] {continue;}
+            for &b in &adjacent[a] {let p=m.positions[b]; let distance=guide.windows(2).map(|g|{let v=g[1]-g[0];let t=((p-g[0]).dot(v)/v.length_squared().max(1e-10)).clamp(0.0,1.0);p.distance(g[0]+v*t)}).fold(f32::INFINITY,f32::min);
+                let next=d+m.positions[a].distance(p)*(1.0+distance*150.0);
+                if next<cost[b] {cost[b]=next;prev[b]=a;heap.push(Node(next,b));}}
+        }
+        let mut path=vec![end];let mut at=end;while at!=start {at=prev[at];if at==usize::MAX{return Err("anatomical support path disconnected".into());}path.push(at);}path.reverse();
+        // Fit gently, preserving quads beside the support chain rather than collapsing a row onto a line.
+        for &i in &path {let p=m.positions[i]; let target=guide.windows(2).map(|g|{let v=g[1]-g[0];let t=((p-g[0]).dot(v)/v.length_squared().max(1e-10)).clamp(0.0,1.0);g[0]+v*t}).min_by(|a,b|a.distance_squared(p).total_cmp(&b.distance_squared(p))).unwrap_or(p);
+            let direction=(p.lerp(target,0.35)-centre).normalize_or(Vec3::Y);m.positions[i]=surf(direction);}
+        paths.push(path.into_iter().map(|i|i as u32).collect());
+    }
+    m.validate()?;Ok(paths)
 }
 
 /// Is `ring` a closed edge loop of the mesh (every consecutive pair is an edge)?
@@ -144,5 +179,11 @@ mod tests {
     #[test] fn loop_head_works_for_other_heads() {
         for seed in [3u32, 11, 29] { let h = Head::new(CharacterParams::from_seed(seed)); let sdf = |q| h.sdf(q);
             build(&sdf, &spec(&h)).unwrap().mesh.validate().unwrap(); }
+    }
+    #[test] fn nasolabial_and_jaw_support_follow_connected_cage_edges() {
+        let h=Head::new(CharacterParams::STYLIZED);let s=LoopSpec{levels:0,..spec(&h)};
+        let lh=build(&|q|h.sdf(q),&s).unwrap();assert_eq!(lh.support_paths.len(),4);
+        let edges:std::collections::BTreeSet<_>=lh.mesh.faces.iter().flat_map(|f|(0..4).map(move|i|{let(a,b)=(f[i],f[(i+1)%4]);(a.min(b),a.max(b))})).collect();
+        for path in lh.support_paths {assert!(path.len()>3);for p in path.windows(2){assert!(edges.contains(&(p[0].min(p[1]),p[0].max(p[1]))));}}
     }
 }

@@ -4,9 +4,14 @@ use glam::Vec3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Au { InnerBrowRaise = 1, OuterBrowRaise = 2, BrowLower = 4, UpperLidRaise = 5, CheekRaise = 6, NoseWrinkle = 9,
-    LipCornerPull = 12, LipCornerDepress = 15, LipsPart = 25, JawDrop = 26, EyesClosed = 43 }
-pub const ALL: [Au; 11] = [Au::InnerBrowRaise, Au::OuterBrowRaise, Au::BrowLower, Au::UpperLidRaise, Au::CheekRaise, Au::NoseWrinkle,
-    Au::LipCornerPull, Au::LipCornerDepress, Au::LipsPart, Au::JawDrop, Au::EyesClosed];
+    LidTighten=7, UpperLipRaise=10, LipCornerPull = 12, SharpLipPull=13, Dimpler=14, LipCornerDepress = 15,
+    LowerLipDepress=16, ChinRaise=17, Pucker=18, Stretch=20, Funnel=22, LipTighten=23, LipPress=24,
+    LipsPart = 25, JawDrop = 26, MouthStretch=27, LipSuck=28, JawThrust=29, JawSide=30, JawClench=31,
+    NostrilDilate=38, LidDroop=41, EyeSlit=42, EyesClosed = 43, EyeSquint=44, Blink=45 }
+pub const ALL: [Au; 32] = [Au::InnerBrowRaise, Au::OuterBrowRaise, Au::BrowLower, Au::UpperLidRaise, Au::CheekRaise, Au::LidTighten, Au::NoseWrinkle,
+    Au::UpperLipRaise,Au::LipCornerPull,Au::SharpLipPull,Au::Dimpler,Au::LipCornerDepress,Au::LowerLipDepress,Au::ChinRaise,Au::Pucker,Au::Stretch,Au::Funnel,
+    Au::LipTighten,Au::LipPress,Au::LipsPart,Au::JawDrop,Au::MouthStretch,Au::LipSuck,Au::JawThrust,Au::JawSide,Au::JawClench,Au::NostrilDilate,
+    Au::LidDroop,Au::EyeSlit,Au::EyesClosed,Au::EyeSquint,Au::Blink];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Landmarks { pub eyes: [Vec3; 2], pub eye_radius: f32, pub nose_tip: Vec3, pub mouth: Vec3, pub mouth_half_width: f32, pub chin: Vec3 }
@@ -28,8 +33,10 @@ pub fn delta(l: &Landmarks, u: Unit, q: Vec3) -> Vec3 {
             Au::OuterBrowRaise => Vec3::Y * 0.004 * fall(q, brow + Vec3::X * s * er * 0.8, Vec3::new(er * 1.0, er * 0.9, er * 1.5)),
             Au::BrowLower => (Vec3::new(-s * 0.0015, -0.003, 0.0006)) * fall(q, brow - Vec3::X * s * er * 0.3, Vec3::new(er * 1.4, er * 0.8, er * 1.5)),
             Au::UpperLidRaise => Vec3::Y * 0.0015 * fall(q, *e + Vec3::new(0.0, er * 0.7, er * 0.6), Vec3::new(er * 1.1, er * 0.35, er * 0.8)),
-            Au::EyesClosed => { let top = *e + Vec3::new(0.0, er * 0.55, er * 0.7);
+            Au::EyesClosed | Au::Blink => { let top = *e + Vec3::new(0.0, er * 0.55, er * 0.7);
                 Vec3::new(0.0, -er * 0.9, er * 0.12) * fall(q, top, Vec3::new(er * 1.15, er * 0.4, er * 0.9)) }
+            Au::LidDroop => -Vec3::Y*er*0.30*fall(q,*e+Vec3::new(0.0,er*0.55,er*0.7),Vec3::new(er*1.1,er*0.5,er)),
+            Au::LidTighten | Au::EyeSlit | Au::EyeSquint => Vec3::Y*-(q.y-e.y).signum()*er*0.18*fall(q,*e+Vec3::Z*er*0.7,Vec3::new(er*1.2,er*0.6,er)),
             Au::CheekRaise => Vec3::new(0.0, 0.003, 0.0012) * fall(q, *e + Vec3::new(s * er * 0.3, -er * 2.0, 0.0), Vec3::new(er * 1.8, er * 1.3, er * 2.0)),
             _ => Vec3::ZERO,
         } * side_mask(q, u.side) * if u.side != 0 && (s as i8) != u.side { 0.0 } else { 1.0 };
@@ -41,6 +48,9 @@ pub fn delta(l: &Landmarks, u: Unit, q: Vec3) -> Vec3 {
         d += k * match u.au {
             Au::LipCornerPull => Vec3::new(s * 0.0035, 0.0040, -0.0010) * fall(q, corner, r),
             Au::LipCornerDepress => Vec3::new(s * 0.0005, -0.0035, 0.0) * fall(q, corner, r),
+            Au::SharpLipPull => Vec3::new(s*w*0.12,w*0.25,0.0)*fall(q,corner,r),
+            Au::Dimpler => Vec3::new(s*w*0.08,0.0,-w*0.15)*fall(q,corner,r),
+            Au::Stretch => Vec3::X*s*w*0.28*fall(q,corner,r),
             _ => Vec3::ZERO,
         };
     }
@@ -48,6 +58,18 @@ pub fn delta(l: &Landmarks, u: Unit, q: Vec3) -> Vec3 {
     d += side_mask(q, u.side) * match u.au {
         Au::LipsPart => Vec3::Y * 0.0022 * (q.y - m.y).signum() * fall(q, m, lips),
         Au::NoseWrinkle => Vec3::new(0.0, 0.0025, -0.0008) * fall(q, l.nose_tip + Vec3::new(0.0, w * 0.9, -w * 0.3), Vec3::new(w * 1.2, w * 0.9, w)),
+        Au::UpperLipRaise=>Vec3::Y*w*0.25*fall(q,m+Vec3::Y*w*0.25,lips),
+        Au::LowerLipDepress=>-Vec3::Y*w*0.25*fall(q,m-Vec3::Y*w*0.25,lips),
+        Au::ChinRaise=>Vec3::Y*w*0.20*fall(q,l.chin+Vec3::Y*w*0.5,Vec3::splat(w*1.8)),
+        Au::Pucker=>Vec3::new(-q.x*0.25,0.0,w*0.35)*fall(q,m,lips),
+        Au::Funnel=>Vec3::new(-q.x*0.15,(q.y-m.y)*0.25,w*0.22)*fall(q,m,lips),
+        Au::LipTighten|Au::LipPress=>Vec3::new(-q.x*0.08,-(q.y-m.y)*0.35,0.0)*fall(q,m,lips),
+        Au::LipSuck=>-Vec3::Z*w*0.22*fall(q,m,lips),
+        Au::MouthStretch=>Vec3::Y*(q.y-m.y).signum()*w*0.35*fall(q,m,lips),
+        Au::JawThrust=>Vec3::Z*w*0.25*fall(q,l.chin,Vec3::splat(w*3.0)),
+        Au::JawSide=>Vec3::X*w*0.20*if u.side==0 {1.0}else{u.side as f32}*fall(q,l.chin,Vec3::splat(w*3.0)),
+        Au::JawClench=>Vec3::Y*w*0.08*fall(q,l.chin,Vec3::splat(w*3.0)),
+        Au::NostrilDilate=>Vec3::X*q.x.signum()*w*0.12*fall(q,l.nose_tip,Vec3::splat(w*1.2)),
         // Jaw drop rotates everything below the mouth line about the jaw hinge, faded smoothly into the cheeks.
         Au::JawDrop => { let hinge = Vec3::new(0.0, m.y + w * 0.6, m.z - w * 6.0); let below = (0.5 + 0.5 * ((m.y - q.y) / (w * 0.25)).tanh()).clamp(0.0, 1.0);
             let a = 0.22 * below * (-((q.x / (w * 4.5)).powi(2))).exp(); let r = q - hinge;
@@ -82,6 +104,11 @@ mod tests {
     fn lm() -> Landmarks { Landmarks { eyes: [Vec3::new(-0.04, 0.11, 0.07), Vec3::new(0.04, 0.11, 0.07)], eye_radius: 0.024,
         nose_tip: Vec3::new(0.0, 0.08, 0.10), mouth: Vec3::new(0.0, 0.05, 0.085), mouth_half_width: 0.016, chin: Vec3::new(0.0, 0.01, 0.07) } }
     fn grid() -> Vec<Vec3> { let mut v = vec![]; for y in 0..60 { for x in -30..30 { v.push(Vec3::new(x as f32 * 0.003, y as f32 * 0.003, 0.085)); } } v }
+    #[test] fn every_documented_action_unit_has_a_unique_id_and_real_deformation() {
+        assert_eq!(ALL.iter().collect::<std::collections::BTreeSet<_>>().len(),32);
+        let l=lm();let base=grid();
+        for au in ALL {let max=base.iter().map(|q|delta(&l,Unit{au,side:0},*q).length()).fold(0.0,f32::max);assert!(max>1e-5,"{au:?} has no deformation");}
+    }
     #[test] fn smile_lifts_both_corners_up_and_out() {
         let l = lm(); let b = Blendshapes::bake(&l, &grid()); let base = grid();
         let o = b.apply(&base, &[(Unit { au: Au::LipCornerPull, side: 0 }, 1.0)]);
