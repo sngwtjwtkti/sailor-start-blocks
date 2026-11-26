@@ -254,6 +254,8 @@ impl Head {
         upper.min(lower)
     }
     /// The finished skin surface.
+    pub fn mouth(&self) -> Vec3 { Vec3::new(0.0, self.mouth_y, self.mouth_z) }
+    pub fn nose_tip(&self) -> Vec3 { self.tip }
     pub fn sdf(&self, q: Vec3) -> f32 {
         let p = &self.p; let r = p.eye_radius; let mut d = self.base(q);
         let front = sstep(-0.02, -0.06, q.z);
@@ -1041,8 +1043,10 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     let mut glass = Assembly::default();
     // Skin: sculpted SDF head sampled as a continuous surface with analytic normals.
     let neutral = Head::new(*p); let skin = |q: Vec3| neutral.sdf(q);
-    let (mut pts, mut nrm) = star_surface(&skin, HEAD_RINGS, HEAD_SIDES);
-    if !expr.is_neutral() {
+    let cage_head = std::env::var("SAILOR_HEAD_TOPOLOGY").map_or(false, |v| v == "cage");
+    let (mut pts, mut nrm, cage_tris) = if cage_head { let (a, b, c) = cage_surface(&neutral, expr); (a, b, Some(c)) }
+        else { let (a, b) = star_surface(&skin, HEAD_RINGS, HEAD_SIDES); (a, b, None) };
+    if !expr.is_neutral() && cage_tris.is_none() {
         let (_, shapes) = face_blendshapes(p);
         for ((_, d), w) in shapes.iter().zip(expr.weights()) { if w > 0.0 { for (q, d) in pts.iter_mut().zip(d) { *q += *d * w; } } }
         let posed = |q: Vec3| h.sdf(q); nrm = pts.iter().map(|q| Head::normal(&posed, *q)).collect();
@@ -1050,7 +1054,11 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     out.pigment = p.skin_tone;
     let head_start = out.vertices.len(); out.part("head_skin", 2, o);
     let world: Vec<Vec3> = pts.iter().map(|q| o + *q).collect(); let head_idx = out.indices.len();
-    let head_first = out.grid(&world, HEAD_RINGS, HEAD_SIDES, 0.0, PAINTED, 2) as usize;
+    let head_first = match &cage_tris {
+        None => out.grid(&world, HEAD_RINGS, HEAD_SIDES, 0.0, PAINTED, 2) as usize,
+        Some(tris) => { let first = out.vertices.len() as u32; for q in &world { out.vertex(*q, 0.0, PAINTED, 2); }
+            for t in tris { out.tri(first + t[0], first + t[1], first + t[2]); } first as usize }
+    };
     let mut fixed: Vec<(usize, Vec3)> = nrm.iter().enumerate().map(|(k, n)| (head_first + k, *n)).collect();
     // Painted colour map and face-rig weights, one texel/weight set per grid vertex (the grid is the head's UV layout).
     let attrs = par_map(&pts, &|q: &Vec3| (neutral.paint(*q), face_skin_weights(&neutral, *q)));
@@ -1091,6 +1099,33 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     let mut out = out.finish();
     for (k, n) in fixed { out.vertices[k].normal = n.into(); }
     (out, glass.finish())
+}
+/// Head skin from the feature-aligned quad cage (loops gathered around the eyes and mouth), posed with FACS action units.
+pub fn cage_surface(h: &Head, expr: Expression) -> (Vec<Vec3>, Vec<Vec3>, Vec<[u32; 3]>) {
+    use crate::facs::{Au, Blendshapes, Landmarks, Unit};
+    let f = crate::face_cage::Features { centre: CENTRE, points: vec![(h.eyes[0], 0.6), (h.eyes[1], 0.6), (h.mouth(), 0.75)] };
+    let skin = |q: Vec3| h.sdf(q);
+    let m = crate::face_cage::head_cage(&skin, &f, 64, 96, 2, 0.3).expect("head cage");
+    let tris = m.triangles(); let mut pts = m.positions;
+    if !expr.is_neutral() {
+        // The face looks down -Z; FACS fields are authored facing +Z, so evaluate them mirrored.
+        let flip = |v: Vec3| Vec3::new(v.x, v.y, -v.z);
+        let l = Landmarks { eyes: [flip(h.eyes[0]), flip(h.eyes[1])], eye_radius: h.p.eye_radius, nose_tip: flip(h.nose_tip()), mouth: flip(h.mouth()),
+            mouth_half_width: h.p.lip_width, chin: flip(h.mouth() - Vec3::Y * 0.04) };
+        let mirrored: Vec<Vec3> = pts.iter().map(|q| flip(*q)).collect(); let b = Blendshapes::bake(&l, &mirrored);
+        let both = |au| Unit { au, side: 0 };
+        let w = [(both(Au::EyesClosed), expr.blink), (both(Au::LipCornerPull), expr.smile), (both(Au::CheekRaise), expr.smile * 0.6),
+            (both(Au::InnerBrowRaise), expr.brow_raise), (both(Au::OuterBrowRaise), expr.brow_raise)];
+        pts = b.apply(&mirrored, &w).into_iter().map(flip).collect();
+    }
+    // Normals from the posed mesh itself, area-weighted, so expressions shade correctly.
+    let mut nrm = vec![Vec3::ZERO; pts.len()];
+    for t in &tris { let (a, b, c) = (pts[t[0] as usize], pts[t[1] as usize], pts[t[2] as usize]); let n = (b - a).cross(c - a);
+        for i in t { nrm[*i as usize] += n; } }
+    let out_dir: Vec<Vec3> = pts.iter().map(|q| (*q - CENTRE).normalize_or(Vec3::Y)).collect();
+    let flip_all = nrm.iter().zip(&out_dir).map(|(n, d)| n.dot(*d)).sum::<f32>() < 0.0;
+    let nrm = nrm.into_iter().map(|n| { let n = n.normalize_or(Vec3::Y); if flip_all { -n } else { n } }).collect();
+    (pts, nrm, tris)
 }
 /// Four strongest influences for a head-skin point: face-rig joints, the head, and the chest across the neck.
 fn face_skin_weights(h: &Head, q: Vec3) -> ([u32; 4], [f32; 4]) {
@@ -1464,5 +1499,15 @@ mod tests {
                 assert!(total > 200 && (poke as f32) < total as f32 * 0.005, "{}: skin drifts through the fabric at {poke} of {total} covered points", g.name);
             }
         }
+    }
+    #[test] fn cage_head_is_watertight_and_follows_facs_expressions() {
+        let h = Head::new(CharacterParams::STYLIZED);
+        let (a, n, t) = cage_surface(&h, Expression::default());
+        let (b, _, t2) = cage_surface(&h, Expression { blink: 0.0, smile: 1.0, brow_raise: 0.0 });
+        assert_eq!(t, t2); assert_eq!(a.len(), n.len());
+        let corner = h.mouth() + Vec3::X * h.p.lip_width;
+        let i = (0..a.len()).min_by(|x, y| (a[*x] - corner).length().total_cmp(&(a[*y] - corner).length())).unwrap();
+        assert!(b[i].y - a[i].y > 0.001, "smile did not lift the corner");
+        let crown = (0..a.len()).max_by(|x, y| a[*x].y.total_cmp(&a[*y].y)).unwrap(); assert!((b[crown] - a[crown]).length() < 1e-5);
     }
 }

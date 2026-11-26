@@ -21,6 +21,10 @@ mod character;
 mod character_shading;
 mod character_topology;
 mod character_groom;
+mod face_cage;
+mod facs;
+mod cloth;
+mod body_plan;
 mod wardrobe;
 mod camera;
 #[allow(dead_code)] // public ECS API, partly unused by the demo yet
