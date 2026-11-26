@@ -18,7 +18,7 @@ pub fn waist_y(rig: &Rig) -> f32 { j(rig, 0).y + 0.17 }
 /// narrow waist, sloped shoulders, slim limbs, hands with four fingers and a thumb, arched feet.
 pub fn body_sdf(rig: &Rig, p: &CharacterParams) -> impl Fn(Vec3) -> f32 + Sync {
     let layers = body_layers(rig, p); let cap_y = crate::character::head_origin(rig).y - 0.06;
-    move |q: Vec3| { let (t, a) = layers(q); smin(smin(t, a[0], 0.035), a[1], 0.035).max(q.y - cap_y - 0.06) }
+    move |q: Vec3| { let (t, a) = layers(q); smin(smin(t, a[0], 0.05), a[1], 0.05).max(q.y - cap_y - 0.06) }
 }
 /// The body as separate anatomical layers: (trunk with neck and legs, [left arm, right arm]). Skin weights use them to
 /// decide which limb a surface point belongs to, so a hand resting by the hip never takes hip weight and vice versa.
@@ -34,7 +34,7 @@ pub fn body_layers(rig: &Rig, p: &CharacterParams) -> impl Fn(Vec3) -> (f32, [f3
         for s in [-1.0f32, 1.0] {
             d = smin(d, ellipsoid(q, chest + Vec3::new(0.056 * s, -0.115, -0.058), Vec3::new(0.052, 0.048, 0.044) * slim), 0.035); // bust
             d = smin(d, ellipsoid(q, chest + Vec3::new(0.065 * s, -0.04, 0.05), Vec3::new(0.06, 0.07, 0.035) * slim), 0.04); // shoulder blades
-            d = smin(d, capsule(q, chest + Vec3::new(0.0, 0.03, 0.012), chest + Vec3::new(s * 0.14, 0.012, 0.004), 0.036, 0.026), 0.05); // trapezius sloping from the neck into narrow shoulders
+            d = smin(d, capsule(q, chest + Vec3::new(0.0, 0.03, 0.012), chest + Vec3::new(s * 0.125, 0.0, 0.004), 0.034, 0.020), 0.05); // trapezius sloping from the neck into narrow shoulders
         }
         // Neck rising into the head's own neck.
         d = smin(d, capsule(q, chest + Vec3::Y * 0.01, chest + Vec3::new(0.0, 0.25, 0.012), 0.048, 0.039), 0.045);
@@ -51,8 +51,10 @@ pub fn body_layers(rig: &Rig, p: &CharacterParams) -> impl Fn(Vec3) -> (f32, [f3
         let mut arms = [0.0f32; 2];
         for (k, (sh, el, ha)) in [(js[3], js[4], js[5]), (js[6], js[7], js[8])].into_iter().enumerate() {
             let s = sh.x.signum();
-            let mut a = ellipsoid(q, sh + Vec3::new(s * 0.008, -0.02, 0.0), Vec3::new(0.046, 0.058, 0.046) * slim); // deltoid
-            a = smin(a, capsule(q, sh, el, 0.039 * slim, 0.029), 0.03);
+            // The shoulder cap sits under the trapezius line, not on top of it: start the arm masses below the joint.
+            let sh = sh - Vec3::Y * 0.022 + (el - sh) * 0.06;
+            let mut a = ellipsoid(q, sh + Vec3::new(s * 0.002, -0.02, 0.0), Vec3::new(0.034, 0.048, 0.036) * slim); // deltoid, lean
+            a = smin(a, capsule(q, sh, el, 0.035 * slim, 0.029), 0.03);
             a = smin(a, ellipsoid(q, sh.lerp(el, 0.45) + Vec3::Z * -0.008, Vec3::new(0.034, 0.075, 0.036) * slim), 0.02); // biceps
             a = smin(a, capsule(q, el, ha, 0.029, 0.019), 0.02);
             a = smin(a, ellipsoid(q, el.lerp(ha, 0.25), Vec3::new(0.031, 0.07, 0.033) * slim), 0.02);
@@ -92,12 +94,12 @@ pub fn garments(rig: &Rig, p: &CharacterParams) -> Vec<Garment> {
             let b = body.clone(); let (l3, l4, r6, r7) = (js[3], js[4], js[6], js[7]);
             let hem = js[10].y + 0.06;
             let dress = move |q: Vec3| {
-                // Fitted bodice with short puffed sleeves and a scoop neckline.
+                // Fitted rustic tunic with set-in sleeves and a crew neckline.
                 let mut top = b(q) - EASE - 0.003 * sstep(wy + 0.02, wy - 0.03, q.y);
                 // Past the ribcage the bodice becomes a sleeve that stops a third of the way down the upper arm, puffed at its end.
                 let (sh, el) = if q.x < 0.0 { (l3, l4) } else { (r6, r7) };
-                if q.x.abs() > 0.148 { let u = sleeve(q, sh, el, 0.34) * (el - sh).length();
-                    top = (top - 0.006 * sstep(-0.07, -0.01, u) * sstep(0.148, 0.17, q.x.abs())).max(u); }
+                // Fitted set-in sleeve to mid upper arm, no puff: the shoulder line follows the body.
+                if q.x.abs() > 0.148 { let u = sleeve(q, sh, el, 0.52) * (el - sh).length(); top = top.max(u); }
                 // Crew neck: the tunic climbs to the base of the neck with only a slight dip at the front.
                 let dip = 0.012 * sstep(-0.01, -0.05, q.z) * (1.0 - (q.x / 0.06).powi(2)).max(0.0);
                 let scoop = q.y - (chest.y + 0.095 - dip);

@@ -56,9 +56,9 @@ pub struct CharacterParams {
 }
 impl CharacterParams {
     /// Feature-animation girl: big cranium, low large eyes, button nose, soft cheeks, golden side-part bob.
-    pub const STYLIZED: Self = Self { realism: 0.0, head_width: 1.0, cranium: 1.10, jaw_width: 0.80, chin: 0.72, cheek: 0.72, cheekbone: 0.15,
-        eye_radius: 0.0262, eye_spacing: 0.0405, eye_height: 0.108, eye_open: 0.60, eye_low: 0.52, eye_tilt: 0.02, iris: 0.60,
-        nose_size: 0.66, nose_length: 0.009, bridge: 0.25, lip_width: 0.0160, lip_full: 0.80, smile: 1.0, brow: 0.2, neck: 0.046,
+    pub const STYLIZED: Self = Self { realism: 0.0, head_width: 0.96, cranium: 1.04, jaw_width: 0.76, chin: 0.88, cheek: 0.52, cheekbone: 0.32,
+        eye_radius: 0.0218, eye_spacing: 0.0372, eye_height: 0.110, eye_open: 0.44, eye_low: 0.36, eye_tilt: 0.07, iris: 0.53,
+        nose_size: 0.54, nose_length: 0.0065, bridge: 0.38, lip_width: 0.0132, lip_full: 0.86, smile: 0.18, brow: 0.6, neck: 0.044,
         hair: HairStyle::LongSidePart, hair_tone: 0.12, iris_tone: 0.0, skin_tone: 0.05, earrings: false, outfit: Outfit::Dress };
     /// Photoreal adult woman: anatomical proportions, defined brow/nose/lips/jaw, dark high ponytail, hoops.
     pub const REALISTIC: Self = Self { realism: 1.0, head_width: 1.03, cranium: 0.97, jaw_width: 0.92, chin: 1.1, cheek: 0.55, cheekbone: 0.8,
@@ -258,7 +258,7 @@ impl Head {
             if p.brow > 0.0 {
                 let lift = Vec3::Y * r * 0.45 * self.brow_lift;
                 let a = e + lift + Vec3::new(-s * r * 0.7, r * 1.25, -r * 0.35); let b = e + lift * 0.7 + Vec3::new(s * r * 1.25, r * 1.05, r * 0.3);
-                d = smin(d, capsule(q, a, b, 0.0035 + 0.0035 * p.brow), 0.012);
+                d = smin(d, capsule(q, a, b, 0.0035 + 0.0035 * p.brow.min(0.3 + 0.7 * p.realism)), 0.012);
             }
             // Orbital hollow, then the eyelid shell wrapping the globe, then the almond opening.
             if p.realism > 0.05 { d = smax(d, -ell(q - e - Vec3::new(0.0, 0.0, -r * 0.2), Vec3::new(r * 1.3, r * 1.1, r * 0.9)), 0.008 * p.realism); }
@@ -304,7 +304,7 @@ impl Head {
         let (from, dir) = if target.x.abs() < 0.08 { (Vec3::new(target.x, target.y, 0.0), -Vec3::Z) } else { (CENTRE, (target - CENTRE).normalize()) };
         let p = from + dir * Self::march(&f, from, dir, 0.3); p + Self::normal(&f, p) * lift
     }
-    fn hair_part(&self) -> Vec3 { Vec3::new(0.026, 0.25, -0.012) }
+    fn hair_part(&self) -> Vec3 { Vec3::new(0.046, 0.25, -0.012) }
     /// Sculpted hair mass (outer surface) for the selected hair style.
     fn hair_mass(&self, q: Vec3) -> f32 {
         let p = &self.p; let (cc, cr) = self.cranium(); let w = p.head_width;
@@ -628,7 +628,7 @@ pub fn skin_albedo(p: &CharacterParams) -> Vec3 {
     sty.lerp(real, p.realism)
 }
 /// Linear hair albedo for a pigment (0 golden blonde .. 1 near-black), the same melanin curve the shader uses.
-pub fn hair_albedo(pig: f32) -> Vec3 { log_mix(Vec3::new(0.62, 0.40, 0.14), Vec3::new(0.013, 0.0065, 0.004), pig.clamp(0.0, 1.0)) }
+pub fn hair_albedo(pig: f32) -> Vec3 { log_mix(Vec3::new(0.66, 0.50, 0.29), Vec3::new(0.013, 0.0065, 0.004), pig.clamp(0.0, 1.0)) }
 pub fn head_origin(rig: &Rig) -> Vec3 { rig.bind_world[2].w_axis.truncate() - Vec3::Y * 0.09 }
 /// Head-to-body proportion: feature-animation characters carry a larger head on a shorter neck. Applied as one uniform
 /// transform about the chin to every head part (skin, eyes, hair, brows, ears), so landmarks keep their relations.
@@ -692,18 +692,18 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
         out.part(&format!("lashes_{side}"), LID_UP[k] as u32, e);
         out.pigment = 1.0;
         let st = 1.0 - p.realism;
-        out.lock_taper(|t| edge(t, true) + Vec3::new(0.0, 0.0004 + 0.0006 * st, -0.0002 - 0.0004 * st), 0.0009 + 0.0016 * st, 0.0006 + 0.0006 * st, -1.0, 2, 48,
+        out.lock_taper(|t| edge(t, true) + Vec3::new(0.0, 0.0004 + 0.0006 * st, -0.0002 - 0.0003 * st), 0.0007 + 0.0007 * st, 0.0005 + 0.0004 * st, -1.0, 2, 48,
             |t| 0.30 + 0.70 * (PI * t.powf(0.8)).sin().max(0.0).sqrt());
         if st > 0.5 {
             // Feature-animation lash mass: thickest toward the outer corner, sweeping out and up into a wing.
             let w0 = edge(0.93, true);
-            out.lock_taper(|t| w0 + Vec3::new(s * r * 0.50 * t, r * (0.10 * t + 0.16 * t * t), -0.0010 * t), 0.0016 * st, 0.0009 * st, -1.0, 2, 24, |t| (1.0 - t).powf(0.7) * 0.9 + 0.08);
+            out.lock_taper(|t| w0 + Vec3::new(s * r * 0.22 * t, r * (0.06 * t + 0.08 * t * t), -0.0010 * t), 0.0009 * st, 0.0006 * st, -1.0, 2, 24, |t| (1.0 - t).powf(0.7) * 0.9 + 0.08);
         }
-        let n_lash = if p.realism > 0.5 { 22 } else { 0 };
+        let n_lash = if p.realism > 0.5 { 22 } else { 14 };
         for i in 0..n_lash {
             let f = i as f32 / (n_lash - 1) as f32; let t = if p.realism > 0.5 { 0.08 + 0.86 * f } else { 0.38 + 0.58 * f }; let root = edge(t, true);
             let out_dir = (-Vec3::Z + Vec3::Y * (0.45 - 0.1 * p.realism) + Vec3::X * s * (t - 0.4) * 0.9).normalize();
-            let len = (0.0045 + 0.0030 * (1.0 - p.realism)) * (0.6 + 0.4 * (PI * t).sin());
+            let len = (0.0045 - 0.0012 * (1.0 - p.realism)) * (0.6 + 0.4 * (PI * t).sin());
             let wid = if p.realism > 0.5 { 0.00028 } else { 0.00075 };
             out.lock(|u| root + out_dir * len * u + Vec3::Y * len * 0.9 * u * u - Vec3::Z * len * 0.2 * u * u, wid, wid * 0.8, -1.0, 2, 8);
         }
@@ -717,11 +717,11 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
         // Eyebrow: individual hairs rooted along the brow arch, rising at the inner head and sweeping outward along the arch,
         // lying close to the skin. Dense enough on a stylized face to read as one soft shape.
         out.part(&format!("brow_{side}"), BROW[k] as u32, e + Vec3::Y * r * 1.6);
-        let tone = (p.hair_tone + 0.18 + 0.20 * (1.0 - p.realism)).min(1.0);
+        let tone = (p.hair_tone + 0.18 + 0.14 * (1.0 - p.realism)).min(1.0);
         let arch = |t: f32, dy: f32, lift: f32| { let x = h.eyes[k].x + s * (-r * 0.85 + t * r * 2.25);
             let y = h.eyes[k].y + r * (1.55 + 0.35 * (PI * t * 0.85).sin() + 0.45 * h.brow_lift * (1.0 - 0.3 * t)) + dy;
             o + h.on_skin(Vec3::new(x, y, h.eyes[k].z - 0.05), lift) };
-        let hairs = if p.realism > 0.5 { 200 } else { 280 };
+        let hairs = if p.realism > 0.5 { 200 } else { 460 };
         for i in 0..hairs {
             let seed = (i as u32) * 131 + k as u32 * 7919;
             let t = hash01(seed).powf(0.9); let band = (0.0026 + 0.0022 * p.brow) * (1.0 - 0.55 * t) * (1.0 + 0.3 * (1.0 - p.realism));
