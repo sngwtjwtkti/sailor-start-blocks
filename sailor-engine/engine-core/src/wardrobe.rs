@@ -34,7 +34,7 @@ pub fn body_layers(rig: &Rig, p: &CharacterParams) -> impl Fn(Vec3) -> (f32, [f3
         for s in [-1.0f32, 1.0] {
             d = smin(d, ellipsoid(q, chest + Vec3::new(0.056 * s, -0.115, -0.058), Vec3::new(0.052, 0.048, 0.044) * slim), 0.035); // bust
             d = smin(d, ellipsoid(q, chest + Vec3::new(0.065 * s, -0.04, 0.05), Vec3::new(0.06, 0.07, 0.035) * slim), 0.04); // shoulder blades
-            d = smin(d, capsule(q, chest + Vec3::new(0.0, 0.03, 0.012), chest + Vec3::new(s * 0.15, 0.045, 0.004), 0.040, 0.030), 0.04); // trapezius
+            d = smin(d, capsule(q, chest + Vec3::new(0.0, 0.03, 0.012), chest + Vec3::new(s * 0.14, 0.012, 0.004), 0.036, 0.026), 0.05); // trapezius sloping from the neck into narrow shoulders
         }
         // Neck rising into the head's own neck.
         d = smin(d, capsule(q, chest + Vec3::Y * 0.01, chest + Vec3::new(0.0, 0.25, 0.012), 0.048, 0.039), 0.045);
@@ -98,8 +98,9 @@ pub fn garments(rig: &Rig, p: &CharacterParams) -> Vec<Garment> {
                 let (sh, el) = if q.x < 0.0 { (l3, l4) } else { (r6, r7) };
                 if q.x.abs() > 0.148 { let u = sleeve(q, sh, el, 0.34) * (el - sh).length();
                     top = (top - 0.006 * sstep(-0.07, -0.01, u) * sstep(0.148, 0.17, q.x.abs())).max(u); }
-                let neckline = 0.072 - (q.x / 0.075).powi(2) * 0.03;
-                let scoop = (q.y - (chest.y + 0.04 - sstep(-0.02, -0.07, q.z) * neckline)).max(-1.0);
+                // Crew neck: the tunic climbs to the base of the neck with only a slight dip at the front.
+                let dip = 0.012 * sstep(-0.01, -0.05, q.z) * (1.0 - (q.x / 0.06).powi(2)).max(0.0);
+                let scoop = q.y - (chest.y + 0.095 - dip);
                 top = top.max(scoop).max(wy - 0.03 - q.y);
                 // A-line skirt: an elliptical flared shell from the waist to the knee, with drape folds deepening downward.
                 let t = ((wy - q.y) / (wy - hem)).clamp(0.0, 1.2);

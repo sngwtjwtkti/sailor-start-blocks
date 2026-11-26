@@ -57,7 +57,7 @@ pub struct CharacterParams {
 impl CharacterParams {
     /// Feature-animation girl: big cranium, low large eyes, button nose, soft cheeks, golden side-part bob.
     pub const STYLIZED: Self = Self { realism: 0.0, head_width: 1.0, cranium: 1.10, jaw_width: 0.80, chin: 0.72, cheek: 0.72, cheekbone: 0.15,
-        eye_radius: 0.0262, eye_spacing: 0.0405, eye_height: 0.108, eye_open: 0.60, eye_low: 0.52, eye_tilt: 0.02, iris: 0.72,
+        eye_radius: 0.0262, eye_spacing: 0.0405, eye_height: 0.108, eye_open: 0.60, eye_low: 0.52, eye_tilt: 0.02, iris: 0.60,
         nose_size: 0.66, nose_length: 0.009, bridge: 0.25, lip_width: 0.0160, lip_full: 0.80, smile: 1.0, brow: 0.2, neck: 0.046,
         hair: HairStyle::LongSidePart, hair_tone: 0.12, iris_tone: 0.0, skin_tone: 0.05, earrings: false, outfit: Outfit::Dress };
     /// Photoreal adult woman: anatomical proportions, defined brow/nose/lips/jaw, dark high ponytail, hoops.
@@ -186,7 +186,7 @@ impl Head {
         let r = p.eye_radius;
         for (k, s) in [-1.0f32, 1.0].into_iter().enumerate() {
             let x = s * p.eye_spacing; let z = h.front(x, p.eye_height);
-            h.eyes[k] = Vec3::new(x, p.eye_height, z + r * (0.36 + 0.34 * p.realism));
+            h.eyes[k] = Vec3::new(x, p.eye_height, z + r * (0.22 + 0.48 * p.realism));
             let y = p.eye_height - 0.012; let ex = h.side(y, 0.012);
             h.ears[k] = Vec3::new(s * (ex - 0.004), y, 0.012);
         }
@@ -263,7 +263,7 @@ impl Head {
             // Orbital hollow, then the eyelid shell wrapping the globe, then the almond opening.
             if p.realism > 0.05 { d = smax(d, -ell(q - e - Vec3::new(0.0, 0.0, -r * 0.2), Vec3::new(r * 1.3, r * 1.1, r * 0.9)), 0.008 * p.realism); }
             // Thick upper lid that sits over the globe, thin lower lid.
-            let lid = 0.0004 + 0.0022 * sstep(-r * 0.2, r * 0.6, q.y - e.y) + 0.0004 * (1.0 - p.realism) * sstep(0.0, r, q.y - e.y);
+            let lid = 0.0003 + 0.0014 * sstep(-r * 0.2, r * 0.6, q.y - e.y) + 0.0004 * (1.0 - p.realism) * sstep(0.0, r, q.y - e.y);
             // Below the eye the lid shell flows into the cheek with a wide blend: no fold line, so no puffy bag under the eye.
             let k_lid = 0.0025 + 0.018 * sstep(e.y - r * 0.35, e.y - r * 1.15, q.y);
             d = smin(d, (q - e).length() - (r + lid), k_lid);
@@ -729,7 +729,7 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
             let len = (0.0055 + 0.003 * hash01(seed ^ 0x99)) * (1.0 - 0.35 * t);
             let along = len / (r * 2.25) * if t < 0.15 { 0.3 } else { 1.0 };
             let rise = if t < 0.15 { len * 0.8 } else { len * (0.25 - 0.5 * t) };
-            let pts: Vec<Vec3> = (0..5).map(|u| { let f = u as f32 / 4.0; arch((t + along * f).min(1.02), dy + rise * f, 0.0003 + 0.0006 * f) }).collect();
+            let pts: Vec<Vec3> = (0..5).map(|u| { let f = u as f32 / 4.0; arch((t + along * f).min(1.02), dy + rise * f, 0.0009 + 0.0006 * f) }).collect();
             let pig = (tone + (hash01(seed ^ 0x33) - 0.5) * 0.1).clamp(0.0, 1.0);
             out.fibre_with(&pts, if p.realism > 0.5 { 0.00024 } else { 0.00058 }, BROW[k] as u32, &[pig; 5], &[]);
         }
@@ -892,7 +892,7 @@ fn groom(h: &Head, count: u32, max_len: f32) -> Vec<(Vec<Vec3>, u32, bool)> {
     let roots = strand_roots(h, count);
     let skin = |q: Vec3| h.sdf(q);
     par_map(&(0..roots.len()).collect::<Vec<_>>(), &|&i: &usize| {
-        let root = roots[i].0; let seed = i as u32 * 2246822519 ^ 0x9E37;
+        let root = roots[i].0; let seed = (i as u32).wrapping_mul(2246822519) ^ 0x9E37;
         let g = (0..guide_roots.len()).filter(|&g| guides[g].len() >= 4).min_by(|&a, &b| guide_roots[a].0.distance_squared(root).total_cmp(&guide_roots[b].0.distance_squared(root))).unwrap_or(0);
         let gp = &guides[g]; if gp.len() < 4 { return (Vec::new(), g as u32, false); }
         let off = root - gp[0];
