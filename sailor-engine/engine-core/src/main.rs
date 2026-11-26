@@ -22,6 +22,7 @@ mod character_shading;
 mod character_topology;
 mod character_groom;
 mod face_cage;
+mod face_loops;
 mod facs;
 mod cloth;
 mod body_plan;

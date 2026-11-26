@@ -1100,12 +1100,24 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     for (k, n) in fixed { out.vertices[k].normal = n.into(); }
     (out, glass.finish())
 }
+/// Edge-loop layout for any head: orbital loops sized from the eye, oral loops from the lips; patches scale to the grid.
+pub fn loop_spec(h: &Head, levels: u32) -> crate::face_loops::LoopSpec {
+    use crate::face_loops::Opening;
+    let (rings, sides) = (48usize, 72usize);
+    let col = std::f32::consts::TAU / sides as f32; let row = std::f32::consts::PI * 0.8 / (rings - 1) as f32;
+    let open = |at: Vec3, rx: f32, ry: f32, depth: f32| { let d = (at - CENTRE).length();
+        let (rx, ry) = (rx / d, ry / d);
+        Opening { at, rx, ry, depth, span: (((rx * 1.3) / col).ceil() as usize, ((ry.max(rx * 0.55) * 1.3) / row).ceil() as usize + 1) } };
+    let e = h.p.eye_radius;
+    let mut openings = vec![open(h.eyes[0], e * 0.95, e * 0.62 * (0.6 + h.p.eye_open), e * 0.9), open(h.eyes[1], e * 0.95, e * 0.62 * (0.6 + h.p.eye_open), e * 0.9)];
+    openings.push(open(h.mouth(), h.p.lip_width * 1.05, 0.0012, 0.02));
+    crate::face_loops::LoopSpec { centre: CENTRE, openings, rings, sides, loops: 6, levels, far: 0.3 }
+}
 /// Head skin from the feature-aligned quad cage (loops gathered around the eyes and mouth), posed with FACS action units.
 pub fn cage_surface(h: &Head, expr: Expression) -> (Vec<Vec3>, Vec<Vec3>, Vec<[u32; 3]>) {
     use crate::facs::{Au, Blendshapes, Landmarks, Unit};
-    let f = crate::face_cage::Features { centre: CENTRE, points: vec![(h.eyes[0], 0.6), (h.eyes[1], 0.6), (h.mouth(), 0.75)] };
     let skin = |q: Vec3| h.sdf(q);
-    let m = crate::face_cage::head_cage(&skin, &f, 64, 96, 2, 0.3).expect("head cage");
+    let m = crate::face_loops::build(&skin, &loop_spec(h, 2)).expect("anatomical loop head").mesh;
     let tris = m.triangles(); let mut pts = m.positions;
     if !expr.is_neutral() {
         // The face looks down -Z; FACS fields are authored facing +Z, so evaluate them mirrored.
