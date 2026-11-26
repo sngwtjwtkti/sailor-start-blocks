@@ -56,9 +56,9 @@ pub struct CharacterParams {
 }
 impl CharacterParams {
     /// Feature-animation girl: big cranium, low large eyes, button nose, soft cheeks, golden side-part bob.
-    pub const STYLIZED: Self = Self { realism: 0.0, head_width: 0.96, cranium: 1.04, jaw_width: 0.76, chin: 0.88, cheek: 0.52, cheekbone: 0.32,
-        eye_radius: 0.0218, eye_spacing: 0.0372, eye_height: 0.110, eye_open: 0.44, eye_low: 0.36, eye_tilt: 0.07, iris: 0.53,
-        nose_size: 0.54, nose_length: 0.0065, bridge: 0.38, lip_width: 0.0132, lip_full: 0.86, smile: 0.18, brow: 0.6, neck: 0.044,
+    pub const STYLIZED: Self = Self { realism: 0.0, head_width: 0.96, cranium: 1.04, jaw_width: 0.80, chin: 0.84, cheek: 0.62, cheekbone: 0.32,
+        eye_radius: 0.0252, eye_spacing: 0.0400, eye_height: 0.108, eye_open: 0.43, eye_low: 0.38, eye_tilt: 0.06, iris: 0.66,
+        nose_size: 0.54, nose_length: 0.0065, bridge: 0.38, lip_width: 0.0132, lip_full: 0.86, smile: 0.18, brow: 0.6, neck: 0.037,
         hair: HairStyle::LongSidePart, hair_tone: 0.12, iris_tone: 0.0, skin_tone: 0.05, earrings: false, outfit: Outfit::Dress };
     /// Photoreal adult woman: anatomical proportions, defined brow/nose/lips/jaw, dark high ponytail, hoops.
     pub const REALISTIC: Self = Self { realism: 1.0, head_width: 1.03, cranium: 0.97, jaw_width: 0.92, chin: 1.1, cheek: 0.55, cheekbone: 0.8,
@@ -97,6 +97,8 @@ fn capsule(q: Vec3, a: Vec3, b: Vec3, r: f32) -> f32 { let pa = q - a; let ba = 
 fn smax(a: f32, b: f32, k: f32) -> f32 { -smin(-a, -b, k) }
 fn sstep(e0: f32, e1: f32, x: f32) -> f32 { let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 fn gauss(x: f32) -> f32 { (-x * x).exp() }
+/// Stylized half-smirk: the character's left mouth corner (-X) tucks up a little, so a neutral face reads playful.
+fn smirk(p: &CharacterParams, x: f32) -> f32 { let u = (x / p.lip_width).clamp(-1.2, 1.2); 0.0042 * (1.0 - p.realism) * sstep(0.0, 1.0, -u) * u * u }
 
 /// Sculpted head with derived feature anchors. All coordinates are head-local; the face looks down -Z.
 /// Facial expression weights (FACS-style action units), each 0..1. Expressions change only the face's soft tissue: the
@@ -186,7 +188,7 @@ impl Head {
         let r = p.eye_radius;
         for (k, s) in [-1.0f32, 1.0].into_iter().enumerate() {
             let x = s * p.eye_spacing; let z = h.front(x, p.eye_height);
-            h.eyes[k] = Vec3::new(x, p.eye_height, z + r * (0.22 + 0.48 * p.realism));
+            h.eyes[k] = Vec3::new(x, p.eye_height, z + r * (0.36 + 0.34 * p.realism));
             let y = p.eye_height - 0.012; let ex = h.side(y, 0.012);
             h.ears[k] = Vec3::new(s * (ex - 0.004), y, 0.012);
         }
@@ -211,14 +213,16 @@ impl Head {
     fn base(&self, q: Vec3) -> f32 {
         let p = &self.p; let w = p.head_width; let (cc, cr) = self.cranium();
         let mut d = ell(q - cc, cr);
-        d = smin(d, ell(q - Vec3::new(0.0, 0.088, -0.022), Vec3::new(0.071 * w * p.jaw_width.sqrt(), 0.085, 0.080)), 0.035);
+        let st = 1.0 - p.realism;
+        let jq = Vec3::new(q.x * (1.0 + 0.30 * st * ((0.10 - q.y) / 0.09).clamp(0.0, 1.0)), q.y, q.z);
+        d = smin(d, ell(jq - Vec3::new(0.0, 0.088 + 0.006 * st, -0.022), Vec3::new(0.071 * w * p.jaw_width.sqrt(), 0.085 - 0.008 * st, 0.080)), 0.035);
         let x = q.x.abs();
         let side = Vec3::new(x, q.y, q.z);
         if p.realism > 0.05 { d = smin(d, ell(side - Vec3::new(0.054 * w * p.jaw_width, 0.044, 0.004), Vec3::new(0.022, 0.030, 0.040) * p.realism.sqrt()), 0.03 * (1.2 - p.realism * 0.5)); }
-        d = smin(d, ell(side - Vec3::new(0.038 * w, 0.068, -0.046), Vec3::new(0.036, 0.034, 0.034) * (0.6 + 0.4 * p.cheek)), 0.04);
+        d = smin(d, ell(side - Vec3::new((0.038 + 0.006 * st) * w, 0.068 + 0.020 * st, -0.046 - 0.002 * st), Vec3::new(0.036 + 0.004 * st, 0.034 + 0.002 * st, 0.034) * (0.6 + 0.4 * p.cheek)), 0.04);
         if p.cheekbone > 0.0 { d = smin(d, ell(side - Vec3::new(0.052 * w, 0.098, -0.048), Vec3::new(0.026, 0.016, 0.026) * p.cheekbone.max(0.3)), 0.022 * p.cheekbone); }
-        d = smin(d, ell(q - Vec3::new(0.0, 0.022 + 0.004 * (1.0 - p.chin), -0.062), Vec3::new((0.022 + 0.008 * (1.0 - p.realism)) * p.chin.max(0.5) * p.jaw_width, 0.021, 0.025)), 0.022);
-        smin(d, capsule(q, Vec3::new(0.0, -0.10, 0.014), Vec3::new(0.0, 0.055, 0.022), p.neck), 0.03)
+        d = smin(d, ell(q - Vec3::new(0.0, 0.022 + 0.004 * (1.0 - p.chin), -0.062), Vec3::new((0.022 + 0.016 * (1.0 - p.realism)) * p.chin.max(0.5) * p.jaw_width, 0.021, 0.025)), 0.022 + 0.012 * (1.0 - p.realism));
+        smin(d, capsule(q, Vec3::new(0.0, -0.10, 0.014), Vec3::new(0.0, 0.055 - 0.022 * st, 0.022 + 0.006 * st), p.neck), 0.03)
     }
     fn march(f: &impl Fn(Vec3) -> f32, from: Vec3, dir: Vec3, far: f32) -> f32 {
         let (mut t, mut prev) = (far, far);
@@ -241,7 +245,7 @@ impl Head {
     }
     fn lips(&self, q: Vec3) -> f32 {
         let p = &self.p; let lw = p.lip_width; let u = q.x / lw;
-        let warp = Vec3::new(q.x, q.y - p.smile * 0.0045 * u * u, q.z);
+        let warp = Vec3::new(q.x, q.y - p.smile * 0.0045 * u * u - smirk(p, q.x), q.z);
         let lf = p.lip_full; let z = self.mouth_z;
         // Cupid's bow: two soft peaks either side of the philtrum on the upper lip.
         let bow = 0.0012 * p.realism * (gauss((q.x.abs() - 0.0055) / 0.004) - 0.6 * gauss(q.x / 0.002));
@@ -257,16 +261,19 @@ impl Head {
             let e = self.eyes[k]; let s = if k == 0 { -1.0 } else { 1.0 };
             if p.brow > 0.0 {
                 let lift = Vec3::Y * r * 0.45 * self.brow_lift;
-                let a = e + lift + Vec3::new(-s * r * 0.7, r * 1.25, -r * 0.35); let b = e + lift * 0.7 + Vec3::new(s * r * 1.25, r * 1.05, r * 0.3);
-                d = smin(d, capsule(q, a, b, 0.0035 + 0.0035 * p.brow.min(0.3 + 0.7 * p.realism)), 0.012);
+                // Stylized faces keep only a faint ridge set higher, so it never puffs over the outer lid; it still carries the brow raise.
+                let up = Vec3::Y * r * 0.35 * (1.0 - p.realism);
+                let a = e + lift + up + Vec3::new(-s * r * 0.7, r * 1.25, -r * 0.35); let b = e + lift * 0.7 + up + Vec3::new(s * r * (1.25 - 0.65 * (1.0 - p.realism)), r * 1.05, r * 0.3);
+                d = smin(d, capsule(q, a, b, (0.0035 + 0.0035 * p.brow.min(0.3 + 0.7 * p.realism)) * (0.40 + 0.60 * p.realism)), 0.012 - 0.005 * (1.0 - p.realism));
             }
             // Orbital hollow, then the eyelid shell wrapping the globe, then the almond opening.
             if p.realism > 0.05 { d = smax(d, -ell(q - e - Vec3::new(0.0, 0.0, -r * 0.2), Vec3::new(r * 1.3, r * 1.1, r * 0.9)), 0.008 * p.realism); }
             // Thick upper lid that sits over the globe, thin lower lid.
             let outer = sstep(r * 0.3, r * 1.0, s * (q.x - e.x)); let lid = 0.0003 + 0.0014 * (1.0 - 0.7 * outer) * sstep(-r * 0.2, r * 0.6, q.y - e.y) + 0.0004 * (1.0 - p.realism) * sstep(0.0, r, q.y - e.y);
             // Below the eye the lid shell flows into the cheek with a wide blend: no fold line, so no puffy bag under the eye.
-            let k_lid = 0.0025 + 0.018 * sstep(e.y - r * 0.35, e.y - r * 1.15, q.y);
-            d = smin(d, (q - e).length() - (r + lid), k_lid);
+            let k_lid = 0.0025 + 0.018 * sstep(e.y - r * 0.35, e.y - r * 1.15, q.y) + 0.007 * (1.0 - p.realism) * sstep(e.y + r * 0.5, e.y + r * 1.1, q.y);
+            let shell = smax((q - e).length() - (r + lid), s * (q.x - e.x) - r * (0.95 + 0.4 * p.realism), 0.006);
+            d = smin(d, shell, k_lid);
             d = smax(d, -self.aperture(k, q), 0.0009);
             // Upper-lid crease and lower-lid tear-trough, as soft dips.
             let u = ((q.x - e.x) * s / r).clamp(-1.2, 1.2); let shape = (1.0 - u * u * 0.7).max(0.0);
@@ -282,10 +289,10 @@ impl Head {
         let side = Vec3::new(q.x.abs(), q.y, q.z);
         nose = smin(nose, ell(side - Vec3::new(0.0112 * ns, self.nose_y - 0.002, t.z + 0.008), Vec3::new(0.0068, 0.0060, 0.0070) * ns), 0.004);
         d = smin(d, nose, 0.008);
-        for s in [-1.0f32, 1.0] { d += 0.0028 * gauss((q - Vec3::new(s * 0.0058 * ns, self.nose_y - 0.0065, t.z + 0.0085)).length() / (0.0032 * ns)); }
+        for s in [-1.0f32, 1.0] { d += 0.0028 * (0.45 + 0.55 * p.realism) * gauss((q - Vec3::new(s * 0.0058 * ns, self.nose_y - 0.0065, t.z + 0.0085)).length() / (0.0032 * ns)); }
         // Lips, mouth line, philtrum, corners and the chin-lip fold.
         d = smin(d, self.lips(q), 0.0045);
-        let lw = p.lip_width; let u = q.x / lw; let line = self.mouth_y + p.smile * 0.0045 * u * u - 0.0006;
+        let lw = p.lip_width; let u = q.x / lw; let line = self.mouth_y + p.smile * 0.0045 * u * u + smirk(p, q.x) - 0.0006;
         let mask = sstep(1.12, 0.85, u.abs());
         d += front * mask * gauss((q.y - line) / 0.0006) * 0.0013;
         d += front * gauss(q.x / 0.0032) * gauss((q.y - (self.mouth_y + 0.0145)) / 0.0065) * 0.0012;
@@ -312,12 +319,15 @@ impl Head {
             HairStyle::SidePartBob | HairStyle::LongSidePart => {
                 let long = p.hair == HairStyle::LongSidePart;
                 let mut m = ell(q - cc - Vec3::new(0.0, 0.006, 0.006), cr + Vec3::new(0.017, 0.016, 0.014));
+                // Root lift at the parting: the swept side rises off the scalp before it falls.
+                if long { m = smin(m, ell(q - Vec3::new(0.022, 0.236, -0.035), Vec3::new(0.060, 0.030, 0.055)), 0.03); }
                 for s in [-1.0f32, 1.0] { m = smin(m, ell(q - Vec3::new(s * 0.080 * w, 0.090, 0.012), Vec3::new(0.030, 0.105, 0.088)), 0.035); }
                 m = smin(m, ell(q - Vec3::new(0.0, 0.085, 0.048), Vec3::new(0.090, 0.12, 0.072)), 0.035);
                 if long {
                     // Long side drapes that fall past the jaw to the shoulders, thinning toward the ends.
-                    for s in [-1.0f32, 1.0] { let th = 1.0 - 0.35 * sstep(0.05, -0.12, q.y);
-                        m = smin(m, ell(q - Vec3::new(s * 0.074 * w, -0.005, 0.020), Vec3::new(0.024 * th, 0.15, 0.070 * th)), 0.03); }
+                    // The parted side (+X) drapes forward past the cheek; the other side is tucked behind the ear.
+                    for s in [-1.0f32, 1.0] { let th = 1.0 - 0.35 * sstep(0.05, -0.12, q.y); let tuck = if s < 0.0 { 1.0 - p.realism } else { 0.0 };
+                        m = smin(m, ell(q - Vec3::new(s * (0.074 - 0.006 * tuck) * w, -0.005, 0.020 + 0.040 * tuck), Vec3::new(0.024 * th, 0.15, (0.070 - 0.022 * tuck) * th)), 0.03); }
                     m = smin(m, ell(q - Vec3::new(0.0, 0.0, 0.060), Vec3::new(0.085, 0.16, 0.050)), 0.03);
                 }
                 // Ends: a soft blunt cut that flips slightly outward (bob), or tapered, uneven clumped tips (long).
@@ -326,9 +336,10 @@ impl Head {
                 m = smax(m, bottom - q.y, 0.02);
                 // Face window: swept side-part bangs fall low across one side of the forehead.
                 let hl = 0.192 - 0.052 * sstep(0.050, -0.080, q.x) + 0.003 * (q.x * 60.0).sin();
-                let fw = 0.071 * w;
+                let tucked = (1.0 - p.realism) * sstep(0.0, -0.03, q.x) * if long { 1.0 } else { 0.0 };
+                let fw = 0.071 * w * (1.0 + 0.30 * tucked);
                 let oval = (Vec3::new(q.x / fw, (q.y - 0.075) / 0.16, 0.0).length() - 1.0) * fw;
-                let window = smax(smax(oval, q.y - hl, 0.012), q.z - 0.005, 0.012);
+                let window = smax(smax(oval, q.y - hl, 0.012), q.z - 0.005 - 0.022 * tucked, 0.012);
                 // Hair thins to nothing at the hairline: a sloped edge instead of a wall the samples would stair-step.
                 let full = sstep(-0.012, 0.026, window);
                 m = smax(m, self.sdf(q) + 0.0045 - (0.030 + 0.009) * full, 0.004);
@@ -385,7 +396,7 @@ impl Head {
             let bw = gauss((q.x - b.x) / (r * 1.7)) * gauss((q.y - b.y) / (r * 0.85)) * front * (1.0 - lid_total);
             if bw > 1e-4 { w.push((BROW[k] as u32, bw * 0.9)); }
         }
-        let lw = p.lip_width; let line = self.mouth_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) - 0.0006;
+        let lw = p.lip_width; let line = self.mouth_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) + smirk(p, q.x) - 0.0006;
         let near = 1.0 - sstep(lw * 1.1, lw * 1.9, q.x.abs());
         let below = sstep(line + 0.0007, line - 0.0007, q.y) * near + sstep(line + 0.004, line - 0.022, q.y) * (1.0 - near);
         let jaw = below * (1.0 - sstep(0.05, 0.078, q.x.abs())) * (1.0 - sstep(-0.012, 0.03, q.z)) * sstep(-0.03, 0.008, q.y);
@@ -405,9 +416,11 @@ impl Head {
         let front = sstep(-0.005, -0.045, q.z);
         for s in [-1.0f32, 1.0] {
             let w = gauss((q.x - s * p.eye_spacing * 1.3) / 0.021) * gauss((q.y - (p.eye_height - 0.032)) / 0.017) * front;
-            tint(&mut c, Vec3::new(1.05, 0.80, 0.80), w * (0.55 - 0.25 * real));
+            tint(&mut c, Vec3::new(1.05, 0.79, 0.79), w * (0.80 - 0.50 * real));
         }
-        tint(&mut c, Vec3::new(1.03, 0.86, 0.84), gauss((q - self.tip).length() / 0.011) * front * 0.5);
+        tint(&mut c, Vec3::new(1.04, 0.82, 0.80), gauss((q - self.tip).length() / 0.011) * front * 0.6);
+        // Flush across the bridge of the nose, joining the cheeks.
+        tint(&mut c, Vec3::new(1.04, 0.84, 0.83), gauss(q.x / 0.03) * gauss((q.y - (p.eye_height - 0.022)) / 0.010) * front * 0.5 * (1.0 - real));
         for k in 0..2 {
             let e = self.eyes[k]; let d = (q - e).length();
             let lid = (1.0 - sstep(r * 1.05, r * 1.75, d)) * sstep(r * 0.9, r * 1.0, d) * sstep(e.y - r * 0.15, e.y + r * 0.45, q.y);
@@ -424,7 +437,7 @@ impl Head {
         c = c.lerp(lip, vm * 0.92); rough += (0.30 - rough) * vm;
         // Mouth seam: the skin band where the jaw weight hands over is the inside of the mouth. Closed it reads as the dark
         // parting line between the lips; when the jaw opens that band is what stretches, so it shows a dark mouth interior.
-        let lw = p.lip_width; let line = self.mouth_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) - 0.0006;
+        let lw = p.lip_width; let line = self.mouth_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) + smirk(p, q.x) - 0.0006;
         let seam = gauss((q.y - line) / 0.0009) * (1.0 - sstep(lw * 0.9, lw * 1.15, q.x.abs())) * front;
         c = c.lerp(Vec3::new(0.16, 0.035, 0.04), seam.min(1.0)); rough += (0.45 - rough) * seam.min(1.0);
         // Scalp: hair-coloured under the groom, so the skin never shows between strands.
@@ -436,7 +449,7 @@ impl Head {
         c *= Vec3::new(1.0 + n * 0.08, 1.0 + n * 0.03, 1.0);
         let fr = (gauss(q.x / 0.05) * gauss((q.y - (p.eye_height - 0.025)) / 0.02) * front).min(1.0);
         let dots = sstep(0.80, 0.93, crate::terrain::noise(q.x * 1500.0 + 7.0, q.y * 1500.0 + q.z * 300.0, 97));
-        tint(&mut c, Vec3::new(0.80, 0.68, 0.60), dots * fr * 0.6 * real);
+        tint(&mut c, Vec3::new(0.80, 0.64, 0.56), dots * fr * (0.45 + 0.15 * real));
         // T-zone: forehead and nose are a little shinier.
         let tz = gauss(q.x / 0.016) * sstep(p.eye_height - 0.05, p.eye_height, q.y) * front + gauss((q.y - (p.eye_height + 0.045)) / 0.02) * front * 0.6;
         rough -= 0.07 * tz.min(1.0);
@@ -466,7 +479,7 @@ pub struct Part { pub name: String, pub joint: u32, pub pivot: [f32; 3], pub fir
 pub struct Assembly { pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pigment: f32, pub parts: Vec<Part> }
 impl Assembly {
     /// Starts a new part; everything added until the next `part` call belongs to it.
-    fn part(&mut self, name: &str, joint: u32, pivot: Vec3) {
+    pub(crate) fn part(&mut self, name: &str, joint: u32, pivot: Vec3) {
         self.close_part();
         self.parts.push(Part { name: name.into(), joint, pivot: pivot.into(), first_vertex: self.vertices.len() as u32, vertex_count: 0, first_index: self.indices.len() as u32, index_count: 0 });
     }
@@ -531,7 +544,7 @@ impl Assembly {
     fn lock(&mut self, curve: impl Fn(f32) -> Vec3, width: f32, depth: f32, region: f32, joint: u32, steps: u32) {
         self.lock_taper(curve, width, depth, region, joint, steps, |t| (1.0 - t).powf(0.45) * 0.9 + 0.10);
     }
-    fn lock_taper(&mut self, curve: impl Fn(f32) -> Vec3, width: f32, depth: f32, region: f32, joint: u32, steps: u32, taper: impl Fn(f32) -> f32) {
+    pub(crate) fn lock_taper(&mut self, curve: impl Fn(f32) -> Vec3, width: f32, depth: f32, region: f32, joint: u32, steps: u32, taper: impl Fn(f32) -> f32) {
         let sides = 12; let start = self.vertices.len() as u32;
         let mut axis = Vec3::X;
         for k in 0..=steps {
@@ -719,12 +732,12 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
         out.part(&format!("brow_{side}"), BROW[k] as u32, e + Vec3::Y * r * 1.6);
         let tone = (p.hair_tone + 0.18 + 0.14 * (1.0 - p.realism)).min(1.0);
         let arch = |t: f32, dy: f32, lift: f32| { let x = h.eyes[k].x + s * (-r * 0.85 + t * r * 2.25);
-            let y = h.eyes[k].y + r * (1.55 + 0.35 * (PI * t * 0.85).sin() + 0.45 * h.brow_lift * (1.0 - 0.3 * t)) + dy;
+            let y = h.eyes[k].y + r * (1.55 - 0.18 * (1.0 - p.realism) + 0.30 * (PI * t * 0.85).sin() + 0.45 * h.brow_lift * (1.0 - 0.3 * t)) + dy;
             o + h.on_skin(Vec3::new(x, y, h.eyes[k].z - 0.05), lift) };
         let hairs = if p.realism > 0.5 { 200 } else { 460 };
         for i in 0..hairs {
             let seed = (i as u32) * 131 + k as u32 * 7919;
-            let t = hash01(seed).powf(0.9); let band = (0.0026 + 0.0022 * p.brow) * (1.0 - 0.55 * t) * (1.0 + 0.3 * (1.0 - p.realism));
+            let t = hash01(seed).powf(0.9); let band = (0.0026 + 0.0022 * p.brow) * (1.0 - 0.45 * t) * (1.0 + 0.75 * (1.0 - p.realism));
             let dy = (hash01(seed ^ 0x55) - 0.5) * band;
             let len = (0.0055 + 0.003 * hash01(seed ^ 0x99)) * (1.0 - 0.35 * t);
             let along = len / (r * 2.25) * if t < 0.15 { 0.3 } else { 1.0 };
@@ -782,11 +795,44 @@ fn hair(out: &mut Assembly, o: Vec3, h: &Head) {
             out.fibre(&(0..10).map(|i| { let t = i as f32 / 9.0; a + Vec3::new(s * 0.004 * t, -0.020 * t, -0.004 * t * t) }).collect::<Vec<_>>(), 0.00028, 2);
         }
     }
+    if p.hair == HairStyle::LongSidePart && p.realism < 0.5 { headband(out, o, h); }
     if p.earrings { out.part("earrings", 2, o); }
     if p.earrings { for k in 0..2 { let s = if k == 0 { -1.0 } else { 1.0 }; let c = o + h.ears[k] + Vec3::new(s * 0.008, -0.040, -0.002);
         out.pigment = 0.0; out.lock_taper(|t| { let a = TAU * t; c + Vec3::new(0.0, a.cos() * 0.016, a.sin() * 0.016) }, 0.0011, 0.0011, TRIM, 2, 64, |_| 1.0); } }
 }
 
+/// Knitted headband: a flat, rounded band lying on the groom's outer surface from behind one ear, over the crown, to behind
+/// the other. Its own part on the head joint, painted teal with a knit rib in its colour map.
+fn headband(out: &mut Assembly, o: Vec3, h: &Head) {
+    out.part("headband", 2, o + CENTRE);
+    let outer = |q: Vec3| h.hair_mass(q).min(h.sdf(q) + 0.0045);
+    let (steps, sides) = (160u32, 20u32); let (half_w, half_d) = (0.0135, 0.0050);
+    let dir = |t: f32| { let a = (t * 2.0 - 1.0) * 1.42; Vec3::new(a.sin(), a.cos(), -0.22 + 0.62 * a.sin().powi(2)).normalize() };
+    // Radius along the band, smoothed over neighbouring samples so it rides the groom's overall shape, not its clumps.
+    let raw: Vec<f32> = (0..=400).map(|i| { let d = dir(i as f32 / 400.0); Head::march(&outer, CENTRE, d, 0.34) }).collect();
+    let smooth: Vec<f32> = (0..raw.len()).map(|i| { let (a, b) = (i.saturating_sub(14), (i + 14).min(raw.len() - 1)); raw[a..=b].iter().cloned().fold(0.0, f32::max) * 0.5 + raw[a..=b].iter().sum::<f32>() / (b - a + 1) as f32 * 0.5 }).collect();
+    let at = |t: f32| { let f = t.clamp(0.0, 1.0) * 400.0; let i = (f as usize).min(399); let u = f - i as f32; CENTRE + dir(t) * (smooth[i] * (1.0 - u) + smooth[i + 1] * u) };
+    let teal = Vec3::new(0.020, 0.105, 0.100); let start = out.vertices.len() as u32;
+    for k in 0..=steps {
+        let t = k as f32 / steps as f32; let c = at(t); let n = dir(t);
+        let tan = (at((t + 0.004).min(1.0)) - at((t - 0.004).max(0.0))).normalize_or(Vec3::X);
+        let b = tan.cross(n).normalize_or(Vec3::Z); let n = b.cross(tan).normalize_or(n);
+        // Taper the band where it tucks under the hair behind the ears.
+        let end = sstep(0.0, 0.06, t) * sstep(1.0, 0.94, t); let w = half_w * (0.55 + 0.45 * end); let dp = half_d * (0.4 + 0.6 * end);
+        let rib = 1.0 + 0.10 * (t * 260.0).sin();
+        for x in 0..sides { let a = TAU * x as f32 / sides as f32; let (ca, sa) = (a.cos(), a.sin());
+            let sq = |v: f32| v.signum() * v.abs().powf(0.55);
+            let pos = o + c + n * (dp * 0.55 - 0.0035) + b * w * sq(ca) + n * dp * sq(sa);
+            let id = out.vertex(pos, 1.0, PAINTED, 2); let v = &mut out.vertices[id as usize];
+            let col = teal * rib * (0.9 + 0.1 * sa); v.tangent = [col.x, col.y, col.z, 0.82]; }
+    }
+    for k in 0..steps { for x in 0..sides { let i = start + k * sides + x; let j = start + k * sides + (x + 1) % sides;
+        out.tri(i, j, i + sides); out.tri(j, j + sides, i + sides); } }
+    let a = out.vertex(o + at(0.0), 1.0, PAINTED, 2); let b = out.vertex(o + at(1.0), 1.0, PAINTED, 2);
+    for id in [a, b] { out.vertices[id as usize].tangent = [teal.x, teal.y, teal.z, 0.82]; }
+    let last = start + steps * sides;
+    for x in 0..sides { out.tri(a, start + (x + 1) % sides, start + x); out.tri(b, last + x, last + (x + 1) % sides); }
+}
 /// Writes every part as its own mesh (`<part>.obj`), its skin weights (`<part>.weights.csv`: 4 joints, 4 weights per
 /// vertex) and a `parts.json` manifest with the driving joint and pivot — the pieces a rigger or DCC tool picks up.
 pub fn export_parts(a: &Assembly, glass: &Assembly, dir: &std::path::Path) -> Result<Vec<String>, String> {
@@ -1014,13 +1060,13 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     // Sealed mouth line tube sitting in the carved crease, weighted like the lips around it so it opens with the jaw.
     out.part("mouth_line", 2, o + Vec3::new(0.0, h.mouth_y, h.mouth_z)); let lw = p.lip_width; let ml_first = out.vertices.len();
     out.pigment = p.skin_tone;
-    out.lock_taper(|t| { let x = (t - 0.5) * 2.0 * lw * 0.98; let y = h.mouth_y + p.smile * 0.0045 * (x / lw).powi(2) - 0.0006;
+    out.lock_taper(|t| { let x = (t - 0.5) * 2.0 * lw * 0.98; let y = h.mouth_y + p.smile * 0.0045 * (x / lw).powi(2) + smirk(p, x) - 0.0006;
         o + h.on_skin(Vec3::new(x, y, h.mouth_z - 0.02), -0.0002) }, 0.00042, 0.0003, MOUTH, 2, 64, |t| 0.4 + 0.6 * (PI * t).sin().max(0.0).sqrt());
     // The tube is the mouth interior: dark, its upper half riding the upper lip and its lower half the jaw, so opening the
     // mouth stretches it into a dark opening instead of pulling skin into stripes.
     let centre_y = h.mouth_y - 0.0006;
     for i in ml_first..out.vertices.len() { let q = Vec3::from(out.vertices[i].pos) - o;
-        let side = if q.y >= centre_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) { 0.004 } else { -0.004 };
+        let side = if q.y >= centre_y + p.smile * 0.0045 * (q.x / lw).clamp(-1.2, 1.2).powi(2) + smirk(p, q.x) { 0.004 } else { -0.004 };
         let (j, w) = face_skin_weights(&neutral, q + Vec3::Y * side); let v = &mut out.vertices[i];
         v.joints = j; v.weights = w; v.uv = [0.0, PAINTED]; v.tangent = [0.13, 0.03, 0.035, 0.5]; }
     eyes(&mut out, &mut glass, o, &h); hair(&mut out, o, &h); fixed.extend(strands(&mut out, o, &h, strand_count()));
@@ -1340,6 +1386,12 @@ mod tests {
         let (a, _) = generate_params(&CharacterParams::STYLIZED);
         let skin = &a.vertices[part_range(&a, "head_skin")]; assert!(skin.iter().all(|v| v.uv[1] == PAINTED));
         let cs: Vec<[f32; 4]> = skin.iter().map(|v| v.tangent).collect(); assert!(cs.iter().any(|c| c != &cs[0]), "the map varies across the face");
+    }
+    #[test] fn headband_and_stitches_are_separate_parts_on_their_own_bones() {
+        let (a, _) = generate_params(&CharacterParams::STYLIZED);
+        let band = a.part_named("headband").expect("headband part"); assert_eq!(band.joint, 2); assert!(band.vertex_count > 1000);
+        let st = a.part_named("stitches").expect("stitch part"); assert_eq!(st.joint, 1); assert!(st.vertex_count > 0);
+        let hair = a.part_named("hair_strands").unwrap(); assert!(band.first_vertex != hair.first_vertex);
     }
     // ---------- No puffy eye bags ----------
     #[test] fn under_the_eye_the_skin_flows_into_the_cheek_without_a_bag() {

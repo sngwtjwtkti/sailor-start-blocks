@@ -99,9 +99,14 @@ pub fn garments(rig: &Rig, p: &CharacterParams) -> Vec<Garment> {
                 // Past the ribcage the bodice becomes a sleeve that stops a third of the way down the upper arm, puffed at its end.
                 let (sh, el) = if q.x < 0.0 { (l3, l4) } else { (r6, r7) };
                 // Fitted set-in sleeve to mid upper arm, no puff: the shoulder line follows the body.
-                if q.x.abs() > 0.148 { let u = sleeve(q, sh, el, 0.52) * (el - sh).length(); top = top.max(u); }
-                // Crew neck: the tunic climbs to the base of the neck with only a slight dip at the front.
-                let dip = 0.012 * sstep(-0.01, -0.05, q.z) * (1.0 - (q.x / 0.06).powi(2)).max(0.0);
+                if q.x.abs() > 0.148 { let u = sleeve(q, sh, el, 0.40) * (el - sh).length(); top = top.max(u); }
+                // Short gathered cap sleeve: a soft puff over the shoulder with gathers at the seam and the cuff.
+                let f = sleeve(q, sh, el, 0.0); let arm = sstep(0.13, 0.16, q.x.abs());
+                if arm > 0.0 && f > -0.1 && f < 0.45 { let ax = (el - sh).normalize(); let r = q - sh - ax * (q - sh).dot(ax);
+                    let ang = r.z.atan2(r.y); let bump = (std::f32::consts::PI * (f / 0.40).clamp(0.0, 1.0)).sin();
+                    top -= arm * (0.0085 * bump + 0.0018 * bump * (ang * 9.0).cos()); }
+                // Rustic scoop neck with a raw, notched edge: wider and lower at the front.
+                let dip = 0.032 * sstep(-0.01, -0.05, q.z) * (1.0 - (q.x / 0.085).powi(2)).max(0.0) + 0.0028 * (q.x * 420.0 + 1.3).sin() * sstep(-0.02, -0.05, q.z);
                 let scoop = q.y - (chest.y + 0.095 - dip);
                 top = top.max(scoop).max(wy - 0.03 - q.y);
                 // A-line skirt: an elliptical flared shell from the waist to the knee, with drape folds deepening downward.
@@ -114,7 +119,7 @@ pub fn garments(rig: &Rig, p: &CharacterParams) -> Vec<Garment> {
                 let skirt = smax(e, -(e + 0.0085), 0.0015).max(q.y - wy - 0.01).max(wavy_hem - q.y);
                 top.min(skirt)
             };
-            out.push(Garment { name: "dress", follows: Follows::Torso, region: UPPER, colour: Vec3::new(0.16, 0.075, 0.034), rough: 0.78, sdf: Box::new(dress),
+            out.push(Garment { name: "dress", follows: Follows::Torso, region: UPPER, colour: Vec3::new(0.105, 0.072, 0.032), rough: 0.82, sdf: Box::new(dress),
                 lo: Vec3::new(-0.36, js[10].y - 0.02, -0.34), hi: Vec3::new(0.36, chest.y + 0.16, 0.34), hip_bias: 0.55 });
             let belt = { let b = body.clone(); move |q: Vec3| (b(q) - EASE - 0.0075).max((q.y - wy).abs() - 0.014) };
             out.push(Garment { name: "sash", follows: Follows::Legs, region: FOOTWEAR, colour: Vec3::new(0.30, 0.17, 0.07), rough: 0.6, sdf: Box::new(belt),
@@ -219,5 +224,19 @@ pub fn dress(out: &mut Assembly, rig: &Rig, p: &CharacterParams) {
             // Fabric colour map: a woven value variation plus darker folds (cavities) from the surface normal later.
             let grain = 1.0 + 0.05 * ((q.y * 900.0).sin() * (q.x * 700.0 + q.z * 600.0).sin());
             (jn, w, colour * grain, rough) });
+        if g.name == "dress" { stitches(out, rig, &*g.sdf); }
     }
+}
+/// Hand-sewn turquoise yarn stitches: three down the front placket and two along each shoulder seam, each a short yarn
+/// tube lying on the tunic. Their own part on the chest bone.
+fn stitches(out: &mut Assembly, rig: &Rig, cloth: &(dyn Fn(Vec3) -> f32 + Sync)) {
+    let chest = j(rig, 1);
+    let top = |x: f32, z: f32| { let mut y = chest.y + 0.25; while y > chest.y - 0.1 && cloth(Vec3::new(x, y, z)) > 0.0 { y -= 0.0004; } Vec3::new(x, y + 0.0012, z) };
+    let hit = |x: f32, y: f32| { let mut z = -0.30f32; while z < 0.1 && cloth(Vec3::new(x, y, z)) > 0.0 { z += 0.0004; } Vec3::new(x, y, z - 0.0012) };
+    let first = out.vertices.len();
+    out.part("stitches", 1, chest);
+    let put = |a: Vec3, b: Vec3, out: &mut Assembly| out.lock_taper(|t| a.lerp(b, t), 0.0019, 0.0015, UPPER, 1, 6, |t| 0.7 + 0.3 * (std::f32::consts::PI * t).sin());
+    for k in 0..3 { let y = chest.y + 0.030 - k as f32 * 0.030; put(hit(-0.009, y + 0.002), hit(0.009, y - 0.002), out); }
+    for s in [-1.0f32, 1.0] { for k in 0..2 { let x = s * (0.105 + k as f32 * 0.02); put(top(x, -0.012), top(x, 0.010), out); } }
+    for v in &mut out.vertices[first..] { v.uv[1] = crate::character::PAINTED; v.tangent = [0.03, 0.20, 0.21, 0.7]; }
 }
