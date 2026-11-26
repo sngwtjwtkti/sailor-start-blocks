@@ -18,6 +18,9 @@ mod material;
 mod mesh;
 mod mesh_gen;
 mod character;
+mod character_shading;
+mod character_topology;
+mod character_groom;
 mod wardrobe;
 mod camera;
 #[allow(dead_code)] // public ECS API, partly unused by the demo yet

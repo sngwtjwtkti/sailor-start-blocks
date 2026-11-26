@@ -659,22 +659,31 @@ fn transform_from(a: &mut Assembly, first: usize, f: &impl Fn(Vec3) -> Vec3) {
 /// pink caruncle in the inner corner. Each eye, lash row, brow and caruncle is its own part bound to its own face joint.
 fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
     let p = &h.p; let r = p.eye_radius;
-    let cap = |c: Vec3, outer: f32, inner: f32, amax: f32| move |th: f32, ph: f32| {
-        let (a, rad) = if th <= PI * 0.5 { (th / (PI * 0.5) * amax, outer) } else { ((PI - th) / (PI * 0.5) * amax, inner) };
-        c + Vec3::new(a.sin() * ph.cos(), a.sin() * ph.sin(), -a.cos()) * rad
-    };
     for k in 0..2 {
         let e = o + h.eyes[k]; let side = if k == 0 { "l" } else { "r" }; // the character faces -Z, so its left eye is at -X
         let ej = EYE[k] as u32;
         out.part(&format!("eye_{side}"), ej, e);
-        out.pigment = 0.0; out.sphere(|th, ph| e + Vec3::new(th.sin() * ph.sin(), th.cos(), th.sin() * ph.cos()) * r, 40, 64, SCLERA, -0.4, ej);
+        let iris_radius = r * p.iris; let iris_depth = r * (0.08 + 0.02 * p.realism);
+        let limbus_z = -(r*r-iris_radius*iris_radius).sqrt();
+        // The sclera has an actual recessed front bed; a concave iris cannot sit behind an uncut opaque globe.
+        out.pigment = 0.0; out.sphere(|th, ph| {
+            let mut q = Vec3::new(th.sin() * ph.sin(), th.cos(), th.sin() * ph.cos()) * r;
+            if q.z < 0.0 { let radial=q.truncate().length()/iris_radius;
+                let mask=1.0-sstep(0.94,1.04,radial);
+                q.z=q.z+(limbus_z+iris_depth+0.0035-q.z).max(0.0)*mask; }
+            e+q
+        }, 64, 96, SCLERA, -0.4, ej);
         let ai = p.iris.asin(); let ap = (p.iris * (0.40 - 0.06 * (1.0 - p.realism))).asin();
         out.pigment = p.iris_tone;
-        let first = out.vertices.len();
-        out.sphere(cap(e, r + 0.00030, r - 0.0012, ai), 32, 96, IRIS, -1.0, ej);
-        // Radial iris coordinate for the shader: uv.y = -1 - radius/iris radius.
-        for v in &mut out.vertices[first..] { let d = (Vec3::from(v.pos) - e).normalize(); v.uv[1] = -1.0 - (d.z.clamp(-1.0, 1.0).acos() / ai).min(0.999); }
-        out.sphere(cap(e, r + 0.00032, r - 0.0004, ap), 12, 48, PUPIL, -1.0, ej);
+        let cage = crate::character_topology::iris_dish(iris_radius,r,iris_depth).expect("validated character eye dimensions");
+        let first=out.vertices.len() as u32;
+        for q in &cage.positions {
+            out.vertex(e+*q,IRIS,-1.0-(q.truncate().length()/iris_radius).min(0.999),ej);
+        }
+        for t in cage.triangles() { out.tri(first+t[0],first+t[1],first+t[2]); }
+        // The dark pupil is recessed with the iris, not pasted onto the outer corneal sphere.
+        let pupil_radius=r*ap.sin();
+        out.ellipsoid(e+Vec3::new(0.0,0.0,limbus_z+iris_depth-0.0002),Vec3::new(pupil_radius,pupil_radius,0.00018),PUPIL,-1.0,ej);
         glass.pigment = 0.0;
         // Cornea: a bulge over the iris that blends into the sclera at the limbus, so it has no visible rim.
         let ac = ai * 1.35;
@@ -767,7 +776,7 @@ fn hair(out: &mut Assembly, o: Vec3, h: &Head) {
         let curve = |t: f32, sw: f32| bezier(root, root + Vec3::new(0.0, 0.045, 0.040), root + Vec3::new(sw, -0.040, 0.115), root + Vec3::new(sw * 2.0, -0.215, 0.070), t);
         let n = (strand_count() / 4).max(200); let clumps = 28u32;
         for i in 0..n {
-            let seed = i * 2654435761u32.wrapping_add(0) ^ 0xC0FFEE; let c = i % clumps;
+            let seed = i.wrapping_mul(2654435761) ^ 0xC0FFEE; let c = i % clumps;
             let ca = hash01(c * 97 + 1) * TAU; let cr = hash01(c * 31 + 5).sqrt() * 0.75;
             let sa = hash01(seed) * TAU; let sr = hash01(seed ^ 0x1234).sqrt() * 0.35;
             let sw = (hash01(c * 13 + 7) - 0.5) * 0.02; let len = 0.85 + 0.15 * hash01(seed ^ 0x777);
@@ -933,8 +942,12 @@ fn grow_strand(h: &Head, root: Vec3, seed: u32, max_len: f32) -> Vec<Vec3> {
 /// Head-local fibres of the groom: (points root to tip, guide index, is a flyaway). Guides are grown through the sculpted
 /// volume; every other strand follows its nearest guide with a clump factor that pulls it in toward the tip.
 fn groom(h: &Head, count: u32, max_len: f32) -> Vec<(Vec<Vec3>, u32, bool)> {
-    let guide_roots = strand_roots(h, (count / 10).max(60));
-    let guides: Vec<Vec<Vec3>> = par_map(&(0..guide_roots.len()).collect::<Vec<_>>(), &|&g: &usize| grow_strand(h, guide_roots[g].0, g as u32 * 7919 + 17, max_len));
+    // Stable primary locks, not one guide per ten strands: changing density must not change the hairstyle.
+    let guide_roots = strand_roots(h, 160);
+    let guides: Vec<Vec<Vec3>> = par_map(&(0..guide_roots.len()).collect::<Vec<_>>(), &|&g: &usize| {
+        let raw=grow_strand(h, guide_roots[g].0, g as u32 * 7919 + 17, max_len);
+        crate::character_groom::resample(&raw,raw.len().max(4))
+    });
     let roots = strand_roots(h, count);
     let skin = |q: Vec3| h.sdf(q);
     par_map(&(0..roots.len()).collect::<Vec<_>>(), &|&i: &usize| {
@@ -951,9 +964,12 @@ fn groom(h: &Head, count: u32, max_len: f32) -> Vec<(Vec<Vec3>, u32, bool)> {
             if k % 2 == 1 && k + 1 < keep { continue; }
             let t = k as f32 / (gp.len() - 1) as f32;
             let mut c = *q + off * (1.0 - clump * t.powf(0.6));
-            let wob = |m: u32| hash01(seed ^ m ^ (k as u32).wrapping_mul(0x45d9f3b)) - 0.5;
-            c += Vec3::new(wob(1), wob(2), wob(3)) * 0.0011 * t;
-            if flyaway { c += (n0 * 0.6 + Vec3::new(wob(4), wob(5).abs() * 0.3, wob(6))).normalize_or(n0) * 0.012 * t * t; }
+            // Continuous wave/frizz per fibre, never independent per-vertex jitter that creates broken wire silhouettes.
+            let phase=hash01(seed ^ 0x13)*TAU; let freq=2.0+hash01(seed ^ 0x17)*3.0;
+            let wave=(phase+t*freq*TAU).sin()-phase.sin();
+            let axis=n0.any_orthonormal_vector();
+            c += axis*wave*0.00045*t + n0*((phase+t*TAU).sin()-phase.sin())*0.0003*t;
+            if flyaway { c += n0*0.007*t*t + axis*0.003*(PI*t).sin(); }
             let ds = h.sdf(c); if ds < 0.0019 { c += Head::normal(&skin, c) * (0.0019 - ds); }
             pts.push(c);
         }
@@ -1411,6 +1427,18 @@ mod tests {
         for p in [CharacterParams::STYLIZED, CharacterParams::REALISTIC] { let (a, g) = generate_params(&p);
             assert!(g.vertices.iter().filter(|v| LID_LO.contains(&(v.joints[0] as usize))).count() > 200, "wet tearlines in the glass pass");
             for n in ["caruncle_l", "caruncle_r"] { let c = a.vertices[part_range(&a, n)][0].tangent; assert!(c[0] > c[1] * 1.6, "{n} is pink"); }
+        }
+    }
+    #[test] fn rendered_iris_geometry_is_recessed_and_owned_by_the_eye_bone() {
+        for p in [CharacterParams::STYLIZED,CharacterParams::REALISTIC,CharacterParams::from_seed(7)] {
+            let rig=Rig::humanoid_for(&p); let h=Head::new(p); let o=head_origin(&rig);
+            let mut a=Assembly::default(); let mut g=Assembly::default(); eyes(&mut a,&mut g,o,&h); let a=a.finish();
+            let part=a.part_named("eye_l").unwrap(); let e=o+h.eyes[0];
+            let iris:Vec<Vec3>=a.vertices[part_range(&a,"eye_l")].iter().filter(|v|v.uv[0]==IRIS).map(|v| { assert_eq!(v.joints[0],EYE[0] as u32); Vec3::from(v.pos)-e }).collect();
+            let center=iris.iter().filter(|q|q.truncate().length()<p.eye_radius*p.iris*0.1).map(|q|q.z).fold(f32::INFINITY,f32::min);
+            let rim=iris.iter().filter(|q|q.truncate().length()>p.eye_radius*p.iris*0.95).map(|q|q.z).fold(f32::INFINITY,f32::min);
+            assert!(center-rim>p.eye_radius*0.04,"actual render mesh has a recessed iris");
+            assert_eq!(part.joint,EYE[0] as u32); manifold(&a); manifold(&g);
         }
     }
     #[test] fn clothes_stay_over_the_skin_while_walking() {

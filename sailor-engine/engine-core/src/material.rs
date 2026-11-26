@@ -10,7 +10,8 @@ pub const SKIN_LAYER: u32 = 4; pub const FABRIC_LAYER: u32 = 5; pub const METAL_
 /// Layers 4.. hold the imported .glb asset's per-material maps (or neutral fallbacks), one per slot.
 pub const IMPORTED_LAYER: u32 = LAYERS;
 pub const IMPORTED_SLOTS: u32 = 4;
-pub const TOTAL_LAYERS: u32 = LAYERS + IMPORTED_SLOTS;
+pub const SKIN_LUT_LAYER: u32 = LAYERS + IMPORTED_SLOTS;
+pub const TOTAL_LAYERS: u32 = SKIN_LUT_LAYER + 1;
 
 #[derive(Copy, Clone)]
 pub struct Material { pub roughness: f32, pub metallic: f32, pub tiling: f32, pub layer: u32 }

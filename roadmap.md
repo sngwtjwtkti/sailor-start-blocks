@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Character shading/optical/guide foundations: generated curvature-aware diffusion LUT, weighted skin specular, fibre R/TT/TRT approximation, recessed subdivided quad irises, cubic guide resampling; 167 release tests and five software-Vulkan capture cases verified; AAA art acceptance NOT reached
 - [x] Character portrait set: forest backdrop, back-lit rim, bigger stylized head, long side-part hair, winged lashes, soft brows, rosier skin
 - [x] Strand hair: ~3,600 generated fibres grown from the scalp over a scalp cap; next: clumping, flyaways, hair physics
 - [x] Texture maps doubled to 512 with skin pores/lines and cloth fibres; next: per-character painted face maps (UV-unwrapped), displacement

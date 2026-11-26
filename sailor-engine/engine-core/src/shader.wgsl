@@ -156,25 +156,42 @@ fn tri_normal(n: vec3<f32>, w: vec3<f32>, tx: vec3<f32>, ty: vec3<f32>, tz: vec3
     let a = vec3<f32>(tx.xy + n.zy, abs(tx.z) * n.x); let b = vec3<f32>(ty.xy + n.xz, abs(ty.z) * n.y); let c = vec3<f32>(tz.xy + n.xy, abs(tz.z) * n.z);
     return normalize(a.zyx * w.x + b.xzy * w.y + c.xyz * w.z);
 }
-// Kajiya-Kay with two shifted lobes (Marschner R: white, toward the root; TRT: pigment-tinted, toward the tip).
+// Fibre lobes: longitudinal Gaussian R / TT / TRT approximation, not a full Marschner BSDF.
 fn hair_spec(n: vec3<f32>, tangent: vec3<f32>, l: vec3<f32>, v: vec3<f32>, base: vec3<f32>, realism: f32) -> vec3<f32> {
-    let tt = normalize(tangent - n * dot(n, tangent) + vec3<f32>(1e-5));
-    let t1 = normalize(tt + n * 0.12); let t2 = normalize(tt - n * 0.10); let hh = normalize(l + v);
-    let s1 = pow(sqrt(max(1.0 - pow(dot(t1, hh), 2.0), 0.0)), 90.0);
-    let s2 = pow(sqrt(max(1.0 - pow(dot(t2, hh), 2.0), 0.0)), 22.0);
-    let soft = clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0);
-    let fair = clamp(dot(sqrt(base), vec3<f32>(0.5, 0.35, 0.15)) * 1.8, 0.0, 1.0); // dark hair: narrower, dimmer primary lobe
-    return (vec3<f32>(1.0, 0.95, 0.86) * s1 * mix(0.16, 0.6, fair) * mix(0.45, 1.0, realism) + sqrt(base) * s2 * mix(0.55, 0.9, realism)) * mix(0.36, 0.30, realism) * soft;
+    let t = normalize(tangent + vec3<f32>(1e-6));
+    let sl = clamp(dot(t,l),-0.9999,0.9999); let sv = clamp(dot(t,v),-0.9999,0.9999);
+    let theta = asin(sl) + asin(sv);
+    let lp = normalize(l - t * sl + vec3<f32>(1e-6)); let vp = normalize(v - t * sv + vec3<f32>(1e-6));
+    let az = clamp(dot(lp,vp),-1.0,1.0); let width = mix(0.30,0.20,realism);
+    let r = exp(-0.5 * pow((theta + 0.12)/width,2.0));
+    let tt = exp(-0.5 * pow((theta - 0.06)/(width*0.7),2.0)) * pow(max(-az,0.0),4.0);
+    let trt = exp(-0.5 * pow((theta - 0.18)/(width*1.7),2.0)) * (0.35+0.65*max(az,0.0));
+    let absorption = -log(max(base,vec3<f32>(0.002)));
+    let f = 0.046 + 0.954 * pow(1.0-sqrt(max((1.0+az)*0.5,0.0)),5.0);
+    let visibility = sqrt(max(1.0-sl*sl,0.0));
+    return (vec3<f32>(r*f*0.65) + exp(-absorption*0.65)*tt*(1.0-f)*0.35 + exp(-absorption*1.4)*trt*0.28) * visibility;
 }
-// Skin subsurface: wrapped diffuse past the terminator with a warm haemoglobin tint.
-fn skin_sss(n: vec3<f32>, l: vec3<f32>, base: vec3<f32>, realism: f32) -> vec3<f32> {
-    let wrap = clamp((dot(n, l) + 0.5) / 1.5, 0.0, 1.0) - max(dot(n, l), 0.0);
-    return base * vec3<f32>(1.0, 0.30, 0.18) * max(wrap, 0.0) * mix(0.55, 0.40, realism);
+// Pre-integrated curved-surface diffusion, CPU-authored RGB profile in material layer 13.
+const SKIN_LUT_LAYER: i32 = 13;
+fn skin_light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, rough: f32, curvature: f32) -> vec3<f32> {
+    let ndl = max(dot(n,l),0.0); let ndv = max(dot(n,v),0.001);
+    let h = normalize(l+v+vec3<f32>(1e-6)); let f = fresnel(max(dot(h,v),0.0),vec3<f32>(0.028));
+    // Blend two specular-only lobes; don't add a second Lambert layer or exceed their total weight.
+    let oil = shade(n,v,l,vec3<f32>(0.0),max(rough*0.55,0.16),0.0,vec3<f32>(0.028),0.0);
+    let broad = shade(n,v,l,vec3<f32>(0.0),max(rough,0.35),0.0,vec3<f32>(0.028),0.0);
+    let uv = clamp(vec2<f32>(dot(n,l)*0.5+0.5,curvature),vec2<f32>(0.5/512.0),vec2<f32>(1.0-0.5/512.0));
+    let diffuse = textureSampleLevel(albedo_map,material_sampler,uv,SKIN_LUT_LAYER,0.0).rgb;
+    // LUT replaces diffuse, not additive wrap light. Macro normal controls scattering; pores stay in specular.
+    return (vec3<f32>(1.0)-f)*base*diffuse/3.14159265 + oil*0.22 + broad*0.78;
 }
 const HUMANOID_FLAG: u32 = 1024u;
 @fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let mode = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
     let terrain = mode == 100; let water = mode == 101;
+    // Derivatives must execute outside divergent material branches; world units are metres.
+    let macro_n = normalize(i.normal);
+    let distance_dx = length(dpdx(i.world)); let distance_dy = length(dpdy(i.world));
+    let curvature = clamp((length(dpdx(macro_n))+length(dpdy(macro_n))) / max(distance_dx+distance_dy,0.000001) * 0.001,0.0,1.0);
     let layer = select(mode, 0, mode >= 100);
     // Terrain samples its detail maps in world space so the floor, hills and rocks tile seamlessly.
     let uv = select(i.uv, i.world.xz * 0.5, terrain);
@@ -308,18 +325,13 @@ const HUMANOID_FLAG: u32 = 1024u;
     let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001);
     let f0 = mix(vec3<f32>(0.04), base, metallic);
     let sun_vis = visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
-    var c = shade(n, v, l, base, roughness, metallic, f0, coat) * g.sun_color.rgb * sun_vis;
+    var direct = shade(n, v, l, base, roughness, metallic, f0, coat);
+    if (skin) { direct = skin_light(n,v,l,base,roughness,curvature); }
+    if (hair) { direct = base * sqrt(max(1.0-pow(dot(normalize(i.tangent.xyz),l),2.0),0.0)) * 0.12 / 3.14159265; }
+    var c = direct * g.sun_color.rgb * sun_vis;
     // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
-    // Skin: wrapped diffuse with a warm subsurface tint bleeding past the terminator.
-    if (skin) {
-        let wrap = clamp((dot(n,l)+0.4)/1.4,0.0,1.0)-ndl;
-        let thin = smoothstep(0.07,0.115,abs(i.obj.x))*smoothstep(g.ambient.y-0.07,g.ambient.y,i.obj.y);
-        let transmitted = pow(max(dot(-n,l),0.0),2.0)*thin*0.16;
-        c += base*mix(vec3<f32>(1.0,0.55,0.55),vec3<f32>(1.0,0.34,0.20),g.ambient.w)*(max(wrap,0.0)*0.40+transmitted)*g.sun_color.rgb*mix(0.5,1.0,sun_vis);
-    }
     if (hair) {
-        c += hair_spec(n, i.tangent.xyz, l, v, base, g.ambient.w) * g.sun_color.rgb * mix(0.35, 1.0, sun_vis);
-        c += sqrt(base) * pow(1.0 - ndv, 3.0) * max(dot(-v, l), 0.0) * 0.25 * g.sun_color.rgb;
+        c += hair_spec(n, i.tangent.xyz, l, v, base, g.ambient.w) * g.sun_color.rgb * sun_vis;
     }
     if (cornea) { c += pow(max(dot(reflect(-v, n), l), 0.0), 900.0) * g.sun_color.rgb * sun_vis * 6.0; }
     if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
@@ -327,9 +339,11 @@ const HUMANOID_FLAG: u32 = 1024u;
         let lt = g.lights[li]; let d = lt.pos_radius.xyz - i.world; let dist = length(d); let ll = d / max(dist, 0.0001);
         let reach = lt.color_intensity.w * light_falloff(dist, lt.pos_radius.w) * spot_factor(dot(-ll, lt.dir_cone.xyz), lt.dir_cone.w);
         if (reach > 0.0) {
-            c += shade(n, v, ll, base, roughness, metallic, f0, coat) * lt.color_intensity.rgb * reach;
+            var local = shade(n, v, ll, base, roughness, metallic, f0, coat);
+            if (skin) { local = skin_light(n,v,ll,base,roughness,curvature); }
+            if (hair) { local = base * sqrt(max(1.0-pow(dot(normalize(i.tangent.xyz),ll),2.0),0.0)) * 0.12 / 3.14159265; }
+            c += local * lt.color_intensity.rgb * reach;
             if (hair) { c += hair_spec(n, i.tangent.xyz, ll, v, base, g.ambient.w) * lt.color_intensity.rgb * reach; }
-            if (skin) { c += skin_sss(n, ll, base, g.ambient.w) * lt.color_intensity.rgb * reach; }
             // Catchlight: the cornea mirrors each studio light as a crisp bright spot.
             if (cornea) { c += pow(max(dot(reflect(-v, n), ll), 0.0), 900.0) * lt.color_intensity.rgb * lt.color_intensity.w * 14.0; }
         }
