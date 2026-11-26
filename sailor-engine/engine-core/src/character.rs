@@ -263,7 +263,7 @@ impl Head {
             // Orbital hollow, then the eyelid shell wrapping the globe, then the almond opening.
             if p.realism > 0.05 { d = smax(d, -ell(q - e - Vec3::new(0.0, 0.0, -r * 0.2), Vec3::new(r * 1.3, r * 1.1, r * 0.9)), 0.008 * p.realism); }
             // Thick upper lid that sits over the globe, thin lower lid.
-            let lid = 0.0003 + 0.0014 * sstep(-r * 0.2, r * 0.6, q.y - e.y) + 0.0004 * (1.0 - p.realism) * sstep(0.0, r, q.y - e.y);
+            let outer = sstep(r * 0.3, r * 1.0, s * (q.x - e.x)); let lid = 0.0003 + 0.0014 * (1.0 - 0.7 * outer) * sstep(-r * 0.2, r * 0.6, q.y - e.y) + 0.0004 * (1.0 - p.realism) * sstep(0.0, r, q.y - e.y);
             // Below the eye the lid shell flows into the cheek with a wide blend: no fold line, so no puffy bag under the eye.
             let k_lid = 0.0025 + 0.018 * sstep(e.y - r * 0.35, e.y - r * 1.15, q.y);
             d = smin(d, (q - e).length() - (r + lid), k_lid);
@@ -287,7 +287,7 @@ impl Head {
         d = smin(d, self.lips(q), 0.0045);
         let lw = p.lip_width; let u = q.x / lw; let line = self.mouth_y + p.smile * 0.0045 * u * u - 0.0006;
         let mask = sstep(1.12, 0.85, u.abs());
-        d += front * mask * gauss((q.y - line) / 0.0009) * 0.0026;
+        d += front * mask * gauss((q.y - line) / 0.0006) * 0.0013;
         d += front * gauss(q.x / 0.0032) * gauss((q.y - (self.mouth_y + 0.0145)) / 0.0065) * 0.0012;
         for s in [-1.0f32, 1.0] { d += front * gauss((q - Vec3::new(s * lw * 1.04, line + 0.0012, self.mouth_z + 0.004)).length() / 0.0028) * 0.0016; }
         d += front * gauss(q.x / 0.014) * gauss((q.y - (self.mouth_y - 0.0165)) / 0.0035) * 0.0014 * (0.4 + p.realism);
@@ -1015,7 +1015,7 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     out.part("mouth_line", 2, o + Vec3::new(0.0, h.mouth_y, h.mouth_z)); let lw = p.lip_width; let ml_first = out.vertices.len();
     out.pigment = p.skin_tone;
     out.lock_taper(|t| { let x = (t - 0.5) * 2.0 * lw * 0.98; let y = h.mouth_y + p.smile * 0.0045 * (x / lw).powi(2) - 0.0006;
-        o + h.on_skin(Vec3::new(x, y, h.mouth_z - 0.02), -0.0002) }, 0.00075, 0.0006, MOUTH, 2, 64, |t| 0.4 + 0.6 * (PI * t).sin().max(0.0).sqrt());
+        o + h.on_skin(Vec3::new(x, y, h.mouth_z - 0.02), -0.0002) }, 0.00042, 0.0003, MOUTH, 2, 64, |t| 0.4 + 0.6 * (PI * t).sin().max(0.0).sqrt());
     // The tube is the mouth interior: dark, its upper half riding the upper lip and its lower half the jaw, so opening the
     // mouth stretches it into a dark opening instead of pulling skin into stripes.
     let centre_y = h.mouth_y - 0.0006;
