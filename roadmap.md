@@ -1,4 +1,7 @@
 # Roadmap
+- [x] DCC Phase A: half-edge mesh, Euler ops, extrude/inset/bevel/loop cut/bridge/mirror, voxel booleans (sailor-engine/engine-core/src/dcc)
+- [x] DCC Phase B: sculpt brushes + symmetry + strokes, dynamic topology, crease-aware Catmull–Clark multires, isotropic + cross-field quad remesh
+- [ ] Next: drive character/asset generators through dcc ops; exact (non-voxel) booleans; multi-segment rounded bevel profiles; UV unwrap (Phase C)
 - [x] Character Phase 3 systems: integrated hierarchical strand groom, continuous flyaways/curl, pigment-aware fibre lobes, existing motion regressions and identity-correct guide exports
 - [x] Character Phase 4 systems: diffuse-only depth-aware screen-space skin diffusion, procedural thickness transmission, corneal depth-ray refraction, separate optical parts and actual render/resize/readback validation
 - [x] Phase 3/4 acceptance report and comparative captures; 205 release tests passed, including Vulkan render/readback tests; app/worker untouched
