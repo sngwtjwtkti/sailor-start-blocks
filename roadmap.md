@@ -1,4 +1,8 @@
 # Roadmap
+- [x] Character Phase 3 systems: integrated hierarchical strand groom, continuous flyaways/curl, pigment-aware fibre lobes, existing motion regressions and identity-correct guide exports
+- [x] Character Phase 4 systems: diffuse-only depth-aware screen-space skin diffusion, procedural thickness transmission, corneal depth-ray refraction, separate optical parts and actual render/resize/readback validation
+- [x] Phase 3/4 acceptance report and comparative captures; 205 release tests passed, including Vulkan render/readback tests; app/worker untouched
+- [ ] Phase 3/4 studio-quality acceptance: groom still has coarse/sparse silhouette, optical highlights need production refinement, thickness is procedural and transport remains an approximation; physical GPU verification unavailable here
 - [ ] Character Phase 1/2 production fidelity: finish fold-free open mouth, visible dentition and sculpted lid shelf; current render is not AAA
 - [x] Character Phase 1 foundation: integrated dentition/gums/tongue, mouth lining, anatomical support contours, directional skin/lip relief and export
 - [x] Character Phase 2 foundation: 52 ARKit-compatible channels (distinct from FACS), sparse deltas, jaw/eye/tongue controls, corrective combinations, exports and multi-identity deformation validation

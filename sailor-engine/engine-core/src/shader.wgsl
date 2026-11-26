@@ -172,36 +172,45 @@ fn micro_relief(p: vec3<f32>, lips: bool) -> f32 {
     } } }
     return -0.000012*exp(-nearest*24.0);
 }
-// Fibre lobes: longitudinal Gaussian R / TT / TRT approximation, not a full Marschner BSDF.
+// Energy-normalized longitudinal R/TT/TRT fibre approximation with separate azimuth lobes and pigment absorption.
+// This is a real-time cylinder model, not measured multiple scattering or a path-traced Marschner BSDF.
 fn hair_spec(n: vec3<f32>, tangent: vec3<f32>, l: vec3<f32>, v: vec3<f32>, base: vec3<f32>, realism: f32) -> vec3<f32> {
     let t = normalize(tangent + vec3<f32>(1e-6));
     let sl = clamp(dot(t,l),-0.9999,0.9999); let sv = clamp(dot(t,v),-0.9999,0.9999);
-    let theta = asin(sl) + asin(sv);
+    let theta = (asin(sl) + asin(sv))*0.5;
     let lp = normalize(l - t * sl + vec3<f32>(1e-6)); let vp = normalize(v - t * sv + vec3<f32>(1e-6));
-    let az = clamp(dot(lp,vp),-1.0,1.0); let width = mix(0.30,0.20,realism);
-    let r = exp(-0.5 * pow((theta + 0.12)/width,2.0));
-    let tt = exp(-0.5 * pow((theta - 0.06)/(width*0.7),2.0)) * pow(max(-az,0.0),4.0);
-    let trt = exp(-0.5 * pow((theta - 0.18)/(width*1.7),2.0)) * (0.35+0.65*max(az,0.0));
+    let az = clamp(dot(lp,vp),-1.0,1.0); let width = mix(0.18,0.12,realism);
+    let tilt=0.05236; // 3 degree cuticle tilt, different longitudinal shifts for each scattering order
+    let r = exp(-0.5 * pow((theta + 2.0*tilt)/width,2.0))/(2.506628*width) * (0.25+0.75*max(az,0.0));
+    let tt = exp(-0.5 * pow((theta - tilt)/(width*0.7),2.0))/(2.506628*width*0.7) * pow(max(-az,0.0),4.0);
+    let trt = exp(-0.5 * pow((theta - 4.0*tilt)/(width*1.7),2.0))/(2.506628*width*1.7) * (0.25+0.75*pow(max(az,0.0),2.0));
     let absorption = -log(max(base,vec3<f32>(0.002)));
     let f = 0.046 + 0.954 * pow(1.0-sqrt(max((1.0+az)*0.5,0.0)),5.0);
     let visibility = sqrt(max(1.0-sl*sl,0.0));
-    return (vec3<f32>(r*f*0.65) + exp(-absorption*0.65)*tt*(1.0-f)*0.35 + exp(-absorption*1.4)*trt*0.28) * visibility;
+    return (vec3<f32>(r*f) + exp(-absorption*0.65)*tt*(1.0-f)*(1.0-f) + exp(-absorption*1.4)*trt*f*(1.0-f)*(1.0-f)) * visibility * 0.18;
 }
 // Pre-integrated curved-surface diffusion, CPU-authored RGB profile in material layer 13.
 const SKIN_LUT_LAYER: i32 = 13;
 fn skin_light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, rough: f32, curvature: f32) -> vec3<f32> {
-    let ndl = max(dot(n,l),0.0); let ndv = max(dot(n,v),0.001);
-    let h = normalize(l+v+vec3<f32>(1e-6)); let f = fresnel(max(dot(h,v),0.0),vec3<f32>(0.028));
+    let ndl = max(dot(n,l),0.0);
     // Blend two specular-only lobes; don't add a second Lambert layer or exceed their total weight.
     let oil = shade(n,v,l,vec3<f32>(0.0),max(rough*0.55,0.16),0.0,vec3<f32>(0.028),0.0);
     let broad = shade(n,v,l,vec3<f32>(0.0),max(rough,0.35),0.0,vec3<f32>(0.028),0.0);
     let uv = clamp(vec2<f32>(dot(n,l)*0.5+0.5,curvature),vec2<f32>(0.5/512.0),vec2<f32>(1.0-0.5/512.0));
-    let diffuse = textureSampleLevel(albedo_map,material_sampler,uv,SKIN_LUT_LAYER,0.0).rgb;
+    let legacy_diffuse = textureSampleLevel(albedo_map,material_sampler,uv,SKIN_LUT_LAYER,0.0).rgb;
+    let diffuse=select(legacy_diffuse,vec3<f32>(ndl),g.light_count.z>0.5);
     // LUT replaces diffuse, not additive wrap light. Macro normal controls scattering; pores stay in specular.
-    return (vec3<f32>(1.0)-f)*base*diffuse/3.14159265 + oil*0.22 + broad*0.78;
+    return vec3<f32>(0.972)*base*diffuse/3.14159265 + oil*0.22 + broad*0.78;
 }
+// Procedural anatomical thickness in millimetres, not a measured back-face thickness buffer.
+fn skin_thickness(p:vec3<f32>,region:i32)->f32 {
+    let ear=smoothstep(0.080,0.11,abs(p.x));
+    let nose=exp(-pow(p.x/0.014,2.0)-pow((p.y-g.ambient.y+0.035)/0.018,2.0));
+    return mix(mix(5.0,1.0,ear),0.8,max(nose,select(0.0,1.0,region==13)));
+}
+struct SurfaceOutput { @location(0) color:vec4<f32>, @location(1) irradiance:vec4<f32>, @location(2) pigment:vec4<f32> };
 const HUMANOID_FLAG: u32 = 1024u;
-@fragment fn fs(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let mode = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
     let terrain = mode == 100; let water = mode == 101;
     // Derivatives must execute outside divergent material branches; world units are metres.
@@ -346,17 +355,26 @@ const HUMANOID_FLAG: u32 = 1024u;
     let coat = f32(o_coat(i.surface)) / 255.0; let foliage = (i.surface & 256u) != 0u;
     let l = normalize(-g.sun_dir.xyz); let v = normalize(g.eye.xyz - i.world);
     let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001);
-    let f0 = mix(vec3<f32>(0.04), base, metallic);
+    let dielectric=select(0.04,pow((1.376-1.0)/(1.376+1.0),2.0),cornea);
+    let f0 = mix(vec3<f32>(dielectric), base, metallic);
     let sun_vis = visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
     var direct = shade(n, v, l, base, roughness, metallic, f0, coat);
     if (skin) { direct = skin_light(n,v,l,base,roughness,curvature); }
     if (hair) { direct = base * sqrt(max(1.0-pow(dot(normalize(i.tangent.xyz),l),2.0),0.0)) * 0.12 / 3.14159265; }
     var c = direct * g.sun_color.rgb * sun_vis;
+    var diffuse_irradiance=vec3<f32>(0.0);
+    let thickness=skin_thickness(i.obj,region);
+    if(skin) {
+        diffuse_irradiance=vec3<f32>(0.972)*ndl/3.14159265*g.sun_color.rgb*sun_vis;
+        // Beer-Lambert cartilage transmission. No generic wrap term is added to the diffusion profile.
+        let transmitted=exp(-vec3<f32>(0.45,1.4,2.0)*thickness)*max(dot(-n,l),0.0)*0.15*g.sun_color.rgb;
+        c+=base*transmitted;diffuse_irradiance+=transmitted;
+    }
     // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
     if (hair) {
         c += hair_spec(n, i.tangent.xyz, l, v, base, g.ambient.w) * g.sun_color.rgb * sun_vis;
     }
-    if (cornea) { c += pow(max(dot(reflect(-v, n), l), 0.0), 900.0) * g.sun_color.rgb * sun_vis * 6.0; }
+    // Optical highlights use the actual specular BRDF, not artificial painted/boosted catchlights.
     if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
     for (var li = 0u; li < u32(g.light_count.x); li++) {
         let lt = g.lights[li]; let d = lt.pos_radius.xyz - i.world; let dist = length(d); let ll = d / max(dist, 0.0001);
@@ -366,9 +384,9 @@ const HUMANOID_FLAG: u32 = 1024u;
             if (skin) { local = skin_light(n,v,ll,base,roughness,curvature); }
             if (hair) { local = base * sqrt(max(1.0-pow(dot(normalize(i.tangent.xyz),ll),2.0),0.0)) * 0.12 / 3.14159265; }
             c += local * lt.color_intensity.rgb * reach;
+            if(skin){diffuse_irradiance+=vec3<f32>(0.972)*max(dot(n,ll),0.0)/3.14159265*lt.color_intensity.rgb*reach;}
             if (hair) { c += hair_spec(n, i.tangent.xyz, ll, v, base, g.ambient.w) * lt.color_intensity.rgb * reach; }
-            // Catchlight: the cornea mirrors each studio light as a crisp bright spot.
-            if (cornea) { c += pow(max(dot(reflect(-v, n), ll), 0.0), 900.0) * lt.color_intensity.rgb * lt.color_intensity.w * 14.0; }
+            // Local lights retain sharp specular highlights after diffuse skin transport.
         }
     }
     let env_f = select(fresnel(ndv, f0), vec3<f32>(water_reflect(ndv)), water);
@@ -387,11 +405,61 @@ const HUMANOID_FLAG: u32 = 1024u;
     let amb = select(0.6, 0.25, water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
     let env_spec = select(1.0, 0.08, hair); // hair specular comes from its own fibre lobes, not a grey sky mirror
     c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x * env_spec) * orm.r;
+    if(skin){diffuse_irradiance+=(vec3<f32>(1.0)-env_f)*irradiance*amb*orm.r;}
     // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
     c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
     let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0) * select(1.0, 0.6, water);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
-    // Thin optical shell: composite the physical specular lobe without an opaque grey eye veil.
-    if (cornea) { return vec4<f32>(max(c,vec3<f32>(0.0))/max(i.color.a,0.01),i.color.a); }
-    return vec4<f32>(max(c, vec3<f32>(0.0)), max(i.color.a, 0.01));
+    var out:SurfaceOutput;
+    out.color=vec4<f32>(max(c,vec3<f32>(0.0)),max(i.color.a,0.01));
+    out.irradiance=vec4<f32>(diffuse_irradiance,select(0.0,1.0,skin));
+    // Negative alpha identifies real iris/sclera/pupil hits; skin has positive thickness; other surfaces are zero.
+    let optical=humanoid && region>=4 && region<=6;
+    out.pigment=vec4<f32>(base,select(select(0.0,-1.0,optical),thickness,skin));
+    return out;
+}
+@fragment fn fs(i:VOut,@builtin(front_facing) front:bool)->SurfaceOutput{return surface(i,front);}
+@group(2) @binding(0) var optical_scene:texture_2d<f32>;
+@group(2) @binding(1) var optical_depth:texture_depth_2d;
+@group(2) @binding(2) var optical_material:texture_2d<f32>;
+fn optical_sample(uv:vec2<f32>)->vec3<f32> {
+    let size=vec2<i32>(textureDimensions(optical_scene));let q=uv*vec2<f32>(size)-0.5;
+    let a=vec2<i32>(floor(q));let f=fract(q);
+    let p00=clamp(a,vec2<i32>(0),size-1);let p10=clamp(a+vec2<i32>(1,0),vec2<i32>(0),size-1);
+    let p01=clamp(a+vec2<i32>(0,1),vec2<i32>(0),size-1);let p11=clamp(a+vec2<i32>(1,1),vec2<i32>(0),size-1);
+    return mix(mix(textureLoad(optical_scene,p00,0).rgb,textureLoad(optical_scene,p10,0).rgb,f.x),
+        mix(textureLoad(optical_scene,p01,0).rgb,textureLoad(optical_scene,p11,0).rgb,f.x),f.y);
+}
+fn refracted_eye(i:VOut,n:vec3<f32>,v:vec3<f32>)->vec3<f32> {
+    let size=vec2<i32>(textureDimensions(optical_scene));let fallback=i.clip.xy/vec2<f32>(size);
+    if(g.light_count.w<0.5){return optical_sample(fallback);}
+    let ray=refract(-v,n,1.0/1.376);
+    if(dot(ray,ray)<0.001){return optical_sample(fallback);}
+    // March the refracted world ray against real opaque eye depth, never a painted iris offset.
+    // Screen-space visibility cannot recover hidden/offscreen surfaces; those explicitly use the unbent sample.
+    var before=0.0;
+    for(var k=1;k<=40;k++){
+        let travel=0.00025+pow(f32(k)/40.0,1.5)*0.025;
+        let at=i.world+ray*travel;let clip=g.view_proj*vec4<f32>(at,1.0);
+        if(clip.w<=0.0){break;}
+        let ndc=clip.xyz/clip.w;let uv=ndc.xy*vec2<f32>(0.5,-0.5)+0.5;
+        if(any(uv<vec2<f32>(0.0)) || any(uv>vec2<f32>(1.0))){break;}
+        let pixel=clamp(vec2<i32>(uv*vec2<f32>(size)),vec2<i32>(0),size-1);
+        let gap=ndc.z-textureLoad(optical_depth,pixel,0);
+        if(gap>=0.0 && before<0.0){
+            if(textureLoad(optical_material,pixel,0).a<0.0){return optical_sample(uv);}
+            break;
+        }
+        before=gap;
+    }
+    return optical_sample(fallback);
+}
+@fragment fn fs_glass(i:VOut,@builtin(front_facing) front:bool)->@location(0) vec4<f32>{
+    let out=surface(i,front);
+    if((i.surface&HUMANOID_FLAG)!=0u && i.region==7){
+        let n=normalize(i.normal);let v=normalize(g.eye.xyz-i.world);
+        let f0=pow((1.376-1.0)/(1.376+1.0),2.0);let f=f0+(1.0-f0)*pow(1.0-max(dot(n,v),0.0),5.0);
+        return vec4<f32>(refracted_eye(i,n,v)*(1.0-f)+out.color.rgb,1.0);
+    }
+    return out.color;
 }

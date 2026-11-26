@@ -694,6 +694,7 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
         let pupil_radius=r*ap.sin();
         out.ellipsoid(e+Vec3::new(0.0,0.0,limbus_z+iris_depth-0.0002),Vec3::new(pupil_radius,pupil_radius,0.00018),PUPIL,-1.0,ej);
         glass.pigment = 0.0;
+        glass.part(&format!("cornea_{side}"), ej, e);
         // Cornea: a bulge over the iris that blends into the sclera at the limbus, so it has no visible rim.
         let ac = ai * 1.35;
         glass.sphere(move |th: f32, ph: f32| { let outer = th <= PI * 0.5;
@@ -713,6 +714,7 @@ fn eyes(out: &mut Assembly, glass: &mut Assembly, o: Vec3, h: &Head) {
             start + Vec3::Z * (t - 0.0003)
         };
         // Tearline: the wet meniscus along the lower lid margin, drawn with the corneas so it glints.
+        glass.part(&format!("tearline_{side}"), LID_LO[k] as u32, e);
         glass.lock_taper(|t| edge(0.06 + 0.88 * t, false) + Vec3::new(0.0, 0.0004, 0.0006), 0.00055, 0.00045, CORNEA, LID_LO[k] as u32, 40, |t| 0.35 + 0.65 * (PI * t).sin().max(0.0).sqrt());
         // Caruncle: the soft pink tissue in the inner corner.
         out.part(&format!("caruncle_{side}"), 2, e);
@@ -796,7 +798,8 @@ fn hair(out: &mut Assembly, o: Vec3, h: &Head) {
                 let radius = 0.0095 * (0.55 + 0.45 * (1.0 - t).powf(0.7) + 0.25 * (PI * t * 1.2).sin().max(0.0));
                 let clump = 1.0 - 0.75 * sstep(0.2, 1.0, t);
                 let off = (x * ca.cos() + y * ca.sin()) * cr + (x * sa.cos() + y * sa.sin()) * sr * clump;
-                let frizz = Vec3::new(hash01(seed ^ (k as u32 * 3)) - 0.5, hash01(seed ^ (k as u32 * 5 + 1)) - 0.5, hash01(seed ^ (k as u32 * 7 + 2)) - 0.5) * 0.0006 * t;
+                let phase=hash01(seed^0xABC)*TAU;
+                let frizz=(x*((phase+t*TAU*3.0).sin()-phase.sin())+y*((phase+t*TAU*2.0).cos()-phase.cos()))*0.0003*t;
                 pts.push(a + off * radius + frizz);
                 pig.push((p.hair_tone + 0.08 * (1.0 - t) - 0.05 * t + (hash01(c * 71) - 0.5) * 0.08).clamp(0.0, 1.0));
                 wts.push(([2, HAIR_CHAINS[2].0 as u32, 0, 0], [1.0 - sstep(0.0, 0.45, t), sstep(0.0, 0.45, t), 0.0, 0.0]));
@@ -853,12 +856,12 @@ fn headband(out: &mut Assembly, o: Vec3, h: &Head) {
 }
 /// Writes every part as its own mesh (`<part>.obj`), its skin weights (`<part>.weights.csv`: 4 joints, 4 weights per
 /// vertex) and a `parts.json` manifest with the driving joint and pivot — the pieces a rigger or DCC tool picks up.
-pub fn export_parts(a: &Assembly, glass: &Assembly, dir: &std::path::Path) -> Result<Vec<String>, String> {
+pub fn export_parts(a: &Assembly, glass: &Assembly, params: &CharacterParams, dir: &std::path::Path) -> Result<Vec<String>, String> {
     use std::fmt::Write as _;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut manifest = String::from("{\n  \"version\": 1,\n  \"parts\": [\n"); let mut files = Vec::new();
     let all: Vec<(&Assembly, Part)> = a.parts.iter().map(|p| (a, p.clone()))
-        .chain(std::iter::once((glass, Part { name: "corneas".into(), joint: 2, pivot: [0.0; 3], first_vertex: 0, vertex_count: glass.vertices.len() as u32, first_index: 0, index_count: glass.indices.len() as u32 })))
+        .chain(glass.parts.iter().map(|p| (glass,p.clone())))
         .filter(|(_, p)| p.vertex_count > 0).collect();
     for (n, (src, p)) in all.iter().enumerate() {
         let vs = &src.vertices[p.first_vertex as usize..(p.first_vertex + p.vertex_count) as usize];
@@ -899,6 +902,12 @@ pub fn export_parts(a: &Assembly, glass: &Assembly, dir: &std::path::Path) -> Re
             p.name, p.joint, p.pivot[0], p.pivot[1], p.pivot[2], p.vertex_count, p.index_count / 3, p.name, p.name, if n + 1 < all.len() { "," } else { "" });
     }
     manifest.push_str("  ]\n}\n"); std::fs::write(dir.join("parts.json"), &manifest).map_err(|e| e.to_string())?; files.push("parts.json".into());
+    let h=Head::new(*params);let max_len=match params.hair {HairStyle::LongSidePart=>0.52,HairStyle::SidePartBob=>0.24,_=>0.14};
+    let roots=strand_roots(&h,160);
+    let guides:Vec<_>=roots.iter().enumerate().map(|(k,(root,_))|crate::character_groom::resample(&grow_strand(&h,*root,k as u32*7919+17,max_len),48)).collect();
+    let groom=serde_json::json!({"version":1,"space":"head_local_metres","settings":crate::character_groom::GroomSettings::selected(),
+        "guides":guides,"hair_tone":params.hair_tone,"hair_chain_joints":HAIR_CHAINS,"optics":{"cornea_ior":1.376,"method":"screen_space_depth_ray","fallback":"unrefracted_opaque_pixel"}});
+    std::fs::write(dir.join("groom.json"),serde_json::to_vec_pretty(&groom).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;files.push("groom.json".into());
     Ok(files)
 }
 /// The head's painted maps as images in its grid UV layout (sRGB albedo, linear roughness), rows = latitude rings.
@@ -988,26 +997,19 @@ fn groom(h: &Head, count: u32, max_len: f32) -> Vec<(Vec<Vec3>, u32, bool)> {
     });
     let roots = strand_roots(h, count);
     let skin = |q: Vec3| h.sdf(q);
+    let settings=crate::character_groom::GroomSettings::selected();
     par_map(&(0..roots.len()).collect::<Vec<_>>(), &|&i: &usize| {
         let root = roots[i].0; let seed = (i as u32).wrapping_mul(2246822519) ^ 0x9E37;
         let g = (0..guide_roots.len()).filter(|&g| guides[g].len() >= 4).min_by(|&a, &b| guide_roots[a].0.distance_squared(root).total_cmp(&guide_roots[b].0.distance_squared(root))).unwrap_or(0);
         let gp = &guides[g]; if gp.len() < 4 { return (Vec::new(), g as u32, false); }
-        let off = root - gp[0];
-        let flyaway = hash01(seed ^ 0xF1F1) < 0.035;
-        let clump = 0.55 + 0.35 * hash01(g as u32 * 977 + 3);
+        // Children follow a transported frame around a secondary clump, not parallel copies of the parent lock.
+        let child=(hash01(seed ^ 0xC11D)*settings.child_clumps as f32) as u32 % settings.child_clumps;
+        let (curve,flyaway)=crate::character_groom::child_curve(gp,root,g as u32,child,seed,settings);
         let keep = ((gp.len() as f32) * (0.80 + 0.20 * hash01(seed ^ 0x51))) as usize;
-        let n0 = Head::normal(&skin, root);
         let mut pts = Vec::new();
-        for (k, q) in gp.iter().take(keep.max(4)).enumerate() {
+        for (k, q) in curve.iter().take(keep.max(4)).enumerate() {
             if k % 2 == 1 && k + 1 < keep { continue; }
-            let t = k as f32 / (gp.len() - 1) as f32;
-            let mut c = *q + off * (1.0 - clump * t.powf(0.6));
-            // Continuous wave/frizz per fibre, never independent per-vertex jitter that creates broken wire silhouettes.
-            let phase=hash01(seed ^ 0x13)*TAU; let freq=2.0+hash01(seed ^ 0x17)*3.0;
-            let wave=(phase+t*freq*TAU).sin()-phase.sin();
-            let axis=n0.any_orthonormal_vector();
-            c += axis*wave*0.00045*t + n0*((phase+t*TAU).sin()-phase.sin())*0.0003*t;
-            if flyaway { c += n0*0.007*t*t + axis*0.003*(PI*t).sin(); }
+            let mut c = *q;
             let ds = h.sdf(c); if ds < 0.0019 { c += Head::normal(&skin, c) * (0.0019 - ds); }
             pts.push(c);
         }
@@ -1297,7 +1299,11 @@ mod tests {
     }
     #[test] fn exported_parts_are_separate_meshes_with_weights() {
         let (a, g) = generate_params(&CharacterParams::REALISTIC); let dir = std::env::temp_dir().join("sailor-parts-test");
-        let files = export_parts(&a, &g, &dir).unwrap(); assert!(files.contains(&"eye_l.obj".to_string()) && files.contains(&"parts.json".to_string()));
+        let files = export_parts(&a, &g, &CharacterParams::REALISTIC, &dir).unwrap(); assert!(files.contains(&"eye_l.obj".to_string()) && files.contains(&"parts.json".to_string()));
+        assert!(files.contains(&"cornea_l.obj".to_string()) && files.contains(&"tearline_r.obj".to_string()));
+        let groom:serde_json::Value=serde_json::from_slice(&std::fs::read(dir.join("groom.json")).unwrap()).unwrap();
+        assert!((groom["hair_tone"].as_f64().unwrap()-CharacterParams::REALISTIC.hair_tone as f64).abs()<1e-6);
+        assert!(groom["guides"].as_array().unwrap().len()>100);
         // The head carries a UV layout and its painted colour and roughness maps.
         let head = std::fs::read_to_string(dir.join("head_skin.obj")).unwrap(); assert!(head.lines().any(|l| l.starts_with("vt ")) && head.lines().any(|l| l.starts_with("f ") && !l.contains("//")));
         let map = image::open(dir.join("head_skin_albedo.png")).unwrap().to_rgb8(); assert_eq!((map.width(), map.height()), (512, 512));

@@ -1,5 +1,5 @@
-//! Character-only optical math. Diffusion is a pre-integrated curved-surface approximation,
-//! not screen-space SSS, path tracing, or a measured multilayer skin model.
+//! Character-only optical math for the low-cost curvature LUT fallback.
+//! Default screen-space diffusion lives in subsurface.rs; neither path is measured multilayer/path-traced skin.
 use glam::Vec3;
 
 /// Gaussian mixture fitted to a broad skin diffusion profile, distances in millimetres.

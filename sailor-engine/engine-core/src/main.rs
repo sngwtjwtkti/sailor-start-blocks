@@ -21,6 +21,7 @@ mod character;
 mod character_shading;
 mod character_topology;
 mod character_groom;
+mod subsurface;
 mod face_cage;
 mod face_loops;
 mod facs;
@@ -267,7 +268,7 @@ fn main() {
         // Morph targets must use a neutral rest mesh, never a pre-mixed expression exported as identity.
         let (a, g) = character::generate_controlled(&params,character::Expression::default(),&facial_channels::Controls::default());
         let path=std::path::Path::new(dir);
-        let result=character::export_parts(&a,&g,path).and_then(|mut files|{files.extend(character_face_rig::export(&a,&g,&params,path)?);Ok(files)});
+        let result=character::export_parts(&a,&g,&params,path).and_then(|mut files|{files.extend(character_face_rig::export(&a,&g,&params,path)?);Ok(files)});
         match result {
             Ok(files) => { for p in &a.parts { println!("{:<18} joint {:>2}  {:>7} vertices", p.name, p.joint, p.vertex_count); } println!("wrote {} files to {dir}", files.len()); return; }
             Err(e) => { eprintln!("export failed: {e}"); std::process::exit(1); }
