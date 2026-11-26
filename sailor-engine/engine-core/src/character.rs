@@ -214,14 +214,19 @@ impl Head {
         let p = &self.p; let w = p.head_width; let (cc, cr) = self.cranium();
         let mut d = ell(q - cc, cr);
         let st = 1.0 - p.realism;
-        let jq = Vec3::new(q.x * (1.0 + 0.30 * st * ((0.10 - q.y) / 0.09).clamp(0.0, 1.0)), q.y, q.z);
+        // Calibrated lower-face proportion: below the mouth line the jaw and chin are sampled in stretched space, so a
+        // stylized face gets a short, rounded lower third and the mouth, nose and eyes stay exactly where they are.
+        let pivot = p.eye_height - 0.062 - 0.013 * p.realism; let lower = 1.0 - 0.30 * st;
+        let fy = if q.y < pivot { pivot + (q.y - pivot) / lower } else { q.y };
+        let fq = Vec3::new(q.x / (1.0 + 0.10 * st * sstep(0.13, 0.05, q.y)), fy, q.z);
+        let jq = Vec3::new(fq.x * (1.0 + 0.30 * st * ((0.10 - fq.y) / 0.09).clamp(0.0, 1.0)), fq.y, fq.z);
         d = smin(d, ell(jq - Vec3::new(0.0, 0.088 + 0.006 * st, -0.022), Vec3::new(0.071 * w * p.jaw_width.sqrt(), 0.085 - 0.008 * st, 0.080)), 0.035);
-        let x = q.x.abs();
-        let side = Vec3::new(x, q.y, q.z);
+        let x = fq.x.abs();
+        let side = Vec3::new(x, fq.y, fq.z);
         if p.realism > 0.05 { d = smin(d, ell(side - Vec3::new(0.054 * w * p.jaw_width, 0.044, 0.004), Vec3::new(0.022, 0.030, 0.040) * p.realism.sqrt()), 0.03 * (1.2 - p.realism * 0.5)); }
         d = smin(d, ell(side - Vec3::new((0.038 + 0.006 * st) * w, 0.068 + 0.020 * st, -0.046 - 0.002 * st), Vec3::new(0.036 + 0.004 * st, 0.034 + 0.002 * st, 0.034) * (0.6 + 0.4 * p.cheek)), 0.04);
         if p.cheekbone > 0.0 { d = smin(d, ell(side - Vec3::new(0.052 * w, 0.098, -0.048), Vec3::new(0.026, 0.016, 0.026) * p.cheekbone.max(0.3)), 0.022 * p.cheekbone); }
-        d = smin(d, ell(q - Vec3::new(0.0, 0.022 + 0.004 * (1.0 - p.chin), -0.062), Vec3::new((0.022 + 0.016 * (1.0 - p.realism)) * p.chin.max(0.5) * p.jaw_width, 0.021, 0.025)), 0.022 + 0.012 * (1.0 - p.realism));
+        d = smin(d, ell(fq - Vec3::new(0.0, 0.022 + 0.004 * (1.0 - p.chin), -0.062), Vec3::new((0.022 + 0.016 * (1.0 - p.realism)) * p.chin.max(0.5) * p.jaw_width, 0.021, 0.025)), 0.022 + 0.012 * (1.0 - p.realism));
         smin(d, capsule(q, Vec3::new(0.0, -0.10, 0.014), Vec3::new(0.0, 0.055 - 0.022 * st, 0.022 + 0.006 * st), p.neck), 0.03)
     }
     fn march(f: &impl Fn(Vec3) -> f32, from: Vec3, dir: Vec3, far: f32) -> f32 {
@@ -873,6 +878,15 @@ pub fn export_parts(a: &Assembly, glass: &Assembly, dir: &std::path::Path) -> Re
                 let tv = |k: u32| if wraps && col(k) == Some(0) { seam(k) } else { k };
                 let _ = writeln!(obj, "f {}/{}/{} {}/{}/{} {}/{}/{}", l[0] + 1, tv(l[0]) + 1, l[0] + 1, l[1] + 1, tv(l[1]) + 1, l[1] + 1, l[2] + 1, tv(l[2]) + 1, l[2] + 1); }
             write_face_maps(vs, rings, sides, dir)?; files.push("head_skin_albedo.png".into()); files.push("head_skin_roughness.png".into());
+        } else if p.name == "head_skin" {
+            // Edge-loop head: spherical UVs around the skull centre, seam down the back of the head; the painted maps are
+            // baked into that layout so the loop head exports textures just like the grid head did.
+            let (w, hgt) = (512u32, 512u32); let mut uvs = Vec::with_capacity(vs.len());
+            for v in vs { let d = (Vec3::from(v.pos) - Vec3::from(p.pivot)).normalize_or(Vec3::Y);
+                let u = 0.5 + d.x.atan2(-d.z) / std::f32::consts::TAU; let t = 1.0 - d.y.clamp(-1.0, 1.0).acos() / std::f32::consts::PI;
+                uvs.push((u, t)); let _ = writeln!(obj, "vt {u:.6} {t:.6}"); }
+            for t in tris.chunks_exact(3) { let l = |i: u32| i - p.first_vertex + 1; let _ = writeln!(obj, "f {0}/{0}/{0} {1}/{1}/{1} {2}/{2}/{2}", l(t[0]), l(t[1]), l(t[2])); }
+            write_loop_maps(vs, &uvs, w, hgt, dir)?; files.push("head_skin_albedo.png".into()); files.push("head_skin_roughness.png".into());
         } else {
             for t in tris.chunks_exact(3) {
                 let l = |i: u32| i - p.first_vertex + 1; let _ = writeln!(obj, "f {0}//{0} {1}//{1} {2}//{2}", l(t[0]), l(t[1]), l(t[2])); }
@@ -893,6 +907,22 @@ fn write_face_maps(vs: &[Vertex], rings: u32, sides: u32, dir: &std::path::Path)
         let k = if y == 0 { 0 } else if y == rings { vs.len() - 1 } else { (1 + (y - 1) * sides + x) as usize };
         let t = vs[k].tangent; alb.put_pixel(x, y, image::Rgb([enc(t[0]), enc(t[1]), enc(t[2])])); rough.put_pixel(x, y, image::Luma([(t[3].clamp(0.0, 1.0) * 255.0) as u8]));
     } }
+    alb.save(dir.join("head_skin_albedo.png")).map_err(|e| e.to_string())?; rough.save(dir.join("head_skin_roughness.png")).map_err(|e| e.to_string())
+}
+/// Painted maps for an arbitrary-topology head: each texel takes the nearest vertex in UV space (splat + fill).
+fn write_loop_maps(vs: &[Vertex], uvs: &[(f32, f32)], w: u32, hgt: u32, dir: &std::path::Path) -> Result<(), String> {
+    let enc = |x: f32| { let x = x.clamp(0.0, 1.0); (255.0 * if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 } + 0.5) as u8 };
+    let mut best = vec![(f32::MAX, usize::MAX); (w * hgt) as usize];
+    for (k, (u, v)) in uvs.iter().enumerate() { let (cx, cy) = (u * (w - 1) as f32, (1.0 - v) * (hgt - 1) as f32);
+        for dy in -2i32..=2 { for dx in -2i32..=2 { let (x, y) = (cx as i32 + dx, cy as i32 + dy);
+            if x < 0 || y < 0 || x >= w as i32 || y >= hgt as i32 { continue; }
+            let d = (x as f32 - cx).powi(2) + (y as f32 - cy).powi(2); let i = (y as u32 * w + x as u32) as usize; if d < best[i].0 { best[i] = (d, k); } } } }
+    // Fill any texel no vertex reached from its row neighbours so the map has no holes.
+    for y in 0..hgt as usize { let row = &mut best[y * w as usize..(y + 1) * w as usize];
+        let mut last = row.iter().find(|b| b.1 != usize::MAX).map_or(0, |b| b.1); for b in row.iter_mut() { if b.1 == usize::MAX { b.1 = last } else { last = b.1 } } }
+    let mut alb = image::RgbImage::new(w, hgt); let mut rough = image::GrayImage::new(w, hgt);
+    for y in 0..hgt { for x in 0..w { let t = vs[best[(y * w + x) as usize].1.min(vs.len() - 1)].tangent;
+        alb.put_pixel(x, y, image::Rgb([enc(t[0]), enc(t[1]), enc(t[2])])); rough.put_pixel(x, y, image::Luma([(t[3].clamp(0.0, 1.0) * 255.0) as u8])); } }
     alb.save(dir.join("head_skin_albedo.png")).map_err(|e| e.to_string())?; rough.save(dir.join("head_skin_roughness.png")).map_err(|e| e.to_string())
 }
 /// Strand budget: `SAILOR_HAIR_STRANDS` scales quality (default 9,000 fibres).
@@ -1043,7 +1073,7 @@ pub fn generate_posed(p: &CharacterParams, expr: Expression) -> (Assembly, Assem
     let mut glass = Assembly::default();
     // Skin: sculpted SDF head sampled as a continuous surface with analytic normals.
     let neutral = Head::new(*p); let skin = |q: Vec3| neutral.sdf(q);
-    let cage_head = std::env::var("SAILOR_HEAD_TOPOLOGY").map_or(false, |v| v == "cage");
+    let cage_head = std::env::var("SAILOR_HEAD_TOPOLOGY").map_or(true, |v| v != "star");
     let (mut pts, mut nrm, cage_tris) = if cage_head { let (a, b, c) = cage_surface(&neutral, expr); (a, b, Some(c)) }
         else { let (a, b) = star_surface(&skin, HEAD_RINGS, HEAD_SIDES); (a, b, None) };
     if !expr.is_neutral() && cage_tris.is_none() {
@@ -1126,7 +1156,7 @@ pub fn cage_surface(h: &Head, expr: Expression) -> (Vec<Vec3>, Vec<Vec3>, Vec<[u
             mouth_half_width: h.p.lip_width, chin: flip(h.mouth() - Vec3::Y * 0.04) };
         let mirrored: Vec<Vec3> = pts.iter().map(|q| flip(*q)).collect(); let b = Blendshapes::bake(&l, &mirrored);
         let both = |au| Unit { au, side: 0 };
-        let w = [(both(Au::EyesClosed), expr.blink), (both(Au::LipCornerPull), expr.smile), (both(Au::CheekRaise), expr.smile * 0.6),
+        let w = [(both(Au::EyesClosed), expr.blink), (both(Au::LipCornerPull), expr.smile * 1.8), (both(Au::CheekRaise), expr.smile),
             (both(Au::InnerBrowRaise), expr.brow_raise), (both(Au::OuterBrowRaise), expr.brow_raise)];
         pts = b.apply(&mirrored, &w).into_iter().map(flip).collect();
     }
@@ -1224,7 +1254,9 @@ mod tests {
         let files = export_parts(&a, &g, &dir).unwrap(); assert!(files.contains(&"eye_l.obj".to_string()) && files.contains(&"parts.json".to_string()));
         // The head carries a UV layout and its painted colour and roughness maps.
         let head = std::fs::read_to_string(dir.join("head_skin.obj")).unwrap(); assert!(head.lines().any(|l| l.starts_with("vt ")) && head.lines().any(|l| l.starts_with("f ") && !l.contains("//")));
-        let map = image::open(dir.join("head_skin_albedo.png")).unwrap(); assert_eq!((map.width(), map.height()), (HEAD_SIDES, HEAD_RINGS + 1));
+        let map = image::open(dir.join("head_skin_albedo.png")).unwrap().to_rgb8(); assert_eq!((map.width(), map.height()), (512, 512));
+        // The baked map is painted skin (warm, varied), not an empty or flat image.
+        let px: Vec<_> = map.pixels().collect(); assert!(px.iter().filter(|c| c[0] > c[2]).count() > px.len() / 2 && px.iter().any(|c| c != &px[0]));
         assert!(image::open(dir.join("head_skin_roughness.png")).is_ok());
         let obj = std::fs::read_to_string(dir.join("brow_r.obj")).unwrap(); let b = a.part_named("brow_r").unwrap();
         assert_eq!(obj.lines().filter(|l| l.starts_with("v ")).count(), b.vertex_count as usize);
