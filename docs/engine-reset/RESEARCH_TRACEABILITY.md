@@ -57,7 +57,9 @@ The cited humanoid pilot reports 0/6 closed encircling joint loops and 0/3 close
 
 **What exists:** skeleton, deformation and weight systems; body/face skeleton construction and joint ownership; dual-quaternion skinning; facial channels, sparse targets, corrective combinations and per-part export.
 
-**Remaining gap:** the residual joint-band folding failures are still recorded in benchmark history. roadmap.md states human arm/shoulder limit poses still fold 3.1–3.5% of joint-band skin against a 2% gate. Learned rig predictors are not connected. Facial shapes remain procedural rather than a complete authored/sculpted corrective library. Mechanical face controls do not prove production facial performance.
+**New implementation:** rig evaluation now clamps local rotations against each skeleton joint's declared ordered DOF axes and angular limits, including constrained rotations used when constructing world transforms. Single- and multi-axis limit regression tests were added.
+
+**Remaining gap:** the residual joint-band folding failures are still recorded in benchmark history. roadmap.md states human arm/shoulder limit poses still fold 3.1–3.5% of joint-band skin against a 2% gate. This rotation clamp does not solve skin-volume folding or replace pose-sweep QA. Learned rig predictors are not connected. Facial shapes remain procedural rather than a complete authored/sculpted corrective library. Mechanical face controls do not prove production facial performance.
 
 ## Sprint 004 / SG-004 — Autonomous professional control-rig generation
 

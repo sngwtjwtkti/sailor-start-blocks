@@ -1,6 +1,7 @@
 //! Deterministic, allocation-light kinematic solvers shared by the control rig: analytic two-bone
 //! IK with a pole, FABRIK, arc-length cubic spline sampling, swing/twist split, look-at aim and a
 //! semi-implicit damped spring. Every solver is pure: same inputs, bit-identical outputs.
+use crate::canon::graph::Dof;
 use glam::{Quat, Vec3};
 
 /// Analytic two-bone IK. Returns the new mid and end positions. The target is clamped into the
@@ -59,6 +60,35 @@ impl Spline {
         let (a, b) = (self.table[k - 1], self.table[k]); let t = if b.1 > a.1 { (s - a.1) / (b.1 - a.1) } else { 0.0 };
         Self::eval(&self.pts, a.0 + (b.0 - a.0) * t)
     }
+}
+
+/// Constrain a local joint rotation to its declared ordered DOF axes and angular limits.
+/// The decomposition is deterministic; coordinate descent preserves valid rotations and clamps
+/// only the components that exceed their authored anatomical/mechanical range.
+pub fn clamp_rotation_to_dofs(rotation: Quat, dofs: &[Dof]) -> Quat {
+    let target = rotation.normalize();
+    if dofs.is_empty() { return target; }
+    let axes: Vec<Vec3> = dofs.iter().map(|d| Vec3::from(d.axis).normalize_or_zero()).collect();
+    if axes.iter().any(|a| a.length_squared() < 0.99) { return target; }
+    let mut angles = vec![0.0f32; dofs.len()];
+    let compose = |values: &[f32]| -> Quat {
+        values.iter().zip(&axes).fold(Quat::IDENTITY, |q, (&angle, axis)| {
+            (q * Quat::from_axis_angle(*axis, angle)).normalize()
+        })
+    };
+    for _ in 0..8 {
+        for i in 0..dofs.len() {
+            let prefix = compose(&angles[..i]);
+            let suffix = compose(&angles[i + 1..]);
+            let residual = (prefix.inverse() * target * suffix.inverse()).normalize();
+            let t = twist(residual, axes[i]);
+            let raw = 2.0 * (Vec3::new(t.x, t.y, t.z).dot(axes[i])).atan2(t.w);
+            let wrapped = (raw + std::f32::consts::PI)
+                .rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            angles[i] = wrapped.clamp(dofs[i].min, dofs[i].max);
+        }
+    }
+    compose(&angles)
 }
 
 /// Twist component of `q` about unit `axis` (swing-twist decomposition).
