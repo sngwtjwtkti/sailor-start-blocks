@@ -44,7 +44,7 @@ create table if not exists public.character_asset_jobs (
   prompt text not null check (char_length(prompt) between 1 and 4000),
   cells integer not null default 96 check (cells between 32 and 128),
   actions jsonb not null default '[]'::jsonb
-    check (jsonb_typeof(actions) = 'array' and jsonb_array_length(actions) <= 6),
+    check (case when jsonb_typeof(actions) = 'array' then jsonb_array_length(actions) <= 6 else false end),
   status text not null default 'queued'
     check (status in ('queued','running','succeeded','failed','cancelled')),
   attempts integer not null default 0 check (attempts >= 0),
@@ -192,10 +192,10 @@ begin
   if v_owner is null then raise exception 'AUTH_REQUIRED'; end if;
   if p_prompt is null or char_length(btrim(p_prompt)) not between 1 and 4000 then raise exception 'INVALID_PROMPT'; end if;
   if p_cells is null or p_cells not between 32 and 128 then raise exception 'INVALID_CELLS'; end if;
-  if p_actions is null or jsonb_typeof(p_actions) <> 'array' or jsonb_array_length(p_actions) > 6 then raise exception 'INVALID_ACTIONS'; end if;
+  if p_actions is null or case when jsonb_typeof(p_actions) = 'array' then jsonb_array_length(p_actions) > 6 else true end then raise exception 'INVALID_ACTIONS'; end if;
   if exists (
     select 1 from jsonb_array_elements(p_actions) e
-    where jsonb_typeof(e) <> 'string' or char_length(btrim(e #>> '{}')) not between 1 and 200
+    where jsonb_typeof(e.value) <> 'string' or char_length(btrim(e.value #>> '{}')) not between 1 and 200
   ) then raise exception 'INVALID_ACTIONS'; end if;
   if p_idempotency_key is null or char_length(p_idempotency_key) not between 8 and 128 then raise exception 'INVALID_IDEMPOTENCY_KEY'; end if;
 
@@ -276,6 +276,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare v_job uuid;
+  v_expired uuid;
 begin
   if p_worker is null or char_length(p_worker) not between 1 and 128 then raise exception 'INVALID_WORKER'; end if;
   if p_release is null or char_length(p_release) not between 1 and 128 then raise exception 'INVALID_RELEASE'; end if;
@@ -285,13 +286,27 @@ begin
     where p.id = true and p.expected_release = p_release and w.updated_at > now() - interval '1 minute'
   ) then raise exception 'CHARACTER_ENGINE_DEPLOYMENT_BLOCKED'; end if;
 
+  for v_expired in
+    select id from public.character_asset_jobs
+    where status = 'running' and lease_expires_at < now() and attempts >= max_attempts
+    for update skip locked
+  loop
+    update public.character_asset_jobs
+      set status = case when cancel_requested then 'cancelled' else 'failed' end,
+          error_code = case when cancel_requested then 'CANCELLED' else 'LEASE_EXHAUSTED' end,
+          completed_at = now(), worker = null, release = null,
+          lease_expires_at = null, updated_at = now()
+      where id = v_expired;
+    perform public._release_character_asset_hold(v_expired, 'released');
+  end loop;
+
   select id into v_job
   from public.character_asset_jobs
   where cancel_requested = false and attempts < max_attempts
     and (status = 'queued' or (status = 'running' and lease_expires_at < now()))
   order by created_at
-  for update skip locked
-  limit 1;
+  limit 1
+  for update skip locked;
   if v_job is null then return; end if;
 
   return query
@@ -350,12 +365,12 @@ begin
     perform public._release_character_asset_hold(p_job, 'released');
     return jsonb_build_object('ok', false, 'error', 'cancelled');
   end if;
-  if p_object_path <> v_job.owner_id::text || '/' || v_job.id::text || '/character.bundle.json' then raise exception 'INVALID_ARTIFACT_PATH'; end if;
+  if p_object_path is null or p_object_path <> v_job.owner_id::text || '/' || v_job.id::text || '/character.bundle.json' then raise exception 'INVALID_ARTIFACT_PATH'; end if;
   if p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$' then raise exception 'INVALID_ARTIFACT_HASH'; end if;
   if p_byte_size is null or p_byte_size not between 1 and 134217728 then raise exception 'INVALID_ARTIFACT_SIZE'; end if;
   if p_metadata is null or jsonb_typeof(p_metadata) <> 'object'
-     or p_metadata->>'format' <> 'sailor.character-bundle'
-     or p_metadata->>'format_version' <> '1' then raise exception 'INVALID_ARTIFACT_METADATA'; end if;
+     or coalesce(p_metadata->>'format','') <> 'sailor.character-bundle'
+     or coalesce(p_metadata->>'format_version','') <> '1' then raise exception 'INVALID_ARTIFACT_METADATA'; end if;
   if coalesce(p_compute_ms, -1) < 0 or coalesce(p_cost_usd, -1) < 0 then raise exception 'INVALID_COST'; end if;
   if not exists (select 1 from storage.objects where bucket_id = 'character-assets' and name = p_object_path) then
     raise exception 'ARTIFACT_NOT_UPLOADED';
