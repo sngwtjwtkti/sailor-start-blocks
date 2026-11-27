@@ -4,15 +4,17 @@ on:
   pull_request:
     paths:
       - "sailor-engine/**"
+      - "supabase/migrations/**"
       - ".github/workflows/sailor-rust-engine.yml"
   push:
-    branches: [main, "reset/**"]
+    branches: [main]
     paths:
       - "sailor-engine/**"
+      - "supabase/migrations/**"
       - ".github/workflows/sailor-rust-engine.yml"
 
 concurrency:
-  group: sailor-rust-engine-${{ github.ref }}
+  group: sailor-rust-engine-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
