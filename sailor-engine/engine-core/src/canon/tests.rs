@@ -99,6 +99,39 @@ fn creature_graph_validates_and_round_trips() {
 }
 
 #[test]
+fn graph_additive_domains_load_legacy_documents_and_validate_typed_anchors() {
+    let g = creature();
+    let mut legacy: serde_json::Value = serde_json::from_str(&g.to_json()).unwrap();
+    legacy.as_object_mut().unwrap().remove("appearance");
+    legacy.as_object_mut().unwrap().remove("simulation");
+    let loaded = SailorCharacterGraph::from_json(&legacy.to_string()).unwrap();
+    assert!(loaded.appearance.is_empty() && loaded.simulation.is_empty());
+
+    let mut extended = g.clone();
+    extended.appearance.push(SurfaceNode {
+        id: NodeId::derive(&g.asset_id, "Appearance/torso/skin"),
+        name: "torso.skin".into(),
+        geometry_part: "torso".into(),
+        material: "skin".into(),
+        shader: "sailor_pbr_v1".into(),
+        parameters: BTreeMap::new(),
+    });
+    extended.simulation.push(SimulationNode {
+        id: NodeId::derive(&g.asset_id, "Simulation/body/test_pbd"),
+        name: "body::test_pbd".into(),
+        geometry_part: "body".into(),
+        solver: "test_pbd".into(),
+        anchors: vec![NodeRef { domain: Domain::Kinematic, id: g.kinematic[0].id.clone() }],
+        parameters: BTreeMap::new(),
+    });
+    assert!(extended.validate().is_empty(), "{:?}", extended.validate());
+    let mut bad = extended.clone();
+    bad.simulation[0].anchors[0].id = NodeId::derive("wrong", "joint");
+    assert!(bad.validate().iter().any(|i| i.message == "dangling reference"));
+    assert_ne!(extended.appearance_hash(), extended.simulation_hash());
+}
+
+#[test]
 fn graph_rejects_cycles_dangling_and_cross_domain_refs() {
     let mut g = creature();
     g.kinematic[0].parent = Some(g.id(Domain::Kinematic, "wing_l_2"));
