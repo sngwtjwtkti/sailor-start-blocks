@@ -14,7 +14,7 @@ Date: 2026-11-27
 
 ## Not yet integrated
 
-- No Supabase queue polling or `claim_engine_build` invocation.
+- No Supabase queue polling or character-job RPC invocation; the Phase 2 migration source is committed but not applied.
 - No worker heartbeat registration in `engine_workers`.
 - No engine release-hash approval / source-release update.
 - No Storage upload or durable asset record.

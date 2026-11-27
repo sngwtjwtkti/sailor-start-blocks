@@ -11,7 +11,7 @@ That is intentional. The existing Sailor `builds` table and `start-build` Edge F
 
 ## Separate asset-job domain
 
-Introduce a separate `character_asset_jobs` domain. Do not overload `builds`, `game_versions`, `messages`, `meter_holds`, or the legacy `engine_release_policy`.
+Introduce a separate `character_asset_jobs` domain. The source migration `supabase/migrations/20261127130000_character_asset_jobs.sql` is now committed in this PR. It creates isolated jobs, holds, assets, pricing, worker registry and release policy; it does not overload `builds`, `game_versions`, `messages`, `meter_holds`, or the legacy `engine_release_policy`.
 
 ### Job record
 
@@ -113,4 +113,4 @@ Do not redirect `start-build`, game builds, Android packaging, game versioning o
 
 ## Current gate
 
-Phase 1 is source-committed and CI is running. This Phase 2 design is not a claim that the database migration, durable queue, billing RPCs, Storage bucket, creator UI or deployment have been implemented. Those are the next code and staging gates.
+The Phase 1 Rust forge service and the Phase 2 SQL migration source are committed in the draft PR. The migration has **not** been applied to Supabase or validated on a staging database. Its pricing row is inserted with `enabled=false`, and its expected worker release is `NULL`; therefore no character job can be created or claimed by default. The Rust service does not yet poll this queue, upload to Storage, heartbeat, settle billing or expose a creator UI. Those require a staging database run, RLS/advisor review, worker queue implementation and end-to-end failure/recovery tests. Do not deploy or enable pricing/release approval yet.
