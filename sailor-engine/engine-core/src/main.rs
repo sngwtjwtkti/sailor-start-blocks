@@ -40,6 +40,7 @@ mod sim;
 mod terrain;
 mod lighting;
 mod dcc;
+mod canon;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};

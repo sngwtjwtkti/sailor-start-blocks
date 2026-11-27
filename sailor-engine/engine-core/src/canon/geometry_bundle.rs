@@ -1,0 +1,239 @@
+//! `SailorCharacterGeometryBundle`: every geometry representation a character
+//! passes through (implicit field, voxels, point clouds, subdivision cage,
+//! production mesh), plus semantic parts and typed sockets, in one validated
+//! container tied to its `SailorCharacterGraph` by hash.
+use super::coords::{check_normalized, normalize_points, Aabb, CoordinateSystem, NormalizationRecord, Transform};
+use super::ids::{content_hash, ContentHash};
+use super::{finite3, Issue, LoadError, Report, SCHEMA_VERSION};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImplicitField {
+    /// Signed distances on a regular grid (x fastest), metres; negative inside.
+    pub origin: [f32; 3], pub voxel_size: f32, pub dims: [u32; 3], pub values: Vec<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoxelGrid { pub origin: [f32; 3], pub voxel_size: f32, pub dims: [u32; 3], pub occupied: Vec<u32> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PointCloud {
+    pub name: String,
+    pub positions: Vec<[f32; 3]>,
+    #[serde(default)] pub normals: Vec<[f32; 3]>,
+    /// Optional per-point semantic part index.
+    #[serde(default)] pub labels: Vec<u32>,
+}
+
+/// Polygon cage (quads preferred) with optional edge creases for subdivision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubdivisionCage {
+    pub positions: Vec<[f32; 3]>,
+    pub faces: Vec<Vec<u32>>,
+    #[serde(default)] pub creases: Vec<([u32; 2], f32)>,
+    #[serde(default)] pub face_parts: Vec<u32>,
+    pub levels: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProductionMesh {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    #[serde(default)] pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    /// One semantic part per triangle.
+    pub triangle_parts: Vec<u32>,
+    /// One material slot per triangle.
+    pub triangle_materials: Vec<u32>,
+    pub materials: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SemanticPart {
+    /// Open vocabulary label (cornea, iris, tearline, teeth, tongue, hair_root, garment.shirt, wheel…).
+    pub label: String,
+    /// Optional link to a morphology node id in the character graph.
+    pub morph_node: Option<String>,
+    #[serde(default)] pub tags: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SocketKind { Prop, Weapon, Accessory, Garment, Mount, Effect, Camera }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Socket {
+    pub name: String,
+    pub kind: SocketKind,
+    /// Semantic part this socket rides on.
+    pub part: u32,
+    /// Optional joint id the socket follows when skinned.
+    pub joint: Option<String>,
+    pub local: Transform,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SailorCharacterGeometryBundle {
+    pub schema_version: u32,
+    pub asset_id: String,
+    pub coordinates: CoordinateSystem,
+    /// Content hash of the character graph this geometry was built for.
+    pub graph_hash: Option<ContentHash>,
+    pub parts: Vec<SemanticPart>,
+    pub implicit: Option<ImplicitField>,
+    pub voxels: Option<VoxelGrid>,
+    #[serde(default)] pub point_clouds: Vec<PointCloud>,
+    pub cage: Option<SubdivisionCage>,
+    pub mesh: Option<ProductionMesh>,
+    #[serde(default)] pub sockets: Vec<Socket>,
+    pub normalization: Option<NormalizationRecord>,
+}
+
+fn grid_len(d: [u32; 3]) -> Option<usize> {
+    (d[0] as usize).checked_mul(d[1] as usize)?.checked_mul(d[2] as usize)
+}
+
+impl SailorCharacterGeometryBundle {
+    pub fn new(asset_id: &str) -> Self {
+        Self { schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), coordinates: CoordinateSystem::SAILOR, graph_hash: None,
+            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None }
+    }
+
+    pub fn content_hash(&self) -> ContentHash { content_hash(self) }
+
+    pub fn part_index(&self, label: &str) -> Option<u32> { self.parts.iter().position(|p| p.label == label).map(|i| i as u32) }
+
+    /// Bounds over every explicit representation.
+    pub fn bounds(&self) -> Option<Aabb> {
+        let mut pts: Vec<[f32; 3]> = vec![];
+        if let Some(m) = &self.mesh { pts.extend(&m.positions); }
+        if let Some(c) = &self.cage { pts.extend(&c.positions); }
+        for pc in &self.point_clouds { pts.extend(&pc.positions); }
+        Aabb::of(&pts)
+    }
+
+    /// Applies one shared normalization to every representation so they stay registered.
+    pub fn normalize(&mut self, target_height_m: Option<f32>) -> Option<NormalizationRecord> {
+        let b = self.bounds()?;
+        let mut probe = [b.min, b.max];
+        let rec = normalize_points(&mut probe, target_height_m)?;
+        let apply = |p: &mut [f32; 3]| { for k in 0..3 { p[k] = (p[k] + rec.offset[k]) * rec.uniform_scale; } };
+        if let Some(m) = &mut self.mesh { m.positions.iter_mut().for_each(apply); }
+        if let Some(c) = &mut self.cage { c.positions.iter_mut().for_each(apply); }
+        for pc in &mut self.point_clouds { pc.positions.iter_mut().for_each(apply); }
+        for g in [self.implicit.as_mut().map(|f| (&mut f.origin, &mut f.voxel_size)), self.voxels.as_mut().map(|v| (&mut v.origin, &mut v.voxel_size))].into_iter().flatten() {
+            apply(g.0); *g.1 *= rec.uniform_scale;
+        }
+        if let Some(f) = &mut self.implicit { f.values.iter_mut().for_each(|v| *v *= rec.uniform_scale); }
+        for s in &mut self.sockets { for k in 0..3 { s.local.translation[k] *= rec.uniform_scale; } }
+        let rec = NormalizationRecord { result_bounds: self.bounds()?, source_bounds: b, ..rec };
+        self.normalization = Some(rec);
+        Some(rec)
+    }
+
+    pub fn validate(&self) -> Report {
+        let mut r = vec![];
+        if self.schema_version != SCHEMA_VERSION { r.push(Issue::new("/schema_version", "unsupported schema version")); }
+        if self.asset_id.trim().is_empty() { r.push(Issue::new("/asset_id", "asset id is empty")); }
+        r.extend(self.coordinates.validate("/coordinates"));
+        let np = self.parts.len() as u32;
+        let mut labels = BTreeSet::new();
+        for (i, p) in self.parts.iter().enumerate() {
+            if p.label.trim().is_empty() { r.push(Issue::new(format!("/parts/{i}/label"), "empty part label")); }
+            if !labels.insert(&p.label) { r.push(Issue::new(format!("/parts/{i}/label"), "duplicate part label")); }
+        }
+        if self.implicit.is_none() && self.voxels.is_none() && self.point_clouds.is_empty() && self.cage.is_none() && self.mesh.is_none() {
+            r.push(Issue::new("/", "bundle holds no geometry"));
+        }
+        if let Some(f) = &self.implicit {
+            if !(f.voxel_size > 0.0) || !finite3(&f.origin) { r.push(Issue::new("/implicit", "bad grid origin or voxel size")); }
+            if grid_len(f.dims) != Some(f.values.len()) { r.push(Issue::new("/implicit/values", "value count does not match dims")); }
+            if f.values.iter().any(|v| !v.is_finite()) { r.push(Issue::new("/implicit/values", "non-finite distance")); }
+        }
+        if let Some(v) = &self.voxels {
+            if !(v.voxel_size > 0.0) || !finite3(&v.origin) { r.push(Issue::new("/voxels", "bad grid origin or voxel size")); }
+            let n = grid_len(v.dims).unwrap_or(0) as u64;
+            if v.occupied.iter().any(|&i| i as u64 >= n) { r.push(Issue::new("/voxels/occupied", "voxel index out of grid")); }
+            if v.occupied.windows(2).any(|w| w[0] >= w[1]) { r.push(Issue::new("/voxels/occupied", "occupied indices must be strictly increasing")); }
+        }
+        for (i, pc) in self.point_clouds.iter().enumerate() {
+            let p = format!("/point_clouds/{i}");
+            if pc.positions.iter().any(|x| !finite3(x)) { r.push(Issue::new(format!("{p}/positions"), "non-finite point")); }
+            if !pc.normals.is_empty() && pc.normals.len() != pc.positions.len() { r.push(Issue::new(format!("{p}/normals"), "normal count mismatch")); }
+            if !pc.labels.is_empty() && pc.labels.len() != pc.positions.len() { r.push(Issue::new(format!("{p}/labels"), "label count mismatch")); }
+            if pc.labels.iter().any(|&l| l >= np) { r.push(Issue::new(format!("{p}/labels"), "unknown part")); }
+        }
+        if let Some(c) = &self.cage {
+            let nv = c.positions.len() as u32;
+            if c.positions.iter().any(|x| !finite3(x)) { r.push(Issue::new("/cage/positions", "non-finite vertex")); }
+            for (i, f) in c.faces.iter().enumerate() {
+                if f.len() < 3 { r.push(Issue::new(format!("/cage/faces/{i}"), "face needs 3+ vertices")); }
+                if f.iter().any(|&v| v >= nv) { r.push(Issue::new(format!("/cage/faces/{i}"), "vertex index out of range")); }
+                if f.iter().collect::<BTreeSet<_>>().len() != f.len() { r.push(Issue::new(format!("/cage/faces/{i}"), "repeated vertex in face")); }
+            }
+            r.extend(manifold_issues("/cage", c.faces.iter().map(|f| f.as_slice())));
+            for (i, (e, w)) in c.creases.iter().enumerate() {
+                if e[0] >= nv || e[1] >= nv || !(0.0..=10.0).contains(w) { r.push(Issue::new(format!("/cage/creases/{i}"), "bad crease")); }
+            }
+            if !c.face_parts.is_empty() && (c.face_parts.len() != c.faces.len() || c.face_parts.iter().any(|&p| p >= np)) { r.push(Issue::new("/cage/face_parts", "face parts mismatch")); }
+            if c.levels > 6 { r.push(Issue::new("/cage/levels", "more than 6 subdivision levels")); }
+        }
+        if let Some(m) = &self.mesh {
+            let nv = m.positions.len(); let nt = m.indices.len() / 3;
+            if m.positions.iter().any(|x| !finite3(x)) { r.push(Issue::new("/mesh/positions", "non-finite vertex")); }
+            if m.normals.len() != nv { r.push(Issue::new("/mesh/normals", "normal count mismatch")); }
+            else if m.normals.iter().any(|n| { let l = (n[0]*n[0]+n[1]*n[1]+n[2]*n[2]).sqrt(); !(l - 1.0).abs().lt(&1e-2) }) { r.push(Issue::new("/mesh/normals", "normals must be unit length")); }
+            if !m.uvs.is_empty() && m.uvs.len() != nv { r.push(Issue::new("/mesh/uvs", "uv count mismatch")); }
+            if m.indices.len() % 3 != 0 { r.push(Issue::new("/mesh/indices", "index count not a multiple of 3")); }
+            if m.indices.iter().any(|&i| i as usize >= nv) { r.push(Issue::new("/mesh/indices", "index out of range")); }
+            if m.indices.chunks(3).any(|t| t.len() == 3 && (t[0] == t[1] || t[1] == t[2] || t[0] == t[2])) { r.push(Issue::new("/mesh/indices", "degenerate triangle")); }
+            if m.triangle_parts.len() != nt || m.triangle_parts.iter().any(|&p| p >= np) { r.push(Issue::new("/mesh/triangle_parts", "every triangle needs a known part")); }
+            if m.triangle_materials.len() != nt || m.triangle_materials.iter().any(|&p| p as usize >= m.materials.len()) { r.push(Issue::new("/mesh/triangle_materials", "every triangle needs a known material")); }
+        }
+        let mut names = BTreeSet::new();
+        for (i, s) in self.sockets.iter().enumerate() {
+            let p = format!("/sockets/{i}");
+            if s.name.is_empty() || !names.insert(&s.name) { r.push(Issue::new(format!("{p}/name"), "socket names must be unique and non-empty")); }
+            if s.part >= np { r.push(Issue::new(format!("{p}/part"), "unknown part")); }
+            r.extend(s.local.validate(&format!("{p}/local")));
+        }
+        if self.normalization.is_some() {
+            let mut pts: Vec<[f32; 3]> = vec![];
+            if let Some(m) = &self.mesh { pts.extend(&m.positions); }
+            if let Some(c) = &self.cage { pts.extend(&c.positions); }
+            for pc in &self.point_clouds { pts.extend(&pc.positions); }
+            r.extend(check_normalized(&pts, "/normalization", 1e-3));
+        }
+        r
+    }
+
+    pub fn to_json(&self) -> String { serde_json::to_string(self).expect("bundle json") }
+
+    pub fn from_json(s: &str) -> Result<Self, LoadError> {
+        let v: serde_json::Value = serde_json::from_str(s).map_err(|e| LoadError::Json(e.to_string()))?;
+        let found = v.get("schema_version").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+        if found != SCHEMA_VERSION { return Err(LoadError::Version { found, expected: SCHEMA_VERSION }); }
+        let b: Self = serde_json::from_value(v).map_err(|e| LoadError::Json(e.to_string()))?;
+        let r = b.validate();
+        if r.is_empty() { Ok(b) } else { Err(LoadError::Invalid(r)) }
+    }
+}
+
+/// Each directed edge may appear once (consistent winding) and each undirected
+/// edge at most twice (manifold). Boundary edges are allowed.
+pub fn manifold_issues<'a>(base: &str, faces: impl Iterator<Item = &'a [u32]>) -> Report {
+    let mut directed: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    let mut undirected: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    for f in faces {
+        for k in 0..f.len() {
+            let (a, b) = (f[k], f[(k + 1) % f.len()]);
+            *directed.entry((a, b)).or_default() += 1;
+            *undirected.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let mut r = vec![];
+    if undirected.values().any(|&c| c > 2) { r.push(Issue::new(base, "non-manifold edge (shared by 3+ faces)")); }
+    if directed.values().any(|&c| c > 1) { r.push(Issue::new(base, "inconsistent face winding")); }
+    r
+}
