@@ -1,3 +1,5 @@
+mod queue;
+
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode},
@@ -130,6 +132,16 @@ async fn main() {
         slots: Arc::new(Semaphore::new(concurrency)),
         timeout: Duration::from_secs(timeout_secs),
     };
+    let queue_config = queue::load_config()
+        .unwrap_or_else(|error| panic!("queue configuration invalid: {error}"));
+    if let Some(config) = queue_config {
+        tokio::spawn(queue::run(
+            config,
+            state.engine_bin.clone(),
+            state.timeout,
+            state.slots.clone(),
+        ));
+    }
     let app = Router::new()
         .route("/health", get(health))
         .route("/v1/characters/forge", post(forge))

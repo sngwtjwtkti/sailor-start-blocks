@@ -14,11 +14,9 @@ Date: 2026-11-27
 
 ## Not yet integrated
 
-- No Supabase queue polling or character-job RPC invocation; the Phase 2 migration source is committed but not applied.
-- No worker heartbeat registration in `engine_workers`.
-- No engine release-hash approval / source-release update.
-- No Storage upload or durable asset record.
-- No credit hold, usage metering, compute billing or release accounting.
+- The worker now includes an opt-in Supabase character-asset queue consumer. It registers its worker/release heartbeat, claims jobs through the isolated RPC, renews leases every 30 seconds, observes cancellation/lease loss, validates the bundle, hashes it, uploads to the private bucket and invokes completion/failure RPCs.
+- Queue mode is default-off and requires explicit server-side Supabase URL/key, worker ID, approved release, and operator-supplied measured infrastructure cost rate.
+- The migration source remains unapplied; no live credit hold, asset row, pricing, release approval or creator UI path is active.
 - No creator UI call to this endpoint.
 - No full game scene/runtime compiler, web export, playable game bundle or publication flow.
 - No JCA, ARDY or GenRA weights/inference runtime.
@@ -35,4 +33,4 @@ The live Sailor `start-build` Edge Function still inserts a normal `builds` row 
 
 ## Next phase
 
-Build a durable, owner-scoped character asset job contract using the existing Supabase service-only conventions, Storage bucket and billing primitives. It must have idempotency, lease/heartbeat, cancellation, artifact checksums, retry semantics and a no-charge failure path. Only after that should the creator UI invoke it. Game builds remain on their existing contract until Rust can generate, QA, package and publish a complete playable game.
+Validate the unapplied migration on an isolated staging Supabase project; run RLS/security advisors and concurrent failure/recovery tests; deploy a staging worker with a dedicated secret and approved test release; then build the separate owner-facing creator UI. Keep production pricing, release approval and game-build routing disabled until that evidence exists. Game builds remain on their existing contract until Rust can generate, QA, package and publish a complete playable game.

@@ -5,9 +5,9 @@ Status: **design and implementation gate; not deployed**
 
 ## Why Phase 1 is not a production creator integration
 
-The current Axum service is an authenticated, synchronous forge endpoint. It runs the canonical Rust character pipeline and returns a validated JSON bundle. It has no durable queue, owner-scoped job record, retry/lease recovery, Storage persistence, credit hold, settlement, cancellation, or creator-facing flow.
+The Axum service exposes an authenticated synchronous forge endpoint and now contains an optional durable queue consumer. The queue consumer is wired to the isolated character-job RPC contract in source, but it is default-off and has not been exercised against a staging database. There is still no live owner-facing creator flow, no applied migration, and no enabled customer pricing.
 
-That is intentional. The existing Sailor `builds` table and `start-build` Edge Function represent complete playable game builds. The character forge must not be wired into that contract or pretend that a character bundle is a published game.
+That separation remains intentional. The existing Sailor `builds` table and `start-build` Edge Function represent complete playable game builds. The character forge must not be wired into that contract or pretend that a character bundle is a published game.
 
 ## Separate asset-job domain
 
@@ -113,4 +113,4 @@ Do not redirect `start-build`, game builds, Android packaging, game versioning o
 
 ## Current gate
 
-The Phase 1 Rust forge service and the Phase 2 SQL migration source are committed in the draft PR. The migration has **not** been applied to Supabase or validated on a staging database. Its pricing row is inserted with `enabled=false`, and its expected worker release is `NULL`; therefore no character job can be created or claimed by default. The Rust service does not yet poll this queue, upload to Storage, heartbeat, settle billing or expose a creator UI. Those require a staging database run, RLS/advisor review, worker queue implementation and end-to-end failure/recovery tests. Do not deploy or enable pricing/release approval yet.
+The Phase 1 forge service, opt-in queue consumer and Phase 2 SQL migration source are committed in the draft PR. The migration has **not** been applied to Supabase or validated on a staging database. Its pricing row is inserted with `enabled=false`, and its expected worker release is `NULL`; therefore no character job can be created or claimed by default. Queue code implements worker registration, claim, heartbeat/cancel, engine execution, private Storage upload, SHA-256 verification, and completion/failure RPC calls, but none of those calls have yet been validated against a deployed schema. The creator UI is still absent. Run isolated staging migration/security and failure-recovery tests before setting queue environment variables. Do not deploy or enable pricing/release approval yet.

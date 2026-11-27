@@ -47,7 +47,7 @@ Its main entry point describes itself as a window, input, fixed-step simulation 
 ## What is not yet connected
 
 1. No HTTP/server API or worker protocol in this Rust package.
-2. No direct Supabase job claim, heartbeat, checkpoint or metering integration.
+2. An optional queue consumer now calls the isolated character-asset claim, heartbeat, completion and failure RPCs; it is default-off, untested against staging, and does not replace the existing game-build queue.
 3. No canonical project adapter from the current creator app to a Rust scene/character job.
 4. No creator-facing editor/preview flow connected to this executable.
 5. No connected learned motion priors or in-engine external character-generation provider.
@@ -57,7 +57,7 @@ Its main entry point describes itself as a window, input, fixed-step simulation 
 
 ## Important implementation boundary
 
-The Rust engine is the target technical foundation, but it is currently a standalone interactive demo/headless-render binary. The Node worker and platform queue still exist, but the branch adds a default-off guard that pauses new jobs before claim/metering. The old Studio generation source remains only as a test/migration fallback; it is not an active production path. The Rust worker is not yet connected.
+The Rust engine is the target technical foundation, but it is currently a standalone interactive demo/headless-render binary. The Node worker and platform queue still exist, but the branch adds a default-off guard that pauses new jobs before claim/metering. The old Studio generation source remains only as a test/migration fallback; it is not an active production path. The Rust worker now contains the opt-in character-asset queue adapter; the database migration remains unapplied and the creator app is not connected to it.
 
 ## Local verification status for this work session
 
