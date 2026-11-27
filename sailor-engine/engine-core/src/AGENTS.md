@@ -93,3 +93,11 @@
 - Motion physics: speeds from Froude numbers, ballistic flight integrated exactly (duration from launch speed), C1 Hermite vertical pieces, critically damped second-order followers for every smoothed control (never first-order lags), feet planted in world space and re-solved through IK after any layer — why: first-order lags caused velocity steps (acceleration spikes) and parent-local targets slid when layers moved the body.
 - Limbless bodies move by follow-the-leader along the head's trail (prefixed by the rest body) and are converted to FK channels with backward solve — why: zero lateral slip without a separate snake rig.
 - JCA/ARDY/GenRA priors stay Unavailable until real weights and a runtime exist; SG-005 (`--sg005 <out.json>`) gates are fixed thresholds (2 cm slide, 1 cm ground, 25 g) — why: never fake learned motion or tune gates to pass.
+
+
+## Character Forge Service Contract
+- The `--forge-prompt <text> --forge-out <path>` CLI emits `sailor.character-bundle/v1` only after graph, geometry, rig and cross-validation all pass.
+- This service path uses the existing `forge::assemble::forge` canonical pipeline; do not fork a second character schema.
+- `sailor-engine/engine-worker` is a bounded, secret-authenticated character-asset service, not the game-build worker.
+- Do not connect it to `start-build` or mark `game_versions` ready: it does not emit a playable game runtime bundle.
+- Preserve deterministic prompt-derived seeds and content hashes. Never loosen SG gates to hide a failure.

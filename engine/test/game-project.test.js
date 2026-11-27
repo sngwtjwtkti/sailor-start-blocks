@@ -2,7 +2,7 @@
 const assert = require('assert');
 const { validateGameProject } = require('../src/project/schema');
 const good = () => ({
-  version: 1, id: 'fox-run', title: 'Fox Run', engine: 'godot-4', platforms: ['web', 'android'],
+  version: 1, id: 'fox-run', title: 'Fox Run', engine: 'studio-web', platforms: ['web', 'android'],
   styleDna: { preset: 'store', palette: ['#ffcc88'], bloom: 0.4 },
   assets: [{ id: 'fox', kind: 'model', source: { type: 'generated', provider: 'tripo' } }],
   startScene: 'meadow',

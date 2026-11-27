@@ -1,3 +1,5 @@
+> **RETIREMENT NOTICE — 2026-11-27:** This is the legacy Node worker. Godot compilation/export/publication has been removed. New jobs are paused by default because the old Studio/Three.js/Sailor3D generation path is retired; the Rust engine is not yet wired into the build queue. The worker's queue, metering, checkpoints and recovery code remain temporarily as migration infrastructure. Historical browser and Godot games remain playable. See ../docs/engine-reset/ for the authoritative plan.
+
 # Sailor engine
 
 Turns a sentence into a finished, playtested mobile game. Four fast templates (idle tycoon, match-3 puzzle, endless runner, trivia quiz) plus the Open Builder, which writes any other game, 2D or 3D, from scratch.

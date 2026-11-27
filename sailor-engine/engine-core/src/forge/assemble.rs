@@ -6,6 +6,7 @@ use super::routes::{self, DirectGenerative, GeometryRoute, HardSurfaceAssembler,
 use super::spec::{self, Archetype, CharacterSpec, RouteId};
 use crate::canon::coords::Transform;
 use crate::canon::geometry_bundle::*;
+use crate::canon::ids::NodeId;
 use crate::canon::graph::*;
 use crate::canon::rig_program::*;
 use glam::Vec3;
@@ -40,6 +41,37 @@ pub fn forge_spec(spec: CharacterSpec, q: Quality, views: Vec<Silhouette>) -> Re
 
     let mut g = SailorCharacterGraph::new(&spec.asset_id, &spec.prompt, Provenance { generator: "sailor.forge".into(), route: format!("{:?}", out.route), seed: spec.seed, notes: vec![] });
     let mut bundle = to_bundle(&g, &spec, &plan, &out);
+    // Integrate the anatomy-aware face-loop generator as a separately addressable,
+    // head-local cage. It is attached to the canonical head joint rather than pretending
+    // its local coordinates already coincide with the body-route mesh.
+    if matches!(spec.archetype, Archetype::StylizedHumanoid | Archetype::RealisticHuman) {
+        if let Some(head_index) = plan.head {
+            let params = crate::character::CharacterParams::from_seed(spec.seed as u32);
+            let head = crate::character::Head::new(params);
+            let loop_spec = crate::character::loop_spec_resolution(&head, 0, 24, 36);
+            let local_origin = loop_spec.centre;
+            let built = crate::face_loops::build(&|q| head.sdf(q), &loop_spec)
+                .map_err(|e| format!("anatomical face topology failed: {e}"))?;
+            bundle.face_topology = Some(FaceTopology {
+                anchor_joint: plan.segments[head_index].name.clone(),
+                local_origin: local_origin.to_array(),
+                positions: built.cage.positions.iter().map(|p| p.to_array()).collect(),
+                faces: built.cage.faces,
+                feature_loops: built.loops,
+                support_paths: built.support_paths,
+            });
+            let guides = crate::character::groom_guides(&params);
+            bundle.groom_system = Some(GroomSystem {
+                anchor_joint: plan.segments[head_index].name.clone(),
+                local_origin: local_origin.to_array(),
+                hair_style: format!("{:?}", params.hair),
+                hair_tone: params.hair_tone,
+                settings: crate::character_groom::GroomSettings::selected(),
+                guides: guides.iter().map(|guide| guide.iter().map(|p| p.to_array()).collect()).collect(),
+            });
+            log.push("anatomical face-loop cage and head-local groom guides attached as canonical subassets".into());
+        }
+    }
     let target = if spec.archetype == Archetype::Serpentine || plan.count(ChainKind::Leg) == 0 { None } else { Some(spec.height_m) };
     let norm = normalize::run(&mut bundle, target);
     if let Some(rec) = &norm.record { plan.transform(rec.offset, rec.uniform_scale); }
@@ -81,9 +113,22 @@ fn to_bundle(g: &SailorCharacterGraph, spec: &CharacterSpec, plan: &BodyPlan, ou
 fn ball(lim: f32) -> Vec<Dof> { [Vec3::X, Vec3::Y, Vec3::Z].iter().map(|a| Dof { axis: (*a).into(), min: -lim, max: lim, rest: 0.0 }).collect() }
 fn hinge(min: f32, max: f32) -> Vec<Dof> { vec![Dof { axis: [1.0, 0.0, 0.0], min, max, rest: 0.0 }] }
 
+/// Approximate adult shoulder-complex envelope in Sailor's +Y-up, -Z-forward frame.
+/// X: extension (-60°) to forward elevation (+170°); Y: axial rotation (±90°);
+/// Z: adduction (-40°) to abduction (+170°). The lateral axis is mirrored per side.
+fn shoulder_dofs(side: Side) -> Vec<Dof> {
+    let abduction_axis = if side == Side::Right { -Vec3::Z } else { Vec3::Z };
+    vec![
+        Dof { axis: Vec3::X.into(), min: -1.0472, max: 2.9671, rest: 0.0 },
+        Dof { axis: Vec3::Y.into(), min: -1.5708, max: 1.5708, rest: 0.0 },
+        Dof { axis: abduction_axis.into(), min: -0.6981, max: 2.9671, rest: 0.0 },
+    ]
+}
+
 fn dofs(s: &plan::Segment) -> Vec<Dof> {
     match s.joint {
         JointKind::Free => { let mut v = ball(1e3); v.extend(ball(1e3)); v }
+        JointKind::Ball if s.part == "arm" && s.name.contains("_0.") => shoulder_dofs(s.side),
         JointKind::Ball => ball(match s.part.as_str() { "arm" => 2.6, "leg" => 1.6, "neck" => 1.0, "head" => 0.9, "wing" => 1.5, "hand" => 1.2, _ => 0.6 }),
         JointKind::Hinge => match s.part.as_str() { "leg" => hinge(-0.05, 2.5), "arm" => hinge(0.0, 2.6), "wing" => hinge(-2.2, 0.4), _ => hinge(-0.8, 0.8) },
         JointKind::Universal => vec![Dof { axis: [1.0, 0.0, 0.0], min: -1.0, max: 1.0, rest: 0.0 }, Dof { axis: [0.0, 0.0, 1.0], min: -1.0, max: 1.0, rest: 0.0 }],
@@ -119,6 +164,40 @@ fn build_graph(g: &mut SailorCharacterGraph, plan: &BodyPlan, bundle: &SailorCha
         def.push(DeformNode { id: g.id(Domain::Deformation, "dynamics/hair"), name: "hair_dynamics".into(), kind: DeformKind::Dynamics { geometry_part: "hair_root".into(), solver: "groom_spring".into(), anchors: vec![kref(g, &segs[h].name)] } });
     } }
     g.deformation = def;
+
+    // Build the appearance domain from actual triangle-to-part/material assignments.
+    if let Some(mesh) = &bundle.mesh {
+        let assignments: BTreeSet<(u32, u32)> = mesh.triangle_parts.iter()
+            .copied().zip(mesh.triangle_materials.iter().copied()).collect();
+        g.appearance = assignments.into_iter().filter_map(|(part, material)| {
+            let geometry_part = bundle.parts.get(part as usize)?.label.clone();
+            let material_name = mesh.materials.get(material as usize)?.clone();
+            let name = format!("{geometry_part}.{material_name}");
+            Some(SurfaceNode {
+                id: NodeId::derive(&g.asset_id, &format!("Appearance/{geometry_part}/{material_name}")),
+                name,
+                geometry_part,
+                material: material_name,
+                shader: "sailor_pbr_v1".into(),
+                parameters: BTreeMap::new(),
+            })
+        }).collect();
+    }
+
+    // Promote real secondary-dynamics bindings into their own typed authoring domain.
+    g.simulation = g.deformation.iter().enumerate().filter_map(|(i, node)| {
+        if let DeformKind::Dynamics { geometry_part, solver, anchors } = &node.kind {
+            Some(SimulationNode {
+                id: NodeId::derive(&g.asset_id, &format!("Simulation/{geometry_part}/{i}")),
+                name: format!("{}::{solver}", node.name),
+                geometry_part: geometry_part.clone(),
+                solver: solver.clone(),
+                anchors: anchors.clone(),
+                parameters: BTreeMap::new(),
+            })
+        } else { None }
+    }).collect();
+
     let blocks = blocks_for(plan);
     g.control = blocks.iter().map(|(b, target)| ControlNode { id: g.id(Domain::Control, &b.name), name: b.name.clone(), rig_block: b.name.clone(), targets: vec![kref(g, target)] }).collect();
     let root_ctl = NodeRef { domain: Domain::Control, id: g.id(Domain::Control, "root") };
@@ -212,4 +291,47 @@ pub fn add_sockets(f: &mut Forged) {
         s.push(Socket { name, kind, part: i as u32, joint, local: Transform::at((Vec3::from(seg.b) - Vec3::from(seg.a)).into()) });
     }
     f.bundle.sockets = s;
+}
+
+
+#[cfg(test)]
+mod anatomical_limit_tests {
+    use super::*;
+
+    #[test]
+    fn humanoid_shoulders_have_mirrored_asymmetric_anatomical_ranges() {
+        let spec = spec::compile("human character");
+        let body = plan::plan(&spec);
+        let left = body.segments.iter().find(|s| s.name == "arm_0.l").expect("left shoulder segment");
+        let right = body.segments.iter().find(|s| s.name == "arm_0.r").expect("right shoulder segment");
+        let left_dofs = dofs(left);
+        let right_dofs = dofs(right);
+        assert_eq!(left_dofs.len(), 3);
+        assert_eq!(right_dofs.len(), 3);
+
+        // Both shoulders share flexion/extension and axial-rotation limits.
+        assert!((left_dofs[0].min + 1.0472).abs() < 1e-4);
+        assert!((left_dofs[0].max - 2.9671).abs() < 1e-4);
+        assert!((left_dofs[1].min + 1.5708).abs() < 1e-4);
+        assert!((left_dofs[1].max - 1.5708).abs() < 1e-4);
+
+        // Mirroring reverses the abduction axis but preserves the same physical envelope.
+        assert_eq!(left_dofs[2].axis, [0.0, 0.0, 1.0]);
+        assert_eq!(right_dofs[2].axis, [0.0, 0.0, -1.0]);
+        assert!((left_dofs[2].min + 0.6981).abs() < 1e-4);
+        assert!((left_dofs[2].max - 2.9671).abs() < 1e-4);
+        assert!((right_dofs[2].min + 0.6981).abs() < 1e-4);
+        assert!((right_dofs[2].max - 2.9671).abs() < 1e-4);
+    }
+
+    #[test]
+    fn non_shoulder_arm_segments_keep_their_own_joint_contract() {
+        let spec = spec::compile("human character");
+        let body = plan::plan(&spec);
+        let elbow = body.segments.iter().find(|s| s.name == "arm_1.l").expect("elbow segment");
+        let elbow_dofs = dofs(elbow);
+        assert_eq!(elbow_dofs.len(), 1);
+        assert_eq!(elbow_dofs[0].min, 0.0);
+        assert_eq!(elbow_dofs[0].max, 2.6);
+    }
 }

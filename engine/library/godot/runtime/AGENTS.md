@@ -1,7 +1,0 @@
-- Football front end (lobby.gd: Kick Off, Manager Career, Settings) is on by default for human matches; match.gd waits for it and hands full-time results back — why: every Sailor football game ships an FC-style menu and career without Claude writing UI.
-- Match HUD and lobby lay out in a 540-unit logical screen scaled to the real viewport — why: the projects' 1280x720 stretch base made pads and text tiny on portrait phones.
-- glTF footballers face +Z (the body's forward()); never rotate the model by PI — why: that made every player run backwards.
-- The broadcast camera uses a high near-touchline TV view on landscape screens and the behind-the-attack view only in portrait, always inside pitch bounds — why: AAA mobile football plays landscape with the pitch across the screen.
-- Stadium games publish with manifest orientation "landscape"; the player shell asks portrait phones to rotate and goes fullscreen/locks landscape on first tap; HUD and lobby re-fit on viewport size changes — why: players rotate after the game has started.
-- Match pads are an A/B/C cluster whose meaning swaps between attack and defence, with a resting stick drawn bottom-left and a chevron plus surname over the controlled player — why: matches the control language players know from AAA mobile football.
-- Engine-owned menus read InputEventScreenTouch themselves (tap = press, drag = scroll) because emulate_mouse_from_touch is off — why: plain Godot Buttons never saw a finger and the phone lobby ignored taps.

@@ -1,5 +1,5 @@
-//! `SailorCharacterGraph`: five versioned subgraphs (morphology, kinematic,
-//! deformation, control, motion) linked by typed, domain-checked references.
+//! `SailorCharacterGraph`: seven typed authoring domains (morphology, kinematic,
+//! deformation, control, motion, appearance and simulation), with rig-checked references.
 //! Morphology-neutral: humans, quadrupeds, wings, mechs and serpents use the
 //! same node kinds; nothing here assumes a fixed template.
 use super::coords::{CoordinateSystem, Transform};
@@ -105,6 +105,30 @@ pub struct MotionNode {
 pub struct MotionPhase { pub name: String, pub start_s: f32, pub end_s: f32 }
 
 // ---------- graph ----------
+/// Material/shader assignment for one semantic geometry part.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SurfaceNode {
+    pub id: NodeId,
+    pub name: String,
+    pub geometry_part: String,
+    pub material: String,
+    pub shader: String,
+    #[serde(default)]
+    pub parameters: BTreeMap<String, f32>,
+}
+
+/// A simulation subsystem attached to semantic geometry and rig anchors.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimulationNode {
+    pub id: NodeId,
+    pub name: String,
+    pub geometry_part: String,
+    pub solver: String,
+    pub anchors: Vec<NodeRef>,
+    #[serde(default)]
+    pub parameters: BTreeMap<String, f32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Provenance { pub generator: String, pub route: String, pub seed: u64, pub notes: Vec<String> }
 
@@ -121,6 +145,12 @@ pub struct SailorCharacterGraph {
     pub deformation: Vec<DeformNode>,
     pub control: Vec<ControlNode>,
     pub motion: Vec<MotionNode>,
+    /// Appearance/surface authoring domain, additive and backward-compatible.
+    #[serde(default)]
+    pub appearance: Vec<SurfaceNode>,
+    /// Simulation/cache authoring domain, additive and backward-compatible.
+    #[serde(default)]
+    pub simulation: Vec<SimulationNode>,
 }
 
 impl SailorCharacterGraph {
@@ -129,6 +159,7 @@ impl SailorCharacterGraph {
             schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), name: name.into(),
             coordinates: CoordinateSystem::SAILOR, provenance,
             morphology: vec![], kinematic: vec![], loops: vec![], deformation: vec![], control: vec![], motion: vec![],
+            appearance: vec![], simulation: vec![],
         }
     }
 
@@ -137,6 +168,9 @@ impl SailorCharacterGraph {
     }
 
     pub fn content_hash(&self) -> ContentHash { content_hash(self) }
+
+    pub fn appearance_hash(&self) -> ContentHash { content_hash(&self.appearance) }
+    pub fn simulation_hash(&self) -> ContentHash { content_hash(&self.simulation) }
 
     /// Hash of one subgraph, so stages can tell exactly what changed.
     pub fn domain_hash(&self, d: Domain) -> ContentHash {
@@ -173,6 +207,8 @@ impl SailorCharacterGraph {
             .chain(self.deformation.iter().enumerate().map(|(i, n)| (format!("/deformation/{i}"), &n.id)))
             .chain(self.control.iter().enumerate().map(|(i, n)| (format!("/control/{i}"), &n.id)))
             .chain(self.motion.iter().enumerate().map(|(i, n)| (format!("/motion/{i}"), &n.id)))
+            .chain(self.appearance.iter().enumerate().map(|(i, n)| (format!("/appearance/{i}"), &n.id)))
+            .chain(self.simulation.iter().enumerate().map(|(i, n)| (format!("/simulation/{i}"), &n.id)))
             .collect();
         for (p, id) in &all {
             if !id.is_well_formed() { r.push(Issue::new(format!("{p}/id"), "malformed node id")); }
@@ -273,6 +309,33 @@ impl SailorCharacterGraph {
                 last = ph.end_s;
             }
             for (k, x) in m.drives.iter().enumerate() { check_ref(&mut r, format!("{p}/drives/{k}"), x, &[Domain::Control, Domain::Kinematic, Domain::Deformation]); }
+        }
+        // Appearance is a first-class authoring domain, not just a renderer material index.
+        for (i, surface) in self.appearance.iter().enumerate() {
+            let p = format!("/appearance/{i}");
+            if surface.name.trim().is_empty() || surface.geometry_part.trim().is_empty()
+                || surface.material.trim().is_empty() || surface.shader.trim().is_empty() {
+                r.push(Issue::new(p.clone(), "surface name, geometry part, material and shader are required"));
+            }
+            if surface.parameters.values().any(|v| !v.is_finite()) {
+                r.push(Issue::new(format!("{p}/parameters"), "surface parameters must be finite"));
+            }
+        }
+
+        // Simulation is represented independently from deformation so solver configuration,
+        // anchors and future cache references can evolve without overloading skin bindings.
+        for (i, simulation) in self.simulation.iter().enumerate() {
+            let p = format!("/simulation/{i}");
+            if simulation.name.trim().is_empty() || simulation.geometry_part.trim().is_empty()
+                || simulation.solver.trim().is_empty() {
+                r.push(Issue::new(p.clone(), "simulation name, geometry part and solver are required"));
+            }
+            if simulation.parameters.values().any(|v| !v.is_finite()) {
+                r.push(Issue::new(format!("{p}/parameters"), "simulation parameters must be finite"));
+            }
+            for (k, anchor) in simulation.anchors.iter().enumerate() {
+                check_ref(&mut r, format!("{p}/anchors/{k}"), anchor, &[Domain::Kinematic]);
+            }
         }
         r
     }

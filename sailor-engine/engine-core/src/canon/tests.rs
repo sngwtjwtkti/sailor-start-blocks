@@ -99,6 +99,39 @@ fn creature_graph_validates_and_round_trips() {
 }
 
 #[test]
+fn graph_additive_domains_load_legacy_documents_and_validate_typed_anchors() {
+    let g = creature();
+    let mut legacy: serde_json::Value = serde_json::from_str(&g.to_json()).unwrap();
+    legacy.as_object_mut().unwrap().remove("appearance");
+    legacy.as_object_mut().unwrap().remove("simulation");
+    let loaded = SailorCharacterGraph::from_json(&legacy.to_string()).unwrap();
+    assert!(loaded.appearance.is_empty() && loaded.simulation.is_empty());
+
+    let mut extended = g.clone();
+    extended.appearance.push(SurfaceNode {
+        id: NodeId::derive(&g.asset_id, "Appearance/torso/skin"),
+        name: "torso.skin".into(),
+        geometry_part: "torso".into(),
+        material: "skin".into(),
+        shader: "sailor_pbr_v1".into(),
+        parameters: BTreeMap::new(),
+    });
+    extended.simulation.push(SimulationNode {
+        id: NodeId::derive(&g.asset_id, "Simulation/body/test_pbd"),
+        name: "body::test_pbd".into(),
+        geometry_part: "body".into(),
+        solver: "test_pbd".into(),
+        anchors: vec![NodeRef { domain: Domain::Kinematic, id: g.kinematic[0].id.clone() }],
+        parameters: BTreeMap::new(),
+    });
+    assert!(extended.validate().is_empty(), "{:?}", extended.validate());
+    let mut bad = extended.clone();
+    bad.simulation[0].anchors[0].id = NodeId::derive("wrong", "joint");
+    assert!(bad.validate().iter().any(|i| i.message == "dangling reference"));
+    assert_ne!(extended.appearance_hash(), extended.simulation_hash());
+}
+
+#[test]
 fn graph_rejects_cycles_dangling_and_cross_domain_refs() {
     let mut g = creature();
     g.kinematic[0].parent = Some(g.id(Domain::Kinematic, "wing_l_2"));
@@ -185,13 +218,53 @@ fn normalization_grounds_centres_and_scales() {
 fn bundle_validates_normalizes_and_round_trips() {
     let g = creature();
     let mut b = bundle_for(&g);
+    let topology = SimulationTopology {
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        seams: vec![[0, 1]],
+        pinned: vec![true, false, false, false],
+    };
+    let topology_hash = content_hash(&(&topology.triangles, &topology.seams, &topology.pinned));
+    b.simulation_caches.push(SimulationCache {
+        geometry_part: "body".into(),
+        solver: "test_pbd".into(),
+        topology_hash,
+        topology: Some(topology),
+        sample_rate_hz: 30.0,
+        vertex_count: 4,
+        frames: vec![vec![[10.0, 5.0, 3.0]; 4], vec![[10.0, 5.1, 3.0]; 4]],
+        velocities: vec![vec![[1.0, 0.0, 0.0]; 4], vec![[1.0, 0.0, 0.0]; 4]],
+    });
     assert_eq!(b.validate(), vec![]);
     let rec = b.normalize(Some(2.0)).unwrap();
     assert!((rec.result_bounds.size()[1] - 2.0).abs() < 1e-5);
     assert!((b.sockets[0].local.translation[1] - 0.5).abs() < 1e-6);
+    assert!((b.simulation_caches[0].velocities[0][0][0] - 0.5).abs() < 1e-6);
     assert_eq!(b.validate(), vec![]);
     let back = SailorCharacterGeometryBundle::from_json(&b.to_json()).unwrap();
     assert_eq!(back.content_hash(), b.content_hash());
+}
+
+#[test]
+fn simulation_cache_verifies_reconstructable_topology_payload() {
+    let topology = SimulationTopology {
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        seams: vec![[0, 1]],
+        pinned: vec![true, false, false, false],
+    };
+    let hash = content_hash(&(&topology.triangles, &topology.seams, &topology.pinned));
+    let cache = SimulationCache {
+        geometry_part: "shirt".into(), solver: "sailor_cloth_pbd_v1".into(),
+        topology_hash: hash, topology: Some(topology.clone()), sample_rate_hz: 30.0,
+        vertex_count: 4, frames: vec![vec![[0.0; 3]; 4]], velocities: vec![vec![[0.0; 3]; 4]],
+    };
+    assert!(cache.validate().is_ok());
+    assert!(cache.has_reconstructable_topology());
+    let mut drifted = cache.clone();
+    drifted.topology.as_mut().unwrap().triangles[0][0] = 3;
+    assert!(drifted.validate().unwrap_err().contains("content hash"));
+    let mut out_of_range = cache;
+    out_of_range.topology.as_mut().unwrap().triangles[0][0] = 4;
+    assert!(out_of_range.validate().unwrap_err().contains("out-of-range"));
 }
 
 #[test]
@@ -252,4 +325,61 @@ fn graph_bundle_and_rig_cross_validate() {
     assert!(cross_validate(&g, &b2, &p).iter().any(|i| i.message.contains("not in bundle")));
     let mut p2 = p.clone(); p2.blocks.retain(|b| b.name != "wing_l"); 
     assert!(cross_validate(&g, &b, &p2).iter().any(|i| i.message.contains("rig block")));
+
+    let mut gc = g.clone();
+    gc.simulation.push(SimulationNode {
+        id: NodeId::derive(&g.asset_id, "Simulation/body/test_pbd"),
+        name: "body::test_pbd".into(), geometry_part: "body".into(), solver: "test_pbd".into(),
+        anchors: vec![NodeRef { domain: Domain::Kinematic, id: g.kinematic[0].id.clone() }],
+        parameters: BTreeMap::new(),
+    });
+    let mut bc = b.clone();
+    let topology = SimulationTopology {
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        seams: vec![],
+        pinned: vec![false; 4],
+    };
+    let topology_hash = content_hash(&(&topology.triangles, &topology.seams, &topology.pinned));
+    bc.simulation_caches.push(SimulationCache {
+        geometry_part: "body".into(), solver: "test_pbd".into(), topology_hash,
+        topology: Some(topology),
+        sample_rate_hz: 30.0, vertex_count: 4,
+        frames: vec![vec![[0.0; 3]; 4]], velocities: vec![vec![[0.0; 3]; 4]],
+    });
+    let mut pc = p.clone();
+    bc.graph_hash = Some(gc.content_hash()); pc.graph_hash = Some(gc.content_hash());
+    assert!(cross_validate(&gc, &bc, &pc).is_empty(), "{:?}", cross_validate(&gc, &bc, &pc));
+    bc.simulation_caches[0].solver = "wrong_solver".into();
+    assert!(cross_validate(&gc, &bc, &pc).iter().any(|i| i.message.contains("matching canonical simulation")));
+
+    let mut gg = g.clone();
+    let mut bg = b.clone(); let mut pg = p.clone();
+    bg.groom_system = Some(GroomSystem {
+        anchor_joint: "not_a_joint".into(), local_origin: [0.0; 3], hair_style: "Test".into(),
+        hair_tone: 0.5, settings: crate::character_groom::GroomSettings::default(),
+        guides: vec![vec![[0.0; 3]; 4]],
+    });
+    bg.graph_hash = Some(gg.content_hash()); pg.graph_hash = Some(gg.content_hash());
+    assert!(cross_validate(&gg, &bg, &pg).iter().any(|i| i.path == "/bundle/groom_system/anchor_joint"));
+
+    let mut ga = g.clone();
+    ga.appearance.push(SurfaceNode {
+        id: NodeId::derive(&g.asset_id, "Appearance/ghost/skin"),
+        name: "ghost.skin".into(), geometry_part: "ghost".into(), material: "skin".into(),
+        shader: "sailor_pbr_v1".into(), parameters: BTreeMap::new(),
+    });
+    let mut ba = b.clone(); let mut pa = p.clone();
+    ba.graph_hash = Some(ga.content_hash()); pa.graph_hash = Some(ga.content_hash());
+    assert!(cross_validate(&ga, &ba, &pa).iter().any(|i| i.path == "/graph/appearance/0/geometry_part"));
+
+    let mut gs = g.clone();
+    gs.simulation.push(SimulationNode {
+        id: NodeId::derive(&g.asset_id, "Simulation/ghost"),
+        name: "ghost::cloth".into(), geometry_part: "ghost".into(), solver: "cloth".into(),
+        anchors: vec![NodeRef { domain: Domain::Kinematic, id: g.kinematic[0].id.clone() }],
+        parameters: BTreeMap::new(),
+    });
+    let mut bs = b.clone(); let mut ps = p.clone();
+    bs.graph_hash = Some(gs.content_hash()); ps.graph_hash = Some(gs.content_hash());
+    assert!(cross_validate(&gs, &bs, &ps).iter().any(|i| i.path == "/graph/simulation/0/geometry_part"));
 }

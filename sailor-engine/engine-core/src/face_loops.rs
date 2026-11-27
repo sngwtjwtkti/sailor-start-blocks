@@ -37,8 +37,16 @@ fn metric(c: Vec3, o: &Opening, d: Vec3) -> f32 {
     let p = d / d.dot(f); ((p.dot(x) / o.rx).powi(2) + (p.dot(y) / o.ry).powi(2)).sqrt()
 }
 
-pub struct LoopHead { pub mesh: QuadMesh, /// per opening: vertex rings of the cage before subdivision (outer to inner)
-    pub loops: Vec<Vec<Vec<u32>>>, pub support_paths: Vec<Vec<u32>> }
+pub struct LoopHead {
+    /// Final subdivided surface mesh.
+    pub mesh: QuadMesh,
+    /// Base quad cage. loops and support_paths index this cage, not the subdivided mesh.
+    pub cage: QuadMesh,
+    /// Per opening: vertex rings of the base cage, outer to inner.
+    pub loops: Vec<Vec<Vec<u32>>>,
+    /// Connected support paths on the base cage.
+    pub support_paths: Vec<Vec<u32>>,
+}
 
 pub fn build(sdf: &dyn Fn(Vec3) -> f32, s: &LoopSpec) -> Result<LoopHead, String> {
     let (rings, sides) = (s.rings, s.sides);
@@ -107,13 +115,14 @@ pub fn build(sdf: &dyn Fn(Vec3) -> f32, s: &LoopSpec) -> Result<LoopHead, String
     for l in &mut all_loops { for r in l.iter_mut() { for v in r.iter_mut() { *v = map[*v as usize]; } } }
     mesh.positions = pos;
     let support_paths = redirect_support(&mut mesh, &s.support, s.centre, &surf)?;
-    let mut cage_ok = mesh.clone();
+    let cage = mesh.clone();
     for _ in 0..s.levels { mesh = mesh.subdivide()?; }
     // Re-project the outer skin onto the SDF; keep the folded socket/bag interior as smoothed.
     for q in &mut mesh.positions { let d = (*q - s.centre).normalize_or(Vec3::Y);
         if s.openings.iter().all(|o| metric(s.centre, o, d) > 1.15) { *q = surf(d); } }
-    mesh.validate()?; cage_ok.positions.clear();
-    Ok(LoopHead { mesh, loops: all_loops, support_paths })
+    mesh.validate()?;
+    cage.validate()?;
+    Ok(LoopHead { mesh, cage, loops: all_loops, support_paths })
 }
 
 /// Route feature guides along a connected edge chain, then fit that chain to the sculpt.
@@ -169,6 +178,27 @@ mod tests {
         assert_eq!(lh.loops.len(), 3);
         for loops in &lh.loops { assert!(loops.len() >= 6); for r in loops { assert!(is_edge_loop(&lh.mesh, r)); } }
     }
+    #[test] fn loop_indices_remain_bound_to_the_base_cage_after_subdivision() {
+        let h = Head::new(CharacterParams::STYLIZED);
+        let spec = spec(&h);
+        let built = build(&|q| h.sdf(q), &spec).unwrap();
+        assert!(built.mesh.faces.len() > built.cage.faces.len());
+        assert_eq!(built.loops.len(), 3);
+        for feature in &built.loops {
+            for ring in feature {
+                assert!(is_edge_loop(&built.cage, ring));
+            }
+        }
+        for path in &built.support_paths {
+            let edges: std::collections::BTreeSet<_> = built.cage.faces.iter()
+                .flat_map(|f| (0..4).map(move |i| {
+                    let (a, b) = (f[i], f[(i + 1) % 4]);
+                    (a.min(b), a.max(b))
+                })).collect();
+            assert!(path.windows(2).all(|w| edges.contains(&(w[0].min(w[1]), w[0].max(w[1])))));
+        }
+    }
+
     #[test] fn subdivided_loop_head_is_closed_and_on_skin() {
         let h = Head::new(CharacterParams::STYLIZED); let s = spec(&h); let sdf = |q| h.sdf(q);
         let lh = build(&sdf, &s).unwrap();

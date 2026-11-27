@@ -1,3 +1,26 @@
+# Roadmap — Engine Reset Override (2026-11-27)
+
+> Strategic target: the standalone Rust Sailor Engine in sailor-engine/engine-core. Godot build/export is retired. Legacy Node/Studio generation is disabled by default pending Rust integration. Historical browser/Godot games remain playable. Earlier entries below are retained as historical progress notes, not proof of current production acceptance.
+
+Current priorities:
+1. Retire legacy generation without destroying creator, billing, hosting or historical game data.
+2. Prove and standardize the Rust engine build/capture harness.
+3. Complete the canonical production graph and typed correspondence.
+4. Fix primary anatomy and production topology/UVs.
+5. Close deformation, appearance, groom, wardrobe and simulation integration gaps.
+6. Connect real licensed learned models only when their weights/runtime exist.
+7. Integrate Rust into the Sailor job, storage, preview and publishing workflow.
+8. Require engineering, production-workflow and artistic acceptance separately.
+
+Authoritative reset documents:
+- docs/engine-reset/ENGINE_RETIREMENT.md
+- docs/engine-reset/RESEARCH_TRACEABILITY.md
+- docs/engine-reset/RUST_ENGINE_CURRENT_STATE.md
+- docs/engine-reset/POINT_A_TO_POINT_B.md
+- docs/engine-reset/QUALITY_ACCEPTANCE.md
+
+---
+
 # Roadmap
 - [x] Character Phase 3 (SG-002): semantic edge-flow guides, adaptive field-aligned all-quad remesh, quad valence optimisation, per-quad-tile detail bake (normal/displacement/AO), local repair + seam stitching; 74/88 gates, 265 release tests
 - [ ] Phase 3 open gates: closed edge loops around joints (0–5 per character) and eye/mouth rings (0/3) do not form; irregular vertices 11–13% (target ≤12%). Needs a lattice-based quad extraction (Instant-Meshes-style position field) or skeleton-swept limb topology instead of triangle pairing
@@ -118,12 +141,13 @@
 
 ## Sailor Engine Phase 4 (articulation & skinning)
 - Done: kinematic compiler, coupled weights, DQS, eyes/teeth/gums/tongue, 52 ARKit shapes, ROM sweeps with correctives, SG-003 (107/109).
-- Open: human arm/shoulder limit poses still fold 3.1–3.5% of joint-band skin (gate is 2%); shoulder limits are ±2.6 rad on all axes, wider than anatomy.
+- Updated: humanoid shoulder DOFs now use asymmetric, side-mirrored axis ranges (X: −60° extension to +170° forward elevation; Y: ±90° axial rotation; lateral Z: −40° adduction to +170° abduction), followed by pose-evaluation clamping. These are approximate adult design bounds, not a complete scapulothoracic model.
+- Open: benchmark history still reports 3.1–3.5% joint-band skin folding against a 2% gate; rerun SG-003 after the new limits and implement volume-preserving joint correctives if it still fails.
 - Open: learned rig predictors (TokenRig/Puppeteer) not connected; FACS shapes are procedural, not sculpted; mouth has no skin opening.
 
 ## Sailor Engine Phase 5 (animator control rig)
 - Done: metarig compiler (root, IK/FK limbs with pole + foot roll/bank, spline spine, waving tails with springs, wing fold, FK/sliders, twist + jaw drivers, look-at, 52 face channels, closed loops), exact forward/backward solving, clip bake with key reduction, glTF/USD/Blender export, SG-004 (123/123).
-- Open: IK ignores joint DOF limits; Blender script not run inside Blender here; no toe joints in pilot plans.
+- Updated: IK outputs are now constrained by per-joint DOF clamping during pose evaluation; the analytic positional solve is not yet a fully constrained optimization and may miss end-effector targets at a limit. Blender script not run inside Blender here; no toe joints in pilot plans.
 
 ## Sailor Engine Phase 6 (motion & performance)
 - Done: ActionSpec compiler (multi-phase intent + style/emotion tags), rig-conditioned synthesizer for any morphology (biped/quadruped/winged/mech/serpent), foot locking, reach-driven crouch, exact ballistic flight + momentum, static balance, obstacle steering, braking steps, follow-the-leader slithering, layer stack (breathing/fidget, contacts re-solved), state-machine crossfades, Hermite curve editor, SG-005 (227/227).

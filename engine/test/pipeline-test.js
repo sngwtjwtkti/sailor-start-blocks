@@ -2,6 +2,7 @@
 // usage: node test/pipeline-test.js [idle|match3|runner|quiz|decline|edit|factfail ...]
 const fs = require('fs');
 const { chromium } = require(process.env.PW_PATH || 'playwright');
+process.env.SAILOR_LEGACY_BUILD_ENGINE = 'true'; // Explicit opt-in for frozen legacy regression fixtures only.
 const { runBuild } = require('../src/pipeline.js');
 const J = f => JSON.parse(fs.readFileSync(__dirname + '/' + f, 'utf8'));
 const EXD = n => __dirname + '/../library/examples/' + n + '/';

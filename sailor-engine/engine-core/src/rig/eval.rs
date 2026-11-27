@@ -4,8 +4,9 @@
 //! offset channels on top, so backward sets the solver's own controls (IK target/pole, spline tip)
 //! and solves the offsets joint by joint against an already-matched parent: round trips are exact.
 use super::metarig::{ControlRig, OpKind};
-use super::solve::{arc, fabrik, twist, two_bone, Spline, Spring};
+use super::solve::{arc, clamp_rotation_to_dofs, fabrik, twist, two_bone, Spline, Spring};
 use crate::articulate::deform::Xf;
+use crate::canon::graph::JointKind;
 use glam::{EulerRot, Quat, Vec3};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,7 +32,13 @@ impl ControlRig {
         for (k, &j) in chain.iter().rev().enumerate() {
             let h = self.sk.joints[j].head;
             let pivot = if k == 0 { h + p.trans[j] } else { x.apply(h) + x.r * p.trans[j] };
-            let r = (x.r * p.rot[j]).normalize(); x = Xf { r, t: pivot - r * h };
+            let joint = &self.sk.joints[j];
+            let local = if joint.kind == JointKind::Fixed {
+                Quat::IDENTITY
+            } else {
+                clamp_rotation_to_dofs(p.rot[j], &joint.dofs)
+            };
+            let r = (x.r * local).normalize(); x = Xf { r, t: pivot - r * h };
         }
         x
     }
@@ -41,7 +48,12 @@ impl ControlRig {
         for (i, j) in self.sk.joints.iter().enumerate() {
             let x = match j.parent { Some(q) => out[q], None => ID };
             let pivot = if j.parent.is_some() { x.apply(j.head) + x.r * p.trans[i] } else { j.head + p.trans[i] };
-            let r = (x.r * p.rot[i]).normalize(); out.push(Xf { r, t: pivot - r * j.head });
+            let local = if j.kind == JointKind::Fixed {
+                Quat::IDENTITY
+            } else {
+                clamp_rotation_to_dofs(p.rot[i], &j.dofs)
+            };
+            let r = (x.r * local).normalize(); out.push(Xf { r, t: pivot - r * j.head });
         }
         out
     }
@@ -58,7 +70,8 @@ impl ControlRig {
     pub fn swing_to(&self, p: &Pose, j: usize, next_bind: Vec3, goal: Vec3) -> Quat {
         let x = self.world_of(p, j); let xp = self.parent_xf(p, j);
         let cur = x.r * (next_bind - self.sk.joints[j].head);
-        (xp.r.inverse() * arc(cur, goal - x.apply(self.sk.joints[j].head)) * xp.r * p.rot[j]).normalize()
+        (xp.r.inverse() * arc(cur, goal - x.apply(self.sk.joints[j].head)) * xp.r
+            * clamp_rotation_to_dofs(p.rot[j], &self.sk.joints[j].dofs)).normalize()
     }
     fn next_bind(&self, chain: &[usize], k: usize) -> Vec3 { if k + 1 < chain.len() { self.sk.joints[chain[k + 1]].head } else { self.sk.joints[chain[k]].tail } }
 
@@ -210,6 +223,15 @@ impl ControlRig {
                 }
                 OpKind::Spring { .. } => {}
             }
+        }
+        // Keep the returned pose itself within the declared DOF envelope, even if a solver
+        // wrote an unconstrained intermediate channel value.
+        for (i, joint) in self.sk.joints.iter().enumerate() {
+            p.rot[i] = if joint.kind == JointKind::Fixed {
+                Quat::IDENTITY
+            } else {
+                clamp_rotation_to_dofs(p.rot[i], &joint.dofs)
+            };
         }
         p
     }

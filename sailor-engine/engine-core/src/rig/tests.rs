@@ -27,6 +27,38 @@ fn fabrik_and_spline_are_consistent() {
 }
 
 #[test]
+fn declared_joint_dof_limits_clamp_hinge_rotation() {
+    use super::solve::clamp_rotation_to_dofs;
+    use crate::canon::graph::Dof;
+    use glam::{Quat, Vec3};
+    let dofs = [Dof { axis: Vec3::X.into(), min: -0.4, max: 0.2, rest: 0.0 }];
+    let clamped = clamp_rotation_to_dofs(Quat::from_rotation_x(1.0), &dofs);
+    let angle = 2.0 * clamped.x.atan2(clamped.w);
+    assert!((angle - 0.2).abs() < 1e-4, "expected 0.2 rad, got {angle}");
+}
+
+#[test]
+fn valid_joint_rotation_is_preserved_and_multi_axis_limits_hold() {
+    use super::solve::clamp_rotation_to_dofs;
+    use crate::canon::graph::Dof;
+    use glam::{Quat, Vec3};
+    let one = [Dof { axis: Vec3::X.into(), min: -0.4, max: 0.2, rest: 0.0 }];
+    let valid = Quat::from_rotation_x(0.1);
+    let preserved = clamp_rotation_to_dofs(valid, &one);
+    assert!(preserved.dot(valid).abs() > 0.99999);
+
+    let two = [
+        Dof { axis: Vec3::X.into(), min: -0.2, max: 0.2, rest: 0.0 },
+        Dof { axis: Vec3::Y.into(), min: -0.3, max: 0.3, rest: 0.0 },
+    ];
+    let clamped = clamp_rotation_to_dofs(Quat::from_rotation_x(0.8) * Quat::from_rotation_y(-0.7), &two);
+    let x = 2.0 * clamped.x.atan2(clamped.w);
+    let y = 2.0 * clamped.y.atan2(clamped.w);
+    assert!(x.abs() <= 0.205, "x DOF out of bounds: {x}");
+    assert!(y.abs() <= 0.305, "y DOF out of bounds: {y}");
+}
+
+#[test]
 fn every_pilot_passes_sg004() {
     for (a, p) in PILOTS {
         let (r, ex) = pilot(a, p, cq(), ArticulationQuality::default()).unwrap();

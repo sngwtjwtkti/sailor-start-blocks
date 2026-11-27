@@ -1,3 +1,16 @@
+# Legacy worker — retirement override (2026-11-27)
+
+This directory is the legacy Node worker and migration bridge. It is not Sailor's strategic engine. The target engine is ../sailor-engine/engine-core.
+
+- Godot compilation, QA, export and new-build publication are retired.
+- The old Studio-web/GameProject generation path is disabled by default through SAILOR_LEGACY_BUILD_ENGINE. Do not set that flag in production.
+- Three.js Studio, Sailor3D, Rapier, the code-generated sprite renderer and self-contained HTML assembly are legacy compatibility code. Do not add foundational engine capabilities there.
+- Preserve the old queue, metering, checkpoint/resume, heartbeat, release approval and worker-recovery code until the Rust worker replaces those duties.
+- Historical published web and Godot games must continue to play. Do not remove their reader routes/bundles as part of source retirement.
+- Read docs/engine-reset/ENGINE_RETIREMENT.md and docs/engine-reset/POINT_A_TO_POINT_B.md before changing this directory.
+
+The historical rules below are kept to explain the legacy worker's operational contracts; they do not authorize new features on the retired engine.
+
 - Android keystore passwords derive from ANDROID_KEY_SECRET + game id in private android-keys; never rotate the secret or regenerate on failed Storage reads — why: either orphans the creator's upload key.
 - Open games join named files with `// @file <path>` markers; Claude sees an index, reads selected files, edits per file and writes new/replaced files; split legacy games at section headers — why: unlimited game size without retyping whole games.
 - Open builds never end as "failed" once anything passed a playtest: rounds exhausted ships the best playable version with the reviewer's remaining issues; with nothing playable they auto-extend once, then pause with extra rounds in the checkpoint; open games are reviewed by the main model with code-derived technology facts — why: a cheap reviewer misreading real 3D threw away an hour of paid work.

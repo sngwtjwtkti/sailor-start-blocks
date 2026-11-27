@@ -92,6 +92,125 @@ pub struct SailorCharacterGeometryBundle {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub detail: Option<DetailMaps>,
     /// Phase 4: skin binding, FACS shape targets and pose-space correctives for the production mesh.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub articulation: Option<Articulation>,
+    /// Head-local anatomical quad cage and explicit eye/mouth/support edge-loop correspondence.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub face_topology: Option<FaceTopology>,
+    /// Optional head-local groom guide curves.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub groom_system: Option<GroomSystem>,
+    /// Optional deterministic solver caches tied to geometry topology hashes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub simulation_caches: Vec<SimulationCache>,
+}
+
+/// Head-local face cage. Loop indices address positions/faces at this cage level.
+/// local_origin is the SDF sampling centre; anchor_joint is the rig joint to which
+/// downstream scene assembly attaches this local subasset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FaceTopology {
+    pub anchor_joint: String,
+    pub local_origin: [f32; 3],
+    pub positions: Vec<[f32; 3]>,
+    pub faces: Vec<[u32; 4]>,
+    /// One entry per feature opening; each entry is a list of closed concentric rings.
+    pub feature_loops: Vec<Vec<Vec<u32>>>,
+    /// Connected edge paths for nasolabial and mandibular support guides.
+    pub support_paths: Vec<Vec<u32>>,
+}
+
+/// Head-local groom guide field emitted by the same deterministic head SDF used by the exporter.
+/// Guides are editable inputs; child fibres, renderer LODs and simulation remain downstream stages.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroomSystem {
+    pub anchor_joint: String,
+    pub local_origin: [f32; 3],
+    pub hair_style: String,
+    pub hair_tone: f32,
+    pub settings: crate::character_groom::GroomSettings,
+    pub guides: Vec<Vec<[f32; 3]>>,
+}
+
+/// Deterministic, topology-bound simulation samples. Frames are evenly spaced in seconds;
+/// positions and velocities retain the source mesh vertex ordering.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimulationTopology {
+    /// Triangle index buffer in the exact vertex order used by every cached frame.
+    pub triangles: Vec<[u32; 3]>,
+    /// Explicit seam pairs and pinned-vertex mask used by the solver.
+    pub seams: Vec<[u32; 2]>,
+    pub pinned: Vec<bool>,
+}
+
+/// Deterministic, topology-bound simulation samples. Frames are evenly spaced in seconds;
+/// positions and velocities retain the source mesh vertex ordering.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimulationCache {
+    pub geometry_part: String,
+    pub solver: String,
+    pub topology_hash: ContentHash,
+    /// Full topology payload makes the cache reconstructable and the hash verifiable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topology: Option<SimulationTopology>,
+    pub sample_rate_hz: f32,
+    pub vertex_count: u32,
+    pub frames: Vec<Vec<[f32; 3]>>,
+    pub velocities: Vec<Vec<[f32; 3]>>,
+}
+
+impl SimulationCache {
+    pub fn duration_s(&self) -> f32 {
+        self.frames.len().saturating_sub(1) as f32 / self.sample_rate_hz.max(1e-6)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.geometry_part.trim().is_empty() || self.solver.trim().is_empty() {
+            return Err("simulation cache needs a geometry part and solver".into());
+        }
+        if !self.sample_rate_hz.is_finite() || !(1.0..=240.0).contains(&self.sample_rate_hz) {
+            return Err("simulation cache sample rate must be 1..=240 Hz".into());
+        }
+        if self.vertex_count == 0 || self.frames.is_empty() || self.frames.len() != self.velocities.len() {
+            return Err("simulation cache frame/vertex counts are invalid".into());
+        }
+        if self.frames.iter().any(|f| f.len() != self.vertex_count as usize)
+            || self.velocities.iter().any(|f| f.len() != self.vertex_count as usize) {
+            return Err("simulation cache frame topology changed".into());
+        }
+        if self.frames.iter().flatten().chain(self.velocities.iter().flatten()).any(|p| !finite3(p)) {
+            return Err("simulation cache contains non-finite samples".into());
+        }
+        let valid_hash = self.topology_hash.0.strip_prefix("sha256:")
+            .map(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
+            .unwrap_or(false);
+        if !valid_hash { return Err("simulation cache topology hash is invalid".into()); }
+        if let Some(topology) = &self.topology {
+            if topology.pinned.len() != self.vertex_count as usize || topology.triangles.is_empty() {
+                return Err("simulation topology vertex mask or triangle list is invalid".into());
+            }
+            if topology.triangles.iter().flatten().any(|index| *index >= self.vertex_count)
+                || topology.seams.iter().flatten().any(|index| *index >= self.vertex_count) {
+                return Err("simulation topology contains an out-of-range vertex index".into());
+            }
+            if content_hash(&(&topology.triangles, &topology.seams, &topology.pinned)) != self.topology_hash {
+                return Err("simulation topology payload does not match its content hash".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn has_reconstructable_topology(&self) -> bool { self.topology.is_some() }
+
+    /// Linear interpolation at time in seconds, clamped to the baked interval.
+    pub fn sample_positions(&self, time_s: f32) -> Result<Vec<[f32; 3]>, String> {
+        self.validate()?;
+        if !time_s.is_finite() { return Err("sample time must be finite".into()); }
+        let frame = time_s.max(0.0).min(self.duration_s()) * self.sample_rate_hz;
+        let a = frame.floor() as usize;
+        let b = (a + 1).min(self.frames.len() - 1);
+        let t = frame - a as f32;
+        Ok(self.frames[a].iter().zip(&self.frames[b]).map(|(x, y)| [
+            x[0] + (y[0] - x[0]) * t,
+            x[1] + (y[1] - x[1]) * t,
+            x[2] + (y[2] - x[2]) * t,
+        ]).collect())
+    }
 }
 
 /// Skin binding of `mesh` to a skeleton. Joint heads are bind-pose pivots (bind rotation is
@@ -155,7 +274,7 @@ fn grid_len(d: [u32; 3]) -> Option<usize> {
 impl SailorCharacterGeometryBundle {
     pub fn new(asset_id: &str) -> Self {
         Self { schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), coordinates: CoordinateSystem::SAILOR, graph_hash: None,
-            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None }
+            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None, face_topology: None, groom_system: None, simulation_caches: vec![] }
     }
 
     pub fn content_hash(&self) -> ContentHash { content_hash(self) }
@@ -167,6 +286,7 @@ impl SailorCharacterGeometryBundle {
         let mut pts: Vec<[f32; 3]> = vec![];
         if let Some(m) = &self.mesh { pts.extend(&m.positions); }
         if let Some(c) = &self.cage { pts.extend(&c.positions); }
+        // Head-local face topology is excluded from world-space bounds.
         for pc in &self.point_clouds { pts.extend(&pc.positions); }
         Aabb::of(&pts)
     }
@@ -179,6 +299,15 @@ impl SailorCharacterGeometryBundle {
         let apply = |p: &mut [f32; 3]| { for k in 0..3 { p[k] = (p[k] + rec.offset[k]) * rec.uniform_scale; } };
         if let Some(m) = &mut self.mesh { m.positions.iter_mut().for_each(apply); }
         if let Some(c) = &mut self.cage { c.positions.iter_mut().for_each(apply); }
+        // face_topology and groom_system are head-local subassets and are intentionally not transformed here.
+        for cache in &mut self.simulation_caches {
+            for frame in &mut cache.frames { frame.iter_mut().for_each(apply); }
+            for frame in &mut cache.velocities {
+                for velocity in frame {
+                    for component in velocity { *component *= rec.uniform_scale; }
+                }
+            }
+        }
         for pc in &mut self.point_clouds { pc.positions.iter_mut().for_each(apply); }
         for g in [self.implicit.as_mut().map(|f| (&mut f.origin, &mut f.voxel_size)), self.voxels.as_mut().map(|v| (&mut v.origin, &mut v.voxel_size))].into_iter().flatten() {
             apply(g.0); *g.1 *= rec.uniform_scale;
@@ -236,6 +365,87 @@ impl SailorCharacterGeometryBundle {
             }
             if !c.face_parts.is_empty() && (c.face_parts.len() != c.faces.len() || c.face_parts.iter().any(|&p| p >= np)) { r.push(Issue::new("/cage/face_parts", "face parts mismatch")); }
             if c.levels > 6 { r.push(Issue::new("/cage/levels", "more than 6 subdivision levels")); }
+        }
+        if let Some(face) = &self.face_topology {
+            let path = "/face_topology";
+            if face.anchor_joint.trim().is_empty() || !self.parts.iter().any(|p| p.label == face.anchor_joint) {
+                r.push(Issue::new(format!("{path}/anchor_joint"), "face topology must reference a known semantic head part"));
+            }
+            if !finite3(&face.local_origin) || face.positions.iter().any(|p| !finite3(p)) {
+                r.push(Issue::new(format!("{path}/positions"), "non-finite local face coordinate"));
+            }
+            if face.positions.is_empty() || face.faces.is_empty() {
+                r.push(Issue::new(path, "face topology cannot be empty"));
+            }
+            let nv = face.positions.len() as u32;
+            let mut edges = BTreeSet::new();
+            for (i, f) in face.faces.iter().enumerate() {
+                for k in 0..4 {
+                    let (a, b) = (f[k], f[(k + 1) % 4]);
+                    if a >= nv || b >= nv || a == b {
+                        r.push(Issue::new(format!("{path}/faces/{i}"), "invalid face edge"));
+                    } else {
+                        edges.insert((a.min(b), a.max(b)));
+                    }
+                }
+            }
+            for (i, feature) in face.feature_loops.iter().enumerate() {
+                for (j, ring) in feature.iter().enumerate() {
+                    if ring.len() < 4 || ring.iter().any(|v| *v >= nv) {
+                        r.push(Issue::new(format!("{path}/feature_loops/{i}/{j}"), "invalid loop indices"));
+                        continue;
+                    }
+                    for k in 0..ring.len() {
+                        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                        if !edges.contains(&(a.min(b), a.max(b))) {
+                            r.push(Issue::new(format!("{path}/feature_loops/{i}/{j}"), "loop is not a closed edge chain"));
+                            break;
+                        }
+                    }
+                }
+            }
+            for (i, chain) in face.support_paths.iter().enumerate() {
+                if chain.len() < 2 || chain.iter().any(|v| *v >= nv) {
+                    r.push(Issue::new(format!("{path}/support_paths/{i}"), "invalid support path"));
+                    continue;
+                }
+                if chain.windows(2).any(|w| !edges.contains(&(w[0].min(w[1]), w[0].max(w[1])))) {
+                    r.push(Issue::new(format!("{path}/support_paths/{i}"), "support path is not edge-connected"));
+                }
+            }
+            r.extend(manifold_issues(path, face.faces.iter().map(|f| f.as_slice())));
+        }
+        if let Some(groom) = &self.groom_system {
+            let path = "/groom_system";
+            if groom.anchor_joint.trim().is_empty() || !self.parts.iter().any(|p| p.label == groom.anchor_joint) {
+                r.push(Issue::new(format!("{path}/anchor_joint"), "groom system must reference a known semantic head part"));
+            }
+            if groom.hair_style.trim().is_empty() || !groom.hair_tone.is_finite() || !(0.0..=1.0).contains(&groom.hair_tone)
+                || !finite3(&groom.local_origin) {
+                r.push(Issue::new(path, "groom metadata is invalid"));
+            }
+            let settings = groom.settings;
+            if settings.child_clumps == 0 || settings.child_clumps > 64
+                || !settings.attraction.is_finite() || !(0.0..=0.98).contains(&settings.attraction)
+                || !settings.taper.is_finite() || !(0.0..=1.0).contains(&settings.taper)
+                || !settings.child_radius.is_finite() || settings.child_radius < 0.0
+                || !settings.frizz.is_finite() || settings.frizz < 0.0
+                || !settings.curl_turns.is_finite() || settings.curl_turns < 0.0
+                || !settings.curl_radius.is_finite() || settings.curl_radius < 0.0
+                || !settings.flyaway_share.is_finite() || !(0.0..=0.15).contains(&settings.flyaway_share) {
+                r.push(Issue::new(format!("{path}/settings"), "groom settings are outside supported finite ranges"));
+            }
+            if groom.guides.is_empty() || groom.guides.iter().any(|guide| guide.len() < 4 || guide.iter().any(|p| !finite3(p))) {
+                r.push(Issue::new(format!("{path}/guides"), "groom guide field is empty, too short or non-finite"));
+            }
+        }
+        for (i, cache) in self.simulation_caches.iter().enumerate() {
+            if !self.parts.iter().any(|p| p.label == cache.geometry_part) {
+                r.push(Issue::new(format!("/simulation_caches/{i}/geometry_part"), "cache geometry part is not in the bundle"));
+            }
+            if let Err(e) = cache.validate() {
+                r.push(Issue::new(format!("/simulation_caches/{i}"), e));
+            }
         }
         if let Some(m) = &self.mesh {
             let nv = m.positions.len(); let nt = m.indices.len() / 3;

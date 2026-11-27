@@ -7,6 +7,8 @@ pub mod coords;
 pub mod graph;
 pub mod geometry_bundle;
 pub mod rig_program;
+pub mod production_graph;
+pub mod quality;
 
 /// Bumped on any breaking change to a canonical schema.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -92,6 +94,31 @@ pub fn cross_validate(
             | graph::DeformKind::Corrective { geometry_part, .. } | graph::DeformKind::Dynamics { geometry_part, .. } => geometry_part,
         };
         if !labels.contains(part.as_str()) { r.push(Issue::new(format!("/graph/deformation/{i}"), format!("geometry part '{part}' not in bundle"))); }
+    }
+    for (i, surface) in g.appearance.iter().enumerate() {
+        if !labels.contains(surface.geometry_part.as_str()) {
+            r.push(Issue::new(format!("/graph/appearance/{i}/geometry_part"), format!("geometry part '{}' not in bundle", surface.geometry_part)));
+        }
+    }
+    for (i, simulation) in g.simulation.iter().enumerate() {
+        if !labels.contains(simulation.geometry_part.as_str()) {
+            r.push(Issue::new(format!("/graph/simulation/{i}/geometry_part"), format!("geometry part '{}' not in bundle", simulation.geometry_part)));
+        }
+    }
+    if let Some(face) = &b.face_topology {
+        if !joint_names.contains(face.anchor_joint.as_str()) {
+            r.push(Issue::new("/bundle/face_topology/anchor_joint", "face topology anchor is not a kinematic joint"));
+        }
+    }
+    if let Some(groom) = &b.groom_system {
+        if !joint_names.contains(groom.anchor_joint.as_str()) {
+            r.push(Issue::new("/bundle/groom_system/anchor_joint", "groom system anchor is not a kinematic joint"));
+        }
+    }
+    for (i, cache) in b.simulation_caches.iter().enumerate() {
+        if !g.simulation.iter().any(|node| node.geometry_part == cache.geometry_part && node.solver == cache.solver) {
+            r.push(Issue::new(format!("/bundle/simulation_caches/{i}"), "cache has no matching canonical simulation solver binding"));
+        }
     }
     let blocks: BTreeSet<&str> = rig.blocks.iter().map(|b| b.name.as_str()).collect();
     for (i, c) in g.control.iter().enumerate() {
