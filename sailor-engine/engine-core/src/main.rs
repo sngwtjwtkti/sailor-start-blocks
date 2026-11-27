@@ -44,6 +44,7 @@ mod canon;
 mod forge;
 mod retopo;
 mod articulate;
+mod motion;
 mod rig;
 
 use glam::Vec2;
@@ -247,6 +248,22 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sg005").nth(1) {
+        let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
+        let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();
+        let mut pilots = vec![];
+        for (a, p) in forge::sg001::PILOTS {
+            let t = std::time::Instant::now();
+            match motion::sg005::pilot(a, p, cq, aq) {
+                Ok(r) => { println!("{a:?}: {}/{} gates in {:.1}s", r.gates.iter().filter(|g| g.passed).count(), r.gates.len(), t.elapsed().as_secs_f32());
+                    for g in &r.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); } pilots.push(r); }
+                Err(e) => { eprintln!("SG-005 {a:?} failed: {e}"); std::process::exit(2); }
+            }
+        }
+        let rep = motion::sg005::report(pilots);
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
+        println!("SG-005: {}/{} gates passed", rep.gates_passed, rep.gates_total); std::process::exit(if rep.all_passed { 0 } else { 1 });
+    }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg004").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
         let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();

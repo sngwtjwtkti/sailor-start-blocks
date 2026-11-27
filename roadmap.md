@@ -124,3 +124,7 @@
 ## Sailor Engine Phase 5 (animator control rig)
 - Done: metarig compiler (root, IK/FK limbs with pole + foot roll/bank, spline spine, waving tails with springs, wing fold, FK/sliders, twist + jaw drivers, look-at, 52 face channels, closed loops), exact forward/backward solving, clip bake with key reduction, glTF/USD/Blender export, SG-004 (123/123).
 - Open: IK ignores joint DOF limits; Blender script not run inside Blender here; no toe joints in pilot plans.
+
+## Sailor Engine Phase 6 (motion & performance)
+- Done: ActionSpec compiler (multi-phase intent + style/emotion tags), rig-conditioned synthesizer for any morphology (biped/quadruped/winged/mech/serpent), foot locking, reach-driven crouch, exact ballistic flight + momentum, static balance, obstacle steering, braking steps, follow-the-leader slithering, layer stack (breathing/fidget, contacts re-solved), state-machine crossfades, Hermite curve editor, SG-005 (227/227).
+- Open: JCA/ARDY/GenRA learned priors need real weights + inference runtime; no full-body dynamics (torques); crossfades don't re-plant feet; obstacle avoidance is steering, not a navmesh planner.
