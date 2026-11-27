@@ -284,6 +284,16 @@ fn graph_bundle_and_rig_cross_validate() {
     bc.simulation_caches[0].solver = "wrong_solver".into();
     assert!(cross_validate(&gc, &bc, &pc).iter().any(|i| i.message.contains("matching canonical simulation")));
 
+    let mut gg = g.clone();
+    let mut bg = b.clone(); let mut pg = p.clone();
+    bg.groom_system = Some(GroomSystem {
+        anchor_joint: "not_a_joint".into(), local_origin: [0.0; 3], hair_style: "Test".into(),
+        hair_tone: 0.5, settings: crate::character_groom::GroomSettings::default(),
+        guides: vec![vec![[0.0; 3]; 4]],
+    });
+    bg.graph_hash = Some(gg.content_hash()); pg.graph_hash = Some(gg.content_hash());
+    assert!(cross_validate(&gg, &bg, &pg).iter().any(|i| i.path == "/bundle/groom_system/anchor_joint"));
+
     let mut ga = g.clone();
     ga.appearance.push(SurfaceNode {
         id: NodeId::derive(&g.asset_id, "Appearance/ghost/skin"),

@@ -902,14 +902,29 @@ pub fn export_parts(a: &Assembly, glass: &Assembly, params: &CharacterParams, di
             p.name, p.joint, p.pivot[0], p.pivot[1], p.pivot[2], p.vertex_count, p.index_count / 3, p.name, p.name, if n + 1 < all.len() { "," } else { "" });
     }
     manifest.push_str("  ]\n}\n"); std::fs::write(dir.join("parts.json"), &manifest).map_err(|e| e.to_string())?; files.push("parts.json".into());
-    let h=Head::new(*params);let max_len=match params.hair {HairStyle::LongSidePart=>0.52,HairStyle::SidePartBob=>0.24,_=>0.14};
-    let roots=strand_roots(&h,160);
-    let guides:Vec<_>=roots.iter().enumerate().map(|(k,(root,_))|crate::character_groom::resample(&grow_strand(&h,*root,k as u32*7919+17,max_len),48)).collect();
+    let guides = groom_guides(params);
     let groom=serde_json::json!({"version":1,"space":"head_local_metres","settings":crate::character_groom::GroomSettings::selected(),
         "guides":guides,"hair_tone":params.hair_tone,"hair_chain_joints":HAIR_CHAINS,"optics":{"cornea_ior":1.376,"method":"screen_space_depth_ray","fallback":"unrefracted_opaque_pixel"}});
     std::fs::write(dir.join("groom.json"),serde_json::to_vec_pretty(&groom).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;files.push("groom.json".into());
     Ok(files)
 }
+/// Generate the deterministic head-local groom guide curves used by both the exporter
+/// and the canonical character forge. The guides are not rendered child strands.
+pub fn groom_guides(params: &CharacterParams) -> Vec<Vec<Vec3>> {
+    let head = Head::new(*params);
+    let max_len = match params.hair {
+        HairStyle::LongSidePart => 0.52,
+        HairStyle::SidePartBob => 0.24,
+        _ => 0.14,
+    };
+    strand_roots(&head, 160).into_iter().enumerate()
+        .map(|(index, (root, _))| crate::character_groom::resample(
+            &grow_strand(&head, root, index as u32 * 7919 + 17, max_len), 48,
+        ))
+        .filter(|guide| guide.len() >= 4)
+        .collect()
+}
+
 /// The head's painted maps as images in its grid UV layout (sRGB albedo, linear roughness), rows = latitude rings.
 fn write_face_maps(vs: &[Vertex], rings: u32, sides: u32, dir: &std::path::Path) -> Result<(), String> {
     let (w, hgt) = (sides, rings + 1);
@@ -1173,8 +1188,14 @@ fn apply_channels(a: &mut Assembly, h: &Head, origin: Vec3, c: &crate::facial_ch
 }
 /// Edge-loop layout for any head: orbital loops sized from the eye, oral loops from the lips; patches scale to the grid.
 pub fn loop_spec(h: &Head, levels: u32) -> crate::face_loops::LoopSpec {
+    loop_spec_resolution(h, levels, 48, 72)
+}
+
+/// Build a feature-aligned face cage at a caller-selected base resolution.
+pub fn loop_spec_resolution(h: &Head, levels: u32, rings: usize, sides: usize) -> crate::face_loops::LoopSpec {
     use crate::face_loops::Opening;
-    let (rings, sides) = (48usize, 72usize);
+    let rings = rings.max(16);
+    let sides = sides.max(24);
     let col = std::f32::consts::TAU / sides as f32; let row = std::f32::consts::PI * 0.8 / (rings - 1) as f32;
     let open = |at: Vec3, rx: f32, ry: f32, depth: f32| { let d = (at - CENTRE).length();
         let (rx, ry) = (rx / d, ry / d);

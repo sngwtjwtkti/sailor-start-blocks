@@ -95,6 +95,28 @@ pub fn evaluate(
     }
 }
 
+/// Research-recommended benchmark archetypes. These are coverage targets, not claims
+/// that corresponding high-quality reference assets already exist in the repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BenchmarkSpec {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub focus: &'static str,
+    pub required_gates: &'static [&'static str],
+}
+
+pub const BENCHMARKS: [BenchmarkSpec; 9] = [
+    BenchmarkSpec { id: "B01", name: "RealisticHuman", focus: "proportions, skin, face, hair and full-body articulation", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+    BenchmarkSpec { id: "B02", name: "MuscularHuman", focus: "muscle landmarks, extreme joint deformation and volume preservation", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+    BenchmarkSpec { id: "B03", name: "ThinHuman", focus: "slender anatomy, silhouette and joint/skin stability", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+    BenchmarkSpec { id: "B04", name: "AsymmetricHumanoid", focus: "asymmetry preservation and non-mirrored anatomy/rigging", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+    BenchmarkSpec { id: "B05", name: "StylizedExaggerated", focus: "extreme proportions, stylized topology and expressive facial controls", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+    BenchmarkSpec { id: "B06", name: "Quadruped", focus: "four-limb locomotion, spine and tail articulation", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+    BenchmarkSpec { id: "B07", name: "MultiLimbed", focus: "non-biped joint graphs, limb coverage and solver ordering", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+    BenchmarkSpec { id: "B08", name: "Mechanical", focus: "hard-surface topology, pivots, mechanical limits and material contracts", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+    BenchmarkSpec { id: "B09", name: "NonBipedalCreature", focus: "open-ended anatomy and morphology-neutral production", required_gates: &["G1","G2","G3","G4","G5","G6","G7","G8","G9"] },
+];
+
 pub const GATES: [GateSpec; 9] = [
     GateSpec {
         id: "G1",
@@ -205,6 +227,17 @@ mod tests {
         bad[0].value = 1.0;
         let review = VisualReview { approved: false, reviewer: "artist".into(), evidence: "review://evidence".into() };
         assert_eq!(evaluate(spec, &bad, &thresholds, Some(&review)).decision, GateDecision::Failed);
+    }
+
+    #[test]
+    fn benchmark_library_covers_the_research_archetypes_and_all_gates() {
+        assert_eq!(BENCHMARKS.len(), 9);
+        let mut ids = std::collections::BTreeSet::new();
+        for benchmark in BENCHMARKS {
+            assert!(ids.insert(benchmark.id));
+            assert_eq!(benchmark.required_gates.len(), 9);
+            assert!(benchmark.required_gates.iter().all(|g| GATES.iter().any(|spec| spec.id == *g)));
+        }
     }
 
     #[test]

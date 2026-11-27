@@ -64,6 +64,16 @@ fn humanoid_forge_emits_head_local_anatomical_loop_topology() {
 }
 
 #[test]
+fn humanoid_forge_emits_canonical_head_local_groom_guides() {
+    let f = forge("stylized human", q()).unwrap();
+    let groom = f.bundle.groom_system.as_ref().expect("groom guide subasset");
+    assert_eq!(groom.anchor_joint, f.plan.segments[f.plan.head.unwrap()].name);
+    assert!(groom.guides.len() >= 100, "expected dense groom guide coverage, got {}", groom.guides.len());
+    assert!(groom.guides.iter().all(|guide| guide.len() >= 4));
+    assert!(f.bundle.validate().is_empty(), "{:?}", f.bundle.validate());
+}
+
+#[test]
 fn forge_populates_first_class_appearance_and_simulation_domains() {
     let f = forge("stylized human", q()).unwrap();
     assert!(!f.graph.appearance.is_empty(), "actual mesh material assignments should populate appearance");

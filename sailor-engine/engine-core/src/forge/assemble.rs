@@ -48,7 +48,7 @@ pub fn forge_spec(spec: CharacterSpec, q: Quality, views: Vec<Silhouette>) -> Re
         if let Some(head_index) = plan.head {
             let params = crate::character::CharacterParams::from_seed(spec.seed as u32);
             let head = crate::character::Head::new(params);
-            let loop_spec = crate::character::loop_spec(&head, 0);
+            let loop_spec = crate::character::loop_spec_resolution(&head, 0, 24, 36);
             let local_origin = loop_spec.centre;
             let built = crate::face_loops::build(&|q| head.sdf(q), &loop_spec)
                 .map_err(|e| format!("anatomical face topology failed: {e}"))?;
@@ -60,7 +60,16 @@ pub fn forge_spec(spec: CharacterSpec, q: Quality, views: Vec<Silhouette>) -> Re
                 feature_loops: built.loops,
                 support_paths: built.support_paths,
             });
-            log.push("anatomical face-loop cage attached as a head-local topology subasset".into());
+            let guides = crate::character::groom_guides(&params);
+            bundle.groom_system = Some(GroomSystem {
+                anchor_joint: plan.segments[head_index].name.clone(),
+                local_origin: local_origin.to_array(),
+                hair_style: format!("{:?}", params.hair),
+                hair_tone: params.hair_tone,
+                settings: crate::character_groom::GroomSettings::selected(),
+                guides: guides.iter().map(|guide| guide.iter().map(|p| p.to_array()).collect()).collect(),
+            });
+            log.push("anatomical face-loop cage and head-local groom guides attached as canonical subassets".into());
         }
     }
     let target = if spec.archetype == Archetype::Serpentine || plan.count(ChainKind::Leg) == 0 { None } else { Some(spec.height_m) };

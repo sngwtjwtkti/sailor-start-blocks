@@ -251,11 +251,23 @@ impl SailorProductionGraph {
                 vec!["No head-local anatomical face-loop cage was generated for this asset".into()],
             );
         }
-        out.push(
-            "appearance/groom", ArtifactKind::GroomSystem, ArtifactStatus::NotIntegrated,
-            None, "not_in_main_forge",
-            vec!["Groom guide/strand code exists separately; no canonical groom artifact is connected to this pipeline".into()],
-        );
+        if let Some(groom) = &bundle.groom_system {
+            let groom_id = out.push(
+                "appearance/groom_guides", ArtifactKind::GroomSystem, ArtifactStatus::Prototype,
+                Some(content_hash(groom)), "head_local_guide_curves",
+                vec!["Canonical head-local guide curves and groom settings are integrated; child-fibre generation, strand rendering, shadows, LOD, collision and simulation remain downstream".into()],
+            );
+            out.link(&graph_id, &groom_id, DependencyKind::DerivedFrom);
+            if let Some(face) = out.artifacts.iter().find(|a| a.path == "anatomy/face_loop_topology").map(|a| a.id.clone()) {
+                out.link(&face, &groom_id, DependencyKind::AppliesTo);
+            }
+        } else {
+            out.push(
+                "appearance/groom_guides", ArtifactKind::GroomSystem, ArtifactStatus::NotIntegrated,
+                None, "no_canonical_groom",
+                vec!["No canonical groom guide field was emitted by this pipeline route".into()],
+            );
+        }
         out.push(
             "appearance/garment", ArtifactKind::GarmentSystem, ArtifactStatus::NotIntegrated,
             None, "not_in_main_forge",

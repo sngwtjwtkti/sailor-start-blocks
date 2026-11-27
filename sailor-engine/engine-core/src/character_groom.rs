@@ -2,7 +2,7 @@
 use glam::Vec3;
 
 /// Two-tier groom controls apply to any guide field; no rendered shell or character-specific mesh is introduced.
-#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GroomSettings {
     pub child_clumps: u32, pub attraction: f32, pub taper: f32, pub child_radius: f32,
     pub frizz: f32, pub curl_turns: f32, pub curl_radius: f32, pub flyaway_share: f32,

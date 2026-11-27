@@ -110,6 +110,11 @@ pub fn cross_validate(
             r.push(Issue::new("/bundle/face_topology/anchor_joint", "face topology anchor is not a kinematic joint"));
         }
     }
+    if let Some(groom) = &b.groom_system {
+        if !joint_names.contains(groom.anchor_joint.as_str()) {
+            r.push(Issue::new("/bundle/groom_system/anchor_joint", "groom system anchor is not a kinematic joint"));
+        }
+    }
     for (i, cache) in b.simulation_caches.iter().enumerate() {
         if !g.simulation.iter().any(|node| node.geometry_part == cache.geometry_part && node.solver == cache.solver) {
             r.push(Issue::new(format!("/bundle/simulation_caches/{i}"), "cache has no matching canonical simulation solver binding"));

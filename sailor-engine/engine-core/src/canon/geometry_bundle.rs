@@ -94,6 +94,8 @@ pub struct SailorCharacterGeometryBundle {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub articulation: Option<Articulation>,
     /// Head-local anatomical quad cage and explicit eye/mouth/support edge-loop correspondence.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub face_topology: Option<FaceTopology>,
+    /// Optional head-local groom guide curves.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub groom_system: Option<GroomSystem>,
     /// Optional deterministic solver caches tied to geometry topology hashes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub simulation_caches: Vec<SimulationCache>,
 }
@@ -111,6 +113,18 @@ pub struct FaceTopology {
     pub feature_loops: Vec<Vec<Vec<u32>>>,
     /// Connected edge paths for nasolabial and mandibular support guides.
     pub support_paths: Vec<Vec<u32>>,
+}
+
+/// Head-local groom guide field emitted by the same deterministic head SDF used by the exporter.
+/// Guides are editable inputs; child fibres, renderer LODs and simulation remain downstream stages.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroomSystem {
+    pub anchor_joint: String,
+    pub local_origin: [f32; 3],
+    pub hair_style: String,
+    pub hair_tone: f32,
+    pub settings: crate::character_groom::GroomSettings,
+    pub guides: Vec<Vec<[f32; 3]>>,
 }
 
 /// Deterministic, topology-bound simulation samples. Frames are evenly spaced in seconds;
@@ -232,7 +246,7 @@ fn grid_len(d: [u32; 3]) -> Option<usize> {
 impl SailorCharacterGeometryBundle {
     pub fn new(asset_id: &str) -> Self {
         Self { schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), coordinates: CoordinateSystem::SAILOR, graph_hash: None,
-            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None, face_topology: None, simulation_caches: vec![] }
+            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None, face_topology: None, groom_system: None, simulation_caches: vec![] }
     }
 
     pub fn content_hash(&self) -> ContentHash { content_hash(self) }
@@ -257,7 +271,7 @@ impl SailorCharacterGeometryBundle {
         let apply = |p: &mut [f32; 3]| { for k in 0..3 { p[k] = (p[k] + rec.offset[k]) * rec.uniform_scale; } };
         if let Some(m) = &mut self.mesh { m.positions.iter_mut().for_each(apply); }
         if let Some(c) = &mut self.cage { c.positions.iter_mut().for_each(apply); }
-        // face_topology is a head-local subasset and is intentionally not transformed here.
+        // face_topology and groom_system are head-local subassets and are intentionally not transformed here.
         for cache in &mut self.simulation_caches {
             for frame in &mut cache.frames { frame.iter_mut().for_each(apply); }
             for frame in &mut cache.velocities {
@@ -372,6 +386,30 @@ impl SailorCharacterGeometryBundle {
                 }
             }
             r.extend(manifold_issues(path, face.faces.iter().map(|f| f.as_slice())));
+        }
+        if let Some(groom) = &self.groom_system {
+            let path = "/groom_system";
+            if groom.anchor_joint.trim().is_empty() || !self.parts.iter().any(|p| p.label == groom.anchor_joint) {
+                r.push(Issue::new(format!("{path}/anchor_joint"), "groom system must reference a known semantic head part"));
+            }
+            if groom.hair_style.trim().is_empty() || !groom.hair_tone.is_finite() || !(0.0..=1.0).contains(&groom.hair_tone)
+                || !finite3(&groom.local_origin) {
+                r.push(Issue::new(path, "groom metadata is invalid"));
+            }
+            let settings = groom.settings;
+            if settings.child_clumps == 0 || settings.child_clumps > 64
+                || !settings.attraction.is_finite() || !(0.0..=0.98).contains(&settings.attraction)
+                || !settings.taper.is_finite() || !(0.0..=1.0).contains(&settings.taper)
+                || !settings.child_radius.is_finite() || settings.child_radius < 0.0
+                || !settings.frizz.is_finite() || settings.frizz < 0.0
+                || !settings.curl_turns.is_finite() || settings.curl_turns < 0.0
+                || !settings.curl_radius.is_finite() || settings.curl_radius < 0.0
+                || !settings.flyaway_share.is_finite() || !(0.0..=0.15).contains(&settings.flyaway_share) {
+                r.push(Issue::new(format!("{path}/settings"), "groom settings are outside supported finite ranges"));
+            }
+            if groom.guides.is_empty() || groom.guides.iter().any(|guide| guide.len() < 4 || guide.iter().any(|p| !finite3(p))) {
+                r.push(Issue::new(format!("{path}/guides"), "groom guide field is empty, too short or non-finite"));
+            }
         }
         for (i, cache) in self.simulation_caches.iter().enumerate() {
             if !self.parts.iter().any(|p| p.label == cache.geometry_part) {
