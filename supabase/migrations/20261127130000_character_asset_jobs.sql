@@ -126,16 +126,15 @@ create policy "Own character assets: read"
   on public.character_assets for select to authenticated
   using (owner_id = (select auth.uid()));
 
-revoke all on public.character_asset_pricing from anon, authenticated;
-revoke all on public.character_engine_release_policy from anon, authenticated;
-revoke all on public.character_engine_workers from anon, authenticated;
-revoke all on public.character_asset_jobs from anon, authenticated;
-revoke all on public.character_asset_holds from anon, authenticated;
-revoke all on public.character_assets from anon, authenticated;
+revoke all on public.character_asset_pricing from anon, authenticated, service_role;
+revoke all on public.character_engine_release_policy from anon, authenticated, service_role;
+revoke all on public.character_engine_workers from anon, authenticated, service_role;
+revoke all on public.character_asset_jobs from anon, authenticated, service_role;
+revoke all on public.character_asset_holds from anon, authenticated, service_role;
+revoke all on public.character_assets from anon, authenticated, service_role;
 grant select on public.character_asset_jobs, public.character_assets to authenticated;
-grant all on public.character_asset_pricing, public.character_engine_release_policy,
-  public.character_engine_workers, public.character_asset_jobs,
-  public.character_asset_holds, public.character_assets to service_role;
+-- Workers can heartbeat themselves, but cannot approve their own release or alter pricing.
+grant select, insert, update on public.character_engine_workers to service_role;
 
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
 values ('character-assets', 'character-assets', false, 134217728, array['application/json']::text[])
@@ -367,7 +366,7 @@ begin
     perform public._release_character_asset_hold(p_job, 'released');
     return jsonb_build_object('ok', false, 'error', 'cancelled');
   end if;
-  if p_object_path is null or p_object_path <> v_job.owner_id::text || '/' || v_job.id::text || '/character.bundle.json' then raise exception 'INVALID_ARTIFACT_PATH'; end if;
+  if p_object_path is null or p_object_path <> (v_job.owner_id::text || '/' || v_job.id::text || '/character.bundle.json') then raise exception 'INVALID_ARTIFACT_PATH'; end if;
   if p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$' then raise exception 'INVALID_ARTIFACT_HASH'; end if;
   if p_byte_size is null or p_byte_size not between 1 and 134217728 then raise exception 'INVALID_ARTIFACT_SIZE'; end if;
   if p_metadata is null or jsonb_typeof(p_metadata) <> 'object'
