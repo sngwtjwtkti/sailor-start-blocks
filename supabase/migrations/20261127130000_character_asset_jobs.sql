@@ -192,7 +192,9 @@ begin
   if v_owner is null then raise exception 'AUTH_REQUIRED'; end if;
   if p_prompt is null or char_length(btrim(p_prompt)) not between 1 and 4000 then raise exception 'INVALID_PROMPT'; end if;
   if p_cells is null or p_cells not between 32 and 128 then raise exception 'INVALID_CELLS'; end if;
-  if p_actions is null or case when jsonb_typeof(p_actions) = 'array' then jsonb_array_length(p_actions) > 6 else true end then raise exception 'INVALID_ACTIONS'; end if;
+  if p_actions is null then raise exception 'INVALID_ACTIONS'; end if;
+  if jsonb_typeof(p_actions) <> 'array' then raise exception 'INVALID_ACTIONS'; end if;
+  if jsonb_array_length(p_actions) > 6 then raise exception 'INVALID_ACTIONS'; end if;
   if exists (
     select 1 from jsonb_array_elements(p_actions) e
     where jsonb_typeof(e.value) <> 'string' or char_length(btrim(e.value #>> '{}')) not between 1 and 200
