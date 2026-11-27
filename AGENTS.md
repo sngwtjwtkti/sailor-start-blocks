@@ -49,3 +49,11 @@
 - sailor-engine headless renders use `sailor-engine/engine-core/shot.sh` (lavapipe) — why: no screen/GPU here.
 - Engine Stage 4 uses procedural PBR maps and shared GPU skinning for shadows — why: portable, consistent captures.
 - Chat deliverables (renders, captures) go in /mnt/documents — why: project-root files show "unavailable".
+
+## Native Sailor Engine migration
+
+- The strategic engine for new Sailor development is the native Rust/WGPU engine in `sailor-engine/engine-core`. Read `docs/sailor/NATIVE_ENGINE_MIGRATION.md` before engine/platform migration work.
+- Godot and the previous Node/Claude worker are legacy compatibility systems. Do not design new native engine features around them, but do not delete, disable, or reroute their playback/build paths until the documented web/runtime, worker, billing, checkpoint, preview, publishing, compatibility and rollback gates are evidenced.
+- Preserve every existing creator-facing app, database, account, project, credit, billing, published-game, and private-preview behavior during this migration. Do not create a replacement app or Supabase project, rewrite published Git history, or expose secrets.
+- The Rust `--build-character` command produces a checksummed canonical character/animation data package only. It is not a playable game exporter, is not a desktop/web/mobile binary, and is not connected to the deployed `start-build` queue. Do not represent it as a production game build.
+- Do not replace the deployed `start-build` worker until its actual deployed source has been recovered, the Rust worker contract is implemented, and an authenticated staging end-to-end build/preview/publish/resume flow has passed.
