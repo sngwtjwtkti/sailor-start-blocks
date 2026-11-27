@@ -551,6 +551,14 @@ mod tests {
     }
 
     #[test]
+    fn tus_metadata_base64_is_rfc4648_padded() {
+        assert_eq!(base64("character-assets"), "Y2hhcmFjdGVyLWFzc2V0cw==");
+        assert_eq!(base64("application/json"), "YXBwbGljYXRpb24vanNvbg==");
+        assert_eq!(base64("0"), "MA==");
+        assert_eq!(base64("ab"), "YWI=");
+    }
+
+    #[test]
     fn queue_requires_explicit_opt_in() {
         assert!(!queue_enabled(None));
         assert!(!queue_enabled(Some("false")));

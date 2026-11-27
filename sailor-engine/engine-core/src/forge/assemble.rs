@@ -81,9 +81,22 @@ fn to_bundle(g: &SailorCharacterGraph, spec: &CharacterSpec, plan: &BodyPlan, ou
 fn ball(lim: f32) -> Vec<Dof> { [Vec3::X, Vec3::Y, Vec3::Z].iter().map(|a| Dof { axis: (*a).into(), min: -lim, max: lim, rest: 0.0 }).collect() }
 fn hinge(min: f32, max: f32) -> Vec<Dof> { vec![Dof { axis: [1.0, 0.0, 0.0], min, max, rest: 0.0 }] }
 
+/// Approximate adult shoulder-complex envelope in Sailor's +Y-up, -Z-forward frame.
+/// X: extension (-60°) to forward elevation (+170°); Y: axial rotation (±90°);
+/// Z: adduction (-40°) to abduction (+170°). The lateral axis is mirrored per side.
+fn shoulder_dofs(side: Side) -> Vec<Dof> {
+    let abduction_axis = if side == Side::Right { -Vec3::Z } else { Vec3::Z };
+    vec![
+        Dof { axis: Vec3::X.into(), min: -1.0472, max: 2.9671, rest: 0.0 },
+        Dof { axis: Vec3::Y.into(), min: -1.5708, max: 1.5708, rest: 0.0 },
+        Dof { axis: abduction_axis.into(), min: -0.6981, max: 2.9671, rest: 0.0 },
+    ]
+}
+
 fn dofs(s: &plan::Segment) -> Vec<Dof> {
     match s.joint {
         JointKind::Free => { let mut v = ball(1e3); v.extend(ball(1e3)); v }
+        JointKind::Ball if s.part == "arm" && s.name.contains("_0.") => shoulder_dofs(s.side),
         JointKind::Ball => ball(match s.part.as_str() { "arm" => 2.6, "leg" => 1.6, "neck" => 1.0, "head" => 0.9, "wing" => 1.5, "hand" => 1.2, _ => 0.6 }),
         JointKind::Hinge => match s.part.as_str() { "leg" => hinge(-0.05, 2.5), "arm" => hinge(0.0, 2.6), "wing" => hinge(-2.2, 0.4), _ => hinge(-0.8, 0.8) },
         JointKind::Universal => vec![Dof { axis: [1.0, 0.0, 0.0], min: -1.0, max: 1.0, rest: 0.0 }, Dof { axis: [0.0, 0.0, 1.0], min: -1.0, max: 1.0, rest: 0.0 }],
@@ -212,4 +225,47 @@ pub fn add_sockets(f: &mut Forged) {
         s.push(Socket { name, kind, part: i as u32, joint, local: Transform::at((Vec3::from(seg.b) - Vec3::from(seg.a)).into()) });
     }
     f.bundle.sockets = s;
+}
+
+
+#[cfg(test)]
+mod anatomical_limit_tests {
+    use super::*;
+
+    #[test]
+    fn humanoid_shoulders_have_mirrored_asymmetric_anatomical_ranges() {
+        let spec = spec::compile("human character");
+        let body = plan::plan(&spec);
+        let left = body.segments.iter().find(|s| s.name == "arm_0.l").expect("left shoulder segment");
+        let right = body.segments.iter().find(|s| s.name == "arm_0.r").expect("right shoulder segment");
+        let left_dofs = dofs(left);
+        let right_dofs = dofs(right);
+        assert_eq!(left_dofs.len(), 3);
+        assert_eq!(right_dofs.len(), 3);
+
+        // Both shoulders share flexion/extension and axial-rotation limits.
+        assert!((left_dofs[0].min + 1.0472).abs() < 1e-4);
+        assert!((left_dofs[0].max - 2.9671).abs() < 1e-4);
+        assert!((left_dofs[1].min + 1.5708).abs() < 1e-4);
+        assert!((left_dofs[1].max - 1.5708).abs() < 1e-4);
+
+        // Mirroring reverses the abduction axis but preserves the same physical envelope.
+        assert_eq!(left_dofs[2].axis, [0.0, 0.0, 1.0]);
+        assert_eq!(right_dofs[2].axis, [0.0, 0.0, -1.0]);
+        assert!((left_dofs[2].min + 0.6981).abs() < 1e-4);
+        assert!((left_dofs[2].max - 2.9671).abs() < 1e-4);
+        assert!((right_dofs[2].min + 0.6981).abs() < 1e-4);
+        assert!((right_dofs[2].max - 2.9671).abs() < 1e-4);
+    }
+
+    #[test]
+    fn non_shoulder_arm_segments_keep_their_own_joint_contract() {
+        let spec = spec::compile("human character");
+        let body = plan::plan(&spec);
+        let elbow = body.segments.iter().find(|s| s.name == "arm_1.l").expect("elbow segment");
+        let elbow_dofs = dofs(elbow);
+        assert_eq!(elbow_dofs.len(), 1);
+        assert_eq!(elbow_dofs[0].min, 0.0);
+        assert_eq!(elbow_dofs[0].max, 2.6);
+    }
 }

@@ -57,9 +57,11 @@ The cited humanoid pilot reports 0/6 closed encircling joint loops and 0/3 close
 
 **What exists:** skeleton, deformation and weight systems; body/face skeleton construction and joint ownership; dual-quaternion skinning; facial channels, sparse targets, corrective combinations and per-part export.
 
-**New implementation:** rig evaluation now clamps local rotations against each skeleton joint's declared ordered DOF axes and angular limits, including constrained rotations used when constructing world transforms. Single- and multi-axis limit regression tests were added.
+**New implementation:** humanoid shoulder joints no longer inherit a symmetric ±2.6 rad ball range. They now use asymmetric flexion/extension, axial-rotation and abduction/adduction limits; the abduction axis is mirrored between left and right shoulders. The rig evaluator clamps local rotations against each skeleton joint's declared ordered DOF axes and angular limits, including world-transform composition. Tests cover mirrored shoulder ranges, the elbow's independent hinge contract, and single-/multi-axis rotation clamping.
 
-**Remaining gap:** the residual joint-band folding failures are still recorded in benchmark history. roadmap.md states human arm/shoulder limit poses still fold 3.1–3.5% of joint-band skin against a 2% gate. This rotation clamp does not solve skin-volume folding or replace pose-sweep QA. Learned rig predictors are not connected. Facial shapes remain procedural rather than a complete authored/sculpted corrective library. Mechanical face controls do not prove production facial performance.
+**Limit source and modeling choice:** the configured shoulder envelope is an approximate adult rig design envelope informed by NASA OCHMO-STD-100.1A Appendix A (forward elevation 170°–180°, abduction 170°–180°, adduction 30°–40°, extension 50°–60°, axial rotation ranges vary with position) and population-based active-ROM measurements (mean flexion around 157°–162°, abduction around 148°–152°). The engine maps these motions onto its current three-axis joint representation; it does not model scapular motion separately. See https://www.nasa.gov/wp-content/uploads/2023/04/ochmo-std-100.1a.pdf and https://pmc.ncbi.nlm.nih.gov/articles/PMC7549223/.
+
+**Remaining gap:** benchmark history still records 3.1–3.5% joint-band skin folding against a 2% gate. The new shoulder bounds are not yet benchmarked; rotation clamping does not itself preserve skin volume or replace a full pose sweep. Learned rig predictors are not connected. Facial shapes remain procedural rather than a complete authored/sculpted corrective library. Mechanical face controls do not prove production facial performance.
 
 ## Sprint 004 / SG-004 — Autonomous professional control-rig generation
 

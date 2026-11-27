@@ -8,7 +8,7 @@ This service exposes a bounded synchronous endpoint and an optional durable Supa
 - \`POST /v1/characters/forge\`: authenticated synchronous character generation.
 - Authentication: \`x-sailor-engine-secret\`, at least 32 bytes, configured only on the server.
 - Request: \`{"prompt":"...","cells":96,"actions":["idle, breathing for 2s"]}\`; prompt is 1–4,000 characters, cells are 32–128, and up to six actions are accepted.
-- Response: versioned \`sailor.character-bundle/v1\` containing the canonical graph, geometry, rig, baked motion, DCC exports, provenance, counts and hashes.
+- Response: versioned `sailor.character-bundle/v1` containing the canonical graph, geometry, rig, baked motion, DCC exports, provenance, counts, hashes, and a validated production correspondence/dependency manifest with artifact IDs, content hashes, dependency edges, build ordering, and downstream invalidation.
 
 ## Durable queue consumer (opt-in)
 
