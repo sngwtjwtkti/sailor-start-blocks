@@ -43,6 +43,7 @@ mod dcc;
 mod canon;
 mod forge;
 mod retopo;
+mod articulate;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -245,6 +246,21 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sg003").nth(1) {
+        let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
+        let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();
+        let mut pilots = vec![];
+        for (a, p) in forge::sg001::PILOTS {
+            let t = std::time::Instant::now();
+            match articulate::sg003::pilot(a, p, cq, aq) { Ok(r) => { println!("{a:?}: {}/{} gates in {:.1}s", r.gates.iter().filter(|g| g.passed).count(), r.gates.len(), t.elapsed().as_secs_f32());
+                for g in &r.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); } pilots.push(r); }
+                Err(e) => { eprintln!("SG-003 {a:?} failed: {e}"); std::process::exit(2); } }
+        }
+        let mut rep = articulate::sg003::report(cells, pilots);
+        for p in &mut rep.pilots { p.outcome.sweep.results.truncate(40); }
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
+        println!("SG-003: {}/{} gates passed", rep.gates_passed, rep.gates_total); std::process::exit(if rep.all_passed { 0 } else { 1 });
+    }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg002").nth(1) {
         let arg = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);
         let cells = arg("--cells").and_then(|c| c.parse().ok()).unwrap_or(96);

@@ -115,3 +115,8 @@
 - [ ] Teach the builder SailorShop (engine prompt change needs a new approved engine release) so chat can place shop buttons
 - [ ] Google Play upload to the creator's own Play Console (engine change + release approval); real payouts sent manually until Stripe Connect is set up
 - [ ] Native Google Play Billing for Android shop purchases (web checkout used until then)
+
+## Sailor Engine Phase 4 (articulation & skinning)
+- Done: kinematic compiler, coupled weights, DQS, eyes/teeth/gums/tongue, 52 ARKit shapes, ROM sweeps with correctives, SG-003 (107/109).
+- Open: human arm/shoulder limit poses still fold 3.1–3.5% of joint-band skin (gate is 2%); shoulder limits are ±2.6 rad on all axes, wider than anatomy.
+- Open: learned rig predictors (TokenRig/Puppeteer) not connected; FACS shapes are procedural, not sculpted; mouth has no skin opening.

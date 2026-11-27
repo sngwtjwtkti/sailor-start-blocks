@@ -90,7 +90,31 @@ pub struct SailorCharacterGeometryBundle {
     pub normalization: Option<NormalizationRecord>,
     /// Phase 3: baked detail maps for the quad cage (one atlas tile per cage quad).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub detail: Option<DetailMaps>,
+    /// Phase 4: skin binding, FACS shape targets and pose-space correctives for the production mesh.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub articulation: Option<Articulation>,
 }
+
+/// Skin binding of `mesh` to a skeleton. Joint heads are bind-pose pivots (bind rotation is
+/// identity in the canonical frame); every vertex has up to four sorted influences summing to 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Articulation {
+    pub joints: Vec<String>,
+    pub parents: Vec<i32>,
+    pub heads: Vec<[f32; 3]>,
+    pub influences: Vec<[u16; 4]>,
+    pub weights: Vec<[f32; 4]>,
+    pub dual_quaternion: bool,
+    #[serde(default)] pub shapes: Vec<ShapeTarget>,
+    #[serde(default)] pub correctives: Vec<PoseCorrective>,
+}
+
+/// Sparse additive shape (FACS channel) on mesh vertices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShapeTarget { pub channel: String, pub indices: Vec<u32>, pub deltas: Vec<[f32; 3]> }
+
+/// Sparse delta applied after skinning when `joint` reaches `angle` on DOF `dof`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PoseCorrective { pub joint: String, pub dof: u8, pub angle: f32, pub indices: Vec<u32>, pub deltas: Vec<[f32; 3]> }
 
 /// Detail baked from the dense surface onto the retopologized cage. `face_uvs[f]` holds the four
 /// corner UVs of cage face `f`; maps are row-major, normal in tangent space (RGB = T, B, N).
@@ -131,7 +155,7 @@ fn grid_len(d: [u32; 3]) -> Option<usize> {
 impl SailorCharacterGeometryBundle {
     pub fn new(asset_id: &str) -> Self {
         Self { schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), coordinates: CoordinateSystem::SAILOR, graph_hash: None,
-            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None }
+            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None }
     }
 
     pub fn content_hash(&self) -> ContentHash { content_hash(self) }
@@ -230,6 +254,20 @@ impl SailorCharacterGeometryBundle {
             if d.tile == 0 || px.is_none() || px != Some(d.ao.len()) || px.map(|p| p * 3) != Some(d.normal_rgb.len()) || px != Some(d.displacement.len()) { r.push(Issue::new("/detail", "map sizes do not match the atlas")); }
             match &self.cage { Some(c) if c.faces.len() == d.face_uvs.len() && c.faces.iter().all(|f| f.len() == 4) => {}, _ => r.push(Issue::new("/detail/face_uvs", "detail maps need an all-quad cage with one tile per face")) }
             if d.face_uvs.iter().flatten().any(|uv| !(0.0..=1.0).contains(&uv[0]) || !(0.0..=1.0).contains(&uv[1])) { r.push(Issue::new("/detail/face_uvs", "uv outside the atlas")); }
+        }
+        if let Some(a) = &self.articulation {
+            let nj = a.joints.len(); let nv = self.mesh.as_ref().map_or(0, |m| m.positions.len());
+            if a.parents.len() != nj || a.heads.len() != nj { r.push(Issue::new("/articulation", "joint arrays differ in length")); }
+            if a.parents.iter().enumerate().any(|(i, &p)| p >= i as i32 || p < -1) { r.push(Issue::new("/articulation/parents", "parents must precede children")); }
+            if a.influences.len() != nv || a.weights.len() != nv { r.push(Issue::new("/articulation/weights", "one influence set per mesh vertex")); }
+            for (i, (ix, w)) in a.influences.iter().zip(&a.weights).enumerate() {
+                let sum: f32 = w.iter().sum();
+                if (sum - 1.0).abs() > 1e-3 || w.iter().any(|x| !(0.0..=1.0 + 1e-6).contains(x)) || ix.iter().any(|&j| j as usize >= nj) { r.push(Issue::new(format!("/articulation/weights/{i}"), "weights must be in [0,1], sum to 1 and name known joints")); break; }
+            }
+            for (k, s) in a.shapes.iter().map(|s| (&s.channel, (&s.indices, &s.deltas))).chain(a.correctives.iter().map(|c| (&c.joint, (&c.indices, &c.deltas)))) {
+                if s.0.len() != s.1.len() || s.0.iter().any(|&i| i as usize >= nv) || s.1.iter().any(|d| !finite3(d)) { r.push(Issue::new("/articulation/shapes", format!("bad sparse delta '{k}'"))); }
+            }
+            if a.correctives.iter().any(|c| !a.joints.contains(&c.joint)) { r.push(Issue::new("/articulation/correctives", "corrective names an unknown joint")); }
         }
         let mut names = BTreeSet::new();
         for (i, s) in self.sockets.iter().enumerate() {
