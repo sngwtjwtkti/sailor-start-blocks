@@ -23,7 +23,7 @@ pub struct Config {
     poll_interval: Duration,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 struct Job {
     id: String,
     owner_id: String,
@@ -529,7 +529,16 @@ pub async fn run(config: Config, engine_bin: PathBuf, engine_timeout: Duration, 
             continue;
         }
         match claim(&client, &config).await {
-            Ok(Some(job)) => process_job(&client, &config, job, &engine_bin, engine_timeout, permit).await,
+            Ok(Some(job)) => {
+                // Keep claiming while other slots are working; each task owns its permit and
+                // independently heartbeats the lease until completion or cancellation.
+                let job_client = client.clone();
+                let job_config = config.clone();
+                let job_engine = engine_bin.clone();
+                tokio::spawn(async move {
+                    process_job(&job_client, &job_config, job, &job_engine, engine_timeout, permit).await;
+                });
+            }
             Ok(None) => { drop(permit); sleep(config.poll_interval).await; }
             Err(_) => { drop(permit); sleep(config.poll_interval).await; }
         }
