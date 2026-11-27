@@ -41,6 +41,7 @@ mod terrain;
 mod lighting;
 mod dcc;
 mod canon;
+mod forge;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -243,6 +244,24 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sg001").nth(1) {
+        let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
+        if let Some(dir) = std::env::args().skip_while(|a| a != "--obj-dir").nth(1) {
+            std::fs::create_dir_all(&dir).expect("obj dir");
+            for (arch, prompt) in forge::sg001::PILOTS {
+                let f = forge::assemble::forge(prompt, forge::routes::Quality { cells, cage_cells: 20 }).expect("forge");
+                let m = f.bundle.mesh.as_ref().unwrap();
+                let mut o = String::new();
+                for p in &m.positions { o += &format!("v {} {} {}\n", p[0], p[1], p[2]); }
+                for t in m.indices.chunks(3) { o += &format!("f {} {} {}\n", t[0] + 1, t[1] + 1, t[2] + 1); }
+                std::fs::write(format!("{dir}/{arch:?}.obj").to_lowercase(), o).expect("write obj");
+            }
+        }
+        match forge::sg001::run(forge::routes::Quality { cells, cage_cells: 20 }) {
+            Ok(r) => { std::fs::write(&out, serde_json::to_string_pretty(&r).unwrap()).expect("write report"); println!("SG-001: {}/{} gates passed", r.gates_passed, r.gates_total); std::process::exit(if r.all_passed { 0 } else { 1 }); }
+            Err(e) => { eprintln!("SG-001 failed: {e}"); std::process::exit(2); }
+        }
+    }
     if let Some(style) = std::env::args().skip_while(|a| a != "--character-style").nth(1) {
         if character::CharacterStyle::parse(&style).is_none() { eprintln!("--character-style must be stylized or realistic"); std::process::exit(2); }
         std::env::set_var("SAILOR_CHARACTER_STYLE", style);
