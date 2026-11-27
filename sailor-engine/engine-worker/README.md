@@ -8,9 +8,9 @@ This is the first deployable service boundary around the canonical Rust characte
 - `POST /v1/characters/forge`: authenticated synchronous character generation.
 - Authentication: `x-sailor-engine-secret`, at least 32 bytes, configured only on the server.
 - Request: `{"prompt":"...","cells":96}`; prompt is 1–4000 characters and cells are 32–128.
-- Response: versioned `sailor.character-bundle/v1` containing the canonical graph, geometry bundle, rig program, provenance, counts and content hashes.
+- Response: versioned `sailor.character-bundle/v1` containing the canonical graph, retopologized quad cage, articulated skin/face data, compiled control rig, baked motion clips, DCC exports (glTF, USD and Blender Python), provenance, counts and content hashes.
 
-The handler enforces request-size, concurrency, execution-time and artifact-size limits. The Rust CLI runs the existing `forge::assemble::forge` pipeline and refuses to return artifacts that fail graph, geometry, rig or cross-validation.
+The handler enforces request-size, concurrency, execution-time and artifact-size limits. The Rust CLI runs Phase 2 forge, Phase 3 retopology, Phase 4 articulation, Phase 5 control-rig compilation and Phase 6 procedural motion synthesis/baking. It refuses to return artifacts that fail graph, geometry, rig or cross-validation.
 
 ## Explicit scope boundary
 

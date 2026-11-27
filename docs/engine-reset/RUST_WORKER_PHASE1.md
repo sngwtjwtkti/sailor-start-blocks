@@ -4,8 +4,8 @@ Date: 2026-11-27
 
 ## Implemented in this phase
 
-- A CLI entrypoint calls the existing `forge::assemble::forge` implementation.
-- The CLI serializes a versioned canonical character artifact: graph, geometry bundle and rig program.
+- A CLI entrypoint runs the existing Phase 2 forge, Phase 3 retopology, Phase 4 articulation, Phase 5 control-rig compiler, and Phase 6 procedural motion synthesis/baking.
+- The CLI serializes a versioned canonical character artifact: graph, quad cage/detail, articulated geometry, rig program, baked motion and glTF/USD/Blender exports.
 - It runs graph validation, geometry validation, rig validation and cross-validation before writing the artifact.
 - A separate Axum service exposes authenticated `POST /v1/characters/forge` and `GET /health`.
 - The service applies request-size, prompt-length, cell-count, concurrency, process-timeout and artifact-size limits.

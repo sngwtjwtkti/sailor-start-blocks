@@ -24,6 +24,8 @@ struct ForgeRequest {
     prompt: String,
     #[serde(default = "default_cells")]
     cells: u32,
+    #[serde(default)]
+    actions: Vec<String>,
 }
 
 fn default_cells() -> u32 { 96 }
@@ -68,17 +70,20 @@ async fn forge(
     if !(32..=128).contains(&request.cells) {
         return Err(error(StatusCode::BAD_REQUEST, "cells must be between 32 and 128"));
     }
+    if request.actions.len() > 6 || request.actions.iter().any(|a| a.trim().is_empty() || a.chars().count() > 200) {
+        return Err(error(StatusCode::BAD_REQUEST, "actions must contain at most 6 entries of 1–200 characters"));
+    }
     let _permit = state.slots.clone().try_acquire_owned()
         .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "engine is at capacity"))?;
     let dir = tempfile::tempdir()
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "could not allocate job workspace"))?;
     let output_path = dir.path().join("character.bundle.json");
-    let child = Command::new(&state.engine_bin)
-        .arg("--forge-prompt").arg(prompt)
+    let mut command = Command::new(&state.engine_bin);
+    command.arg("--forge-prompt").arg(prompt)
         .arg("--forge-out").arg(&output_path)
-        .arg("--cells").arg(request.cells.to_string())
-        .kill_on_drop(true)
-        .output();
+        .arg("--cells").arg(request.cells.to_string());
+    for action in &request.actions { command.arg("--action").arg(action); }
+    let child = command.kill_on_drop(true).output();
     let result = timeout(state.timeout, child).await
         .map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "character generation timed out"))?
         .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "engine process could not start"))?;

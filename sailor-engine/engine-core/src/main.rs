@@ -256,11 +256,68 @@ fn forge_character_cli(args: &[String]) -> bool {
     let out = arg("--forge-out").map(String::as_str).unwrap_or("character.bundle.json");
     let cells = arg("--cells").and_then(|v| v.parse::<u32>().ok()).unwrap_or(96);
     if !(32..=128).contains(&cells) { eprintln!("--cells must be between 32 and 128"); std::process::exit(2); }
+    let actions: Vec<String> = args.iter().enumerate()
+        .filter(|(_, a)| a.as_str() == "--action")
+        .filter_map(|(i, _)| args.get(i + 1).cloned()).collect();
+    let actions = if actions.is_empty() { vec!["idle, breathing for 2s".to_string()] } else { actions };
+    if actions.len() > 6 || actions.iter().any(|a| a.trim().is_empty() || a.chars().count() > 200) {
+        eprintln!("provide 1–6 actions, each 1–200 characters"); std::process::exit(2);
+    }
+
     let quality = forge::routes::Quality { cells, cage_cells: 20 };
-    let forged = match forge::assemble::forge(prompt, quality) {
+    let mut forged = match forge::assemble::forge(prompt, quality) {
         Ok(value) => value,
         Err(error) => { eprintln!("character forge failed: {error}"); std::process::exit(1); }
     };
+    let retopo = match retopo::retopologize(&mut forged, retopo::RetopoQuality::default(), true) {
+        Ok(value) => value,
+        Err(error) => { eprintln!("retopology failed: {error}"); std::process::exit(1); }
+    };
+    let articulation = match articulate::articulate(&mut forged, articulate::ArticulationQuality::default()) {
+        Ok(value) => value,
+        Err(error) => { eprintln!("articulation failed: {error}"); std::process::exit(1); }
+    };
+    let control = match rig::compile_and_install(&mut forged) {
+        Ok(value) => value,
+        Err(error) => { eprintln!("control-rig compilation failed: {error}"); std::process::exit(1); }
+    };
+
+    let mut motion_outputs = Vec::new();
+    for action_text in actions {
+        let spec = motion::action::compile(&action_text);
+        if !spec.unknown.is_empty() || spec.phases.is_empty() {
+            eprintln!("unsupported motion request '{}': {:?}", action_text, spec.unknown);
+            std::process::exit(2);
+        }
+        let map = match motion::rigmap::RigMap::analyze(&control) {
+            Ok(value) => value,
+            Err(error) => { eprintln!("rig conditioning failed: {error}"); std::process::exit(1); }
+        };
+        let movement = match motion::synth::synthesize(&control, &map, &spec, 30.0) {
+            Ok(value) => value,
+            Err(error) => { eprintln!("motion synthesis failed: {error}"); std::process::exit(1); }
+        };
+        let values = rig::bake::bake(&control, &movement.poses, rig::eval::BakeMode::Ik);
+        let curves = rig::bake::reduce(&control, &values, 0.001);
+        let clip = rig::export::Clip { fps: movement.fps, frames: &movement.poses, values: &values };
+        let mesh = forged.bundle.mesh.as_ref().expect("validated production mesh");
+        let skin = forged.bundle.articulation.as_ref().expect("articulated character");
+        let gltf = rig::export::gltf(&control, Some((mesh, skin)), Some(&clip));
+        let usda = rig::export::usda(&control, Some((mesh, skin)), Some(&clip));
+        let blender = rig::export::blender(&control, Some(&clip));
+        motion_outputs.push(serde_json::json!({
+            "spec": spec,
+            "fps": movement.fps,
+            "frames": movement.poses.len(),
+            "phases": movement.phases,
+            "synthesis_log": movement.log,
+            "baked_channels": values.first().map(|v| v.len()).unwrap_or(0),
+            "reduced_curves": curves.len(),
+            "reduced_keys": curves.iter().map(|c| c.keys.len()).sum::<usize>(),
+            "exports": { "gltf": gltf, "usda": usda, "blender_python": blender }
+        }));
+    }
+
     let issues = [
         forged.graph.validate(),
         forged.bundle.validate(),
@@ -291,8 +348,17 @@ fn forge_character_cli(args: &[String]) -> bool {
             "controls": forged.graph.control.len(),
             "motions": forged.graph.motion.len(),
             "vertices": forged.bundle.mesh.as_ref().map(|m| m.positions.len()).unwrap_or(0),
-            "triangles": forged.bundle.mesh.as_ref().map(|m| m.indices.len() / 3).unwrap_or(0)
+            "triangles": forged.bundle.mesh.as_ref().map(|m| m.indices.len() / 3).unwrap_or(0),
+            "quad_faces": forged.bundle.cage.as_ref().map(|c| c.faces.len()).unwrap_or(0),
+            "facial_shapes": forged.bundle.articulation.as_ref().map(|a| a.shapes.len()).unwrap_or(0),
+            "pose_correctives": forged.bundle.articulation.as_ref().map(|a| a.correctives.len()).unwrap_or(0)
         },
+        "stages": {
+            "retopology": retopo,
+            "articulation": articulation,
+            "control_rig_compiled": true
+        },
+        "motion_exports": motion_outputs,
         "provenance": forged.route_log,
         "graph": forged.graph,
         "geometry": forged.bundle,
@@ -302,7 +368,7 @@ fn forge_character_cli(args: &[String]) -> bool {
     if let Err(error) = std::fs::write(out, &bytes) {
         eprintln!("could not write character bundle: {error}"); std::process::exit(1);
     }
-    println!("wrote validated Sailor character bundle ({cells} cells, {} bytes) to {out}", bytes.len());
+    println!("wrote Phase 2–6 Sailor character bundle ({cells} cells, {} bytes) to {out}", bytes.len());
     true
 }
 
