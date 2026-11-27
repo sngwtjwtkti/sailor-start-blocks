@@ -19,7 +19,7 @@ A passing mechanical benchmark is evidence only for the gates it tests. It is no
 
 **What exists:**
 - canon/graph.rs defines SailorCharacterGraph with five typed domains: morphology, kinematic, deformation, control and motion.
-- canon/coords.rs, geometry_bundle.rs, ids.rs and rig_program.rs provide canonical support.
+- canon/coords.rs, geometry_bundle.rs, ids.rs and rig_program.rs provide canonical support. The graph now carries additive appearance/surface and simulation subgraphs with independent content hashes; forge output populates surface nodes from actual triangle-part/material assignments and simulation nodes from actual dynamics bindings with typed kinematic anchors.
 - forge/plan.rs supports upright, horizontal and axial layouts, segments, chains, morphologies and symmetry.
 - forge/sdf.rs, mesher.rs, assemble.rs, normalize.rs and mesh_gen.rs provide procedural SDF/mesh construction.
 - retopo/ contains edge-flow, remesh, repair, metrics, indexing and bake work.

@@ -64,6 +64,17 @@ fn humanoid_forge_emits_head_local_anatomical_loop_topology() {
 }
 
 #[test]
+fn forge_populates_first_class_appearance_and_simulation_domains() {
+    let f = forge("stylized human", q()).unwrap();
+    assert!(!f.graph.appearance.is_empty(), "actual mesh material assignments should populate appearance");
+    assert!(f.graph.appearance.iter().all(|s| !s.geometry_part.is_empty() && !s.material.is_empty() && !s.shader.is_empty()));
+    assert!(!f.graph.simulation.is_empty(), "hair dynamics binding should populate simulation");
+    assert!(f.graph.simulation.iter().all(|s| s.solver == "groom_spring" && !s.anchors.is_empty()));
+    assert!(f.graph.validate().is_empty(), "{:?}", f.graph.validate());
+    assert_ne!(f.graph.appearance_hash().0, f.graph.simulation_hash().0);
+}
+
+#[test]
 fn non_humanoid_forge_does_not_fabricate_human_face_topology() {
     let f = forge("a wolf", q()).unwrap();
     assert!(f.bundle.face_topology.is_none());

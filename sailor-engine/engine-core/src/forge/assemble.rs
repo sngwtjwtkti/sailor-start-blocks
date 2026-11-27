@@ -6,6 +6,7 @@ use super::routes::{self, DirectGenerative, GeometryRoute, HardSurfaceAssembler,
 use super::spec::{self, Archetype, CharacterSpec, RouteId};
 use crate::canon::coords::Transform;
 use crate::canon::geometry_bundle::*;
+use crate::canon::ids::NodeId;
 use crate::canon::graph::*;
 use crate::canon::rig_program::*;
 use glam::Vec3;
