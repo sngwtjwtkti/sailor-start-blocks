@@ -137,6 +137,9 @@ fn artifact_valid(value: &Value) -> bool {
         && value.get("graph").is_some()
         && value.get("geometry").is_some()
         && value.get("rig").is_some()
+        && value.get("production_graph").and_then(|v| v.get("schema_version")).and_then(Value::as_u64) == Some(1)
+        && value.get("production_graph").and_then(|v| v.get("artifacts")).and_then(Value::as_array).is_some()
+        && value.get("production_graph").and_then(|v| v.get("dependencies")).and_then(Value::as_array).is_some()
         && value.get("hashes").and_then(Value::as_object).is_some()
         && value.get("counts").and_then(Value::as_object).is_some()
 }
@@ -151,7 +154,8 @@ fn artifact_metadata(value: &Value) -> Value {
         "hashes": value.get("hashes").cloned().unwrap_or(Value::Null),
         "counts": value.get("counts").cloned().unwrap_or(Value::Null),
         "stages": value.get("stages").cloned().unwrap_or(Value::Null),
-        "provenance": value.get("provenance").cloned().unwrap_or(Value::Null)
+        "provenance": value.get("provenance").cloned().unwrap_or(Value::Null),
+        "production_graph": value.get("production_graph").cloned().unwrap_or(Value::Null)
     })
 }
 
@@ -564,7 +568,12 @@ mod tests {
 
     #[test]
     fn artifact_contract_is_versioned_and_complete() {
-        let good = json!({"format":"sailor.character-bundle","format_version":1,"graph":{},"geometry":{},"rig":{},"hashes":{},"counts":{}});
+        let good = json!({
+            "format":"sailor.character-bundle","format_version":1,
+            "graph":{},"geometry":{},"rig":{},
+            "production_graph":{"schema_version":1,"artifacts":[],"dependencies":[]},
+            "hashes":{},"counts":{}
+        });
         assert!(artifact_valid(&good));
         assert!(!artifact_valid(&json!({"format":"sailor.character-bundle","format_version":1})));
     }

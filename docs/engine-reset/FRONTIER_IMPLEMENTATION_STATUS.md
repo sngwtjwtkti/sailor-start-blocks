@@ -7,7 +7,7 @@ This grouping consolidates the project’s seven frontier workstreams. It does n
 
 | Frontier | Existing implementation | Still required for acceptance |
 |---|---|---|
-| 1. Canonical production graph and correspondence | Five typed graph domains; versioned geometry bundle and rig program; deterministic IDs and hashes; cross-validation. | First-class surface/appearance and simulation domains; persistent correspondence across mesh, UVs, groom, garments, solver caches, rig and motion; dependency invalidation and graph migrations. |
+| 1. Canonical production graph and correspondence | Five typed graph domains; versioned geometry bundle and rig program; deterministic IDs and hashes; cross-validation. Added an additive production-graph sidecar with stable artifact IDs, content hashes, typed dependency edges, DAG validation, deterministic build order and downstream invalidation closure. | First-class surface/appearance and simulation domains in the canonical authoring graph; persistent correspondence across true UVs, groom, garments and solver caches; migration of graph extensions. |
 | 2. Anatomy, DCC construction and production topology | SDF-led procedural anatomy; half-edge DCC operations, sculpting, dynamic topology, multires, field remeshing, semantic edge-flow and detail baking. SG-001: 78/78. | Anatomy-aware face/body construction; drive generators through DCC ops; complete eye/mouth/joint loops; preserve hard-surface features; exact booleans; real UV unwrap/packing; close SG-002's 14 failures (74/88). |
 | 3. Deformation and animator-grade rigging | Skeleton, dual-quaternion weights, facial channels/correctives, modular FK/IK metarig, spline/tail/wing/jaw/look controls, baking and structural interchange exports. Added deterministic per-joint DOF-axis/angle clamping in rig evaluation, including world-transform composition, with single/multi-axis regression tests. SG-003: 107/109; SG-004: 123/123 mechanics. | Validate the new clamp in CI and full pose sweeps; add toes; reduce joint-band folding below the 2% gate; create authored facial/body correctives; execute Blender import/export round-trips and animator review. |
 | 4. Motion intelligence | Typed action phases, rig mapping, procedural synthesis, layers, contact helpers, curve reduction and GLTF clip export. SG-005: 227/227 procedural mechanics. | JCA, ARDY and GenRA are not connected: no licensed weights or inference runtime. Add only with licensing, reproducible runtime, typed adapters, deterministic QA and procedural comparison; improve full-body contact, replanting, navigation and acting quality. |
@@ -17,7 +17,7 @@ This grouping consolidates the project’s seven frontier workstreams. It does n
 
 ## Newly implemented on this branch
 
-The Rust worker now has an optional queue consumer for the separate character-asset job domain. It:
+The Rust worker now has an optional queue consumer for the separate character-asset job domain. The character CLI also emits and validates a production correspondence graph that links canonical source graph, bundle, mesh, cage, detail maps, articulation, rig, procedural motion and exports by stable IDs and hashes, and marks missing systems explicitly. It supports topological rebuild ordering and downstream invalidation closure. It:
 - upserts the worker identity/release heartbeat;
 - uses the atomic claim RPC and shared generation semaphore;
 - renews the job lease every 30 seconds and kills the engine child on cancellation;

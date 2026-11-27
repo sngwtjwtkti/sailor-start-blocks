@@ -109,7 +109,10 @@ async fn forge(
     let artifact: Value = serde_json::from_slice(&bytes)
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "engine artifact is not valid JSON"))?;
     if artifact.get("format").and_then(Value::as_str) != Some("sailor.character-bundle")
-        || artifact.get("format_version").and_then(Value::as_u64) != Some(1) {
+        || artifact.get("format_version").and_then(Value::as_u64) != Some(1)
+        || artifact.get("production_graph").and_then(|v| v.get("schema_version")).and_then(Value::as_u64) != Some(1)
+        || artifact.get("production_graph").and_then(|v| v.get("artifacts")).and_then(Value::as_array).is_none()
+        || artifact.get("production_graph").and_then(|v| v.get("dependencies")).and_then(Value::as_array).is_none() {
         return Err(error(StatusCode::INTERNAL_SERVER_ERROR, "engine returned an unsupported artifact contract"));
     }
     Ok(Json(artifact))

@@ -328,6 +328,14 @@ fn forge_character_cli(args: &[String]) -> bool {
         eprintln!("canonical character validation failed: {}", issues.join("; "));
         std::process::exit(1);
     }
+    let production_graph = canon::production_graph::SailorProductionGraph::from_pipeline(
+        &forged.graph, &forged.bundle, &forged.rig, &motion_outputs,
+    );
+    let production_issues = production_graph.validate();
+    if !production_issues.is_empty() {
+        eprintln!("production correspondence validation failed: {}", production_issues.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("; "));
+        std::process::exit(1);
+    }
     let report = serde_json::json!({
         "format": "sailor.character-bundle",
         "format_version": 1,
@@ -359,6 +367,7 @@ fn forge_character_cli(args: &[String]) -> bool {
             "control_rig_compiled": true
         },
         "motion_exports": motion_outputs,
+        "production_graph": production_graph,
         "provenance": forged.route_log,
         "graph": forged.graph,
         "geometry": forged.bundle,
