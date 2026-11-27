@@ -109,6 +109,11 @@ pub fn cross_validate(
             r.push(Issue::new("/bundle/face_topology/anchor_joint", "face topology anchor is not a kinematic joint"));
         }
     }
+    for (i, cache) in b.simulation_caches.iter().enumerate() {
+        if !g.simulation.iter().any(|node| node.geometry_part == cache.geometry_part && node.solver == cache.solver) {
+            r.push(Issue::new(format!("/bundle/simulation_caches/{i}"), "cache has no matching canonical simulation solver binding"));
+        }
+    }
     let blocks: BTreeSet<&str> = rig.blocks.iter().map(|b| b.name.as_str()).collect();
     for (i, c) in g.control.iter().enumerate() {
         if !blocks.contains(c.rig_block.as_str()) { r.push(Issue::new(format!("/graph/control/{i}/rig_block"), "rig block not in rig program")); }

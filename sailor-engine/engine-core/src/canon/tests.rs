@@ -264,6 +264,26 @@ fn graph_bundle_and_rig_cross_validate() {
     let mut p2 = p.clone(); p2.blocks.retain(|b| b.name != "wing_l"); 
     assert!(cross_validate(&g, &b, &p2).iter().any(|i| i.message.contains("rig block")));
 
+    let mut gc = g.clone();
+    gc.simulation.push(SimulationNode {
+        id: NodeId::derive(&g.asset_id, "Simulation/body/test_pbd"),
+        name: "body::test_pbd".into(), geometry_part: "body".into(), solver: "test_pbd".into(),
+        anchors: vec![NodeRef { domain: Domain::Kinematic, id: g.kinematic[0].id.clone() }],
+        parameters: BTreeMap::new(),
+    });
+    let mut bc = b.clone();
+    let topology_hash = content_hash(&bc.mesh.as_ref().unwrap().indices);
+    bc.simulation_caches.push(SimulationCache {
+        geometry_part: "body".into(), solver: "test_pbd".into(), topology_hash,
+        sample_rate_hz: 30.0, vertex_count: 4,
+        frames: vec![vec![[0.0; 3]; 4]], velocities: vec![vec![[0.0; 3]; 4]],
+    });
+    let mut pc = p.clone();
+    bc.graph_hash = Some(gc.content_hash()); pc.graph_hash = Some(gc.content_hash());
+    assert!(cross_validate(&gc, &bc, &pc).is_empty(), "{:?}", cross_validate(&gc, &bc, &pc));
+    bc.simulation_caches[0].solver = "wrong_solver".into();
+    assert!(cross_validate(&gc, &bc, &pc).iter().any(|i| i.message.contains("matching canonical simulation")));
+
     let mut ga = g.clone();
     ga.appearance.push(SurfaceNode {
         id: NodeId::derive(&g.asset_id, "Appearance/ghost/skin"),
