@@ -40,6 +40,28 @@ pub fn forge_spec(spec: CharacterSpec, q: Quality, views: Vec<Silhouette>) -> Re
 
     let mut g = SailorCharacterGraph::new(&spec.asset_id, &spec.prompt, Provenance { generator: "sailor.forge".into(), route: format!("{:?}", out.route), seed: spec.seed, notes: vec![] });
     let mut bundle = to_bundle(&g, &spec, &plan, &out);
+    // Integrate the anatomy-aware face-loop generator as a separately addressable,
+    // head-local cage. It is attached to the canonical head joint rather than pretending
+    // its local coordinates already coincide with the body-route mesh.
+    if matches!(spec.archetype, Archetype::StylizedHumanoid | Archetype::RealisticHuman) {
+        if let Some(head_index) = plan.head {
+            let params = crate::character::CharacterParams::from_seed(spec.seed as u32);
+            let head = crate::character::Head::new(params);
+            let loop_spec = crate::character::loop_spec(&head, 0);
+            let local_origin = loop_spec.centre;
+            let built = crate::face_loops::build(&|q| head.sdf(q), &loop_spec)
+                .map_err(|e| format!("anatomical face topology failed: {e}"))?;
+            bundle.face_topology = Some(FaceTopology {
+                anchor_joint: plan.segments[head_index].name.clone(),
+                local_origin: local_origin.into(),
+                positions: built.cage.positions.iter().map(|p| (*p).into()).collect(),
+                faces: built.cage.faces,
+                feature_loops: built.loops,
+                support_paths: built.support_paths,
+            });
+            log.push("anatomical face-loop cage attached as a head-local topology subasset".into());
+        }
+    }
     let target = if spec.archetype == Archetype::Serpentine || plan.count(ChainKind::Leg) == 0 { None } else { Some(spec.height_m) };
     let norm = normalize::run(&mut bundle, target);
     if let Some(rec) = &norm.record { plan.transform(rec.offset, rec.uniform_scale); }

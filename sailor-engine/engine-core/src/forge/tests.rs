@@ -53,6 +53,23 @@ fn forged_character_is_canonical_watertight_and_grounded() {
 }
 
 #[test]
+fn humanoid_forge_emits_head_local_anatomical_loop_topology() {
+    let f = forge("stylized human", q()).unwrap();
+    let face = f.bundle.face_topology.as_ref().expect("face topology subasset");
+    assert_eq!(face.anchor_joint, f.plan.segments[f.plan.head.unwrap()].name);
+    assert_eq!(face.feature_loops.len(), 3);
+    assert_eq!(face.support_paths.len(), 4);
+    assert!(face.feature_loops.iter().all(|feature| feature.len() >= 6));
+    assert!(f.bundle.validate().is_empty(), "{:?}", f.bundle.validate());
+}
+
+#[test]
+fn non_humanoid_forge_does_not_fabricate_human_face_topology() {
+    let f = forge("a wolf", q()).unwrap();
+    assert!(f.bundle.face_topology.is_none());
+}
+
+#[test]
 fn forging_is_deterministic() {
     let (a, b) = (forge("a horse", q()).unwrap(), forge("a horse", q()).unwrap());
     assert_eq!(a.bundle.content_hash(), b.bundle.content_hash());

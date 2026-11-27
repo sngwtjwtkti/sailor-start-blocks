@@ -202,11 +202,21 @@ impl SailorProductionGraph {
             }
         }
 
-        out.push(
-            "anatomy/face_loop_topology", ArtifactKind::AnatomicalFaceTopology, ArtifactStatus::NotIntegrated,
-            None, "not_in_main_forge",
-            vec!["face_loops::build produces standalone head cages but is not integrated into the main forge bundle".into()],
-        );
+        if let Some(face) = &bundle.face_topology {
+            let face_id = out.push(
+                "anatomy/face_loop_topology", ArtifactKind::AnatomicalFaceTopology, ArtifactStatus::Prototype,
+                Some(content_hash(face)), "head_local_quad_cage_and_closed_feature_loops",
+                vec!["Head-local anatomical cage is integrated into the forge bundle and references the canonical head joint; it remains a separate subasset, not welded into the body-route mesh".into()],
+            );
+            out.link(&graph_id, &face_id, DependencyKind::DerivedFrom);
+            if let Some(mesh) = &mesh_id { out.link(mesh, &face_id, DependencyKind::AppliesTo); }
+        } else {
+            out.push(
+                "anatomy/face_loop_topology", ArtifactKind::AnatomicalFaceTopology, ArtifactStatus::NotIntegrated,
+                None, "not_applicable_or_not_generated",
+                vec!["No head-local anatomical face-loop cage was generated for this asset".into()],
+            );
+        }
         out.push(
             "appearance/groom", ArtifactKind::GroomSystem, ArtifactStatus::NotIntegrated,
             None, "not_in_main_forge",

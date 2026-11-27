@@ -92,6 +92,23 @@ pub struct SailorCharacterGeometryBundle {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub detail: Option<DetailMaps>,
     /// Phase 4: skin binding, FACS shape targets and pose-space correctives for the production mesh.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub articulation: Option<Articulation>,
+    /// Head-local anatomical quad cage and explicit eye/mouth/support edge-loop correspondence.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub face_topology: Option<FaceTopology>,
+}
+
+/// Head-local face cage. Loop indices address positions/faces at this cage level.
+/// local_origin is the SDF sampling centre; anchor_joint is the rig joint to which
+/// downstream scene assembly attaches this local subasset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FaceTopology {
+    pub anchor_joint: String,
+    pub local_origin: [f32; 3],
+    pub positions: Vec<[f32; 3]>,
+    pub faces: Vec<[u32; 4]>,
+    /// One entry per feature opening; each entry is a list of closed concentric rings.
+    pub feature_loops: Vec<Vec<Vec<u32>>>,
+    /// Connected edge paths for nasolabial and mandibular support guides.
+    pub support_paths: Vec<Vec<u32>>,
 }
 
 /// Skin binding of `mesh` to a skeleton. Joint heads are bind-pose pivots (bind rotation is
@@ -155,7 +172,7 @@ fn grid_len(d: [u32; 3]) -> Option<usize> {
 impl SailorCharacterGeometryBundle {
     pub fn new(asset_id: &str) -> Self {
         Self { schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), coordinates: CoordinateSystem::SAILOR, graph_hash: None,
-            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None }
+            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None, face_topology: None }
     }
 
     pub fn content_hash(&self) -> ContentHash { content_hash(self) }
@@ -167,6 +184,7 @@ impl SailorCharacterGeometryBundle {
         let mut pts: Vec<[f32; 3]> = vec![];
         if let Some(m) = &self.mesh { pts.extend(&m.positions); }
         if let Some(c) = &self.cage { pts.extend(&c.positions); }
+        // Head-local face topology is excluded from world-space bounds.
         for pc in &self.point_clouds { pts.extend(&pc.positions); }
         Aabb::of(&pts)
     }
@@ -179,6 +197,7 @@ impl SailorCharacterGeometryBundle {
         let apply = |p: &mut [f32; 3]| { for k in 0..3 { p[k] = (p[k] + rec.offset[k]) * rec.uniform_scale; } };
         if let Some(m) = &mut self.mesh { m.positions.iter_mut().for_each(apply); }
         if let Some(c) = &mut self.cage { c.positions.iter_mut().for_each(apply); }
+        // face_topology is a head-local subasset and is intentionally not transformed here.
         for pc in &mut self.point_clouds { pc.positions.iter_mut().for_each(apply); }
         for g in [self.implicit.as_mut().map(|f| (&mut f.origin, &mut f.voxel_size)), self.voxels.as_mut().map(|v| (&mut v.origin, &mut v.voxel_size))].into_iter().flatten() {
             apply(g.0); *g.1 *= rec.uniform_scale;
@@ -236,6 +255,55 @@ impl SailorCharacterGeometryBundle {
             }
             if !c.face_parts.is_empty() && (c.face_parts.len() != c.faces.len() || c.face_parts.iter().any(|&p| p >= np)) { r.push(Issue::new("/cage/face_parts", "face parts mismatch")); }
             if c.levels > 6 { r.push(Issue::new("/cage/levels", "more than 6 subdivision levels")); }
+        }
+        if let Some(face) = &self.face_topology {
+            let path = "/face_topology";
+            if face.anchor_joint.trim().is_empty() || !self.parts.iter().any(|p| p.label == face.anchor_joint) {
+                r.push(Issue::new(format!("{path}/anchor_joint"), "face topology must reference a known semantic head part"));
+            }
+            if !finite3(&face.local_origin) || face.positions.iter().any(|p| !finite3(p)) {
+                r.push(Issue::new(format!("{path}/positions"), "non-finite local face coordinate"));
+            }
+            if face.positions.is_empty() || face.faces.is_empty() {
+                r.push(Issue::new(path, "face topology cannot be empty"));
+            }
+            let nv = face.positions.len() as u32;
+            let mut edges = BTreeSet::new();
+            for (i, f) in face.faces.iter().enumerate() {
+                for k in 0..4 {
+                    let (a, b) = (f[k], f[(k + 1) % 4]);
+                    if a >= nv || b >= nv || a == b {
+                        r.push(Issue::new(format!("{path}/faces/{i}"), "invalid face edge"));
+                    } else {
+                        edges.insert((a.min(b), a.max(b)));
+                    }
+                }
+            }
+            for (i, feature) in face.feature_loops.iter().enumerate() {
+                for (j, ring) in feature.iter().enumerate() {
+                    if ring.len() < 4 || ring.iter().any(|v| *v >= nv) {
+                        r.push(Issue::new(format!("{path}/feature_loops/{i}/{j}"), "invalid loop indices"));
+                        continue;
+                    }
+                    for k in 0..ring.len() {
+                        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                        if !edges.contains(&(a.min(b), a.max(b))) {
+                            r.push(Issue::new(format!("{path}/feature_loops/{i}/{j}"), "loop is not a closed edge chain"));
+                            break;
+                        }
+                    }
+                }
+            }
+            for (i, chain) in face.support_paths.iter().enumerate() {
+                if chain.len() < 2 || chain.iter().any(|v| *v >= nv) {
+                    r.push(Issue::new(format!("{path}/support_paths/{i}"), "invalid support path"));
+                    continue;
+                }
+                if chain.windows(2).any(|w| !edges.contains(&(w[0].min(w[1]), w[0].max(w[1])))) {
+                    r.push(Issue::new(format!("{path}/support_paths/{i}"), "support path is not edge-connected"));
+                }
+            }
+            r.extend(manifold_issues(path, face.faces.iter().map(|f| f.as_slice())));
         }
         if let Some(m) = &self.mesh {
             let nv = m.positions.len(); let nt = m.indices.len() / 3;

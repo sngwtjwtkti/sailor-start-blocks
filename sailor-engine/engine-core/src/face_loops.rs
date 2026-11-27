@@ -169,6 +169,27 @@ mod tests {
         assert_eq!(lh.loops.len(), 3);
         for loops in &lh.loops { assert!(loops.len() >= 6); for r in loops { assert!(is_edge_loop(&lh.mesh, r)); } }
     }
+    #[test] fn loop_indices_remain_bound_to_the_base_cage_after_subdivision() {
+        let h = Head::new(CharacterParams::STYLIZED);
+        let spec = spec(&h);
+        let built = build(&|q| h.sdf(q), &spec).unwrap();
+        assert!(built.mesh.faces.len() > built.cage.faces.len());
+        assert_eq!(built.loops.len(), 3);
+        for feature in &built.loops {
+            for ring in feature {
+                assert!(is_edge_loop(&built.cage, ring));
+            }
+        }
+        for path in &built.support_paths {
+            let edges: std::collections::BTreeSet<_> = built.cage.faces.iter()
+                .flat_map(|f| (0..4).map(move |i| {
+                    let (a, b) = (f[i], f[(i + 1) % 4]);
+                    (a.min(b), a.max(b))
+                })).collect();
+            assert!(path.windows(2).all(|w| edges.contains(&(w[0].min(w[1]), w[0].max(w[1])))));
+        }
+    }
+
     #[test] fn subdivided_loop_head_is_closed_and_on_skin() {
         let h = Head::new(CharacterParams::STYLIZED); let s = spec(&h); let sdf = |q| h.sdf(q);
         let lh = build(&sdf, &s).unwrap();

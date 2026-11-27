@@ -24,7 +24,7 @@ A passing mechanical benchmark is evidence only for the gates it tests. It is no
 - forge/sdf.rs, mesher.rs, assemble.rs, normalize.rs and mesh_gen.rs provide procedural SDF/mesh construction.
 - retopo/ contains edge-flow, remesh, repair, metrics, indexing and bake work.
 - dcc/ contains half-edge mesh operations, editing, sculpting, remeshing, multires and boolean work.
-- face_cage.rs, face_loops.rs and character_topology.rs provide bounded facial/quad-topology infrastructure.
+- face_cage.rs, face_loops.rs and character_topology.rs provide bounded facial/quad-topology infrastructure. The forge now emits a head-local FaceTopology subasset for humanoid archetypes, including a base quad cage, closed eye/mouth rings, connected nasolabial/mandibular support paths, an explicit local origin and a canonical head-joint anchor. The bundle validator checks edge closure and index integrity. The base cage is kept distinct from the subdivided preview mesh so loop indices cannot silently point at the wrong vertex set.
 
 **Remaining gap:**
 - The canonical graph has five domains but no first-class appearance/surface or simulation domain in the current graph definition. There is no demonstrated persistent correspondence graph spanning generated mesh, UV set, groom, garment, solver cache, rig and motion artifact.
