@@ -37,6 +37,12 @@ fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<ErrorBo
     (status, Json(ErrorBody { error: message }))
 }
 
+fn validate_request(request: &ForgeRequest) -> Result<(), (StatusCode, Json<ErrorBody>)> {
+    validate_request(&request)?;
+    let prompt = request.prompt.trim();
+    Ok(())
+}
+
 fn authorized(headers: &HeaderMap, expected: &[u8]) -> bool {
     let Some(actual) = headers.get("x-sailor-engine-secret").and_then(|v| v.to_str().ok()) else {
         return false;
@@ -127,7 +133,7 @@ async fn main() {
     let app = Router::new()
         .route("/health", get(health))
         .route("/v1/characters/forge", post(forge))
-        .layer(DefaultBodyLimit::max(8 * 1024))
+        .layer(DefaultBodyLimit::max(24 * 1024))
         .with_state(state);
     let addr = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind worker listener");
@@ -152,13 +158,33 @@ mod tests {
     }
 
     #[test]
-    fn request_contract_rejects_bad_prompt_and_quality() {
-        let valid = ForgeRequest { prompt: "stylized human".into(), cells: 96, actions: vec![] };
-        assert!(!valid.prompt.trim().is_empty());
-        assert!((32..=128).contains(&valid.cells));
-        let bad_cells = ForgeRequest { prompt: "stylized human".into(), cells: 129, actions: vec![] };
-        assert!(!(32..=128).contains(&bad_cells.cells));
+    fn request_validation_enforces_all_bounds() {
+        let valid = ForgeRequest { prompt: "stylized human".into(), cells: 96, actions: vec!["idle, breathing for 2s".into()] };
+        assert!(validate_request(&valid).is_ok());
+
         let empty = ForgeRequest { prompt: "  ".into(), cells: 96, actions: vec![] };
-        assert!(empty.prompt.trim().is_empty());
+        assert_eq!(validate_request(&empty).unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        let too_long = ForgeRequest { prompt: "x".repeat(4001), cells: 96, actions: vec![] };
+        assert_eq!(validate_request(&too_long).unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        for cells in [31, 129] {
+            let invalid = ForgeRequest { prompt: "stylized human".into(), cells, actions: vec![] };
+            assert_eq!(validate_request(&invalid).unwrap_err().0, StatusCode::BAD_REQUEST);
+        }
+
+        let too_many = ForgeRequest { prompt: "human".into(), cells: 96, actions: vec!["idle".into(); 7] };
+        assert_eq!(validate_request(&too_many).unwrap_err().0, StatusCode::BAD_REQUEST);
+
+        let long_action = ForgeRequest { prompt: "human".into(), cells: 96, actions: vec!["x".repeat(201)] };
+        assert_eq!(validate_request(&long_action).unwrap_err().0, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn request_json_rejects_unknown_fields() {
+        let parsed = serde_json::from_str::<ForgeRequest>(
+            r#"{"prompt":"human","cells":96,"actions":[],"owner_id":"attacker"}"#
+        );
+        assert!(parsed.is_err());
     }
 }

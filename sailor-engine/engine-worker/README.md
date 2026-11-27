@@ -10,7 +10,7 @@ This is the first deployable service boundary around the canonical Rust characte
 - Request: `{"prompt":"...","cells":96,"actions":["idle, breathing for 2s"]}`; prompt is 1–4000 characters, cells are 32–128, and up to six actions are accepted.
 - Response: versioned `sailor.character-bundle/v1` containing the canonical graph, retopologized quad cage, articulated skin/face data, compiled control rig, baked motion clips, DCC exports (glTF, USD and Blender Python), provenance, counts and content hashes.
 
-The handler enforces request-size, concurrency, execution-time and artifact-size limits. The Rust CLI runs Phase 2 forge, Phase 3 retopology, Phase 4 articulation, Phase 5 control-rig compilation and Phase 6 procedural motion synthesis/baking. It refuses to return artifacts that fail graph, geometry, rig or cross-validation.
+The handler enforces a 24 KiB request-size ceiling (sized for a 4,000-character UTF-8 prompt plus bounded actions), strict request validation, concurrency, execution-time and artifact-size limits. The Rust CLI runs Phase 2 forge, Phase 3 retopology, Phase 4 articulation, Phase 5 control-rig compilation and Phase 6 procedural motion synthesis/baking. It refuses to return artifacts that fail graph, geometry, rig or cross-validation.
 
 ## Explicit scope boundary
 

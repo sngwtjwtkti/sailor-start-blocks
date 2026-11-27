@@ -8,7 +8,7 @@ Date: 2026-11-27
 - The CLI serializes a versioned canonical character artifact: graph, quad cage/detail, articulated geometry, rig program, baked motion and glTF/USD/Blender exports.
 - It runs graph validation, geometry validation, rig validation and cross-validation before writing the artifact.
 - A separate Axum service exposes authenticated `POST /v1/characters/forge` and `GET /health`.
-- The service applies request-size, prompt-length, cell-count, concurrency, process-timeout and artifact-size limits.
+- The service applies a 24 KiB request-size ceiling, prompt/cell/action validation, strict unknown-field rejection, constant-time secret comparison, concurrency, process-timeout and artifact-size limits.
 - A multi-stage container builds the Rust engine and service together.
 - GitHub Actions compiles/tests both Rust crates when engine files change.
 
