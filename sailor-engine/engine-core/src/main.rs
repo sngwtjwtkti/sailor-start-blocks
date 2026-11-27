@@ -247,7 +247,68 @@ fn headless(path: &str) {
     }
 }
 
+fn forge_character_cli(args: &[String]) -> bool {
+    let Some(i) = args.iter().position(|a| a == "--forge-prompt") else { return false; };
+    let Some(prompt) = args.get(i + 1).filter(|p| !p.trim().is_empty()) else {
+        eprintln!("--forge-prompt requires a non-empty prompt"); std::process::exit(2);
+    };
+    let arg = |key: &str| args.iter().position(|a| a == key).and_then(|i| args.get(i + 1));
+    let out = arg("--forge-out").map(String::as_str).unwrap_or("character.bundle.json");
+    let cells = arg("--cells").and_then(|v| v.parse::<u32>().ok()).unwrap_or(96);
+    if !(32..=128).contains(&cells) { eprintln!("--cells must be between 32 and 128"); std::process::exit(2); }
+    let quality = forge::routes::Quality { cells, cage_cells: 20 };
+    let forged = match forge::assemble::forge(prompt, quality) {
+        Ok(value) => value,
+        Err(error) => { eprintln!("character forge failed: {error}"); std::process::exit(1); }
+    };
+    let issues = [
+        forged.graph.validate(),
+        forged.bundle.validate(),
+        forged.rig.validate(),
+        canon::cross_validate(&forged.graph, &forged.bundle, &forged.rig),
+    ].into_iter().flatten().map(|issue| issue.to_string()).collect::<Vec<_>>();
+    if !issues.is_empty() {
+        eprintln!("canonical character validation failed: {}", issues.join("; "));
+        std::process::exit(1);
+    }
+    let report = serde_json::json!({
+        "format": "sailor.character-bundle",
+        "format_version": 1,
+        "engine": { "name": "sailor-rust", "version": env!("CARGO_PKG_VERSION") },
+        "prompt": forged.spec.prompt,
+        "route": format!("{:?}", forged.route),
+        "seed": forged.spec.seed,
+        "spec": forged.spec,
+        "hashes": {
+            "graph": forged.graph.content_hash(),
+            "geometry": forged.bundle.content_hash(),
+            "rig": forged.rig.content_hash()
+        },
+        "counts": {
+            "morphology_nodes": forged.graph.morphology.len(),
+            "joints": forged.graph.kinematic.len(),
+            "deformation_nodes": forged.graph.deformation.len(),
+            "controls": forged.graph.control.len(),
+            "motions": forged.graph.motion.len(),
+            "vertices": forged.bundle.mesh.as_ref().map(|m| m.positions.len()).unwrap_or(0),
+            "triangles": forged.bundle.mesh.as_ref().map(|m| m.indices.len() / 3).unwrap_or(0)
+        },
+        "provenance": forged.route_log,
+        "graph": forged.graph,
+        "geometry": forged.bundle,
+        "rig": forged.rig
+    });
+    let bytes = serde_json::to_vec_pretty(&report).expect("serialize canonical character bundle");
+    if let Err(error) = std::fs::write(out, &bytes) {
+        eprintln!("could not write character bundle: {error}"); std::process::exit(1);
+    }
+    println!("wrote validated Sailor character bundle ({cells} cells, {} bytes) to {out}", bytes.len());
+    true
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if forge_character_cli(&args) { return; }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg005").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
         let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();
