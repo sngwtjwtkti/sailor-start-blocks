@@ -38,8 +38,16 @@ fn error(status: StatusCode, message: &'static str) -> (StatusCode, Json<ErrorBo
 }
 
 fn validate_request(request: &ForgeRequest) -> Result<(), (StatusCode, Json<ErrorBody>)> {
-    validate_request(&request)?;
     let prompt = request.prompt.trim();
+    if prompt.is_empty() || prompt.chars().count() > 4000 {
+        return Err(error(StatusCode::BAD_REQUEST, "prompt must contain 1–4000 characters"));
+    }
+    if !(32..=128).contains(&request.cells) {
+        return Err(error(StatusCode::BAD_REQUEST, "cells must be between 32 and 128"));
+    }
+    if request.actions.len() > 6 || request.actions.iter().any(|a| a.trim().is_empty() || a.chars().count() > 200) {
+        return Err(error(StatusCode::BAD_REQUEST, "actions must contain at most 6 entries of 1–200 characters"));
+    }
     Ok(())
 }
 
@@ -69,16 +77,8 @@ async fn forge(
     if !authorized(&headers, &state.secret) {
         return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
     }
+    validate_request(&request)?;
     let prompt = request.prompt.trim();
-    if prompt.is_empty() || prompt.chars().count() > 4000 {
-        return Err(error(StatusCode::BAD_REQUEST, "prompt must contain 1–4000 characters"));
-    }
-    if !(32..=128).contains(&request.cells) {
-        return Err(error(StatusCode::BAD_REQUEST, "cells must be between 32 and 128"));
-    }
-    if request.actions.len() > 6 || request.actions.iter().any(|a| a.trim().is_empty() || a.chars().count() > 200) {
-        return Err(error(StatusCode::BAD_REQUEST, "actions must contain at most 6 entries of 1–200 characters"));
-    }
     let _permit = state.slots.clone().try_acquire_owned()
         .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "engine is at capacity"))?;
     let dir = tempfile::tempdir()
