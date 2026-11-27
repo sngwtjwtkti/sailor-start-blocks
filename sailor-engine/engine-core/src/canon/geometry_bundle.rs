@@ -130,10 +130,24 @@ pub struct GroomSystem {
 /// Deterministic, topology-bound simulation samples. Frames are evenly spaced in seconds;
 /// positions and velocities retain the source mesh vertex ordering.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimulationTopology {
+    /// Triangle index buffer in the exact vertex order used by every cached frame.
+    pub triangles: Vec<[u32; 3]>,
+    /// Explicit seam pairs and pinned-vertex mask used by the solver.
+    pub seams: Vec<[u32; 2]>,
+    pub pinned: Vec<bool>,
+}
+
+/// Deterministic, topology-bound simulation samples. Frames are evenly spaced in seconds;
+/// positions and velocities retain the source mesh vertex ordering.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SimulationCache {
     pub geometry_part: String,
     pub solver: String,
     pub topology_hash: ContentHash,
+    /// Full topology payload makes the cache reconstructable and the hash verifiable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topology: Option<SimulationTopology>,
     pub sample_rate_hz: f32,
     pub vertex_count: u32,
     pub frames: Vec<Vec<[f32; 3]>>,
@@ -166,8 +180,22 @@ impl SimulationCache {
             .map(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
             .unwrap_or(false);
         if !valid_hash { return Err("simulation cache topology hash is invalid".into()); }
+        if let Some(topology) = &self.topology {
+            if topology.pinned.len() != self.vertex_count as usize || topology.triangles.is_empty() {
+                return Err("simulation topology vertex mask or triangle list is invalid".into());
+            }
+            if topology.triangles.iter().flatten().any(|index| *index >= self.vertex_count)
+                || topology.seams.iter().flatten().any(|index| *index >= self.vertex_count) {
+                return Err("simulation topology contains an out-of-range vertex index".into());
+            }
+            if content_hash(&(&topology.triangles, &topology.seams, &topology.pinned)) != self.topology_hash {
+                return Err("simulation topology payload does not match its content hash".into());
+            }
+        }
         Ok(())
     }
+
+    pub fn has_reconstructable_topology(&self) -> bool { self.topology.is_some() }
 
     /// Linear interpolation at time in seconds, clamped to the baked interval.
     pub fn sample_positions(&self, time_s: f32) -> Result<Vec<[f32; 3]>, String> {

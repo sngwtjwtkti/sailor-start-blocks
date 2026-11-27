@@ -218,11 +218,17 @@ fn normalization_grounds_centres_and_scales() {
 fn bundle_validates_normalizes_and_round_trips() {
     let g = creature();
     let mut b = bundle_for(&g);
-    let topology_hash = content_hash(&b.mesh.as_ref().unwrap().indices);
+    let topology = SimulationTopology {
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        seams: vec![[0, 1]],
+        pinned: vec![true, false, false, false],
+    };
+    let topology_hash = content_hash(&(&topology.triangles, &topology.seams, &topology.pinned));
     b.simulation_caches.push(SimulationCache {
         geometry_part: "body".into(),
         solver: "test_pbd".into(),
         topology_hash,
+        topology: Some(topology),
         sample_rate_hz: 30.0,
         vertex_count: 4,
         frames: vec![vec![[10.0, 5.0, 3.0]; 4], vec![[10.0, 5.1, 3.0]; 4]],
@@ -236,6 +242,29 @@ fn bundle_validates_normalizes_and_round_trips() {
     assert_eq!(b.validate(), vec![]);
     let back = SailorCharacterGeometryBundle::from_json(&b.to_json()).unwrap();
     assert_eq!(back.content_hash(), b.content_hash());
+}
+
+#[test]
+fn simulation_cache_verifies_reconstructable_topology_payload() {
+    let topology = SimulationTopology {
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        seams: vec![[0, 1]],
+        pinned: vec![true, false, false, false],
+    };
+    let hash = content_hash(&(&topology.triangles, &topology.seams, &topology.pinned));
+    let cache = SimulationCache {
+        geometry_part: "shirt".into(), solver: "sailor_cloth_pbd_v1".into(),
+        topology_hash: hash, topology: Some(topology.clone()), sample_rate_hz: 30.0,
+        vertex_count: 4, frames: vec![vec![[0.0; 3]; 4]], velocities: vec![vec![[0.0; 3]; 4]],
+    };
+    assert!(cache.validate().is_ok());
+    assert!(cache.has_reconstructable_topology());
+    let mut drifted = cache.clone();
+    drifted.topology.as_mut().unwrap().triangles[0][0] = 3;
+    assert!(drifted.validate().unwrap_err().contains("content hash"));
+    let mut out_of_range = cache;
+    out_of_range.topology.as_mut().unwrap().triangles[0][0] = 4;
+    assert!(out_of_range.validate().unwrap_err().contains("out-of-range"));
 }
 
 #[test]
@@ -305,9 +334,15 @@ fn graph_bundle_and_rig_cross_validate() {
         parameters: BTreeMap::new(),
     });
     let mut bc = b.clone();
-    let topology_hash = content_hash(&bc.mesh.as_ref().unwrap().indices);
+    let topology = SimulationTopology {
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        seams: vec![],
+        pinned: vec![false; 4],
+    };
+    let topology_hash = content_hash(&(&topology.triangles, &topology.seams, &topology.pinned));
     bc.simulation_caches.push(SimulationCache {
         geometry_part: "body".into(), solver: "test_pbd".into(), topology_hash,
+        topology: Some(topology),
         sample_rate_hz: 30.0, vertex_count: 4,
         frames: vec![vec![[0.0; 3]; 4]], velocities: vec![vec![[0.0; 3]; 4]],
     });

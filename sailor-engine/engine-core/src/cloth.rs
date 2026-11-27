@@ -115,6 +115,11 @@ impl Cloth {
             geometry_part: geometry_part.into(),
             solver: "sailor_cloth_pbd_v1".into(),
             topology_hash,
+            topology: Some(crate::canon::geometry_bundle::SimulationTopology {
+                triangles: self.tris.clone(),
+                seams: self.seams.iter().map(|(a, b)| [*a, *b]).collect(),
+                pinned: self.pinned.clone(),
+            }),
             sample_rate_hz,
             vertex_count: self.pos.len() as u32,
             frames,

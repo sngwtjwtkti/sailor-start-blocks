@@ -289,7 +289,9 @@ impl SailorProductionGraph {
                 let cache_id = out.push(
                     format!("simulation/cache/{index}"), ArtifactKind::SimulationCache, ArtifactStatus::Prototype,
                     Some(content_hash(cache)), "topology_bound_deterministic_samples",
-                    vec![format!("{} cache for {} at {:.1} Hz; solver quality and physical calibration remain separate gates", cache.solver, cache.geometry_part, cache.sample_rate_hz)],
+                    vec![format!("{} cache for {} at {:.1} Hz; topology payload {}; solver quality and physical calibration remain separate gates",
+                        cache.solver, cache.geometry_part,
+                        if cache.has_reconstructable_topology() { "is reconstructable and hash-verified" } else { "is absent; legacy cache cannot be reconstructed" })],
                 );
                 out.link(&bundle_id, &cache_id, DependencyKind::DerivedFrom);
                 if let Some(program) = &simulation_program_id {
