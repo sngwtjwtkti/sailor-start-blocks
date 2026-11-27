@@ -82,6 +82,22 @@ fn forge_populates_first_class_appearance_and_simulation_domains() {
     assert!(f.graph.simulation.iter().all(|s| s.solver == "groom_spring" && !s.anchors.is_empty()));
     assert!(f.graph.validate().is_empty(), "{:?}", f.graph.validate());
     assert_ne!(f.graph.appearance_hash().0, f.graph.simulation_hash().0);
+
+    let manifest = crate::canon::production_graph::SailorProductionGraph::from_pipeline(
+        &f.graph, &f.bundle, &f.rig, &[],
+    );
+    assert!(manifest.validate().is_empty(), "{:?}", manifest.validate());
+    for path in [
+        "appearance/semantic_surface_assignments",
+        "simulation/solver_bindings",
+        "anatomy/face_loop_topology",
+        "appearance/groom_guides",
+    ] {
+        let node = manifest.artifacts.iter().find(|a| a.path == path)
+            .unwrap_or_else(|| panic!("missing production artifact node: {path}"));
+        assert_eq!(node.status, crate::canon::production_graph::ArtifactStatus::Prototype, "{path}");
+        assert!(node.content_hash.is_some(), "{path} must have a content hash");
+    }
 }
 
 #[test]
