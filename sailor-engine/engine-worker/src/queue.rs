@@ -168,6 +168,30 @@ async fn rpc(client: &Client, config: &Config, name: &str, body: Value) -> Resul
     response.json::<Value>().await.map_err(|_| JobError::new("SUPABASE_INVALID_RESPONSE"))
 }
 
+fn postgres_now() -> String {
+    // Format the system clock as a UTC RFC 3339 timestamp without another runtime dependency.
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let days = seconds.div_euclid(86_400);
+    let day_seconds = seconds.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    year += if month <= 2 { 1 } else { 0 };
+    let hour = day_seconds / 3_600;
+    let minute = (day_seconds % 3_600) / 60;
+    let second = day_seconds % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 async fn register(client: &Client, config: &Config) -> Result<(), JobError> {
     let mut url = endpoint(&config.supabase_url, &["rest", "v1", "character_engine_workers"])?;
     url.query_pairs_mut().append_pair("on_conflict", "worker");
@@ -178,7 +202,10 @@ async fn register(client: &Client, config: &Config) -> Result<(), JobError> {
         .json(&json!({
             "worker": config.worker_id,
             "release": config.release,
-            "version": env!("CARGO_PKG_VERSION")
+            "version": env!("CARGO_PKG_VERSION"),
+            // claim RPC rejects worker registrations older than one minute; PostgREST
+            // upserts do not invoke a column's DEFAULT on conflict, so refresh it explicitly.
+            "updated_at": postgres_now()
         }))
         .send().await.map_err(|_| JobError::new("WORKER_REGISTRATION_FAILED"))?;
     if !response.status().is_success() {
@@ -508,6 +535,16 @@ pub async fn run(config: Config, engine_bin: PathBuf, engine_timeout: Duration, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worker_heartbeat_timestamp_is_rfc3339_utc() {
+        let value = postgres_now();
+        assert_eq!(value.len(), 20);
+        assert!(value.ends_with('Z'));
+        assert_eq!(&value[4..5], "-");
+        assert_eq!(&value[7..8], "-");
+        assert_eq!(&value[10..11], "T");
+    }
 
     #[test]
     fn queue_requires_explicit_opt_in() {
