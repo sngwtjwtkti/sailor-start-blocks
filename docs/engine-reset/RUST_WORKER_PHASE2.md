@@ -52,13 +52,14 @@ queued ──claim──> running ──validated upload + settle──> succeed
 The existing wallet uses `balance` and `held`; `economics` contains `credit_usd`, `markup`, and `compute_usd_per_min`. Existing `meter_holds` requires a non-null `build_id`, so it is not suitable for a character job with no game build. Use a dedicated asset-job hold table.
 
 1. Job creation is authenticated and owner-scoped. It locks the wallet row and creates an idempotent job.
-2. Before queueing, reserve the maximum allowed compute window (the worker timeout ceiling, 1,800 seconds) using the existing economics formula. Unlimited accounts reserve zero.
-3. If available balance is insufficient, return a structured insufficient-credit result and create no runnable job.
-4. On success, charge actual measured compute time, release the unused hold, and write one `credit_ledger` row with the job reference. A unique settlement guard makes retries idempotent.
-5. On cancellation or terminal failure, release the full hold and charge zero. Retryable failures keep the hold.
-6. The worker never accepts a user-supplied owner ID for billing; owner identity comes from the database job row.
+2. Do not reuse `economics.compute_usd_per_min`: the live `meter_compute` function applies that rate to playtesting time, not character generation. It is not a validated cost model for this worker.
+3. Add a dedicated, versioned character-asset pricing configuration with an explicit enabled flag, quote, maximum hold and currency/credit conversion. Keep it disabled until the product owner approves the customer price and finance validates the compute-cost model.
+4. If pricing is disabled or the available balance cannot cover the approved maximum hold, create no runnable job and return a structured result.
+5. On successful artifact validation and durable upload, settle the approved price exactly once, release the unused hold, and write one idempotent ledger record tied to the asset job. Record measured infrastructure cost separately for margin analysis.
+6. On cancellation, upload failure or terminal engine failure, release the full hold and charge zero. Retryable failures retain the hold only while the lease/retry policy remains active.
+7. The worker never accepts a user-supplied owner ID for billing; owner identity comes from the database job row.
 
-The exact user-facing credit quote and any non-compute asset price must be decided before activation. Do not silently invent a price or activate free unbounded generation.
+Do not reserve an arbitrary 30-minute compute window or invent a price. The exact customer quote, maximum hold, retry budget and measured infrastructure-cost model must be approved before activation.
 
 ## Storage and access control
 
