@@ -185,10 +185,21 @@ fn normalization_grounds_centres_and_scales() {
 fn bundle_validates_normalizes_and_round_trips() {
     let g = creature();
     let mut b = bundle_for(&g);
+    let topology_hash = content_hash(&b.mesh.as_ref().unwrap().indices);
+    b.simulation_caches.push(SimulationCache {
+        geometry_part: "body".into(),
+        solver: "test_pbd".into(),
+        topology_hash,
+        sample_rate_hz: 30.0,
+        vertex_count: 4,
+        frames: vec![vec![[10.0, 5.0, 3.0]; 4], vec![[10.0, 5.1, 3.0]; 4]],
+        velocities: vec![vec![[1.0, 0.0, 0.0]; 4], vec![[1.0, 0.0, 0.0]; 4]],
+    });
     assert_eq!(b.validate(), vec![]);
     let rec = b.normalize(Some(2.0)).unwrap();
     assert!((rec.result_bounds.size()[1] - 2.0).abs() < 1e-5);
     assert!((b.sockets[0].local.translation[1] - 0.5).abs() < 1e-6);
+    assert!((b.simulation_caches[0].velocities[0][0][0] - 0.5).abs() < 1e-6);
     assert_eq!(b.validate(), vec![]);
     let back = SailorCharacterGeometryBundle::from_json(&b.to_json()).unwrap();
     assert_eq!(back.content_hash(), b.content_hash());

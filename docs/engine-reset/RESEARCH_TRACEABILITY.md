@@ -89,9 +89,9 @@ The cited humanoid pilot reports 0/6 closed encircling joint loops and 0/3 close
 
 **Research intent:** a solver architecture for rigid bodies, articulated bodies, contact, soft tissue, cloth, hair/fur/feathers, collisions, caches and controllable simulation.
 
-**What exists:** sim.rs contains a fixed 1/60 s simulation clock, game-world collision and simulation systems. motion/physics.rs contains centre-of-mass/support-polygon helpers. cloth.rs contains pattern panels, seams and a position-based cloth solver with stretch/shear/bend constraints, gravity and body-SDF collision. wardrobe.rs constructs separate procedural garments over the body.
+**What exists:** sim.rs contains a fixed 1/60 s simulation clock, game-world collision and simulation systems. motion/physics.rs contains centre-of-mass/support-polygon helpers. cloth.rs contains pattern panels, seams and a position-based cloth solver with stretch/shear/bend constraints, gravity and body-SDF collision. It now bakes fixed-rate, fixed-substep caches containing topology hashes, positions and velocities; canonical bundle validation and time interpolation preserve the vertex correspondence. wardrobe.rs constructs separate procedural garments over the body.
 
-**Remaining gap:** this is a useful cloth solver and kinematic game simulation foundation, not a complete character-dynamics stack. No evidence yet of full-body torque-driven dynamics, muscle/tissue FEM/VBD, production-scale robust self-collision, calibrated parameterization, universal hair dynamics, or integrated simulation caches in the canonical character graph. Relationship between cloth simulation, garment patterns, wardrobe geometry and character export needs end-to-end validation.
+**Remaining gap:** this is a useful cloth solver and kinematic game simulation foundation, not a complete character-dynamics stack. The cache API is available but the main character forge does not yet generate fitted garments and bake their caches end-to-end. No evidence yet of full-body torque-driven dynamics, muscle/tissue FEM/VBD, production-scale robust self-collision, calibrated parameterization or universal hair dynamics. Relationship between cloth simulation, garment patterns, wardrobe geometry and character export needs end-to-end validation.
 
 ## Sprint 007 — Universal character appearance and surface intelligence
 

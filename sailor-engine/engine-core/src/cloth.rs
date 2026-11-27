@@ -1,5 +1,7 @@
 //! Pattern-cut garments: flat 2D panels are meshed, placed around the body, sewn edge-to-edge and draped with a
 //! position-based cloth solver (stretch, shear and bend constraints, seam tension, gravity, body-SDF collision).
+use crate::canon::geometry_bundle::SimulationCache;
+use crate::canon::ids::content_hash;
 use glam::{Vec2, Vec3};
 
 pub struct Panel { pub width: f32, pub height: f32, pub cols: usize, pub rows: usize, pub place: Box<dyn Fn(Vec2) -> Vec3> }
@@ -56,6 +58,52 @@ impl Cloth {
         }
     }
     pub fn seam_gap(&self) -> f32 { self.seams.iter().map(|(a, b)| (self.pos[*a as usize] - self.pos[*b as usize]).length()).fold(0.0, f32::max) }
+
+    /// Bake deterministic, topology-bound cloth samples at a fixed output rate.
+    /// Every output frame is produced by a fixed number of solver substeps.
+    pub fn bake_cache(
+        &mut self,
+        geometry_part: &str,
+        frame_count: usize,
+        sample_rate_hz: f32,
+        substeps: u32,
+        body: &dyn Fn(Vec3) -> f32,
+        thick: f32,
+        iters: u32,
+    ) -> Result<SimulationCache, String> {
+        if geometry_part.trim().is_empty() { return Err("cache geometry part is empty".into()); }
+        if frame_count == 0 || frame_count > 36_000 { return Err("cache frame count must be 1..=36000".into()); }
+        if !sample_rate_hz.is_finite() || !(1.0..=240.0).contains(&sample_rate_hz) {
+            return Err("cache sample rate must be 1..=240 Hz".into());
+        }
+        if !(1..=16).contains(&substeps) || !(1..=64).contains(&iters) || !thick.is_finite() || thick < 0.0 {
+            return Err("invalid cloth cache solver settings".into());
+        }
+        if self.pos.is_empty() || self.pos.iter().any(|p| !p.is_finite()) {
+            return Err("cloth has no finite vertices to cache".into());
+        }
+        let dt = 1.0 / (sample_rate_hz * substeps as f32);
+        let mut frames = Vec::with_capacity(frame_count);
+        let mut velocities = Vec::with_capacity(frame_count);
+        for _ in 0..frame_count {
+            for _ in 0..substeps { self.step(dt, body, thick, iters); }
+            frames.push(self.pos.iter().map(|p| p.to_array()).collect());
+            velocities.push(self.pos.iter().zip(&self.prev)
+                .map(|(p, prev)| ((*p - *prev) / dt).to_array()).collect());
+        }
+        let topology_hash = content_hash(&(&self.tris, &self.seams, &self.pinned));
+        let cache = SimulationCache {
+            geometry_part: geometry_part.into(),
+            solver: "sailor_cloth_pbd_v1".into(),
+            topology_hash,
+            sample_rate_hz,
+            vertex_count: self.pos.len() as u32,
+            frames,
+            velocities,
+        };
+        cache.validate()?;
+        Ok(cache)
+    }
 }
 
 #[cfg(test)]
@@ -79,4 +127,35 @@ mod tests {
         assert!(low < 0.64 && low > 0.52, "hem at {low}");
     }
     #[test] fn draping_is_deterministic() { assert_eq!(skirt().0.pos, skirt().0.pos); }
+
+    fn cache_panel() -> Panel {
+        Panel { width: 0.2, height: 0.2, cols: 2, rows: 2,
+            place: Box::new(|uv| Vec3::new(uv.x, 1.0 - uv.y, 0.0)) }
+    }
+
+    #[test]
+    fn cloth_bakes_a_valid_topology_bound_cache_and_samples_it() {
+        let body = |_p: Vec3| 1.0;
+        let mut cloth = Cloth::sew(&[cache_panel()], &[]).unwrap();
+        let cache = cloth.bake_cache("shirt", 4, 30.0, 2, &body, 0.0, 4).unwrap();
+        assert_eq!(cache.vertex_count, 9);
+        assert_eq!(cache.frames.len(), 4);
+        assert_eq!(cache.velocities.len(), 4);
+        assert!(cache.validate().is_ok());
+        assert_eq!(cache.sample_positions(0.0).unwrap(), cache.frames[0]);
+        assert!(cache.duration_s() > 0.09 && cache.duration_s() < 0.11);
+    }
+
+    #[test]
+    fn cloth_cache_rejects_topology_drift_and_is_deterministic() {
+        let body = |_p: Vec3| 1.0;
+        let mut a = Cloth::sew(&[cache_panel()], &[]).unwrap();
+        let mut b = Cloth::sew(&[cache_panel()], &[]).unwrap();
+        let ca = a.bake_cache("shirt", 5, 30.0, 2, &body, 0.0, 4).unwrap();
+        let cb = b.bake_cache("shirt", 5, 30.0, 2, &body, 0.0, 4).unwrap();
+        assert_eq!(ca, cb);
+        let mut broken = ca;
+        broken.frames[1].pop();
+        assert!(broken.validate().is_err());
+    }
 }

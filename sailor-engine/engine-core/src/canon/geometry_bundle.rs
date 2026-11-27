@@ -94,6 +94,8 @@ pub struct SailorCharacterGeometryBundle {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub articulation: Option<Articulation>,
     /// Head-local anatomical quad cage and explicit eye/mouth/support edge-loop correspondence.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub face_topology: Option<FaceTopology>,
+    /// Optional deterministic solver caches tied to geometry topology hashes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub simulation_caches: Vec<SimulationCache>,
 }
 
 /// Head-local face cage. Loop indices address positions/faces at this cage level.
@@ -109,6 +111,64 @@ pub struct FaceTopology {
     pub feature_loops: Vec<Vec<Vec<u32>>>,
     /// Connected edge paths for nasolabial and mandibular support guides.
     pub support_paths: Vec<Vec<u32>>,
+}
+
+/// Deterministic, topology-bound simulation samples. Frames are evenly spaced in seconds;
+/// positions and velocities retain the source mesh vertex ordering.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimulationCache {
+    pub geometry_part: String,
+    pub solver: String,
+    pub topology_hash: ContentHash,
+    pub sample_rate_hz: f32,
+    pub vertex_count: u32,
+    pub frames: Vec<Vec<[f32; 3]>>,
+    pub velocities: Vec<Vec<[f32; 3]>>,
+}
+
+impl SimulationCache {
+    pub fn duration_s(&self) -> f32 {
+        self.frames.len().saturating_sub(1) as f32 / self.sample_rate_hz.max(1e-6)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.geometry_part.trim().is_empty() || self.solver.trim().is_empty() {
+            return Err("simulation cache needs a geometry part and solver".into());
+        }
+        if !self.sample_rate_hz.is_finite() || !(1.0..=240.0).contains(&self.sample_rate_hz) {
+            return Err("simulation cache sample rate must be 1..=240 Hz".into());
+        }
+        if self.vertex_count == 0 || self.frames.is_empty() || self.frames.len() != self.velocities.len() {
+            return Err("simulation cache frame/vertex counts are invalid".into());
+        }
+        if self.frames.iter().any(|f| f.len() != self.vertex_count as usize)
+            || self.velocities.iter().any(|f| f.len() != self.vertex_count as usize) {
+            return Err("simulation cache frame topology changed".into());
+        }
+        if self.frames.iter().flatten().chain(self.velocities.iter().flatten()).any(|p| !finite3(p)) {
+            return Err("simulation cache contains non-finite samples".into());
+        }
+        let valid_hash = self.topology_hash.0.strip_prefix("sha256:")
+            .map(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()))
+            .unwrap_or(false);
+        if !valid_hash { return Err("simulation cache topology hash is invalid".into()); }
+        Ok(())
+    }
+
+    /// Linear interpolation at time in seconds, clamped to the baked interval.
+    pub fn sample_positions(&self, time_s: f32) -> Result<Vec<[f32; 3]>, String> {
+        self.validate()?;
+        if !time_s.is_finite() { return Err("sample time must be finite".into()); }
+        let frame = time_s.max(0.0).min(self.duration_s()) * self.sample_rate_hz;
+        let a = frame.floor() as usize;
+        let b = (a + 1).min(self.frames.len() - 1);
+        let t = frame - a as f32;
+        Ok(self.frames[a].iter().zip(&self.frames[b]).map(|(x, y)| [
+            x[0] + (y[0] - x[0]) * t,
+            x[1] + (y[1] - x[1]) * t,
+            x[2] + (y[2] - x[2]) * t,
+        ]).collect())
+    }
 }
 
 /// Skin binding of `mesh` to a skeleton. Joint heads are bind-pose pivots (bind rotation is
@@ -172,7 +232,7 @@ fn grid_len(d: [u32; 3]) -> Option<usize> {
 impl SailorCharacterGeometryBundle {
     pub fn new(asset_id: &str) -> Self {
         Self { schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), coordinates: CoordinateSystem::SAILOR, graph_hash: None,
-            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None, face_topology: None }
+            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None, face_topology: None, simulation_caches: vec![] }
     }
 
     pub fn content_hash(&self) -> ContentHash { content_hash(self) }
@@ -198,6 +258,14 @@ impl SailorCharacterGeometryBundle {
         if let Some(m) = &mut self.mesh { m.positions.iter_mut().for_each(apply); }
         if let Some(c) = &mut self.cage { c.positions.iter_mut().for_each(apply); }
         // face_topology is a head-local subasset and is intentionally not transformed here.
+        for cache in &mut self.simulation_caches {
+            for frame in &mut cache.frames { frame.iter_mut().for_each(apply); }
+            for frame in &mut cache.velocities {
+                for velocity in frame {
+                    for component in velocity { *component *= rec.uniform_scale; }
+                }
+            }
+        }
         for pc in &mut self.point_clouds { pc.positions.iter_mut().for_each(apply); }
         for g in [self.implicit.as_mut().map(|f| (&mut f.origin, &mut f.voxel_size)), self.voxels.as_mut().map(|v| (&mut v.origin, &mut v.voxel_size))].into_iter().flatten() {
             apply(g.0); *g.1 *= rec.uniform_scale;
@@ -304,6 +372,14 @@ impl SailorCharacterGeometryBundle {
                 }
             }
             r.extend(manifold_issues(path, face.faces.iter().map(|f| f.as_slice())));
+        }
+        for (i, cache) in self.simulation_caches.iter().enumerate() {
+            if !self.parts.iter().any(|p| p.label == cache.geometry_part) {
+                r.push(Issue::new(format!("/simulation_caches/{i}/geometry_part"), "cache geometry part is not in the bundle"));
+            }
+            if let Err(e) = cache.validate() {
+                r.push(Issue::new(format!("/simulation_caches/{i}"), e));
+            }
         }
         if let Some(m) = &self.mesh {
             let nv = m.positions.len(); let nt = m.indices.len() / 3;

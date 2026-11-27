@@ -17,7 +17,8 @@ pub enum ArtifactKind {
     CharacterGraph, GeometryBundle, DenseMesh, SubdivisionCage, DetailMaps,
     Articulation, RigProgram, MotionClip, SurfaceMaterials, GltfExport,
     UsdExport, BlenderExport, AnatomicalFaceTopology, GroomSystem, GarmentSystem,
-    LearnedMotionPrior, SimulationCache, BlenderRoundTrip, CreatorWorkflow, PlayableGameRuntime,
+    LearnedMotionPrior, AppearanceDomain, SimulationProgram, SimulationCache,
+    BlenderRoundTrip, CreatorWorkflow, PlayableGameRuntime,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +156,39 @@ impl SailorProductionGraph {
         );
         out.link(&graph_id, &rig_id, DependencyKind::DerivedFrom);
 
+        if !graph.appearance.is_empty() {
+            let appearance_id = out.push(
+                "appearance/semantic_surface_assignments", ArtifactKind::AppearanceDomain, ArtifactStatus::Prototype,
+                Some(graph.appearance_hash()), "semantic_part_material_shader_assignments",
+                vec!["Surface nodes are derived from actual triangle-to-part/material assignments; shader compilation, texture authoring and visual lookdev remain separate acceptance gates".into()],
+            );
+            out.link(&graph_id, &appearance_id, DependencyKind::DerivedFrom);
+        } else {
+            out.push(
+                "appearance/semantic_surface_assignments", ArtifactKind::AppearanceDomain, ArtifactStatus::NotGenerated,
+                None, "no_surface_assignments",
+                vec!["No semantic appearance nodes were produced by this pipeline route".into()],
+            );
+        }
+
+        let simulation_program_id = if !graph.simulation.is_empty() {
+            let id = out.push(
+                "simulation/solver_bindings", ArtifactKind::SimulationProgram, ArtifactStatus::Prototype,
+                Some(graph.simulation_hash()), "typed_solver_bindings",
+                vec!["Simulation nodes describe actual rig-anchored solver bindings; they are not baked caches or proof of full-body dynamics".into()],
+            );
+            out.link(&graph_id, &id, DependencyKind::DerivedFrom);
+            out.link(&rig_id, &id, DependencyKind::Controls);
+            Some(id)
+        } else {
+            out.push(
+                "simulation/solver_bindings", ArtifactKind::SimulationProgram, ArtifactStatus::NotGenerated,
+                None, "no_solver_bindings",
+                vec!["No canonical simulation solver bindings were emitted for this asset".into()],
+            );
+            None
+        };
+
         if let Some(mesh) = &bundle.mesh {
             if !mesh.materials.is_empty() {
                 let material_id = out.push(
@@ -232,11 +266,25 @@ impl SailorProductionGraph {
             None, "provider_unavailable",
             vec!["JCA, ARDY and GenRA require licensed model weights and an inference runtime".into()],
         );
-        out.push(
-            "simulation/cache", ArtifactKind::SimulationCache, ArtifactStatus::NotGenerated,
-            None, "no_canonical_cache",
-            vec!["Cloth/secondary simulation is not baked into a canonical cache in the current forge path".into()],
-        );
+        if bundle.simulation_caches.is_empty() {
+            out.push(
+                "simulation/cache", ArtifactKind::SimulationCache, ArtifactStatus::NotGenerated,
+                None, "no_canonical_cache",
+                vec!["No deterministic topology-bound simulation cache was supplied by this forge run".into()],
+            );
+        } else {
+            for (index, cache) in bundle.simulation_caches.iter().enumerate() {
+                let cache_id = out.push(
+                    format!("simulation/cache/{index}"), ArtifactKind::SimulationCache, ArtifactStatus::Prototype,
+                    Some(content_hash(cache)), "topology_bound_deterministic_samples",
+                    vec![format!("{} cache for {} at {:.1} Hz; solver quality and physical calibration remain separate gates", cache.solver, cache.geometry_part, cache.sample_rate_hz)],
+                );
+                out.link(&bundle_id, &cache_id, DependencyKind::DerivedFrom);
+                if let Some(program) = &simulation_program_id {
+                    out.link(program, &cache_id, DependencyKind::Controls);
+                }
+            }
+        }
         out.push(
             "dcc/blender_round_trip", ArtifactKind::BlenderRoundTrip, ArtifactStatus::NotRun,
             None, "not_executed",
