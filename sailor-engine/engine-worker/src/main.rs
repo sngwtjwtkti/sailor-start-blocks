@@ -153,12 +153,12 @@ mod tests {
 
     #[test]
     fn request_contract_rejects_bad_prompt_and_quality() {
-        let valid = ForgeRequest { prompt: "stylized human".into(), cells: 96 };
+        let valid = ForgeRequest { prompt: "stylized human".into(), cells: 96, actions: vec![] };
         assert!(!valid.prompt.trim().is_empty());
         assert!((32..=128).contains(&valid.cells));
-        let bad_cells = ForgeRequest { prompt: "stylized human".into(), cells: 129 };
+        let bad_cells = ForgeRequest { prompt: "stylized human".into(), cells: 129, actions: vec![] };
         assert!(!(32..=128).contains(&bad_cells.cells));
-        let empty = ForgeRequest { prompt: "  ".into(), cells: 96 };
+        let empty = ForgeRequest { prompt: "  ".into(), cells: 96, actions: vec![] };
         assert!(empty.prompt.trim().is_empty());
     }
 }
