@@ -7,7 +7,7 @@
 - Procedural generation, SDF geometry, DCC tools, retopology, articulation, a rig compiler, procedural motion, material/shader systems, screen-space skin diffusion, groom, garment geometry, cloth and renderer code exist.
 - SG-001 through SG-005 have substantial mechanical coverage, with SG-002 incomplete and all five reports explicitly limited in what they prove.
 - The Rust engine is not yet the platform's active build worker.
-- The old Node worker, Studio/Sailor3D/Three.js path and Godot playback compatibility still exist in the repository.
+- The old Node worker and Studio/Sailor3D/Three.js source still exist for migration/testing but are disabled for new jobs; Godot playback compatibility is retained for historical published games.
 - Visual acceptance remains open; hardware-GPU validation is not established.
 
 ## Point B: intended outcome

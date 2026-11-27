@@ -10,7 +10,7 @@
 <!-- LOVABLE:END -->
 
 - Serve self-contained src/app/sailor.html at "/" via src/routes/index.tsx — why: preserve its styles, hash router and Supabase transport.
-- Private Godot previews use owner-verified /api/creator/preview and short-lived signed pack URLs with the shared engine; never replace godot.json with index.html — why: the editor plays the actual private Godot game without leaking a session or publishing it.
+- Historical Godot previews only: owner-verified /api/creator/preview and short-lived signed pack URLs remain for already-published versions; do not create new Godot builds.
 - The Chromium/Claude worker deploys separately to Railway from /engine, fed by start-build — why: browsers and long builds cannot run on the web edge.
 - Meter every Claude response in engine/src/claude.js rawCall via meter_begin/end; economics/model_rates hold prices — why: one choke point charges exactly without pricing deploys.
 - A Claude call only starts if the wallet covers its worst-case price; out-of-credit builds pause with a saved checkpoint (status 'paused') and resume_build re-queues them — why: the platform never loses money and Claude is never cut off mid-answer.
@@ -43,9 +43,18 @@
 - Creator payouts use Stripe Connect Express (connect id in payouts/<owner>.json); each sale is transferred once with an idempotency key and source_transaction, manual details remain a fallback — why: automatic worldwide payouts without double-paying.
 - Shop checkout requests Stripe Tax and silently retries without it if Stripe Tax is off; tax is added on top so creator shares are unchanged — why: checkout never breaks on tax settings.
 - In Android apps SailorShop uses Google Play Billing (Digital Goods API), verified and acknowledged server-side with the creator's own Play key; saved shop items sync to their Play in-app products — why: store policy compliance and Google pays the creator directly.
-- A bundle_path ending in godot.json is served as the Sailor Godot player shell (src/lib/godot-shell.ts); /gx/engine/<hash>/* is immutable and shared, /gx/<game>/<version>.pck serves only the currently public version; the sailor.games worker passes /gx/* through with upstream caching — why: fast cached Godot delivery without exposing private or old versions.
-- Godot game pages show only the shell loader (#sl-load) with the Sailor SVG mark and "Made with Sailor"; the store-layer splash is skipped for Godot and Godot's boot image is off — why: players saw two splash screens and a Godot logo.
+- Historical compatibility only: bundle_path ending in godot.json is served by src/lib/godot-shell.ts; /gx/ routes remain for stored versions but must never be used to publish new builds.
+- Historical compatibility only: previously published Godot game pages retain the #sl-load shell and Sailor mark; no new Godot game pages are generated.
 - sailor-engine/ holds the from-scratch Rust Sailor Engine (wgpu + winit, fixed 1/60 s sim step); grow it one stage at a time and never touch the app frontend from it — why: the user wants a royalty-free engine built incrementally while the interface stays as is.
 - sailor-engine headless renders use `sailor-engine/engine-core/shot.sh` (lavapipe) — why: no screen/GPU here.
 - Engine Stage 4 uses procedural PBR maps and shared GPU skinning for shadows — why: portable, consistent captures.
 - Chat deliverables (renders, captures) go in /mnt/documents — why: project-root files show "unavailable".
+
+
+## Engine reset override — 2026-11-27
+- Strategic engine foundation: sailor-engine/engine-core. Read docs/engine-reset/ before adding new engine features.
+- Godot compilation/export and all new Godot build publication are retired. Remaining Godot player-shell routes and code are historical playback compatibility only.
+- The old Node/Studio/Sailor3D/Three.js generation engine is retired for new jobs by default. Its source is retained temporarily as an opt-in legacy fallback and for tests/migration; do not set SAILOR_LEGACY_BUILD_ENGINE=true in production.
+- The old worker's queue, billing, metering, checkpoint, lease, recovery and hosting integrations are preserved until a Rust worker explicitly replaces them.
+- Rust is not yet connected to the creator app or production build queue. Do not claim that new Rust-engine builds are live.
+- Current source-grounded gap analysis: docs/engine-reset/RESEARCH_TRACEABILITY.md; reset sequence: docs/engine-reset/POINT_A_TO_POINT_B.md.

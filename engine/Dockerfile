@@ -10,15 +10,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-
  && mkdir -p $ANDROID_HOME/tools && ln -s $ANDROID_HOME/cmdline-tools/latest/bin $ANDROID_HOME/tools/bin \
  && yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null \
  && $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools" >/dev/null
-# Godot 4 headless + Web export templates (web builds only; templates extracted from the official .tpz).
-ENV GODOT_VERSION=4.3 GODOT_BIN=/usr/local/bin/godot GODOT_SILENCE_ROOT_WARNING=1
-RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 && rm -rf /var/lib/apt/lists/* \
- && cd /tmp && curl -fsSL -o g.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip \
- && unzip -q g.zip && mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 $GODOT_BIN && chmod +x $GODOT_BIN && rm g.zip \
- && T=/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable && mkdir -p $T \
- && curl -fsSL -o t.tpz https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz \
- && unzip -ojq t.tpz templates/web_nothreads_release.zip templates/web_nothreads_debug.zip templates/version.txt -d $T && rm t.tpz \
- && $GODOT_BIN --headless --version
+# Godot runtime and export templates intentionally removed. The legacy worker no longer compiles new Godot games.
+
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 # Asset library (CC0 Kenney, KayKit, Poly Haven): downloaded once per image into library/assets; failures skip a pack.

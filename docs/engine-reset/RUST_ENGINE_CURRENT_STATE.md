@@ -57,7 +57,7 @@ Its main entry point describes itself as a window, input, fixed-step simulation 
 
 ## Important implementation boundary
 
-The Rust engine is the target technical foundation, but it is currently a standalone interactive demo/headless-render binary. The prior Node worker is still the operational path referenced by the platform. This branch removes the Godot build/export lane only; it does not yet replace the Node worker with Rust.
+The Rust engine is the target technical foundation, but it is currently a standalone interactive demo/headless-render binary. The Node worker and platform queue still exist, but the branch adds a default-off guard that pauses new jobs before claim/metering. The old Studio generation source remains only as a test/migration fallback; it is not an active production path. The Rust worker is not yet connected.
 
 ## Local verification status for this work session
 

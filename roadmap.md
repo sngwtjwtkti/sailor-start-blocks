@@ -1,3 +1,26 @@
+# Roadmap — Engine Reset Override (2026-11-27)
+
+> Strategic target: the standalone Rust Sailor Engine in sailor-engine/engine-core. Godot build/export is retired. Legacy Node/Studio generation is disabled by default pending Rust integration. Historical browser/Godot games remain playable. Earlier entries below are retained as historical progress notes, not proof of current production acceptance.
+
+Current priorities:
+1. Retire legacy generation without destroying creator, billing, hosting or historical game data.
+2. Prove and standardize the Rust engine build/capture harness.
+3. Complete the canonical production graph and typed correspondence.
+4. Fix primary anatomy and production topology/UVs.
+5. Close deformation, appearance, groom, wardrobe and simulation integration gaps.
+6. Connect real licensed learned models only when their weights/runtime exist.
+7. Integrate Rust into the Sailor job, storage, preview and publishing workflow.
+8. Require engineering, production-workflow and artistic acceptance separately.
+
+Authoritative reset documents:
+- docs/engine-reset/ENGINE_RETIREMENT.md
+- docs/engine-reset/RESEARCH_TRACEABILITY.md
+- docs/engine-reset/RUST_ENGINE_CURRENT_STATE.md
+- docs/engine-reset/POINT_A_TO_POINT_B.md
+- docs/engine-reset/QUALITY_ACCEPTANCE.md
+
+---
+
 # Roadmap
 - [x] Character Phase 3 (SG-002): semantic edge-flow guides, adaptive field-aligned all-quad remesh, quad valence optimisation, per-quad-tile detail bake (normal/displacement/AO), local repair + seam stitching; 74/88 gates, 265 release tests
 - [ ] Phase 3 open gates: closed edge loops around joints (0–5 per character) and eye/mouth rings (0/3) do not form; irregular vertices 11–13% (target ≤12%). Needs a lattice-based quad extraction (Instant-Meshes-style position field) or skeleton-swept limb topology instead of triangle pairing

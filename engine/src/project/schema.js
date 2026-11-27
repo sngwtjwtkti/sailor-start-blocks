@@ -2,7 +2,7 @@
 // GameProject v1 contract: a game is typed data (scenes, entities, components,
 // rules, Style DNA, assets), never raw engine code. Adapters compile it.
 const VERSION = 1;
-const TARGETS = ['studio-web', 'godot-4'];
+const TARGETS = ['studio-web'];
 const PLATFORMS = ['web', 'android', 'ios', 'desktop'];
 const DNA_PRESETS = ['store', 'toon', 'cel', 'pastel', 'noir', 'neon', 'realistic', 'pixel', 'lowpoly', 'watercolor'];
 const COMPONENTS = {

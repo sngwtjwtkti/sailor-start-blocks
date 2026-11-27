@@ -8,7 +8,7 @@
 
 The standalone Rust project at sailor-engine/engine-core is the strategic engine foundation. The prior Node/Godot/Three.js generation stack is not the target engine. We are retiring legacy engine-generation paths in controlled steps while preserving the Sailor control plane, creator accounts, published content, billing records, hosting and operational history.
 
-This commit retires the Godot generation/build lane. It does not claim that the complete v1 Node worker or the old Studio renderer have already been removed.
+This commit retires Godot generation/build and disables all new work on the old Node/Studio/Sailor3D generation path by default. The legacy code remains temporarily in source for frozen regression tests and migration; it is not an active production generator.
 
 ## Retired in this phase
 
@@ -19,7 +19,7 @@ This commit retires the Godot generation/build lane. It does not claim that the 
 - Godot-specific engine binaries and export templates from the old worker Docker image.
 - Godot-only worker tests and the Godot target in the old GameProject contract.
 
-New legacy GameProject submissions are explicitly labeled legacy-studio-web. This is a temporary compatibility adapter, not the destination engine and not an endorsement of Studio as Sailor's future runtime.
+The legacy GameProject schema now accepts only studio-web so frozen regression fixtures can be evaluated without Godot. The worker pauses all new jobs by default (LEGACY_ENGINE_RETIRED) before claiming or metering them. SAILOR_LEGACY_BUILD_ENGINE=true is an explicit test-only opt-in, not a production setting.
 
 ## Retained intentionally
 
