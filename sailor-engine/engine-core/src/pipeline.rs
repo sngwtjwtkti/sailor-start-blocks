@@ -318,7 +318,7 @@ pub fn build_character(
     let files = vec![
         (
             "sailor-character.json".to_string(),
-            "scene".to_string(),
+            "character-package".to_string(),
             json_bytes(&package, "package manifest")?,
         ),
         (
