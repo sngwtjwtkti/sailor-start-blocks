@@ -155,6 +155,40 @@ fn build_graph(g: &mut SailorCharacterGraph, plan: &BodyPlan, bundle: &SailorCha
         def.push(DeformNode { id: g.id(Domain::Deformation, "dynamics/hair"), name: "hair_dynamics".into(), kind: DeformKind::Dynamics { geometry_part: "hair_root".into(), solver: "groom_spring".into(), anchors: vec![kref(g, &segs[h].name)] } });
     } }
     g.deformation = def;
+
+    // Build the appearance domain from actual triangle-to-part/material assignments.
+    if let Some(mesh) = &bundle.mesh {
+        let assignments: BTreeSet<(u32, u32)> = mesh.triangle_parts.iter()
+            .copied().zip(mesh.triangle_materials.iter().copied()).collect();
+        g.appearance = assignments.into_iter().filter_map(|(part, material)| {
+            let geometry_part = bundle.parts.get(part as usize)?.label.clone();
+            let material_name = mesh.materials.get(material as usize)?.clone();
+            let name = format!("{geometry_part}.{material_name}");
+            Some(SurfaceNode {
+                id: NodeId::derive(&g.asset_id, &format!("Appearance/{geometry_part}/{material_name}")),
+                name,
+                geometry_part,
+                material: material_name,
+                shader: "sailor_pbr_v1".into(),
+                parameters: BTreeMap::new(),
+            })
+        }).collect();
+    }
+
+    // Promote real secondary-dynamics bindings into their own typed authoring domain.
+    g.simulation = g.deformation.iter().enumerate().filter_map(|(i, node)| {
+        if let DeformKind::Dynamics { geometry_part, solver, anchors } = &node.kind {
+            Some(SimulationNode {
+                id: NodeId::derive(&g.asset_id, &format!("Simulation/{geometry_part}/{i}")),
+                name: format!("{}::{solver}", node.name),
+                geometry_part: geometry_part.clone(),
+                solver: solver.clone(),
+                anchors: anchors.clone(),
+                parameters: BTreeMap::new(),
+            })
+        } else { None }
+    }).collect();
+
     let blocks = blocks_for(plan);
     g.control = blocks.iter().map(|(b, target)| ControlNode { id: g.id(Domain::Control, &b.name), name: b.name.clone(), rig_block: b.name.clone(), targets: vec![kref(g, target)] }).collect();
     let root_ctl = NodeRef { domain: Domain::Control, id: g.id(Domain::Control, "root") };
