@@ -128,3 +128,27 @@
 ## Sailor Engine Phase 6 (motion & performance)
 - Done: ActionSpec compiler (multi-phase intent + style/emotion tags), rig-conditioned synthesizer for any morphology (biped/quadruped/winged/mech/serpent), foot locking, reach-driven crouch, exact ballistic flight + momentum, static balance, obstacle steering, braking steps, follow-the-leader slithering, layer stack (breathing/fidget, contacts re-solved), state-machine crossfades, Hermite curve editor, SG-005 (227/227).
 - Open: JCA/ARDY/GenRA learned priors need real weights + inference runtime; no full-body dynamics (torques); crossfades don't re-plant feet; obstacle avoidance is steering, not a navmesh planner.
+
+## Native Sailor Engine migration — 27 November 2026
+
+- [x] Establish isolated migration branch `feat/native-character-build-pipeline`; leave `main`, Lovable app and production worker unchanged.
+- [x] Add a native character-build orchestration entry point composing Phase 2 forge → Phase 3 retopology → Phase 4 articulation → Phase 5 control rig → Phase 6 motion synthesis.
+- [x] Validate canonical graph, geometry bundle, rig and cross-artifact contracts before packaging.
+- [x] Emit a deterministic, SHA-256-verified character package containing canonical graph/geometry/rig, editable motion-channel clip, retopology/articulation reports and build report.
+- [x] Expose the character package builder via `--build-character`; classify it as a character package, not a game scene.
+- [x] Record seven frontier workstreams and fixed acceptance gates in `docs/sailor/NATIVE_ENGINE_MIGRATION.md`.
+- [x] Add root migration guardrails without deleting existing Lovable, Godot, Railway worker, billing, checkpoint or publishing instructions.
+- [ ] Run `cargo fmt --check`, `cargo test --release` and `cargo clippy --all-targets --all-features` in `sailor-engine/engine-core`; no Rust compiler/toolchain is available in this workspace, so these have not been run here.
+- [ ] Run sample character builds for a humanoid and a non-humanoid archetype; save the complete packages and reports with exact commit hashes.
+- [ ] Run SG-001–SG-005 against this exact branch head; preserve fixed thresholds and record all remaining failures.
+- [ ] Route all character and asset generators through the editable DCC kernel; close UV, exact-boolean and rounded-bevel gaps.
+- [ ] Fix SG-002 closed face/joint loop and pole-ratio failures without lowering gates.
+- [ ] Fix SG-003 humanoid fold-rate failures, mouth opening and anatomical joint limits.
+- [ ] Enforce DOF limits in IK; add toe controls and validate Blender/USD/glTF exports inside target applications.
+- [ ] Improve contact-preserving animation transitions and implement real collision-aware navigation; learned motion priors remain unavailable until actual weights and inference runtime exist.
+- [ ] Converge the high-fidelity real-time CharacterParams renderer with canonical graph/geometry/rig; do not maintain two independent character identities or asset formats.
+- [ ] Recover the actual deployed `start-build` function source and deployment configuration; it was not found in the checked main repository tree.
+- [ ] Define and deploy the Rust worker contract with signed claims, idempotency, heartbeats, checkpoints, cancellation, logs, artifact storage and existing billing/ownership protections.
+- [ ] Build and verify real web runtime/WASM, desktop and mobile artifacts; quality-profile metadata is not a platform binary.
+- [ ] Prove authenticated staging prompt → native build → private preview → resume → publish → supported-device play.
+- [ ] Complete Godot/legacy game inventory, compatibility and rollback proof before disabling new legacy generation or removing any legacy player/worker code.
