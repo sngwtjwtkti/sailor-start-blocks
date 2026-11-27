@@ -94,6 +94,21 @@ pub fn cross_validate(
         };
         if !labels.contains(part.as_str()) { r.push(Issue::new(format!("/graph/deformation/{i}"), format!("geometry part '{part}' not in bundle"))); }
     }
+    for (i, surface) in g.appearance.iter().enumerate() {
+        if !labels.contains(surface.geometry_part.as_str()) {
+            r.push(Issue::new(format!("/graph/appearance/{i}/geometry_part"), format!("geometry part '{}' not in bundle", surface.geometry_part)));
+        }
+    }
+    for (i, simulation) in g.simulation.iter().enumerate() {
+        if !labels.contains(simulation.geometry_part.as_str()) {
+            r.push(Issue::new(format!("/graph/simulation/{i}/geometry_part"), format!("geometry part '{}' not in bundle", simulation.geometry_part)));
+        }
+    }
+    if let Some(face) = &b.face_topology {
+        if !joint_names.contains(face.anchor_joint.as_str()) {
+            r.push(Issue::new("/bundle/face_topology/anchor_joint", "face topology anchor is not a kinematic joint"));
+        }
+    }
     let blocks: BTreeSet<&str> = rig.blocks.iter().map(|b| b.name.as_str()).collect();
     for (i, c) in g.control.iter().enumerate() {
         if !blocks.contains(c.rig_block.as_str()) { r.push(Issue::new(format!("/graph/control/{i}/rig_block"), "rig block not in rig program")); }

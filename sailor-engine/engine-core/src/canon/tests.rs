@@ -252,4 +252,25 @@ fn graph_bundle_and_rig_cross_validate() {
     assert!(cross_validate(&g, &b2, &p).iter().any(|i| i.message.contains("not in bundle")));
     let mut p2 = p.clone(); p2.blocks.retain(|b| b.name != "wing_l"); 
     assert!(cross_validate(&g, &b, &p2).iter().any(|i| i.message.contains("rig block")));
+
+    let mut ga = g.clone();
+    ga.appearance.push(SurfaceNode {
+        id: NodeId::derive(&g.asset_id, "Appearance/ghost/skin"),
+        name: "ghost.skin".into(), geometry_part: "ghost".into(), material: "skin".into(),
+        shader: "sailor_pbr_v1".into(), parameters: BTreeMap::new(),
+    });
+    let mut ba = b.clone(); let mut pa = p.clone();
+    ba.graph_hash = Some(ga.content_hash()); pa.graph_hash = Some(ga.content_hash());
+    assert!(cross_validate(&ga, &ba, &pa).iter().any(|i| i.path == "/graph/appearance/0/geometry_part"));
+
+    let mut gs = g.clone();
+    gs.simulation.push(SimulationNode {
+        id: NodeId::derive(&g.asset_id, "Simulation/ghost"),
+        name: "ghost::cloth".into(), geometry_part: "ghost".into(), solver: "cloth".into(),
+        anchors: vec![NodeRef { domain: Domain::Kinematic, id: g.kinematic[0].id.clone() }],
+        parameters: BTreeMap::new(),
+    });
+    let mut bs = b.clone(); let mut ps = p.clone();
+    bs.graph_hash = Some(gs.content_hash()); ps.graph_hash = Some(gs.content_hash());
+    assert!(cross_validate(&gs, &bs, &ps).iter().any(|i| i.path == "/graph/simulation/0/geometry_part"));
 }

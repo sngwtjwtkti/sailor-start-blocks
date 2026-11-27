@@ -105,7 +105,7 @@ impl SailorProductionGraph {
         let graph_id = out.push(
             "canonical/character_graph", ArtifactKind::CharacterGraph, ArtifactStatus::Validated,
             Some(graph.content_hash()), "canonical_schema",
-            vec!["Five-domain SailorCharacterGraph with typed references and schema validation".into()],
+            vec!["Typed morphology, kinematic, deformation, control, motion, appearance and simulation domains with schema validation".into()],
         );
         let bundle_id = out.push(
             "canonical/geometry_bundle", ArtifactKind::GeometryBundle, ArtifactStatus::Validated,

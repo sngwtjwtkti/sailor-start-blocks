@@ -18,7 +18,7 @@ A passing mechanical benchmark is evidence only for the gates it tests. It is no
 **Research intent:** A persistent character-production representation connecting semantic morphology, anatomy, geometry, topology, sculpt/detail, deformation, rigging, appearance, simulation and motion. Identity and correspondence should survive conversion between representations.
 
 **What exists:**
-- canon/graph.rs defines SailorCharacterGraph with five typed domains: morphology, kinematic, deformation, control and motion.
+- canon/graph.rs defines SailorCharacterGraph with seven typed domains: morphology, kinematic, deformation, control, motion, appearance and simulation.
 - canon/coords.rs, geometry_bundle.rs, ids.rs and rig_program.rs provide canonical support. The graph now carries additive appearance/surface and simulation subgraphs with independent content hashes; forge output populates surface nodes from actual triangle-part/material assignments and simulation nodes from actual dynamics bindings with typed kinematic anchors.
 - forge/plan.rs supports upright, horizontal and axial layouts, segments, chains, morphologies and symmetry.
 - forge/sdf.rs, mesher.rs, assemble.rs, normalize.rs and mesh_gen.rs provide procedural SDF/mesh construction.
@@ -27,7 +27,7 @@ A passing mechanical benchmark is evidence only for the gates it tests. It is no
 - face_cage.rs, face_loops.rs and character_topology.rs provide bounded facial/quad-topology infrastructure. The forge now emits a head-local FaceTopology subasset for humanoid archetypes, including a base quad cage, closed eye/mouth rings, connected nasolabial/mandibular support paths, an explicit local origin and a canonical head-joint anchor. The bundle validator checks edge closure and index integrity. The base cage is kept distinct from the subdivided preview mesh so loop indices cannot silently point at the wrong vertex set.
 
 **Remaining gap:**
-- The canonical graph has five domains but no first-class appearance/surface or simulation domain in the current graph definition. There is no demonstrated persistent correspondence graph spanning generated mesh, UV set, groom, garment, solver cache, rig and motion artifact.
+- The graph now has first-class appearance/surface and simulation domains. Actual material assignments and existing rig-anchored dynamics populate those domains. A separate production correspondence graph links outputs by stable IDs and hashes. Persistent correspondence across true UV sets, groom, garments and baked solver caches remains incomplete.
 - Current human character construction remains parameterized/procedural and SDF-led. It is not yet a complete anatomy-aware sculpt/patch system for arbitrary identities and morphologies.
 - character_topology.rs explicitly says it is not a completed anatomical full-face retopologizer; its current quad infrastructure is used for bounded optical/iris structures.
 - roadmap.md still says generators are not yet driven through DCC operations; exact booleans, multi-segment bevels and UV unwrap are open.
