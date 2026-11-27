@@ -42,6 +42,7 @@ mod lighting;
 mod dcc;
 mod canon;
 mod forge;
+mod retopo;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -244,6 +245,31 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sg002").nth(1) {
+        let arg = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);
+        let cells = arg("--cells").and_then(|c| c.parse().ok()).unwrap_or(96);
+        let epe = arg("--edges").and_then(|c| c.parse().ok()).unwrap_or(90.0);
+        let rq = retopo::RetopoQuality { edges_per_extent: epe, ..Default::default() }; let cq = forge::routes::Quality { cells, cage_cells: 20 };
+        let dir = arg("--obj-dir");
+        let mut pilots = vec![];
+        for (a, p) in forge::sg001::PILOTS {
+            let t = std::time::Instant::now();
+            match retopo::sg002::pilot(a, p, cq, rq) { Ok(r) => { println!("{a:?}: {}/{} gates in {:.1}s", r.gates.iter().filter(|g| g.passed).count(), r.gates.len(), t.elapsed().as_secs_f32());
+                for g in r.gates.iter().filter(|g| !g.passed) { println!("   FAIL {} — {}", g.name, g.detail); }
+                if let Some(d) = &dir { std::fs::create_dir_all(d).unwrap(); let mut f = forge::assemble::forge(p, cq).unwrap(); retopo::retopologize(&mut f, rq, true).unwrap();
+                    let c = f.bundle.cage.as_ref().unwrap(); let mut o = String::new(); for v in &c.positions { o += &format!("v {} {} {}\n", v[0], v[1], v[2]); }
+                    for fc in &c.faces { o += "f"; for v in fc { o += &format!(" {}", v + 1); } o += "\n"; } std::fs::write(format!("{d}/{a:?}.obj").to_lowercase(), o).unwrap();
+                    if let Some(m) = &f.bundle.detail { let _ = image::save_buffer(format!("{d}/{a:?}_normal.png").to_lowercase(), &m.normal_rgb, m.width, m.height, image::ExtendedColorType::Rgb8);
+                        let _ = image::save_buffer(format!("{d}/{a:?}_ao.png").to_lowercase(), &m.ao, m.width, m.height, image::ExtendedColorType::L8); } }
+                pilots.push(r); }
+                Err(e) => { eprintln!("SG-002 {a:?} failed: {e}"); std::process::exit(2); } }
+        }
+        let total = pilots.iter().map(|p| p.gates.len()).sum(); let passed = pilots.iter().map(|p| p.gates.iter().filter(|g| g.passed).count()).sum();
+        let rep = retopo::sg002::Sg002Report { benchmark: "SG-002".into(), cells, quality: rq, pilots, gates_passed: passed, gates_total: total, all_passed: passed == total, limits: retopo::sg002::run_limits() };
+        let mut v = serde_json::to_value(&rep).unwrap(); if let Some(ps) = v["pilots"].as_array_mut() { for p in ps { p["outcome"]["flow"]["limbs"] = serde_json::Value::Null; } }
+        std::fs::write(&out, serde_json::to_string_pretty(&v).unwrap()).expect("write report");
+        println!("SG-002: {passed}/{total} gates passed"); std::process::exit(if passed == total { 0 } else { 1 });
+    }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg001").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
         if let Some(dir) = std::env::args().skip_while(|a| a != "--obj-dir").nth(1) {

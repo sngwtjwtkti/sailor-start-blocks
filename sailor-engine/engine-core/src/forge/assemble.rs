@@ -11,6 +11,7 @@ use crate::canon::rig_program::*;
 use glam::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone)]
 pub struct Forged {
     pub spec: CharacterSpec,
     pub plan: BodyPlan,

@@ -88,6 +88,40 @@ pub struct SailorCharacterGeometryBundle {
     pub mesh: Option<ProductionMesh>,
     #[serde(default)] pub sockets: Vec<Socket>,
     pub normalization: Option<NormalizationRecord>,
+    /// Phase 3: baked detail maps for the quad cage (one atlas tile per cage quad).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub detail: Option<DetailMaps>,
+}
+
+/// Detail baked from the dense surface onto the retopologized cage. `face_uvs[f]` holds the four
+/// corner UVs of cage face `f`; maps are row-major, normal in tangent space (RGB = T, B, N).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DetailMaps {
+    pub tile: u32,
+    pub width: u32,
+    pub height: u32,
+    pub face_uvs: Vec<[[f32; 2]; 4]>,
+    pub normal_rgb: Vec<u8>,
+    pub ao: Vec<u8>,
+    /// Signed displacement along the cage normal, 0..65535 maps to ±displacement_range_m.
+    pub displacement: Vec<u16>,
+    pub displacement_range_m: f32,
+}
+
+impl DetailMaps {
+    /// Bilinear lookup inside face `f`'s tile at local (u, v) ∈ [0,1]²: tangent normal and displacement (m).
+    pub fn sample(&self, f: usize, uv: glam::Vec2) -> (glam::Vec3, f32) {
+        let stride = self.tile + 2; let cols = (self.width / stride).max(1);
+        let (x0, y0) = ((f as u32 % cols) * stride, (f as u32 / cols) * stride);
+        let tx = x0 as f32 + 1.0 + uv.x.clamp(0.0, 1.0) * self.tile as f32 - 0.5; let ty = y0 as f32 + 1.0 + uv.y.clamp(0.0, 1.0) * self.tile as f32 - 0.5;
+        let (ix, iy) = (tx.floor() as u32, ty.floor() as u32); let (fx, fy) = (tx - ix as f32, ty - iy as f32);
+        let mut n = glam::Vec3::ZERO; let mut h = 0.0;
+        for (dx, dy, w) in [(0, 0, (1.0 - fx) * (1.0 - fy)), (1, 0, fx * (1.0 - fy)), (0, 1, (1.0 - fx) * fy), (1, 1, fx * fy)] {
+            let i = (((iy + dy).min(self.height - 1)) * self.width + (ix + dx).min(self.width - 1)) as usize;
+            n += glam::Vec3::new(self.normal_rgb[i * 3] as f32, self.normal_rgb[i * 3 + 1] as f32, self.normal_rgb[i * 3 + 2] as f32) / 255.0 * 2.0 * w - glam::Vec3::splat(w);
+            h += (self.displacement[i] as f32 / 65535.0 * 2.0 - 1.0) * self.displacement_range_m * w;
+        }
+        (n.normalize_or(glam::Vec3::Z), h)
+    }
 }
 
 fn grid_len(d: [u32; 3]) -> Option<usize> {
@@ -97,7 +131,7 @@ fn grid_len(d: [u32; 3]) -> Option<usize> {
 impl SailorCharacterGeometryBundle {
     pub fn new(asset_id: &str) -> Self {
         Self { schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), coordinates: CoordinateSystem::SAILOR, graph_hash: None,
-            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None }
+            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None }
     }
 
     pub fn content_hash(&self) -> ContentHash { content_hash(self) }
@@ -190,6 +224,12 @@ impl SailorCharacterGeometryBundle {
             if m.indices.chunks(3).any(|t| t.len() == 3 && (t[0] == t[1] || t[1] == t[2] || t[0] == t[2])) { r.push(Issue::new("/mesh/indices", "degenerate triangle")); }
             if m.triangle_parts.len() != nt || m.triangle_parts.iter().any(|&p| p >= np) { r.push(Issue::new("/mesh/triangle_parts", "every triangle needs a known part")); }
             if m.triangle_materials.len() != nt || m.triangle_materials.iter().any(|&p| p as usize >= m.materials.len()) { r.push(Issue::new("/mesh/triangle_materials", "every triangle needs a known material")); }
+        }
+        if let Some(d) = &self.detail {
+            let px = (d.width as usize).checked_mul(d.height as usize);
+            if d.tile == 0 || px.is_none() || px != Some(d.ao.len()) || px.map(|p| p * 3) != Some(d.normal_rgb.len()) || px != Some(d.displacement.len()) { r.push(Issue::new("/detail", "map sizes do not match the atlas")); }
+            match &self.cage { Some(c) if c.faces.len() == d.face_uvs.len() && c.faces.iter().all(|f| f.len() == 4) => {}, _ => r.push(Issue::new("/detail/face_uvs", "detail maps need an all-quad cage with one tile per face")) }
+            if d.face_uvs.iter().flatten().any(|uv| !(0.0..=1.0).contains(&uv[0]) || !(0.0..=1.0).contains(&uv[1])) { r.push(Issue::new("/detail/face_uvs", "uv outside the atlas")); }
         }
         let mut names = BTreeSet::new();
         for (i, s) in self.sockets.iter().enumerate() {
