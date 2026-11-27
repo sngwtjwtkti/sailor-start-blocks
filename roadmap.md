@@ -1,4 +1,6 @@
 # Roadmap
+- [x] Character Phase 3 (SG-002): semantic edge-flow guides, adaptive field-aligned all-quad remesh, quad valence optimisation, per-quad-tile detail bake (normal/displacement/AO), local repair + seam stitching; 74/88 gates, 265 release tests
+- [ ] Phase 3 open gates: closed edge loops around joints (0–5 per character) and eye/mouth rings (0/3) do not form; irregular vertices 11–13% (target ≤12%). Needs a lattice-based quad extraction (Instant-Meshes-style position field) or skeleton-swept limb topology instead of triangle pairing
 - [x] DCC Phase A: half-edge mesh, Euler ops, extrude/inset/bevel/loop cut/bridge/mirror, voxel booleans (sailor-engine/engine-core/src/dcc)
 - [x] DCC Phase B: sculpt brushes + symmetry + strokes, dynamic topology, crease-aware Catmull–Clark multires, isotropic + cross-field quad remesh
 - [ ] Next: drive character/asset generators through dcc ops; exact (non-voxel) booleans; multi-segment rounded bevel profiles; UV unwrap (Phase C)

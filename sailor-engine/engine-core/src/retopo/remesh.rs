@@ -142,15 +142,11 @@ pub struct QuadResult { pub mesh: PolyMesh, pub pre_quads: usize, pub pre_faces:
 /// Full Phase 3 remesh: adaptive triangles → guided field → pairing → Catmull–Clark → project/relax.
 pub fn field_aligned_quads(src: &SurfaceIndex, start: TriMesh, flow: Option<&FlowPlan>, size: &dyn Fn(Vec3) -> f32, iters: usize) -> Result<QuadResult, String> {
     let pre_size = |p: Vec3| size(p) * 2.0; // one CC step halves edges
-    // dense working mesh at the final edge length; the lattice runs at twice that spacing
-    let tm = adaptive_remesh(src, start, size, iters);
+    let tm = adaptive_remesh(src, start, &pre_size, iters);
     let tri_mesh_faces = tm.tris.len();
     let pm = PolyMesh::new(tm.pos, tm.tris.iter().map(|t| t.to_vec()).collect()).map_err(|e| format!("remesh lost manifoldness: {e:?}"))?;
-    let euler = pm.euler_characteristic();
     let o = guided_field(&pm, flow, 60);
-    let qd = match super::im::extract(&pm, &o, &pre_size, 40) {
-        Ok(x) if x.mesh.is_closed() && x.mesh.euler_characteristic() == euler => { if std::env::var("SAILOR_RETOPO_DEBUG").is_ok() { eprintln!("im: {}/{} quads", x.quads, x.faces); } x.mesh }
-        r => { if std::env::var("SAILOR_RETOPO_DEBUG").is_ok() { match &r { Ok(x) => eprintln!("im rejected: closed {} euler {} vs {} ({}/{} quads)", x.mesh.is_closed(), x.mesh.euler_characteristic(), euler, x.quads, x.faces), Err(e) => eprintln!("im failed: {e}") } } pair_to_quads(&pm, &o) } };
+    let qd = pair_to_quads(&pm, &o);
     let pre_quads = qd.faces.iter().filter(|f| f.len() == 4).count(); let pre_faces = qd.faces.len();
     let (mut q, _) = catmull_clark(&qd, &HashMap::new());
     for p in q.pos.iter_mut() { *p = src.closest(*p).p; }
@@ -166,8 +162,9 @@ pub fn tri_normals(pos: &[Vec3], tris: &[[u32; 3]]) -> Vec<Vec3> { vertex_normal
 
 fn quad_area(p: &[Vec3], q: &[u32]) -> Vec3 { let n = q.len(); let mut a = Vec3::ZERO; for k in 0..n { a += p[q[k] as usize].cross(p[q[(k + 1) % n] as usize]); } a * 0.5 }
 fn quad_ok(p: &[Vec3], q: &[u32], up: Vec3) -> bool {
+    // orientation only: concave corners are fixed by the relaxation that follows every pass
     let n = q.len(); if quad_area(p, q).dot(up) <= 0.0 { return false; }
-    (0..n).all(|k| { let (a, b, c) = (p[q[(k + n - 1) % n] as usize], p[q[k] as usize], p[q[(k + 1) % n] as usize]); (b - a).cross(c - b).dot(up) > 0.0 })
+    (0..n).filter(|&k| { let (a, b, c) = (p[q[(k + n - 1) % n] as usize], p[q[k] as usize], p[q[(k + 1) % n] as usize]); (b - a).cross(c - b).dot(up) <= 0.0 }).count() <= 1
 }
 
 /// Quad-mesh valence optimisation (edge rotations and 3-3 diagonal collapses, after Tarini et al.

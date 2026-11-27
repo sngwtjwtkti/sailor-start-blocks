@@ -248,7 +248,7 @@ fn main() {
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg002").nth(1) {
         let arg = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);
         let cells = arg("--cells").and_then(|c| c.parse().ok()).unwrap_or(96);
-        let epe = arg("--edges").and_then(|c| c.parse().ok()).unwrap_or(90.0);
+        let epe = arg("--edges").and_then(|c| c.parse().ok()).unwrap_or(180.0);
         let rq = retopo::RetopoQuality { edges_per_extent: epe, ..Default::default() }; let cq = forge::routes::Quality { cells, cage_cells: 20 };
         let dir = arg("--obj-dir");
         let mut pilots = vec![];

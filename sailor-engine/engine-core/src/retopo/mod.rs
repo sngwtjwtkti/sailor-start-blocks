@@ -5,7 +5,6 @@
 pub mod index;
 pub mod edge_flow;
 pub mod remesh;
-pub mod im;
 pub mod metrics;
 pub mod bake;
 pub mod repair;
@@ -26,7 +25,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct RetopoQuality { /// Final quad edges along the character's longest extent.
     pub edges_per_extent: f32, pub iters: usize, pub bake: bool }
-impl Default for RetopoQuality { fn default() -> Self { Self { edges_per_extent: 90.0, iters: 6, bake: true } } }
+impl Default for RetopoQuality { fn default() -> Self { Self { edges_per_extent: 180.0, iters: 6, bake: true } } }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RetopoOutcome {
