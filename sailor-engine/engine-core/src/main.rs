@@ -45,6 +45,7 @@ mod forge;
 mod retopo;
 mod articulate;
 mod motion;
+mod pipeline;
 mod rig;
 
 use glam::Vec2;
@@ -248,6 +249,13 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--build-character") {
+        if let Err(error) = pipeline::run_cli() {
+            eprintln!("native character build failed: {error}");
+            std::process::exit(2);
+        }
+        return;
+    }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg005").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
         let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();
