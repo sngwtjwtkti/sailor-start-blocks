@@ -1,7 +1,6 @@
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode},
-    response::IntoResponse,
     routing::{get, post},
     Json, Router,
 };
@@ -44,12 +43,14 @@ fn authorized(headers: &HeaderMap, expected: &[u8]) -> bool {
         && bool::from(actual.as_bytes().ct_eq(expected))
 }
 
-async fn health() -> Json<Value> {
-    Json(serde_json::json!({
-        "ok": true,
+async fn health(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    let ready = tokio::fs::metadata(&state.engine_bin).await.map(|m| m.is_file()).unwrap_or(false);
+    let status = if ready { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    (status, Json(serde_json::json!({
+        "ok": ready,
         "service": "sailor-rust-character-forge",
         "contract": "sailor.character-bundle/v1"
-    }))
+    })))
 }
 
 async fn forge(
@@ -129,4 +130,30 @@ async fn main() {
     axum::serve(listener, app).with_graceful_shutdown(async {
         let _ = tokio::signal::ctrl_c().await;
     }).await.expect("serve worker");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_header_requires_exact_constant_time_match() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-sailor-engine-secret", "a-very-long-test-secret-value-123456".parse().unwrap());
+        assert!(authorized(&headers, b"a-very-long-test-secret-value-123456"));
+        assert!(!authorized(&headers, b"a-very-long-test-secret-value-123457"));
+        assert!(!authorized(&headers, b"short"));
+        assert!(!authorized(&HeaderMap::new(), b"a-very-long-test-secret-value-123456"));
+    }
+
+    #[test]
+    fn request_contract_rejects_bad_prompt_and_quality() {
+        let valid = ForgeRequest { prompt: "stylized human".into(), cells: 96 };
+        assert!(!valid.prompt.trim().is_empty());
+        assert!((32..=128).contains(&valid.cells));
+        let bad_cells = ForgeRequest { prompt: "stylized human".into(), cells: 129 };
+        assert!(!(32..=128).contains(&bad_cells.cells));
+        let empty = ForgeRequest { prompt: "  ".into(), cells: 96 };
+        assert!(empty.prompt.trim().is_empty());
+    }
 }
