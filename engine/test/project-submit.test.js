@@ -11,6 +11,7 @@ const base = () => ({ title: 'Coin Dash', summary: 'Grab the coin to win.', them
       rules: [{ when: 'coin.collect', do: [{ action: 'win' }] }] }] } });
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name); };
 t('tool requires project data', () => assert(projectTool().input_schema.required.includes('project')));
+t('legacy adapter prompt no longer claims Godot', () => { const { PROJECT_GUIDE } = require('../src/project/submit'); assert(!/godot/i.test(projectTool().description)); assert(!/godot/i.test(PROJECT_GUIDE)); });
 t('valid project becomes a complete submit_game answer', () => { const r = projectToSubmit(base()); assert(r.ok); assert.strictEqual(r.input.more, false); assert(r.input.files[0].code.includes('Studio.World')); assert(!r.input.files[0].code.includes('@sailor-project')); assert(!('project' in r.input)); });
 t('invalid project returns exact errors, no code', () => { const b = base(); b.project.scenes[0].entities[0].components.shader = {}; const r = projectToSubmit(b); assert(!r.ok); assert(r.errors.length); });
 t('raw engine code inside data is rejected', () => { const b = base(); b.project.title = 'requestAnimationFrame'; assert(!projectToSubmit(b).ok); });
