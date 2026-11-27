@@ -8,6 +8,7 @@ pub mod graph;
 pub mod geometry_bundle;
 pub mod rig_program;
 pub mod production_graph;
+pub mod quality;
 
 /// Bumped on any breaking change to a canonical schema.
 pub const SCHEMA_VERSION: u32 = 1;

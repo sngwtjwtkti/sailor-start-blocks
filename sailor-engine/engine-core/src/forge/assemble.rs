@@ -54,8 +54,8 @@ pub fn forge_spec(spec: CharacterSpec, q: Quality, views: Vec<Silhouette>) -> Re
                 .map_err(|e| format!("anatomical face topology failed: {e}"))?;
             bundle.face_topology = Some(FaceTopology {
                 anchor_joint: plan.segments[head_index].name.clone(),
-                local_origin: local_origin.into(),
-                positions: built.cage.positions.iter().map(|p| (*p).into()).collect(),
+                local_origin: local_origin.to_array(),
+                positions: built.cage.positions.iter().map(|p| p.to_array()).collect(),
                 faces: built.cage.faces,
                 feature_loops: built.loops,
                 support_paths: built.support_paths,

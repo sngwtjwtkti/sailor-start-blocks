@@ -18,7 +18,7 @@ pub enum ArtifactKind {
     Articulation, RigProgram, MotionClip, SurfaceMaterials, GltfExport,
     UsdExport, BlenderExport, AnatomicalFaceTopology, GroomSystem, GarmentSystem,
     LearnedMotionPrior, AppearanceDomain, SimulationProgram, SimulationCache,
-    BlenderRoundTrip, CreatorWorkflow, PlayableGameRuntime,
+    BlenderRoundTrip, CreatorWorkflow, PlayableGameRuntime, QualityGate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,6 +285,20 @@ impl SailorProductionGraph {
                 }
             }
         }
+        for gate in super::quality::GATES {
+            let id = out.push(
+                format!("qa/{}/{}", gate.id, gate.name.to_lowercase()),
+                ArtifactKind::QualityGate,
+                ArtifactStatus::NotRun,
+                None,
+                "metrics_and_visual_review_required",
+                vec![format!("Required metrics: {}; visual/artist review required. Numeric thresholds must come from an approved benchmark profile.", gate.required_metrics.join(", "))],
+            );
+            out.link(&graph_id, &id, DependencyKind::DerivedFrom);
+            out.link(&bundle_id, &id, DependencyKind::AppliesTo);
+            out.link(&rig_id, &id, DependencyKind::Controls);
+        }
+
         out.push(
             "dcc/blender_round_trip", ArtifactKind::BlenderRoundTrip, ArtifactStatus::NotRun,
             None, "not_executed",

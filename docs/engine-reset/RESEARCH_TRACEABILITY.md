@@ -107,6 +107,10 @@ The cited humanoid pilot reports 0/6 closed encircling joint loops and 0/3 close
 
 **Remaining gap:** current evidence uses Mesa lavapipe software Vulkan; physical GPU compatibility/performance, frame-time, memory, thermal behavior, temporal stability and professional lookdev are not accepted. The Rust executable is an interactive winit demo/headless capture tool, not a renderer service exposed to Sailor creators.
 
+## Research-derived acceptance gates
+
+`canon/quality.rs` encodes G1 Geometry, G2 Topology, G3 Anatomy, G4 Surface, G5 Rigging, G6 Deformation, G7 Facial, G8 Simulation and G9 Interoperability. Each gate lists the required metric families and requires visual/artist review. Numeric limits are intentionally not hardcoded because the recovered research specified that thresholds must be explicit and benchmark-specific but did not provide validated numeric values. A gate can only be accepted when every required metric has an approved-profile threshold, the observation is in bounds, and visual review is approved. The production graph currently marks all nine gates NotRun until such evidence is attached.
+
 ## What benchmark numbers mean
 
 | Benchmark | Result | What it proves | What it does not prove |

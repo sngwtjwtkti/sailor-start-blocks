@@ -37,6 +37,10 @@ The queue remains disabled unless \`SAILOR_ENGINE_QUEUE_ENABLED\` is explicitly 
 - There is no complete game compiler or creator-to-playable-game pipeline in the Rust core.
 - SG-002 and SG-003 are not green; SG-004/005 are mechanics-only evidence, not artistic acceptance.
 
+## ## G1–G9 acceptance registry
+
+`canon/quality.rs` now defines the nine research gates—Geometry, Topology, Anatomy, Surface, Rigging, Deformation, Facial, Simulation and Interoperability—with required metric names. Evaluations require an approved benchmark profile to supply numeric thresholds and an explicit visual/artist review; the registry deliberately invents no threshold values. The production graph emits each gate as `NotRun` until measured evidence and review are supplied.
+
 ## Release rule
 
 A frontier is accepted only when engineering correctness, an editable end-to-end production workflow, and artistic/target-platform review all pass independently. Research notes, interfaces, green unit tests, software renders, or a successful single CLI run are not substitutes for those gates.

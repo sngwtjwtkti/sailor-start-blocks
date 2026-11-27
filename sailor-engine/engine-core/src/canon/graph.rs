@@ -1,5 +1,5 @@
-//! `SailorCharacterGraph`: five versioned subgraphs (morphology, kinematic,
-//! deformation, control, motion) linked by typed, domain-checked references.
+//! `SailorCharacterGraph`: seven typed authoring domains (morphology, kinematic,
+//! deformation, control, motion, appearance and simulation), with rig-checked references.
 //! Morphology-neutral: humans, quadrupeds, wings, mechs and serpents use the
 //! same node kinds; nothing here assumes a fixed template.
 use super::coords::{CoordinateSystem, Transform};
