@@ -120,3 +120,7 @@
 - Done: kinematic compiler, coupled weights, DQS, eyes/teeth/gums/tongue, 52 ARKit shapes, ROM sweeps with correctives, SG-003 (107/109).
 - Open: human arm/shoulder limit poses still fold 3.1–3.5% of joint-band skin (gate is 2%); shoulder limits are ±2.6 rad on all axes, wider than anatomy.
 - Open: learned rig predictors (TokenRig/Puppeteer) not connected; FACS shapes are procedural, not sculpted; mouth has no skin opening.
+
+## Sailor Engine Phase 5 (animator control rig)
+- Done: metarig compiler (root, IK/FK limbs with pole + foot roll/bank, spline spine, waving tails with springs, wing fold, FK/sliders, twist + jaw drivers, look-at, 52 face channels, closed loops), exact forward/backward solving, clip bake with key reduction, glTF/USD/Blender export, SG-004 (123/123).
+- Open: IK ignores joint DOF limits; Blender script not run inside Blender here; no toe joints in pilot plans.

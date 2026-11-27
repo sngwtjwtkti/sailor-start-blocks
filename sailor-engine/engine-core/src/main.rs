@@ -44,6 +44,7 @@ mod canon;
 mod forge;
 mod retopo;
 mod articulate;
+mod rig;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -246,6 +247,28 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sg004").nth(1) {
+        let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
+        let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();
+        let dir = std::path::Path::new(&out).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let mut pilots = vec![];
+        for (a, p) in forge::sg001::PILOTS {
+            let t = std::time::Instant::now();
+            match rig::sg004::pilot(a, p, cq, aq) {
+                Ok((r, ex)) => {
+                    println!("{a:?}: {}/{} gates in {:.1}s", r.gates.iter().filter(|g| g.passed).count(), r.gates.len(), t.elapsed().as_secs_f32());
+                    for g in &r.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); }
+                    let stem = format!("{a:?}").to_lowercase();
+                    let _ = std::fs::write(dir.join(format!("sg004-{stem}.gltf")), &ex.gltf); let _ = std::fs::write(dir.join(format!("sg004-{stem}.usda")), &ex.usda); let _ = std::fs::write(dir.join(format!("sg004-{stem}.py")), &ex.blender);
+                    pilots.push(r);
+                }
+                Err(e) => { eprintln!("SG-004 {a:?} failed: {e}"); std::process::exit(2); }
+            }
+        }
+        let rep = rig::sg004::report(cells, pilots);
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
+        println!("SG-004: {}/{} gates passed", rep.gates_passed, rep.gates_total); std::process::exit(if rep.all_passed { 0 } else { 1 });
+    }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg003").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
         let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();
