@@ -161,7 +161,7 @@ fn artifact_metadata(value: &Value) -> Value {
 
 async fn rpc(client: &Client, config: &Config, name: &str, body: Value) -> Result<Value, JobError> {
     let url = endpoint(&config.supabase_url, &["rest", "v1", "rpc", name])?;
-    let response = client.post(post_url)
+    let response = client.post(url)
         .header("apikey", config.service_role_key.as_str())
         .bearer_auth(config.service_role_key.as_str())
         .json(&body)
