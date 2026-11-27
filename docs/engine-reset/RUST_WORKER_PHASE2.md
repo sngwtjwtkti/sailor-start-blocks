@@ -1,0 +1,115 @@
+# Rust Worker — Phase 2 Durable Character Asset Jobs
+
+Date: 2026-11-27
+Status: **design and implementation gate; not deployed**
+
+## Why Phase 1 is not a production creator integration
+
+The current Axum service is an authenticated, synchronous forge endpoint. It runs the canonical Rust character pipeline and returns a validated JSON bundle. It has no durable queue, owner-scoped job record, retry/lease recovery, Storage persistence, credit hold, settlement, cancellation, or creator-facing flow.
+
+That is intentional. The existing Sailor `builds` table and `start-build` Edge Function represent complete playable game builds. The character forge must not be wired into that contract or pretend that a character bundle is a published game.
+
+## Separate asset-job domain
+
+Introduce a separate `character_asset_jobs` domain. Do not overload `builds`, `game_versions`, `messages`, `meter_holds`, or the legacy `engine_release_policy`.
+
+### Job record
+
+Each job is owned by an authenticated `auth.users.id` and contains:
+
+- `id`, `owner_id`, unique per-owner `idempotency_key`
+- bounded `prompt`, `cells`, requested `actions`
+- state: `queued | running | succeeded | failed | cancelled`
+- `attempts`, `max_attempts`, `worker`, `lease_expires_at`, `heartbeat_at`
+- `cancel_requested`, progress, safe `error_code`
+- private artifact path, SHA-256, byte count, validated metadata
+- start/finish timestamps, duration, and settlement timestamp
+
+The durable asset row references the job and records owner, immutable object path, content hash, byte size, schema version and validated artifact metadata.
+
+### State machine
+
+```text
+queued ──claim──> running ──validated upload + settle──> succeeded
+  ▲                 │
+  │                 ├── retryable failure, attempts remain ──┘
+  │                 ├── cancel requested ──> cancelled
+  │                 ├── terminal failure ──> failed
+  │                 └── lease expires ──> reclaimable
+  └──────────────────────────────────────────────────────────
+```
+
+- Claim must be one atomic Postgres RPC using row locking / `SKIP LOCKED`.
+- A claim sets worker identity, attempt number, heartbeat and lease expiry.
+- Heartbeat must verify the same worker still owns the lease and report cancellation.
+- An expired lease is reclaimable; a stale worker cannot complete a job after losing its lease.
+- Retries reuse the same job and idempotency key. They must not create duplicate asset records or duplicate charges.
+- Cancellation of a queued job is immediate. Cancellation of a running job is a flag observed by heartbeat; the worker kills the child process and releases the hold.
+- Only a successful, validated, durably uploaded artifact may settle a charge.
+
+## Billing contract
+
+The existing wallet uses `balance` and `held`; `economics` contains `credit_usd`, `markup`, and `compute_usd_per_min`. Existing `meter_holds` requires a non-null `build_id`, so it is not suitable for a character job with no game build. Use a dedicated asset-job hold table.
+
+1. Job creation is authenticated and owner-scoped. It locks the wallet row and creates an idempotent job.
+2. Before queueing, reserve the maximum allowed compute window (the worker timeout ceiling, 1,800 seconds) using the existing economics formula. Unlimited accounts reserve zero.
+3. If available balance is insufficient, return a structured insufficient-credit result and create no runnable job.
+4. On success, charge actual measured compute time, release the unused hold, and write one `credit_ledger` row with the job reference. A unique settlement guard makes retries idempotent.
+5. On cancellation or terminal failure, release the full hold and charge zero. Retryable failures keep the hold.
+6. The worker never accepts a user-supplied owner ID for billing; owner identity comes from the database job row.
+
+The exact user-facing credit quote and any non-compute asset price must be decided before activation. Do not silently invent a price or activate free unbounded generation.
+
+## Storage and access control
+
+- Use a private `character-assets` bucket.
+- Object path: `<owner_uuid>/<job_uuid>/character.bundle.json`.
+- Only the service-role worker uploads. Browser clients never receive the service-role key.
+- The authenticated owner can read only their own job and asset rows. A signed download URL is issued only after checking ownership.
+- Store SHA-256, byte size, `sailor.character-bundle/v1` contract version and canonical validation metadata.
+- Failed or cancelled jobs do not create a visible asset row. Orphaned upload cleanup is a separate idempotent maintenance task.
+
+## Worker release safety
+
+Use a separate `character_engine_release_policy` and `character_engine_workers` registry. Do not change the existing Node worker's `engine_release_policy` or `claim_engine_build` behavior.
+
+The worker may claim only when its configured immutable release identifier matches the approved character-engine release and its heartbeat is current. A container image build is not a production release; approval must happen after a successful CI build and staging smoke test.
+
+## Required RPC surface
+
+- `create_character_asset_job(prompt, cells, actions, idempotency_key)` — authenticated; derives owner from `auth.uid()`, holds credits and returns existing job for duplicate keys.
+- `cancel_character_asset_job(job_id)` — authenticated; owner-only.
+- `claim_character_asset_job(worker, release)` — service-role only; atomic claim.
+- `heartbeat_character_asset_job(job_id, worker, release)` — service-role only; lease extension and cancellation signal.
+- `complete_character_asset_job(...)` — service-role only; validates ownership/lease, records immutable artifact, settles once.
+- `fail_character_asset_job(job_id, worker, error_code, duration)` — service-role only; retry or terminal failure, no charge on failure.
+
+All security-definer functions must use a fixed `search_path`, have explicit grants, and revoke execution from `PUBLIC` and `anon`. Tables in `public` must have RLS enabled and explicit grants. Do not rely on default Data API exposure: Supabase changed this behavior in 2026.
+
+## Creator integration sequence
+
+1. Apply and verify the isolated asset-job migration in a staging project.
+2. Run security/performance advisors and test RLS as owner A, owner B, anon and service role.
+3. Deploy a staging worker with a dedicated service-role secret and approved character release.
+4. Exercise duplicate requests, insufficient balance, concurrent claims, worker crash, lease expiry, retries, cancellation, upload failure, settlement replay and owner isolation.
+5. Add a separate creator action for **Generate character asset**; show queued/running/succeeded/failed/cancelled states and allow owner cancellation.
+6. Add a signed download/import action for Blender/glTF/Usd artifacts.
+7. Only then enable a limited creator beta.
+
+Do not redirect `start-build`, game builds, Android packaging, game versioning or player publishing to this worker. Those require a separate complete game-runtime compiler and release path.
+
+## Acceptance gates
+
+- Exactly one job per owner/idempotency key under concurrent submissions.
+- No claim by an unapproved or stale worker release.
+- No two workers own one unexpired lease.
+- Stale workers cannot heartbeat, complete or settle.
+- No charge on engine failure, upload failure, cancellation or exhausted retries.
+- Successful job settles once, with actual duration and no more than the reserved maximum.
+- Owner A cannot read, cancel, sign or download Owner B's asset.
+- Artifact hash and byte size match the uploaded bytes; canonical graph, geometry, rig and cross-validation all pass.
+- A worker restart recovers expired jobs without duplicate assets or charges.
+
+## Current gate
+
+Phase 1 is source-committed and CI is running. This Phase 2 design is not a claim that the database migration, durable queue, billing RPCs, Storage bucket, creator UI or deployment have been implemented. Those are the next code and staging gates.
