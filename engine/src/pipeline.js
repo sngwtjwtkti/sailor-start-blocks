@@ -33,7 +33,7 @@ async function runBuild(buildId, ctx) {
     await db.update("games", "id=eq." + db.q(queued.game_id) + "&status=eq.building", { status: versions.length ? "ready" : "failed" });
     await db.update("messages", "id=eq." + db.q(queued.message_id), {
       state: "paused", progress: 0,
-      content: "Sailor's previous game-generation engine has been retired. Your project and previous versions are preserved. New generation will resume when the Rust Sailor Engine is connected."
+      content: "Sailor's previous game-generation engine has been retired. Your project and previous versions are preserved. New generations are temporarily unavailable; please do not retry until the Rust Sailor Engine is enabled."
     });
     return { paused: true, reason: "LEGACY_ENGINE_RETIRED" };
   }

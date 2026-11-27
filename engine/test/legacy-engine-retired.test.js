@@ -30,6 +30,6 @@ const { runBuild } = require('../src/pipeline.js');
   assert.strictEqual(rows.builds[0].error, 'LEGACY_ENGINE_RETIRED');
   assert.strictEqual(rows.games[0].status, 'ready');
   assert.strictEqual(rows.messages[0].state, 'paused');
-  assert.match(rows.messages[0].content, /Rust Sailor Engine is connected/);
+  assert.match(rows.messages[0].content, /do not retry until the Rust Sailor Engine is enabled/);
   console.log('legacy engine retirement guard: 7 checks passed');
 })().catch(e => { console.error(e); process.exitCode = 1; });
