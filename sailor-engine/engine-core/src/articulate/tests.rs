@@ -66,7 +66,8 @@ fn universal_ir_covers_structure_continuum_and_geometry_bindings() {
     assert_eq!(outcome.universal_validation, ir.validation);
     assert_eq!(ir.validation.pose_results.len(), ir.validation.tested_pose_count);
     assert_eq!(ir.validation.constraint_results.len(), ir.validation.tested_constraint_count);
-    assert!(ir.validation.constraint_results.iter().all(|c| !c.solver_evaluated && c.residual.is_none()));
+    assert!(ir.validation.constraint_results.iter().all(|c| c.solver_evaluated && c.residual.map_or(false, |value| value <= 1e-4)));
+    assert!(ir.validation.metrics.iter().find(|m| m.name == "constraint_solver_coverage").unwrap().passed);
     assert!(crate::canon::cross_validate(&f.graph, &f.bundle, &f.rig).is_empty());
 }
 
