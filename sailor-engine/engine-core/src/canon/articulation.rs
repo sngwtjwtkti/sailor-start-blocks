@@ -316,6 +316,17 @@ pub struct ConstraintValidationResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContinuumValidationResult {
+    pub system_id: String,
+    pub geometry_vertices: usize,
+    pub tested_pose_count: usize,
+    pub max_displacement_m: f32,
+    pub max_stretch_ratio: f32,
+    pub finite: bool,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArticulationValidationReport {
     pub passed: bool,
     pub metrics: Vec<ValidationMetric>,
@@ -324,8 +335,11 @@ pub struct ArticulationValidationReport {
     pub tested_pose_count: usize,
     pub tested_constraint_count: usize,
     pub tested_geometry_binding_count: usize,
+    pub tested_continuum_system_count: usize,
     #[serde(default)]
     pub pose_results: Vec<PoseValidationResult>,
+    #[serde(default)]
+    pub continuum_results: Vec<ContinuumValidationResult>,
     #[serde(default)]
     pub constraint_results: Vec<ConstraintValidationResult>,
 }
@@ -334,7 +348,8 @@ impl Default for ArticulationValidationReport {
     fn default() -> Self {
         Self { passed: false, metrics: Vec::new(), errors: Vec::new(), warnings: Vec::new(),
             tested_pose_count: 0, tested_constraint_count: 0, tested_geometry_binding_count: 0,
-            pose_results: Vec::new(), constraint_results: Vec::new() }
+            tested_continuum_system_count: 0, pose_results: Vec::new(), continuum_results: Vec::new(),
+            constraint_results: Vec::new() }
     }
 }
 
@@ -646,6 +661,15 @@ impl SailorArticulationIR {
         }
         if self.validation.tested_constraint_count != self.validation.constraint_results.len() {
             r.push(Issue::new("/articulation_ir/validation/constraint_results", "constraint result count differs from tested_constraint_count"));
+        }
+        if self.validation.tested_continuum_system_count != self.validation.continuum_results.len() {
+            r.push(Issue::new("/articulation_ir/validation/continuum_results", "continuum result count differs from tested_continuum_system_count"));
+        }
+        for (i, result) in self.validation.continuum_results.iter().enumerate() {
+            if !continuum_ids.contains(result.system_id.as_str()) || !result.max_displacement_m.is_finite()
+                || result.max_displacement_m < 0.0 || !result.max_stretch_ratio.is_finite() || result.max_stretch_ratio < 0.0 {
+                r.push(Issue::new(format!("/articulation_ir/validation/continuum_results/{i}"), "invalid continuum result or unknown system"));
+            }
         }
         for (i, pose) in self.validation.pose_results.iter().enumerate() {
             if !joint_ids.contains(pose.joint_id.as_str()) || !pose.sample_value.is_finite()
