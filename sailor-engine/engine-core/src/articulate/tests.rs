@@ -49,3 +49,33 @@ fn hard_surface_binds_rigidly_and_organic_gets_face() {
     let _ = score;
 }
 
+
+#[test]
+fn universal_ir_covers_structure_continuum_and_geometry_bindings() {
+    let mut f = forge(PILOTS[3].1, cq()).unwrap();
+    let outcome = articulate(&mut f, ArticulationQuality::default()).unwrap();
+    let ir = f.bundle.articulation_ir.as_ref().expect("F3 must write the universal articulation IR");
+    assert!(ir.validate().is_empty(), "{:?}", ir.validate());
+    assert!(!ir.bodies.is_empty());
+    assert!(!ir.joints.is_empty());
+    assert!(!ir.kinematic_forests.is_empty());
+    assert!(!ir.geometry_bindings.is_empty());
+    assert!(ir.continuum_systems.iter().any(|c| c.kind == crate::canon::articulation::ContinuumKind::Ribbon));
+    assert!(ir.hypotheses.iter().any(|h| h.state == crate::canon::articulation::HypothesisState::Alternative));
+    assert!(ir.validation.passed, "{:?}", ir.validation.errors);
+    assert_eq!(outcome.universal_validation, ir.validation);
+    assert_eq!(ir.validation.pose_results.len(), ir.validation.tested_pose_count);
+    assert_eq!(ir.validation.constraint_results.len(), ir.validation.tested_constraint_count);
+    assert!(ir.validation.constraint_results.iter().all(|c| !c.solver_evaluated && c.residual.is_none()));
+    assert!(crate::canon::cross_validate(&f.graph, &f.bundle, &f.rig).is_empty());
+}
+
+#[test]
+fn movement_intent_is_supported_or_explicitly_blocked() {
+    let mut f = forge("A winged dragon that can fly, fold its wings, and walk", cq()).unwrap();
+    articulate(&mut f, ArticulationQuality::default()).unwrap();
+    let ir = f.bundle.articulation_ir.as_ref().unwrap();
+    assert!(ir.motion_capabilities.iter().any(|c| c.action == "aerial_locomotion" && c.state == crate::canon::articulation::CapabilityState::Supported));
+    assert!(ir.motion_capabilities.iter().any(|c| c.action == "wing_folding" && c.state == crate::canon::articulation::CapabilityState::Supported));
+    assert!(ir.motion_capabilities.iter().any(|c| c.action == "terrestrial_locomotion" && c.state == crate::canon::articulation::CapabilityState::Supported));
+}
