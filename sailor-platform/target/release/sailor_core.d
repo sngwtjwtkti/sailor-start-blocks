@@ -1,0 +1,1 @@
+/home/claude/sailor-start-blocks/sailor-platform/target/release/sailor_core: /home/claude/sailor-start-blocks/sailor-platform/crates/sailor_core/src/lib.rs /home/claude/sailor-start-blocks/sailor-platform/crates/sailor_core/src/main.rs
