@@ -1,0 +1,39 @@
+name: Sailor Engine Rust CI
+
+on:
+  push:
+    branches:
+      - feat/native-character-build-pipeline
+  pull_request:
+    paths:
+      - "sailor-engine/engine-core/**"
+      - ".github/workflows/sailor-engine-rust.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sailor-engine-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sailor-engine/engine-core
+
+      - name: Compile all engine targets
+        run: cargo check --manifest-path sailor-engine/engine-core/Cargo.toml --all-targets
+
+      - name: Run engine tests
+        run: cargo test --manifest-path sailor-engine/engine-core/Cargo.toml -- --nocapture
