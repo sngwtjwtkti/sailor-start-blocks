@@ -94,3 +94,22 @@ fn flexible_tentacles_use_soft_continuum_articulation() {
         capability.action == "tentacular_locomotion"
             && capability.state == crate::canon::articulation::CapabilityState::Supported));
 }
+
+#[test]
+fn independent_articulation_roots_compile_to_separate_kinematic_forests() {
+    let f = forge(PILOTS[4].1, cq()).unwrap();
+    let mut sk = skeleton::compile(&f).unwrap();
+    let mut second_root = sk.joints.iter().find(|joint| joint.parent.is_none()).unwrap().clone();
+    second_root.name = "independent_mechanical_root".into();
+    second_root.parent = None;
+    second_root.segment = None;
+    second_root.role = skeleton::Role::Body;
+    second_root.head += Vec3::new(5.0, 0.0, 0.0);
+    second_root.tail += Vec3::new(5.0, 0.0, 0.0);
+    sk.joints.push(second_root);
+    let (_, joints, forests) = super::intelligence::KinematicGraphCompiler::compile(&f, &sk);
+    assert_eq!(forests.len(), 2);
+    assert!(forests.iter().all(|forest| forest.root_body_ids.len() == 1));
+    let forest_joint_count: usize = forests.iter().map(|forest| forest.joint_ids.len()).sum();
+    assert_eq!(forest_joint_count, joints.len());
+}
