@@ -117,6 +117,20 @@ pub fn cross_validate(
             r.push(Issue::new("/articulation_ir/joints", "universal articulation joints differ from the canonical character graph"));
         }
         let structures: BTreeSet<&str> = ir.bodies.iter().map(|body| body.structure_id.as_str()).collect();
+        for (i, system) in ir.continuum_systems.iter().enumerate() {
+            for part in &system.geometry_ids {
+                if !labels.contains(part.as_str()) {
+                    r.push(Issue::new(format!("/articulation_ir/continuum_systems/{i}/geometry_ids"), format!("unknown geometry part '{part}'")));
+                }
+            }
+        }
+        for (i, system) in ir.deformation_systems.iter().enumerate() {
+            for part in &system.geometry_parts {
+                if !labels.contains(part.as_str()) {
+                    r.push(Issue::new(format!("/articulation_ir/deformation_systems/{i}/geometry_parts"), format!("unknown geometry part '{part}'")));
+                }
+            }
+        }
         for (i, body) in ir.bodies.iter().enumerate() {
             for part in &body.geometry_ids {
                 if !labels.contains(part.as_str()) {
@@ -132,6 +146,11 @@ pub fn cross_validate(
             }
             if !structures.contains(binding.structure_id.as_str()) {
                 r.push(Issue::new(format!("/articulation_ir/geometry_bindings/{i}/structure_id"), "unknown articulation structure"));
+            }
+            if let Some(deformer) = ir.deformation_systems.iter().find(|system| system.id == binding.deformation_system_id) {
+                if !deformer.geometry_parts.iter().any(|part| part == &binding.geometry_part) {
+                    r.push(Issue::new(format!("/articulation_ir/geometry_bindings/{i}/deformation_system_id"), "deformer does not declare the bound geometry part"));
+                }
             }
             for &vertex in &binding.vertex_indices {
                 if vertex as usize >= vertex_count {
