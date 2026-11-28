@@ -6,6 +6,7 @@ pub mod ids;
 pub mod coords;
 pub mod graph;
 pub mod geometry_bundle;
+pub mod articulation;
 pub mod rig_program;
 
 /// Bumped on any breaking change to a canonical schema.
