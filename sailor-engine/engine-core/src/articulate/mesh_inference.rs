@@ -236,7 +236,6 @@ mod tests {
         let mut positions = Vec::new();
         let mut indices = Vec::new();
         let slices = 24usize;
-        let rings = 32usize;
         for (z, radius) in [
             (-1.0f32, 0.42f32), (-0.75, 0.40), (-0.5, 0.30), (-0.25, 0.13),
             (0.0, 0.10), (0.25, 0.13), (0.5, 0.30), (0.75, 0.40), (1.0, 0.42)
