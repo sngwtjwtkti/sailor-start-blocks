@@ -511,15 +511,20 @@ fn compile_tetrahedral_volume(
     let part_indices: BTreeSet<u32> = f.bundle.parts.iter().enumerate()
         .filter(|(_, part)| target_parts.contains(part.label.as_str()))
         .map(|(index, _)| index as u32).collect();
-    let mut skin_vertex_indices = BTreeSet::new();
+    // Skin vertices are exactly the vertices these parts own (matching the geometry bindings);
+    // only triangles fully inside that owned set can be mapped onto the FEM skin.
+    let owned = owned_vertices_by_part(mesh);
+    let mut skin_vertex_indices: BTreeSet<u32> = BTreeSet::new();
+    for part in &part_indices {
+        if let Some(vertices) = owned.get(part) { skin_vertex_indices.extend(vertices.iter().copied()); }
+    }
     let mut skin_triangles_global = Vec::new();
     for (triangle, part) in mesh.triangle_parts.iter().enumerate() {
         if !part_indices.contains(part) { continue; }
         let start = triangle * 3;
         if start + 2 >= mesh.indices.len() { return None; }
         let tri = [mesh.indices[start], mesh.indices[start + 1], mesh.indices[start + 2]];
-        skin_vertex_indices.extend(tri);
-        skin_triangles_global.push(tri);
+        if tri.iter().all(|v| skin_vertex_indices.contains(v)) { skin_triangles_global.push(tri); }
     }
     if skin_vertex_indices.len() < 3 || skin_triangles_global.is_empty() { return None; }
     let skin_vertex_indices: Vec<u32> = skin_vertex_indices.into_iter().collect();
@@ -608,16 +613,7 @@ impl SkinningInferenceEngine {
         let (Some(mesh), Some(binding)) = (&f.bundle.mesh, &f.bundle.articulation) else {
             return Vec::new();
         };
-        let mut vertices_by_part: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-        for (triangle, &part) in mesh.triangle_parts.iter().enumerate() {
-            if triangle * 3 + 2 >= mesh.indices.len() { continue; }
-            vertices_by_part.entry(part).or_default()
-                .extend_from_slice(&mesh.indices[triangle * 3..triangle * 3 + 3]);
-        }
-        for vertices in vertices_by_part.values_mut() {
-            vertices.sort_unstable();
-            vertices.dedup();
-        }
+        let vertices_by_part = owned_vertices_by_part(mesh);
 
         let mut result = Vec::new();
         for (part_index, part) in f.bundle.parts.iter().enumerate() {
@@ -665,6 +661,24 @@ impl SkinningInferenceEngine {
     }
 }
 
+/// Unique vertex ownership: each vertex belongs to the part owning most of its incident
+/// triangles (ties -> lowest part index). Shared by skinning and geometry bindings so both agree.
+fn owned_vertices_by_part(mesh: &crate::canon::geometry_bundle::ProductionMesh) -> BTreeMap<u32, Vec<u32>> {
+    let mut votes: BTreeMap<u32, BTreeMap<u32, usize>> = BTreeMap::new();
+    for (triangle, &part) in mesh.triangle_parts.iter().enumerate() {
+        if triangle * 3 + 2 >= mesh.indices.len() { continue; }
+        for &vertex in &mesh.indices[triangle * 3..triangle * 3 + 3] {
+            *votes.entry(vertex).or_default().entry(part).or_default() += 1;
+        }
+    }
+    let mut out: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for (vertex, per_part) in &votes {
+        let owner = per_part.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(p, _)| *p).unwrap();
+        out.entry(owner).or_default().push(*vertex);
+    }
+    out
+}
+
 pub struct GeometryBindingCompiler;
 
 impl GeometryBindingCompiler {
@@ -676,12 +690,7 @@ impl GeometryBindingCompiler {
     ) -> Vec<GeometryBinding> {
         let Some(mesh) = &f.bundle.mesh else { return Vec::new() };
         let Some(binding) = &f.bundle.articulation else { return Vec::new() };
-        let mut vertices_by_part: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-        for (tri, &part) in mesh.triangle_parts.iter().enumerate() {
-            let entry = vertices_by_part.entry(part).or_default();
-            entry.extend_from_slice(&mesh.indices[tri * 3..tri * 3 + 3]);
-        }
-        for values in vertices_by_part.values_mut() { values.sort_unstable(); values.dedup(); }
+        let vertices_by_part = owned_vertices_by_part(mesh);
 
         let mut out = Vec::new();
         for (part_index, part) in f.bundle.parts.iter().enumerate() {

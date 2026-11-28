@@ -24,6 +24,7 @@ pub fn compile_and_install(f: &mut Forged) -> Result<metarig::ControlRig, String
     let sk = skeleton::compile(f)?;
     let mut cr = metarig::compile(f, &sk)?;
     metarig::install(f, &cr);
+    crate::articulate::rebind_articulation_ir(f);
     cr.program = f.rig.clone();
     Ok(cr)
 }

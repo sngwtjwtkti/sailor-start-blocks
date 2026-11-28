@@ -57,6 +57,24 @@ pub fn articulate(f: &mut Forged, q: ArticulationQuality) -> Result<Articulation
     Ok(ArticulationOutcome { skeleton: skr, weights: wr, face: face_r, sweep: swr, universal_validation })
 }
 
+/// Re-points the universal articulation IR at the current graph and geometry revisions. Any stage
+/// that rewrites the graph or bundle after `articulate()` (control-rig install, retopology bake…)
+/// must call this, otherwise `canon::cross_validate` rightly reports a stale IR.
+pub fn rebind_articulation_ir(f: &mut Forged) {
+    let Some(mut ir) = f.bundle.articulation_ir.take() else { return };
+    let graph_hash = f.graph.content_hash();
+    let geometry_hash = f.bundle.content_hash(); // the IR is detached, matching cross_validate
+    ir.graph_hash = Some(graph_hash.clone());
+    ir.geometry_hash = Some(geometry_hash.clone());
+    ir.inference.input_graph_hash = Some(graph_hash);
+    ir.inference.input_geometry_hash = Some(geometry_hash.clone());
+    ir.mesh_inference.source_geometry_hash = Some(geometry_hash.clone());
+    for c in ir.continuum_systems.iter_mut() {
+        if let Some(v) = c.volume_mesh.as_mut() { v.source_geometry_hash = Some(geometry_hash.clone()); }
+    }
+    f.bundle.articulation_ir = Some(ir);
+}
+
 fn write_canonical(f: &mut Forged, sk: &skeleton::Skeleton, a: Articulation, fp: Option<&face::FaceParts>) {
     let g = &mut f.graph;
     let nseg = f.plan.segments.len();
