@@ -63,6 +63,24 @@ fn count_of(w: &[String], noun: &[&str]) -> Option<u8> {
     None
 }
 
+/// Tentacle count. Unlike limbs, tentacles are usually described with adjectives between the number
+/// and the noun ("two long flexible tentacles"), so the number is searched up to three words back.
+/// A bare plural without a number means a pair; an octopus defaults to eight.
+fn tentacle_count(w: &[String]) -> Option<u8> {
+    for i in 0..w.len() {
+        if w[i].trim_end_matches('s') != "tentacle" { continue; }
+        for back in 1..=3usize {
+            if i < back { break; }
+            let prev = &w[i - back];
+            if let Ok(v) = prev.parse::<u8>() { return Some(v); }
+            if let Some((_, v)) = NUMBERS.iter().find(|(s, _)| s == prev) { return Some(*v); }
+            if prev == "no" || prev == "without" { return Some(0); }
+        }
+        return Some(if w.iter().any(|x| x == "octopus") { 8 } else { 2 });
+    }
+    None
+}
+
 fn height_of(w: &[String]) -> Option<f32> {
     for (i, x) in w.iter().enumerate() {
         for (suf, mul) in [("cm", 0.01f32), ("m", 1.0), ("ft", 0.3048)] {
@@ -106,7 +124,7 @@ pub fn compile(prompt: &str) -> CharacterSpec {
     if has(&w, &["spider"]) > 0 { legs = 8; tail = 0; }
     if let Some(n) = count_of(&w, &["leg"]) { legs = n.min(12); notes.push(format!("legs {n} from prompt")); }
     if let Some(n) = count_of(&w, &["arm"]) { arms = n.min(8); notes.push(format!("arms {n} from prompt")); }
-    if let Some(n) = count_of(&w, &["tentacle"]) {
+    if let Some(n) = tentacle_count(&w) {
         arms = n.min(8);
         notes.push(format!("{n} flexible tentacles mapped to articulated appendage chains"));
     }

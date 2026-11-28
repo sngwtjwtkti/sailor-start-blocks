@@ -217,9 +217,11 @@ fn at001_twenty_stress_cases_preserve_canonical_articulation_integrity() {
             if mesh.positions.iter().flatten().any(|value| !value.is_finite()) {
                 return Err("mesh contains non-finite coordinates".into());
             }
-            if forged.bundle.validate().len() != 0
-                || !crate::canon::cross_validate(&forged.graph, &forged.bundle, &forged.rig).is_empty() {
-                return Err("bundle or graph cross-validation failed".into());
+            let mut cross = forged.bundle.validate();
+            cross.extend(crate::canon::cross_validate(&forged.graph, &forged.bundle, &forged.rig));
+            if !cross.is_empty() {
+                return Err(format!("bundle or graph cross-validation failed: {}",
+                    cross.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")));
             }
             if ir.motion_capabilities.iter().any(|capability|
                 capability.requested && capability.state == crate::canon::articulation::CapabilityState::NeedsClarification) {
@@ -250,3 +252,5 @@ fn continuum_fem_volumes_are_generated_only_for_tube_like_flexible_regions() {
         !volume.vertices.is_empty() && !volume.tetrahedra.is_empty()
             && !volume.skin_vertices.is_empty() && !volume.skin_triangles.is_empty())));
 }
+
+

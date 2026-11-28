@@ -287,7 +287,19 @@ impl SailorCharacterGeometryBundle {
         }
         if self.normalization.is_some() {
             let mut pts: Vec<[f32; 3]> = vec![];
-            if let Some(m) = &self.mesh { pts.extend(&m.positions); }
+            // The normalization frame belongs to the body shell. Eyes and oral parts are attached to it
+            // later (articulation) and may sit a few millimetres proud of a coarse skin, so they are not
+            // part of the registration frame; everything else must stay inside it.
+            if let Some(m) = &self.mesh {
+                let attached = |part: u32| self.parts.get(part as usize)
+                    .map_or(false, |p| p.tags.iter().any(|t| t == "eye" || t == "oral"));
+                let mut used = vec![false; m.positions.len()];
+                for (tri, &part) in m.triangle_parts.iter().enumerate() {
+                    if attached(part) { continue; }
+                    for &v in m.indices.get(tri * 3..tri * 3 + 3).unwrap_or(&[]) { if let Some(u) = used.get_mut(v as usize) { *u = true; } }
+                }
+                pts.extend(m.positions.iter().zip(&used).filter(|(_, &u)| u).map(|(p, _)| *p));
+            }
             if let Some(c) = &self.cage { pts.extend(&c.positions); }
             for pc in &self.point_clouds { pts.extend(&pc.positions); }
             r.extend(check_normalized(&pts, "/normalization", 1e-3));

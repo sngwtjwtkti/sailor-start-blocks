@@ -342,6 +342,7 @@ mod tests {
         let limits = BTreeMap::from([(key.clone(), (Some(-0.5), Some(0.5)))]);
         let residual = solve_joint_couplings(&[coupling], &mut q, &limits).unwrap();
         assert!((q[&key] + 0.5).abs() < 1e-6);
-        assert!((residual["gear/one-two"] - 0.75).abs() < 1e-6);
+        // raw = 0.5 * -2 + 0.25 = -0.75, clamped to -0.5 by the limit, so the residual is the 0.25 rad the limit removed.
+        assert!((residual["gear/one-two"] - 0.25).abs() < 1e-6);
     }
 }
