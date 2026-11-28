@@ -1,9 +1,6 @@
 name: Sailor Engine Rust CI
 
 on:
-  push:
-    branches:
-      - feat/native-character-build-pipeline
   pull_request:
     paths:
       - "sailor-engine/engine-core/**"
