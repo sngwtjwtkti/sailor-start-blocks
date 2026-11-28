@@ -837,6 +837,67 @@ impl ArticulationValidationLab {
         }).collect();
 
         let preliminary_issues = ir.validate();
+        let mut dynamic_report = DynamicPhysicsValidationReport::default();
+        dynamic_report.expected_body_count = ir.bodies.len();
+        dynamic_report.expected_joint_count = ir.joints.iter()
+            .filter(|joint| joint.parent_body_id.is_some()).count();
+        let known_joint_ids: BTreeSet<&str> = ir.joints.iter().map(|joint| joint.id.as_str()).collect();
+        dynamic_report.expected_constraint_count = ir.constraint_graph.constraints.iter()
+            .filter(|constraint| !(constraint.kind == ConstraintType::Connect
+                && constraint.joint_ids.iter().any(|id| known_joint_ids.contains(id.as_str()))))
+            .count();
+        dynamic_report.expected_soft_body_count = ir.continuum_systems.iter()
+            .filter(|system| matches!(system.kind, ContinuumKind::Spline | ContinuumKind::Volume | ContinuumKind::SoftBody))
+            .count();
+        match super::physics::RapierArticulationWorld::from_ir(
+            ir,
+            Some(&f.bundle),
+            super::physics::RapierSimulationConfig {
+                gravity: [0.0, 0.0, 0.0],
+                steps: 1,
+                ..super::physics::RapierSimulationConfig::default()
+            },
+        ) {
+            Ok(mut world) => match world.step(1) {
+                Ok(simulation) => {
+                    dynamic_report.executed = true;
+                    dynamic_report.steps = simulation.steps;
+                    dynamic_report.simulated_seconds = simulation.simulated_seconds;
+                    dynamic_report.observed_body_count = simulation.body_states.len();
+                    dynamic_report.contact_pair_count = simulation.contact_pair_count;
+                    dynamic_report.supported_joint_count = simulation.supported_joint_count;
+                    dynamic_report.unsupported_joint_ids = simulation.unsupported_joint_ids;
+                    dynamic_report.supported_constraint_count = simulation.supported_constraint_count;
+                    dynamic_report.unsupported_constraint_ids = simulation.unsupported_constraint_ids;
+                    dynamic_report.soft_body_count = simulation.soft_body_count;
+                    dynamic_report.unsupported_continuum_ids = simulation.unsupported_continuum_ids;
+                    dynamic_report.states = simulation.body_states.into_iter().map(|state| DynamicBodyValidationState {
+                        body_id: state.body_id,
+                        translation: state.translation,
+                        rotation_xyzw: state.rotation_xyzw,
+                        linear_velocity: state.linear_velocity,
+                        angular_velocity: state.angular_velocity,
+                        is_sleeping: state.is_sleeping,
+                    }).collect();
+                    dynamic_report.finite = dynamic_report.observed_body_count == dynamic_report.expected_body_count
+                        && dynamic_report.simulated_seconds.is_finite()
+                        && dynamic_report.states.iter().all(|state|
+                            state.translation.iter().all(|value| value.is_finite())
+                                && state.rotation_xyzw.iter().all(|value| value.is_finite())
+                                && state.linear_velocity.iter().all(|value| value.is_finite())
+                                && state.angular_velocity.iter().all(|value| value.is_finite()));
+                    if !dynamic_report.finite {
+                        dynamic_report.errors.push("Rapier step returned missing bodies or non-finite rigid-body state".into());
+                    }
+                }
+                Err(error) => {
+                    dynamic_report.errors.push(format!("Rapier dynamic step failed: {error}"));
+                }
+            },
+            Err(error) => dynamic_report.errors.push(format!("Rapier world compilation failed: {error}")),
+        }
+        report.dynamic_physics = dynamic_report;
+
         let mut rigid_poses = BTreeMap::new();
         let mut inverse_masses = BTreeMap::new();
         let mut inverse_inertias = BTreeMap::new();
@@ -961,6 +1022,29 @@ impl ArticulationValidationLab {
         metric("deformation_pose_finiteness", if finite_poses { 1.0 } else { 0.0 }, 1.0, finite_poses);
         metric("hard_loop_constraint_structure", if hard_constraints_supported { 1.0 } else { 0.0 }, 1.0, hard_constraints_supported);
         metric("rest_pose_mechanical_constraint_solve", if constraint_solve_passed { 1.0 } else { 0.0 }, 1.0, constraint_solve_passed);
+        let dynamic = &report.dynamic_physics;
+        let dynamic_body_coverage = dynamic.executed
+            && dynamic.observed_body_count == dynamic.expected_body_count;
+        let dynamic_joint_coverage = dynamic.executed
+            && dynamic.supported_joint_count == dynamic.expected_joint_count
+            && dynamic.unsupported_joint_ids.is_empty();
+        let dynamic_constraint_coverage = dynamic.executed
+            && dynamic.supported_constraint_count == dynamic.expected_constraint_count
+            && dynamic.unsupported_constraint_ids.is_empty();
+        let dynamic_fem_coverage = dynamic.executed
+            && dynamic.soft_body_count == dynamic.expected_soft_body_count
+            && dynamic.unsupported_continuum_ids.is_empty();
+        metric("rapier_world_step_executed", if dynamic.executed { 1.0 } else { 0.0 }, 1.0, dynamic.executed);
+        metric("rapier_body_state_coverage", dynamic.observed_body_count as f64,
+            dynamic.expected_body_count as f64, dynamic_body_coverage);
+        metric("rapier_joint_compilation_coverage", dynamic.supported_joint_count as f64,
+            dynamic.expected_joint_count as f64, dynamic_joint_coverage);
+        metric("rapier_constraint_compilation_coverage", dynamic.supported_constraint_count as f64,
+            dynamic.expected_constraint_count as f64, dynamic_constraint_coverage);
+        metric("rapier_fem_continuum_coverage", dynamic.soft_body_count as f64,
+            dynamic.expected_soft_body_count as f64, dynamic_fem_coverage);
+        metric("rapier_dynamic_state_finiteness", if dynamic.finite { 1.0 } else { 0.0 }, 1.0, dynamic.finite);
+        metric("rapier_contact_pairs_observed", dynamic.contact_pair_count as f64, 0.0, dynamic.executed);
         let all_constraints_evaluated = report.constraint_results.iter().all(|result| result.solver_evaluated);
         metric("constraint_solver_coverage", if all_constraints_evaluated { 1.0 } else { 0.0 }, 1.0, all_constraints_evaluated);
         let max_constraint_residual = report.constraint_results.iter().filter_map(|result| result.residual).fold(0.0f32, f32::max);
@@ -1007,6 +1091,21 @@ impl ArticulationValidationLab {
         }
         if !hard_constraints_supported { report.errors.push("a hard closed-loop constraint is structurally incomplete".into()); }
         if !constraint_solve_passed { report.errors.push("rest-pose mechanical constraint projection did not satisfy all supported hard anchors".into()); }
+        if !dynamic.executed || !dynamic.finite {
+            report.errors.push(format!("Rapier dynamic smoke test failed: {}", dynamic.errors.join("; ")));
+        }
+        if dynamic.expected_body_count != dynamic.observed_body_count {
+            report.errors.push(format!("Rapier returned {}/{} articulated body states", dynamic.observed_body_count, dynamic.expected_body_count));
+        }
+        if !dynamic.unsupported_joint_ids.is_empty() {
+            report.errors.push(format!("Rapier cannot compile {} joints: {}", dynamic.unsupported_joint_ids.len(), dynamic.unsupported_joint_ids.join("; ")));
+        }
+        if !dynamic.unsupported_constraint_ids.is_empty() {
+            report.errors.push(format!("Rapier cannot compile {} mechanical constraints: {}", dynamic.unsupported_constraint_ids.len(), dynamic.unsupported_constraint_ids.join("; ")));
+        }
+        if !dynamic.unsupported_continuum_ids.is_empty() {
+            report.errors.push(format!("Rapier cannot simulate {} requested FEM continua: {}", dynamic.unsupported_continuum_ids.len(), dynamic.unsupported_continuum_ids.join("; ")));
+        }
         if !continuum_passed {
             report.errors.push("one or more continuum deformation samples failed finite-position or stretch-limit validation".into());
         }
