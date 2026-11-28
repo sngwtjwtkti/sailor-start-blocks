@@ -157,7 +157,7 @@
 
 - [x] Add versioned SailorArticulationIR alongside legacy skin bindings: articulated bodies, kinematic forests, typed joints/limits, separate mechanical constraint graph, continuum systems, motion capabilities, geometry bindings, hypotheses, provenance and validation evidence.
 - [x] Integrate the IR into SailorCharacterGeometryBundle, bundle validation and graph/geometry cross-validation without breaking older bundles.
-- [x] Add deterministic structure analysis, movement-intent mapping, articulation hypothesis generation, provisional kinematic graph compilation, per-region deformer selection and geometry binding generation.
+- [x] Add deterministic structure analysis, AABB-based relationship candidates tied to articulated host structures, minimum-joint movement-intent mapping, articulation hypothesis generation, provisional kinematic graph compilation, per-region deformer selection and geometry binding generation.
 - [x] Add spline/ribbon curve deformation, pinned distance-chain solving, translation-level mechanical anchor projection with per-constraint rest-pose residuals, and affine joint coupling evaluation.
 - [x] Add a rights-gated external model adapter contract; unpinned/unreviewed model candidates remain disabled or not installed.
 - [x] Extend SG-003 with F3 coverage, movement-capability, continuum, hypothesis, model-rights and validation-report gates. Existing mechanical thresholds are not relaxed.
