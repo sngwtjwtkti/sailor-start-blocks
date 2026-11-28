@@ -623,38 +623,53 @@ impl ArticulationValidationLab {
         let preliminary_issues = ir.validate();
         let mut rigid_poses = BTreeMap::new();
         let mut inverse_masses = BTreeMap::new();
+        let mut inverse_inertias = BTreeMap::new();
         for body in &ir.bodies {
             rigid_poses.insert(body.id.clone(), super::constraints::RigidBodyPose {
                 translation: Vec3::from(body.rest_frame.translation),
                 rotation: Quat::from_array(body.rest_frame.rotation).normalize(),
             });
-            inverse_masses.insert(body.id.clone(), body.mass_kg.map_or(1.0, |mass| 1.0 / mass));
+            let mass = body.mass_kg.unwrap_or(1.0).max(1e-6);
+            inverse_masses.insert(body.id.clone(), 1.0 / mass);
+            // Isotropic proxy derived from mass and a conservative characteristic
+            // length. This is used for static weld projection only, not dynamics.
+            let characteristic_length = body.geometry_ids.iter()
+                .filter_map(|part| f.bundle.parts.iter().find(|candidate| &candidate.label == part))
+                .map(|_| 0.1f32).fold(0.1f32, f32::max);
+            inverse_inertias.insert(body.id.clone(), 1.0 / (mass * characteristic_length * characteristic_length).max(1e-6));
         }
-        let mechanical_solve = super::constraints::solve_point_constraints(
+        let mechanical_solve = super::constraints::solve_rigid_constraints(
             &mut rigid_poses,
             &inverse_masses,
+            &inverse_inertias,
             &ir.constraint_graph.constraints,
             24,
             1e-4,
+            1e-3,
         );
         let expected_constraint_count = ir.constraint_graph.constraints.iter()
-            .filter(|constraint| matches!(constraint.kind, ConstraintType::Connect | ConstraintType::Weld | ConstraintType::ClosedLoop))
+            .filter(|constraint| matches!(constraint.kind,
+                ConstraintType::Connect | ConstraintType::Weld | ConstraintType::ClosedLoop | ConstraintType::Distance))
             .count();
         let all_constraint_kinds_supported = expected_constraint_count == ir.constraint_graph.constraints.len();
-        let (constraint_residuals, constraint_solve_passed) = match mechanical_solve {
+        let (constraint_residuals, angular_residuals, constraint_solve_passed) = match mechanical_solve {
             Ok(result) => {
+                let all_welds_measured = ir.constraint_graph.constraints.iter()
+                    .filter(|constraint| constraint.kind == ConstraintType::Weld)
+                    .all(|constraint| result.angular_residuals.contains_key(&constraint.id));
                 let ok = result.finite && result.unsatisfied_hard_constraints.is_empty()
                     && result.constraints_solved == expected_constraint_count
-                    && all_constraint_kinds_supported;
-                (result.residuals, ok)
+                    && all_constraint_kinds_supported && all_welds_measured;
+                (result.residuals, result.angular_residuals, ok)
             }
             Err(error) => {
-                report.errors.push(format!("rest-pose mechanical constraint solve failed: {error}"));
-                (BTreeMap::new(), false)
+                report.errors.push(format!("rest-pose six-DOF mechanical constraint solve failed: {error}"));
+                (BTreeMap::new(), BTreeMap::new(), false)
             }
         };
         report.constraint_results = ir.constraint_graph.constraints.iter().map(|constraint| {
             let residual = constraint_residuals.get(&constraint.id).copied();
+            let angular_residual = angular_residuals.get(&constraint.id).copied();
             let solver_evaluated = residual.is_some();
             ConstraintValidationResult {
                 constraint_id: constraint.id.clone(),
@@ -662,6 +677,7 @@ impl ArticulationValidationLab {
                 structurally_valid: preliminary_issues.is_empty(),
                 solver_evaluated,
                 residual,
+                angular_residual,
                 hard: constraint.hard,
             }
         }).collect();
