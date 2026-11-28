@@ -6,8 +6,8 @@
 //! fixed-step simulation, and returns measured body/contact state. Unsupported
 //! relationships are returned explicitly; they are never silently discarded.
 use crate::canon::articulation::{
-    ConstraintType, ContinuumSystem, JointAxis as SailorJointAxis, JointType,
-    SailorArticulationIR, TetrahedralVolumeMesh,
+    ConstraintType, ContinuumKind, ContinuumSystem, JointAxis as SailorJointAxis,
+    JointType, SailorArticulationIR, TetrahedralVolumeMesh,
 };
 use crate::canon::coords::Transform;
 use crate::canon::geometry_bundle::SailorCharacterGeometryBundle;
@@ -464,11 +464,18 @@ impl RapierArticulationWorld {
         let mut soft_body_handles = Vec::new();
         let mut unsupported_continuum_ids = Vec::new();
         for continuum in &ir.continuum_systems {
-            match RapierFemBackend::insert(
-                &mut world, continuum, RapierFemMaterialConfig::default()
-            ) {
-                Ok(handle) => soft_body_handles.push(handle),
-                Err(error) => unsupported_continuum_ids.push(format!("{}: {error}", continuum.id)),
+            if let Some(_volume_mesh) = &continuum.volume_mesh {
+                match RapierFemBackend::insert(
+                    &mut world, continuum, RapierFemMaterialConfig::default()
+                ) {
+                    Ok(handle) => soft_body_handles.push(handle),
+                    Err(error) => unsupported_continuum_ids.push(format!("{}: {error}", continuum.id)),
+                }
+            } else if matches!(continuum.kind, ContinuumKind::Spline | ContinuumKind::Volume | ContinuumKind::SoftBody) {
+                unsupported_continuum_ids.push(format!(
+                    "{}: flexible volume simulation requested but no valid tetrahedral volume was generated",
+                    continuum.id
+                ));
             }
         }
 
