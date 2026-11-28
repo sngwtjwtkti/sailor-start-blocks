@@ -585,6 +585,15 @@ impl SailorArticulationIR {
         let declared_roots: BTreeSet<&str> = self.kinematic_forests.iter()
             .flat_map(|forest| forest.root_body_ids.iter().map(String::as_str)).collect();
         if expected_roots != declared_roots {
+            r.push(Issue::new("/articulation_ir/kinematic_forests/root_body_ids",
+                "declared forest roots differ from joint bodies that have no parent"));
+        }
+        let expected_roots: BTreeSet<&str> = self.joints.iter()
+            .filter(|joint| joint.parent_body_id.is_none())
+            .map(|joint| joint.child_body_id.as_str()).collect();
+        let declared_roots: BTreeSet<&str> = self.kinematic_forests.iter()
+            .flat_map(|forest| forest.root_body_ids.iter().map(String::as_str)).collect();
+        if expected_roots != declared_roots {
             r.push(Issue::new("/articulation_ir/kinematic_forests/root_body_ids", "declared forest roots differ from joints without parent bodies"));
         }
 
@@ -630,7 +639,11 @@ impl SailorArticulationIR {
             if c.structure_ids.is_empty() { r.push(Issue::new(format!("{p}/structure_ids"), "continuum system needs a structure")); }
             for id in &c.structure_ids { if !structures.contains(id.as_str()) { r.push(Issue::new(format!("{p}/structure_ids"), "unknown structure")); } }
             if c.control_points.len() < 2 { r.push(Issue::new(format!("{p}/control_points"), "continuum curve needs at least two control points")); }
+            let mut control_point_ids = BTreeSet::new();
             for (k, cp) in c.control_points.iter().enumerate() {
+                if cp.id.is_empty() || !control_point_ids.insert(cp.id.as_str()) {
+                    r.push(Issue::new(format!("{p}/control_points/{k}/id"), "control point id must be unique and non-empty"));
+                }
                 if cp.id.is_empty() || !cp.position.iter().all(|v| v.is_finite()) || !cp.tangent.iter().all(|v| v.is_finite())
                     || !cp.weight.is_finite() || cp.weight < 0.0 {
                     r.push(Issue::new(format!("{p}/control_points/{k}"), "invalid control point"));
@@ -740,6 +753,11 @@ impl SailorArticulationIR {
                 || result.max_displacement_m < 0.0 || !result.max_stretch_ratio.is_finite() || result.max_stretch_ratio < 0.0
                 || (result.passed && (!result.finite || result.tested_pose_count == 0)) {
                 r.push(Issue::new(format!("/articulation_ir/validation/continuum_results/{i}"), "invalid continuum result or unknown system"));
+            }
+        }
+        for (i, metric) in self.validation.metrics.iter().enumerate() {
+            if metric.name.trim().is_empty() || !metric.value.is_finite() || !metric.threshold.is_finite() {
+                r.push(Issue::new(format!("/articulation_ir/validation/metrics/{i}"), "metric name, value and threshold must be present and finite"));
             }
         }
         for (i, pose) in self.validation.pose_results.iter().enumerate() {
