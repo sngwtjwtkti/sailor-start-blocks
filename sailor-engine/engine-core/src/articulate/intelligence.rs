@@ -267,6 +267,10 @@ impl ConstraintGraphEngine {
                     kind: ConstraintType::Connect,
                     body_ids: vec![body_id(&sk.joints[parent].name), body_id(&j.name)],
                     joint_ids: vec![joint_id(&j.name)],
+                    attachment_frames: vec![
+                        Transform::at((j.head - sk.joints[parent].head).to_array()),
+                        Transform::default(),
+                    ],
                     scalar_parameters: BTreeMap::new(),
                     notes: "Tree parent/child articulation connection; not a closed-loop solver.".into(),
                     hard: true,
@@ -280,6 +284,10 @@ impl ConstraintGraphEngine {
                 kind: ConstraintType::ClosedLoop,
                 body_ids: vec![body_id(&sk.joints[*a].name), body_id(&sk.joints[*b].name)],
                 joint_ids: vec![joint_id(&sk.joints[*a].name), joint_id(&sk.joints[*b].name)],
+                attachment_frames: vec![
+                    Transform::at((sk.joints[*b].head - sk.joints[*a].head).to_array()),
+                    Transform::default(),
+                ],
                 scalar_parameters: BTreeMap::new(),
                 notes: "Explicit loop closure. Requires mechanical position/constraint solver before dynamic simulation.".into(),
                 hard: true,
