@@ -120,6 +120,15 @@ impl CharacterStructureAnalyzer {
                 let overlap_ratio = if denominator > 1e-10 { (overlap_volume / denominator).clamp(0.0, 1.0) } else { 0.0 };
                 let ai = f.plan.segments.iter().position(|segment| segment.name == a.part);
                 let bi = f.plan.segments.iter().position(|segment| segment.name == b.part);
+                let host_structure = |index: Option<usize>| {
+                    index.map(|i| f.plan.segments[i].name.clone())
+                        .or_else(|| f.plan.head.map(|h| f.plan.segments[h].name.clone()))
+                        .unwrap_or_else(|| f.plan.segments.first().map(|segment| segment.name.clone()).unwrap_or_default())
+                };
+                let source_structure_id = host_structure(ai);
+                let target_structure_id = host_structure(bi);
+                if source_structure_id.is_empty() || target_structure_id.is_empty()
+                    || source_structure_id == target_structure_id { continue; }
                 let morphology_parent_child = ai.zip(bi).map_or(false, |(ai, bi)| {
                     f.plan.segments[ai].parent == Some(bi) || f.plan.segments[bi].parent == Some(ai)
                 });
@@ -138,8 +147,8 @@ impl CharacterStructureAnalyzer {
                 };
                 relationship_candidates.push(StructuralRelationshipCandidate {
                     id: format!("structure_relation/{}/{}", a.part, b.part),
-                    source_structure_id: a.part.clone(),
-                    target_structure_id: b.part.clone(),
+                    source_structure_id,
+                    target_structure_id,
                     kind,
                     aabb_gap_m: gap,
                     overlap_ratio,
