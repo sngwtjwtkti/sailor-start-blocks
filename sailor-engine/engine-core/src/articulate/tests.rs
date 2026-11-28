@@ -60,6 +60,13 @@ fn universal_ir_covers_structure_continuum_and_geometry_bindings() {
     assert!(!ir.joints.is_empty());
     assert!(!ir.kinematic_forests.is_empty());
     assert!(!ir.geometry_bindings.is_empty());
+    assert!(!ir.skinning_bindings.is_empty());
+    let canonical_weighted_vertices: std::collections::BTreeSet<u32> = ir.skinning_bindings.iter()
+        .flat_map(|binding| binding.vertex_weights.iter().map(|vertex| vertex.vertex_index)).collect();
+    assert_eq!(canonical_weighted_vertices.len(), f.bundle.mesh.as_ref().unwrap().positions.len());
+    assert!(ir.skinning_bindings.iter().all(|binding| binding.max_normalization_error <= 1e-4));
+    assert!(ir.mesh_inference.regions.iter().all(|region|
+        region.joint_hypotheses.iter().all(|hypothesis| hypothesis.confidence <= 0.68)));
     assert!(!ir.mesh_inference.regions.is_empty(), "raw mesh structure observations were not produced");
     assert!(ir.mesh_inference.source_geometry_hash.is_some());
     assert!(ir.continuum_systems.iter().any(|c| c.kind == crate::canon::articulation::ContinuumKind::Ribbon));
@@ -123,6 +130,7 @@ fn sg003_f3_gates_run_across_all_six_required_pilot_archetypes() {
     let required = [
         "universal_articulation_ir",
         "morphology_and_geometry_coverage",
+        "canonical_skinning_complete",
         "explicit_movement_capabilities",
         "continuum_deformation_samples",
         "mechanical_constraints_separate_from_kinematics",
