@@ -228,7 +228,11 @@ impl KinematicGraphCompiler {
         for (i, j) in sk.joints.iter().enumerate() {
             let dofs: Vec<JointAxis> = j.dofs.iter().enumerate().map(|(axis_i, d)| JointAxis {
                 axis: normal_axis(d.axis),
-                unit: if j.kind == crate::canon::graph::JointKind::Free && axis_i >= 3 { AxisUnit::Meters } else { AxisUnit::Radians },
+                unit: match j.kind {
+                    crate::canon::graph::JointKind::Slider => AxisUnit::Meters,
+                    crate::canon::graph::JointKind::Free if axis_i < 3 => AxisUnit::Meters,
+                    _ => AxisUnit::Radians,
+                },
                 min: Some(d.min), max: Some(d.max),
             }).collect();
             let parent_body_id = j.parent.map(|p| body_id(&sk.joints[p].name));
