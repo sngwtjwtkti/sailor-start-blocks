@@ -763,7 +763,15 @@ impl ArticulationValidationLab {
             report.constraint_results.iter().filter(|result| result.kind == ConstraintType::Weld && result.hard)
                 .all(|result| result.angular_residual.map_or(false, |value| value <= 1e-3)));
         metric("continuum_deformation_samples", continuum_samples as f64,
-            (ir.continuum_systems.len() * 2) as f64, continuum_passed);
+            (ir.continuum_systems.len() * 4) as f64, continuum_passed);
+        let continuum_distance_error = report.continuum_results.iter()
+            .map(|result| result.max_distance_error_m).fold(0.0f32, f32::max);
+        let continuum_bend_error = report.continuum_results.iter()
+            .map(|result| result.max_bend_error_m).fold(0.0f32, f32::max);
+        metric("continuum_xpbd_max_distance_error_m", continuum_distance_error as f64, 0.02,
+            continuum_passed && continuum_distance_error <= 0.02);
+        metric("continuum_xpbd_max_bend_error_m", continuum_bend_error as f64, 0.02,
+            continuum_passed && continuum_bend_error <= 0.02);
         metric("deformation_fold_rate", fold_rate as f64, 0.02, fold_gate);
         metric("dqs_distance_retention", sweep.dqs_retention as f64, 0.97, dqs_gate);
         metric("action_pose_volume_ratio", sweep.action_volume_ratio as f64, 1.1, volume_gate);
