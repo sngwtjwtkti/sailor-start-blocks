@@ -3,7 +3,7 @@
 //! (twist) — collapse and candy-wrapping shrink it — plus triangle inversions, for both LBS and
 //! DQS. Poses that still lose volume under DQS get a smoothed pose-space corrective that restores
 //! the rest distance, and are measured again.
-use super::deform::{dqs, lbs, pose, rest_pose};
+use super::deform::{dqs, lbs, pose_with_coordinates, rest_coordinates};
 use super::skeleton::{Role, Skeleton};
 use super::weights::adjacency;
 use crate::canon::geometry_bundle::{Articulation, PoseCorrective};
@@ -48,8 +48,10 @@ pub fn run(f: &Forged, sk: &mut Skeleton, a: &mut Articulation, threshold: f32) 
         for (di, d) in jt.dofs.iter().enumerate() {
             for ang in [d.min, d.max] {
                 if ang.abs() < 0.05 { continue; }
-                let mut local = rest_pose(sk); local[j] = Quat::from_axis_angle(Vec3::from(d.axis).normalize(), ang);
-                let x = pose(sk, &local);
+                let mut coordinates = rest_coordinates(sk);
+                coordinates[j][di] = ang;
+                let x = pose_with_coordinates(sk, &coordinates)
+                    .expect("validated skeleton DOFs must produce finite pose transforms");
                 let piv = x[j].apply(jt.head); let paxis = x[j].r * axis;
                 let dist = |p: Vec3| if twist { axis_dist(p, piv, paxis) } else { (p - piv).length() };
                 let d0: Vec<f32> = band.iter().map(|&v| if twist { axis_dist(rest[v as usize], jt.head, axis) } else { (rest[v as usize] - jt.head).length() }).collect();
@@ -107,9 +109,14 @@ pub fn run(f: &Forged, sk: &mut Skeleton, a: &mut Articulation, threshold: f32) 
     // Combined action pose over the closed body shell.
     let body_end = m.triangle_parts.iter().position(|&p| p as usize >= f.plan.segments.len()).unwrap_or(tris.len());
     let vol = |ps: &dyn Fn(usize) -> Vec3| tris[..body_end].iter().map(|t| ps(t[0] as usize).dot(ps(t[1] as usize).cross(ps(t[2] as usize))) / 6.0).sum::<f32>();
-    let mut local = rest_pose(sk);
-    for (i, jt) in sk.joints.iter().enumerate() { if jt.parent.is_some() && !matches!(jt.kind, JointKind::Free) { if let Some(d) = jt.dofs.first() { local[i] = Quat::from_axis_angle(Vec3::from(d.axis).normalize(), d.max * 0.6); } } }
-    let x = pose(sk, &local);
+    let mut coordinates = rest_coordinates(sk);
+    for (i, joint) in sk.joints.iter().enumerate() {
+        for (axis, dof) in joint.dofs.iter().enumerate() {
+            coordinates[i][axis] = dof.max * 0.6;
+        }
+    }
+    let x = pose_with_coordinates(sk, &coordinates)
+        .expect("validated skeleton DOFs must produce finite combined action pose");
     let posed: Vec<Vec3> = (0..n).map(|v| if a.dual_quaternion { dqs(rest[v], &a.influences[v], &a.weights[v], &x) } else { lbs(rest[v], &a.influences[v], &a.weights[v], &x) }).collect();
     let v0 = vol(&|v| rest[v]); let v1 = vol(&|v| posed[v]);
     let finite = posed.iter().all(|p| p.is_finite());
