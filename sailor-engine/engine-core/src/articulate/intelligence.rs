@@ -722,6 +722,10 @@ impl ArticulationValidationLab {
         let max_constraint_residual = report.constraint_results.iter().filter_map(|result| result.residual).fold(0.0f32, f32::max);
         metric("rest_pose_constraint_max_residual_m", max_constraint_residual as f64, 1e-4,
             constraint_solve_passed && report.constraint_results.iter().filter(|result| result.hard).all(|result| result.residual.map_or(false, |v| v <= 1e-4)));
+        let max_angular_residual = report.constraint_results.iter().filter_map(|result| result.angular_residual).fold(0.0f32, f32::max);
+        metric("rest_pose_weld_angular_residual_rad", max_angular_residual as f64, 1e-3,
+            report.constraint_results.iter().filter(|result| result.kind == ConstraintType::Weld && result.hard)
+                .all(|result| result.angular_residual.map_or(false, |value| value <= 1e-3)));
         metric("continuum_deformation_samples", continuum_samples as f64,
             (ir.continuum_systems.len() * 2) as f64, continuum_passed);
         metric("deformation_fold_rate", fold_rate as f64, 0.02, fold_gate);
