@@ -109,7 +109,7 @@ fn infer_region(
         radii[i] = match (left, right) {
             (Some(a), Some(b)) => {
                 let t = (i - a) as f32 / (b - a) as f32;
-                radii[a].lerp(radii[b], t)
+                radii[a] + (radii[b] - radii[a]) * t
             }
             (Some(a), None) => radii[a],
             (None, Some(b)) => radii[b],
