@@ -47,6 +47,7 @@ mod articulate;
 mod motion;
 mod rig;
 mod dynamics;
+mod appearance;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -249,6 +250,12 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sa001").nth(1) {
+        let rep = appearance::sa001::run();
+        for g in &rep.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); }
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
+        println!("SA-001: {}/{} gates passed", rep.gates.iter().filter(|g| g.passed).count(), rep.gates.len()); std::process::exit(if rep.passed { 0 } else { 1 });
+    }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg006").nth(1) {
         let rep = dynamics::sg006::run();
         for g in &rep.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); }
