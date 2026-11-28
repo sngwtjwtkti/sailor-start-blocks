@@ -29,6 +29,32 @@ pub fn adjacency(n: usize, idx: &[u32]) -> Vec<Vec<u32>> {
     for l in &mut a { l.sort_unstable(); l.dedup(); } a
 }
 
+/// Positive cotangent edge weights for a geometry-aware heat diffusion step.
+/// Negative cotangents from obtuse triangles are clamped to a small positive
+/// floor; degenerate or malformed geometry falls back to uniform graph weights.
+pub(super) fn cotangent_adjacency(positions: &[[f32; 3]], indices: &[u32]) -> Vec<Vec<(u32, f32)>> {
+    let mut weighted = vec![BTreeMap::<u32, f32>::new(); positions.len()];
+    for tri in indices.chunks_exact(3) {
+        let (ia, ib, ic) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+        if ia >= positions.len() || ib >= positions.len() || ic >= positions.len() { continue; }
+        let (a, b, c) = (Vec3::from(positions[ia]), Vec3::from(positions[ib]), Vec3::from(positions[ic]));
+        if !a.is_finite() || !b.is_finite() || !c.is_finite() { continue; }
+        let cot_a = { let u = b - a; let v = c - a; u.dot(v) / u.cross(v).length().max(1e-8) };
+        let cot_b = { let u = a - b; let v = c - b; u.dot(v) / u.cross(v).length().max(1e-8) };
+        let cot_c = { let u = a - c; let v = b - c; u.dot(v) / u.cross(v).length().max(1e-8) };
+        for (u, v, cot) in [(ia, ib, cot_c), (ib, ic, cot_a), (ic, ia, cot_b)] {
+            let weight = if cot.is_finite() { cot.max(0.0) * 0.5 } else { 0.0 };
+            *weighted[u].entry(v as u32).or_default() += weight;
+            *weighted[v].entry(u as u32).or_default() += weight;
+        }
+    }
+    weighted.into_iter().map(|neighbours| {
+        neighbours.into_iter().map(|(index, weight)| {
+            (index, if weight.is_finite() && weight > 1e-6 { weight } else { 1e-3 })
+        }).collect()
+    }).collect()
+}
+
 fn top(mut m: Vec<(u16, f32)>, k: usize) -> Vec<(u16, f32)> {
     m.retain(|x| x.1 > 1e-6); m.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0))); m.truncate(k);
     let s: f32 = m.iter().map(|x| x.1).sum(); if s > 0.0 { for x in &mut m { x.1 /= s; } } m
@@ -56,14 +82,24 @@ pub fn bind(f: &Forged, sk: &Skeleton, rigid: bool, iters: usize, fp: Option<&Fa
         top(raw, 6)
     }).collect();
     let adj = adjacency(n, &m.indices);
+    let cotan_adj = cotangent_adjacency(&m.positions, &m.indices);
     if !rigid {
         for _ in 0..iters {
             let next: Vec<Vec<(u16, f32)>> = (0..n).map(|v| {
-                if rigid_v.contains_key(&(v as u32)) || adj[v].is_empty() { return w[v].clone(); }
+                if rigid_v.contains_key(&(v as u32)) || cotan_adj[v].is_empty() { return w[v].clone(); }
                 let mut acc: BTreeMap<u16, f32> = BTreeMap::new();
                 for &(j, x) in &w[v] { *acc.entry(j).or_default() += 0.5 * x; }
-                let k = 0.5 / adj[v].len() as f32;
-                for &u in &adj[v] { if rigid_v.contains_key(&u) { continue; } for &(j, x) in &w[u as usize] { if cands[v].contains(&(j as usize)) { *acc.entry(j).or_default() += k * x; } } }
+                let total: f32 = cotan_adj[v].iter().map(|(_, weight)| *weight).sum();
+                if total <= 1e-8 { return w[v].clone(); }
+                for &(u, edge_weight) in &cotan_adj[v] {
+                    if rigid_v.contains_key(&u) { continue; }
+                    let k = 0.5 * edge_weight / total;
+                    for &(j, x) in &w[u as usize] {
+                        if cands[v].contains(&(j as usize)) {
+                            *acc.entry(j).or_default() += k * x;
+                        }
+                    }
+                }
                 top(acc.into_iter().collect(), 6)
             }).collect();
             w = next;
