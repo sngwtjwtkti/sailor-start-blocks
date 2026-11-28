@@ -5,6 +5,7 @@ on:
     paths:
       - "sailor-engine/engine-core/**"
       - "tools/blender/**"
+      - "tools/usd/**"
       - ".github/workflows/sailor-engine-rust.yml"
 
 permissions:
@@ -80,3 +81,29 @@ jobs:
       - name: Import, inspect and round-trip all six pilots
         run: |
           blender --background --factory-startup --python tools/blender/validate_sailor_exports.py -- artifacts/sg004
+
+  usd-dcc:
+    name: OpenUSD skeleton, skinning and animation validation
+    needs: engine-core
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download SG-004 interchange artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: sailor-sg004-interchange
+          path: artifacts/sg004
+
+      - name: Install OpenUSD Python bindings
+        run: python -m pip install --upgrade pip usd-core
+
+      - name: Validate all six USDA skeletal assets
+        run: python tools/usd/validate_sailor_usda.py artifacts/sg004
