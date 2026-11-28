@@ -559,6 +559,7 @@ impl ArticulationValidationLab {
         metric("action_pose_volume_ratio", sweep.action_volume_ratio as f64, 1.1, volume_gate);
         metric("articulation_reference_errors", structural_issues.len() as f64, 0.0, structural_issues.is_empty());
         metric("tested_pose_count", sweep.poses as f64, 1.0, sweep.poses > 0);
+        drop(metric);
         if bound_vertices > unique_bound {
             report.warnings.push("some mesh vertices are referenced by more than one semantic geometry binding; verify intentional surface sharing".into());
         }
