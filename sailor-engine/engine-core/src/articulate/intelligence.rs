@@ -12,7 +12,7 @@ use crate::canon::geometry_bundle::SailorCharacterGeometryBundle;
 use crate::forge::assemble::Forged;
 use crate::forge::plan::ChainKind;
 use crate::forge::spec::Surface;
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -509,13 +509,43 @@ impl ArticulationValidationLab {
         }).collect();
 
         let preliminary_issues = ir.validate();
-        report.constraint_results = ir.constraint_graph.constraints.iter().map(|constraint| ConstraintValidationResult {
-            constraint_id: constraint.id.clone(),
-            kind: constraint.kind,
-            structurally_valid: preliminary_issues.is_empty(),
-            solver_evaluated: false,
-            residual: None,
-            hard: constraint.hard,
+        let mut rigid_poses = BTreeMap::new();
+        let mut inverse_masses = BTreeMap::new();
+        for body in &ir.bodies {
+            rigid_poses.insert(body.id.clone(), super::constraints::RigidBodyPose {
+                translation: Vec3::from(body.rest_frame.translation),
+                rotation: Quat::from_array(body.rest_frame.rotation).normalize(),
+            });
+            inverse_masses.insert(body.id.clone(), body.mass_kg.map_or(1.0, |mass| 1.0 / mass));
+        }
+        let mechanical_solve = super::constraints::solve_point_constraints(
+            &mut rigid_poses,
+            &inverse_masses,
+            &ir.constraint_graph.constraints,
+            24,
+            1e-4,
+        );
+        let (constraint_residuals, constraint_solve_passed) = match mechanical_solve {
+            Ok(result) => {
+                let ok = result.finite && result.unsatisfied_hard_constraints.is_empty();
+                (result.residuals, ok)
+            }
+            Err(error) => {
+                report.errors.push(format!("rest-pose mechanical constraint solve failed: {error}"));
+                (BTreeMap::new(), false)
+            }
+        };
+        report.constraint_results = ir.constraint_graph.constraints.iter().map(|constraint| {
+            let residual = constraint_residuals.get(&constraint.id).copied();
+            let solver_evaluated = residual.is_some();
+            ConstraintValidationResult {
+                constraint_id: constraint.id.clone(),
+                kind: constraint.kind,
+                structurally_valid: preliminary_issues.is_empty(),
+                solver_evaluated,
+                residual,
+                hard: constraint.hard,
+            }
         }).collect();
 
         let structural_issues = preliminary_issues;
@@ -552,6 +582,10 @@ impl ArticulationValidationLab {
         metric("requested_capability_explicitness", if required == 0 { 1.0 } else { explicit as f64 / required as f64 }, 1.0, coverage);
         metric("deformation_pose_finiteness", if finite_poses { 1.0 } else { 0.0 }, 1.0, finite_poses);
         metric("hard_loop_constraint_structure", if hard_constraints_supported { 1.0 } else { 0.0 }, 1.0, hard_constraints_supported);
+        metric("rest_pose_mechanical_constraint_solve", if constraint_solve_passed { 1.0 } else { 0.0 }, 1.0, constraint_solve_passed);
+        let max_constraint_residual = report.constraint_results.iter().filter_map(|result| result.residual).fold(0.0f32, f32::max);
+        metric("rest_pose_constraint_max_residual_m", max_constraint_residual as f64, 1e-4,
+            constraint_solve_passed && report.constraint_results.iter().filter(|result| result.hard).all(|result| result.residual.map_or(false, |v| v <= 1e-4)));
         metric("continuum_deformation_samples", continuum_samples as f64,
             (ir.continuum_systems.len() * 2) as f64, continuum_passed);
         metric("deformation_fold_rate", fold_rate as f64, 0.02, fold_gate);
@@ -568,6 +602,7 @@ impl ArticulationValidationLab {
         if !finite_poses { report.errors.push("one or more sampled deformations produced non-finite positions".into()); }
         if !partition { report.errors.push("skin weights do not satisfy finite non-negative partition of unity".into()); }
         if !hard_constraints_supported { report.errors.push("a hard closed-loop constraint is structurally incomplete".into()); }
+        if !constraint_solve_passed { report.errors.push("rest-pose mechanical constraint projection did not satisfy all supported hard anchors".into()); }
         if !continuum_passed {
             report.errors.push("one or more continuum deformation samples failed finite-position or stretch-limit validation".into());
         }
@@ -576,7 +611,7 @@ impl ArticulationValidationLab {
         if !volume_gate { report.errors.push(format!("action pose volume ratio {:.3} is outside 0.90–1.10", sweep.action_volume_ratio)); }
         if sweep.poses == 0 { report.warnings.push("no joint limit poses were eligible for the mechanical sweep".into()); }
         if !ir.constraint_graph.constraints.is_empty() {
-            report.warnings.push("constraint graph references and frames are structurally validated; dynamic loop residuals are not evaluated until posed rigid-body states are supplied to the mechanical solver.".into());
+            report.warnings.push("mechanical constraints were projected and measured at the generated rest pose; residuals across animated motion, angular impulses and contact remain unvalidated.".into());
         }
         report.passed = report.errors.is_empty() && report.metrics.iter().all(|m| m.passed);
         report
