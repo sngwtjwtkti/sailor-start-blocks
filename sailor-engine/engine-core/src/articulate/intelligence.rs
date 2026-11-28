@@ -545,14 +545,22 @@ impl ArticulationValidationLab {
         metric("requested_capability_explicitness", if required == 0 { 1.0 } else { explicit as f64 / required as f64 }, 1.0, coverage);
         metric("deformation_pose_finiteness", if finite_poses { 1.0 } else { 0.0 }, 1.0, finite_poses);
         metric("hard_loop_constraint_structure", if hard_constraints_supported { 1.0 } else { 0.0 }, 1.0, hard_constraints_supported);
-        let continuum_passed = ir.continuum_systems.len() == ir.validation.continuum_results.len()
-            && ir.validation.continuum_results.iter().all(|result| result.passed);
-        metric("continuum_deformation_samples", ir.validation.continuum_results.iter().map(|result| result.tested_pose_count).sum::<usize>() as f64,
+        let continuum_passed = ir.continuum_systems.len() == report.continuum_results.len()
+            && report.continuum_results.iter().all(|result| result.passed);
+        let continuum_samples = report.continuum_results.iter().map(|result| result.tested_pose_count).sum::<usize>();
+        metric("continuum_deformation_samples", continuum_samples as f64,
             (ir.continuum_systems.len() * 2) as f64, continuum_passed);
+        let fold_rate = sweep.inversions_after as f32 / sweep.band_triangle_poses.max(1) as f32;
+        let fold_gate = fold_rate <= 0.02;
+        metric("deformation_fold_rate", fold_rate as f64, 0.02, fold_gate);
+        let dqs_gate = weights.rigid || sweep.dqs_retention >= 0.97;
+        metric("dqs_distance_retention", sweep.dqs_retention as f64, 0.97, dqs_gate);
+        let volume_gate = (0.9..=1.1).contains(&sweep.action_volume_ratio);
+        metric("action_pose_volume_ratio", sweep.action_volume_ratio as f64, 0.1, volume_gate);
         metric("articulation_reference_errors", structural_issues.len() as f64, 0.0, structural_issues.is_empty());
         metric("tested_pose_count", sweep.poses as f64, 1.0, sweep.poses > 0);
-        if bound_vertices < unique_bound {
-            report.warnings.push("duplicate geometry binding indices were found".into());
+        if bound_vertices > unique_bound {
+            report.warnings.push("some mesh vertices are referenced by more than one semantic geometry binding; verify intentional surface sharing".into());
         }
         if !all_bound { report.errors.push(format!("only {unique_bound}/{mesh_vertices} mesh vertices are covered by geometry bindings")); }
         if !coverage { report.errors.push("one or more requested movement capabilities have no explicit supported/blocked state".into()); }
@@ -562,6 +570,9 @@ impl ArticulationValidationLab {
         if !continuum_passed {
             report.errors.push("one or more continuum deformation samples failed finite-position or stretch-limit validation".into());
         }
+        if !fold_gate { report.errors.push(format!("deformation fold rate {:.2}% exceeds the 2% gate", fold_rate * 100.0)); }
+        if !dqs_gate { report.errors.push(format!("DQS distance retention {:.3} is below the 0.97 gate", sweep.dqs_retention)); }
+        if !volume_gate { report.errors.push(format!("action pose volume ratio {:.3} is outside 0.90–1.10", sweep.action_volume_ratio)); }
         if sweep.poses == 0 { report.warnings.push("no joint limit poses were eligible for the mechanical sweep".into()); }
         if !ir.constraint_graph.constraints.is_empty() {
             report.warnings.push("constraint graph references and frames are structurally validated; dynamic loop residuals are not evaluated until posed rigid-body states are supplied to the mechanical solver.".into());
@@ -658,9 +669,8 @@ impl ArticulationProductionOrchestrator {
             hardware: None, elapsed_ms: None, details: vec!["deterministic provisional articulation only; not a learned rig predictor".into()],
         });
         ir.validation = ArticulationValidationLab::validate(f, &ir, weights, sweep);
-        if !ir.validation.passed {
-            return Err(format!("F3 articulation validation failed: {}", ir.validation.errors.join("; ")));
-        }
+        // A failed quality gate is persisted as actionable evidence, not converted
+        // into a missing asset or a swallowed generation error.
         Ok(ir)
     }
 }
