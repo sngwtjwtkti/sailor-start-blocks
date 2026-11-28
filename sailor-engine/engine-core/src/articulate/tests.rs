@@ -115,3 +115,31 @@ fn independent_articulation_roots_compile_to_separate_kinematic_forests() {
     let forest_joint_count: usize = forests.iter().map(|forest| forest.joint_ids.len()).sum();
     assert_eq!(forest_joint_count, joints.len());
 }
+
+#[test]
+fn sg003_f3_gates_run_across_all_six_required_pilot_archetypes() {
+    let report = super::sg003::run(cq(), ArticulationQuality::default()).unwrap();
+    assert_eq!(report.pilots.len(), PILOTS.len());
+    let required = [
+        "universal_articulation_ir",
+        "morphology_and_geometry_coverage",
+        "explicit_movement_capabilities",
+        "continuum_deformation_samples",
+        "mechanical_constraints_separate_from_kinematics",
+        "uncertainty_and_alternatives_preserved",
+        "learned_model_rights_gate",
+        "f3_validation_report",
+        "canonical_valid",
+    ];
+    let mut failures = Vec::new();
+    for pilot in &report.pilots {
+        for name in required {
+            match pilot.gates.iter().find(|gate| gate.name == name) {
+                Some(gate) if gate.passed => {}
+                Some(gate) => failures.push(format!("{:?} / {name}: {}", pilot.archetype, gate.detail)),
+                None => failures.push(format!("{:?} / {name}: missing gate", pilot.archetype)),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "F3 failed the six-archetype pilot matrix:\n{}", failures.join("\n"));
+}
