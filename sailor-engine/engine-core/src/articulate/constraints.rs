@@ -299,6 +299,24 @@ mod tests {
     }
 
     #[test]
+    fn weld_keeps_zero_inverse_inertia_body_fixed() {
+        let mut poses = BTreeMap::from([
+            ("body/fixed".into(), RigidBodyPose { translation: Vec3::ZERO, rotation: Quat::IDENTITY }),
+            ("body/free".into(), RigidBodyPose { translation: Vec3::ZERO, rotation: Quat::from_rotation_y(0.8) }),
+        ]);
+        let fixed_rotation = poses["body/fixed"].rotation;
+        let mut constraint = point_constraint("weld/fixed-free", "body/fixed", "body/free");
+        constraint.kind = ConstraintType::Weld;
+        let masses = BTreeMap::from([("body/fixed".into(), 0.0), ("body/free".into(), 0.0)]);
+        let inertias = BTreeMap::from([("body/fixed".into(), 0.0), ("body/free".into(), 1.0)]);
+        let report = solve_rigid_constraints(
+            &mut poses, &masses, &inertias, &[constraint], 8, 1e-5, 1e-4
+        ).unwrap();
+        assert_eq!(poses["body/fixed"].rotation, fixed_rotation);
+        assert!(report.angular_residuals["weld/fixed-free"] <= 1e-4);
+    }
+
+    #[test]
     fn distance_constraint_preserves_a_nonzero_anchor_separation() {
         let mut poses = BTreeMap::from([
             ("body/a".into(), RigidBodyPose { translation: Vec3::ZERO, rotation: Quat::IDENTITY }),
