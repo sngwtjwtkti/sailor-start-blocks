@@ -80,3 +80,17 @@ fn movement_intent_is_supported_or_explicitly_blocked() {
     assert!(ir.motion_capabilities.iter().any(|c| c.action == "wing_folding" && c.state == crate::canon::articulation::CapabilityState::Supported));
     assert!(ir.motion_capabilities.iter().any(|c| c.action == "terrestrial_locomotion" && c.state == crate::canon::articulation::CapabilityState::Supported));
 }
+
+#[test]
+fn flexible_tentacles_use_soft_continuum_articulation() {
+    let mut f = forge("A soft-bodied character with two long flexible tentacles", cq()).unwrap();
+    articulate(&mut f, ArticulationQuality::default()).unwrap();
+    let ir = f.bundle.articulation_ir.as_ref().unwrap();
+    assert!(ir.validate().is_empty(), "{:?}", ir.validate());
+    assert!(ir.bodies.iter().any(|body| body.physical_class == crate::canon::articulation::BodyClass::Soft));
+    assert!(ir.continuum_systems.iter().any(|system| system.simulation_profile == "tentacle_xpbd_chain"));
+    assert!(ir.deformation_systems.iter().any(|system| system.method == crate::canon::articulation::DeformationMethod::XpbdSoftBody));
+    assert!(ir.motion_capabilities.iter().any(|capability|
+        capability.action == "tentacular_locomotion"
+            && capability.state == crate::canon::articulation::CapabilityState::Supported));
+}
