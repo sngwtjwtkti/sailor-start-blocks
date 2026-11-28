@@ -225,6 +225,28 @@ pub fn plan(spec: &CharacterSpec) -> BodyPlan {
         Archetype::WingedCreature => horizontal(spec, &mut b),
         _ => upright(spec, &mut b),
     };
+    // Explicit asymmetry requests alter one side's proportions and placement;
+    // the default remains mirrored so symmetry is not changed accidentally.
+    let prompt = spec.prompt.to_lowercase();
+    if ["asymmetric", "asymmetrical", "uneven", "one-sided", "lopsided"]
+        .iter().any(|term| prompt.contains(term)) {
+        for segment in &mut b.segs {
+            if segment.side != Side::Right { continue; }
+            let (x_scale, y_offset, z_offset, radius_scale) = match segment.part.as_str() {
+                "wing" => (1.22, spec.height_m * 0.035, spec.height_m * 0.025, 0.92),
+                "arm" | "hand" => (1.12, -spec.height_m * 0.025, spec.height_m * 0.015, 0.96),
+                "leg" | "foot" => (1.08, spec.height_m * 0.015, -spec.height_m * 0.02, 1.04),
+                _ => (1.05, 0.0, spec.height_m * 0.01, 1.0),
+            };
+            for point in [&mut segment.a, &mut segment.b] {
+                point[0] *= x_scale;
+                point[1] += y_offset;
+                point[2] += z_offset;
+            }
+            segment.r0 *= radius_scale;
+            segment.r1 *= radius_scale;
+        }
+    }
     // Heads and joints stay rounded even on hard-surface forms.
     if let Some(h) = head { if spec.surface == Surface::HardSurface { b.segs[h].shape = Shape::Box; } }
     let blend = match spec.surface { Surface::Organic => spec.height_m * 0.025, Surface::HardSurface => 0.0 };
