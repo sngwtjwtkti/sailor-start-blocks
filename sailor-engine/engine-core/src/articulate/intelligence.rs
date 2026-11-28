@@ -579,10 +579,19 @@ impl ArticulationValidationLab {
                 }
             }
             let rest_curve: Vec<Vec3> = system.control_points.iter().map(|p| Vec3::from(p.position)).collect();
-            let total_length: f32 = rest_curve.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+            let rest_lengths: Vec<f32> = rest_curve.windows(2).map(|w| (w[1] - w[0]).length()).collect();
+            let rest_bend_chords: Vec<f32> = rest_curve.windows(3).map(|w| (w[2] - w[0]).length()).collect();
+            let inverse_masses: Vec<f32> = system.control_points.iter().map(|point| if point.pinned { 0.0 } else { 1.0 }).collect();
+            let distance_compliance = system.constraints.iter().find(|c| c.kind == "edge_length")
+                .map_or(1e-4, |c| c.compliance);
+            let bend_compliance = system.constraints.iter().find(|c| c.kind == "bend_chord")
+                .map_or(1e-3, |c| c.compliance);
+            let total_length: f32 = rest_lengths.iter().sum();
             let mut finite = !vertex_set.is_empty() && total_length > 1e-8;
             let mut max_displacement = 0.0f32;
             let mut max_stretch_ratio = 1.0f32;
+            let mut max_distance_error = 0.0f32;
+            let mut max_bend_error = 0.0f32;
             let mut tested = 0usize;
             if let Some(mesh) = mesh {
                 let rest_positions: Vec<Vec3> = vertex_set.iter()
@@ -606,7 +615,6 @@ impl ArticulationValidationLab {
                     }
                     match super::continuum::deform_along_polyline(&rest_positions, &rest_curve, &posed_curve) {
                         Ok(deformed) => {
-                            tested += 1;
                             for (before, after) in rest_positions.iter().zip(&deformed) {
                                 finite &= after.is_finite();
                                 max_displacement = max_displacement.max((*after - *before).length());
@@ -614,15 +622,37 @@ impl ArticulationValidationLab {
                         }
                         Err(_) => finite = false,
                     }
+                    let solver = if rest_curve.len() >= 3 {
+                        super::continuum::solve_xpbd_curve(
+                            &posed_curve, &rest_lengths, &rest_bend_chords, &inverse_masses,
+                            1.0 / 60.0, distance_compliance, bend_compliance, 32,
+                        ).map(|(_, report)| (report.max_distance_error, report.max_bend_error, report.finite))
+                    } else {
+                        super::continuum::solve_xpbd_chain(
+                            &posed_curve, &rest_lengths, &inverse_masses,
+                            1.0 / 60.0, distance_compliance, 32,
+                        ).map(|(_, report)| (report.max_constraint_error, 0.0, report.finite))
+                    };
+                    match solver {
+                        Ok((distance_error, bend_error, solver_finite)) => {
+                            tested += 1;
+                            finite &= solver_finite;
+                            max_distance_error = max_distance_error.max(distance_error);
+                            max_bend_error = max_bend_error.max(bend_error);
+                        }
+                        Err(_) => finite = false,
+                    }
                 }
             } else {
                 finite = false;
             }
-            let passed = finite && tested == 2 && max_stretch_ratio <= system.stretch_limit + 1e-4;
+            let passed = finite && tested == 4 && max_stretch_ratio <= system.stretch_limit + 1e-4
+                && max_distance_error <= 0.02 && max_bend_error <= 0.02;
             ContinuumValidationResult {
                 system_id: system.id.clone(), geometry_vertices: vertex_set.len(),
                 tested_pose_count: tested, max_displacement_m: max_displacement,
-                max_stretch_ratio, finite, passed,
+                max_stretch_ratio, max_distance_error_m: max_distance_error,
+                max_bend_error_m: max_bend_error, finite, passed,
             }
         }).collect();
 
