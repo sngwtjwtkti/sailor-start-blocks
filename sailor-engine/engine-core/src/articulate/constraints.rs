@@ -29,6 +29,7 @@ pub struct ConstraintSolveReport {
     pub iterations: usize,
     pub constraints_solved: usize,
     pub max_residual: f32,
+    pub residuals: BTreeMap<String, f32>,
     pub unsatisfied_hard_constraints: Vec<String>,
     pub finite: bool,
 }
@@ -91,6 +92,7 @@ pub fn solve_point_constraints(
     }
 
     let mut max_residual = 0.0f32;
+    let mut residuals = BTreeMap::new();
     let mut unsatisfied = Vec::new();
     let mut finite = true;
     for c in &supported {
@@ -102,12 +104,13 @@ pub fn solve_point_constraints(
             - b.transform_point(Vec3::from(frame_b.translation))).length();
         finite &= residual.is_finite();
         max_residual = max_residual.max(residual);
+        residuals.insert(c.id.clone(), residual);
         if c.hard && residual > tolerance { unsatisfied.push(c.id.clone()); }
     }
     finite &= poses.values().all(|p| p.translation.is_finite() && p.rotation.is_finite());
     if !finite { return Err("constraint projection produced non-finite body transforms".into()); }
     Ok(ConstraintSolveReport {
-        iterations, constraints_solved: supported.len(), max_residual,
+        iterations, constraints_solved: supported.len(), max_residual, residuals,
         unsatisfied_hard_constraints: unsatisfied, finite,
     })
 }
