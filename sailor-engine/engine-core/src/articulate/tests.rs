@@ -65,6 +65,8 @@ fn universal_ir_covers_structure_continuum_and_geometry_bindings() {
         .flat_map(|binding| binding.vertex_weights.iter().map(|vertex| vertex.vertex_index)).collect();
     assert_eq!(canonical_weighted_vertices.len(), f.bundle.mesh.as_ref().unwrap().positions.len());
     assert!(ir.skinning_bindings.iter().all(|binding| binding.max_normalization_error <= 1e-4));
+    assert!(outcome.weights.rigid || outcome.weights.biharmonic_iterations > 0);
+    assert!(outcome.weights.rigid || outcome.weights.biharmonic_energy_after <= outcome.weights.biharmonic_energy_before + 1e-5);
     assert!(ir.mesh_inference.regions.iter().all(|region|
         region.joint_hypotheses.iter().all(|hypothesis| hypothesis.confidence <= 0.68)));
     assert!(!ir.mesh_inference.regions.is_empty(), "raw mesh structure observations were not produced");
@@ -131,6 +133,7 @@ fn sg003_f3_gates_run_across_all_six_required_pilot_archetypes() {
         "universal_articulation_ir",
         "morphology_and_geometry_coverage",
         "canonical_skinning_complete",
+        "biharmonic_skinning_refinement",
         "explicit_movement_capabilities",
         "continuum_deformation_samples",
         "mechanical_constraints_separate_from_kinematics",
