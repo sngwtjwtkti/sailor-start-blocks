@@ -463,10 +463,16 @@ impl ContinuumSystemCompiler {
                     weight: if i == 0 { 1.0 } else { 0.5 },
                 });
             }
-            let constraints = positions.windows(2).enumerate().map(|(i, w)| ContinuumConstraint {
+            let mut constraints: Vec<ContinuumConstraint> = positions.windows(2).enumerate().map(|(i, w)| ContinuumConstraint {
                 kind: "edge_length".into(), indices: vec![i as u32, i as u32 + 1],
                 rest_value: (w[1] - w[0]).length(), compliance: 0.0001,
             }).collect();
+            // Chord constraints over three consecutive points preserve the rest
+            // bend angle as well as segment lengths during flexible-chain solves.
+            constraints.extend(positions.windows(3).enumerate().map(|(i, w)| ContinuumConstraint {
+                kind: "bend_chord".into(), indices: vec![i as u32, i as u32 + 1, i as u32 + 2],
+                rest_value: (w[2] - w[0]).length(), compliance: 0.002,
+            }));
             out.push(ContinuumSystem {
                 id: format!("continuum/{}", chain.name.replace('.', "_")), kind,
                 structure_ids: chain.segments.iter().map(|&i| f.plan.segments[i].name.clone()).collect(),
