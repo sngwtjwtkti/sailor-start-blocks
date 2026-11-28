@@ -484,6 +484,73 @@ impl ContinuumSystemCompiler {
     }
 }
 
+pub struct SkinningInferenceEngine;
+
+impl SkinningInferenceEngine {
+    /// Converts the production skin binding into canonical, semantic-part-local
+    /// per-vertex influence data. This makes model predictions and Sailor's
+    /// deterministic weights comparable in one common IR.
+    pub fn compile(f: &Forged, sk: &Skeleton) -> Vec<SkinningBinding> {
+        let (Some(mesh), Some(binding)) = (&f.bundle.mesh, &f.bundle.articulation) else {
+            return Vec::new();
+        };
+        let mut vertices_by_part: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (triangle, &part) in mesh.triangle_parts.iter().enumerate() {
+            if triangle * 3 + 2 >= mesh.indices.len() { continue; }
+            vertices_by_part.entry(part).or_default()
+                .extend_from_slice(&mesh.indices[triangle * 3..triangle * 3 + 3]);
+        }
+        for vertices in vertices_by_part.values_mut() {
+            vertices.sort_unstable();
+            vertices.dedup();
+        }
+
+        let mut result = Vec::new();
+        for (part_index, part) in f.bundle.parts.iter().enumerate() {
+            let Some(vertices) = vertices_by_part.get(&(part_index as u32)) else { continue };
+            let mut vertex_weights = Vec::with_capacity(vertices.len());
+            let mut max_influences = 0usize;
+            let mut max_normalization_error = 0.0f32;
+            for &vertex_index in vertices {
+                let Some(weights) = binding.weights.get(vertex_index as usize) else { continue };
+                let Some(influences) = binding.influences.get(vertex_index as usize) else { continue };
+                let mut values = Vec::new();
+                for slot in 0..4 {
+                    let weight = weights[slot];
+                    if weight <= 0.0 { continue; }
+                    let joint_index = influences[slot] as usize;
+                    if let Some(joint) = sk.joints.get(joint_index) {
+                        values.push(VertexJointInfluence {
+                            joint_id: joint_id(&joint.name),
+                            weight,
+                        });
+                    }
+                }
+                if values.is_empty() { continue; }
+                let sum = values.iter().map(|value| value.weight).sum::<f32>();
+                max_normalization_error = max_normalization_error.max((sum - 1.0).abs());
+                max_influences = max_influences.max(values.len());
+                vertex_weights.push(VertexSkinningWeight { vertex_index, influences: values });
+            }
+            if vertex_weights.is_empty() { continue; }
+            result.push(SkinningBinding {
+                id: format!("skinning/{}", part.label),
+                geometry_part: part.label.clone(),
+                deformation_system_id: format!("deformation/{}", part.label),
+                algorithm: if binding.dual_quaternion {
+                    "sailor.distance_seed_cotangent_diffusion.dqs.v1".into()
+                } else {
+                    "sailor.rigid_part_binding.v1".into()
+                },
+                max_influences: max_influences.min(u8::MAX as usize) as u8,
+                max_normalization_error,
+                vertex_weights,
+            });
+        }
+        result
+    }
+}
+
 pub struct GeometryBindingCompiler;
 
 impl GeometryBindingCompiler {
@@ -852,6 +919,7 @@ impl ArticulationProductionOrchestrator {
         let continuum = ContinuumSystemCompiler::compile(f);
         let mut deformation_systems = Vec::new();
         let bindings = GeometryBindingCompiler::compile(f, sk, &continuum, &mut deformation_systems);
+        let skinning_bindings = SkinningInferenceEngine::compile(f, sk);
         let mut constraints = ConstraintGraphEngine::compile(sk);
         // Keep inferred motion intent explicit: if the geometry cannot support a request,
         // represent it as blocked rather than silently dropping it.
@@ -930,6 +998,7 @@ impl ArticulationProductionOrchestrator {
         ir.motion_capabilities = capabilities;
         ir.deformation_systems = deformation_systems;
         ir.geometry_bindings = bindings;
+        ir.skinning_bindings = skinning_bindings;
         ir.hypotheses = hypotheses;
         ir.structural_relationships = analysis.relationship_candidates;
         ir.mesh_inference = super::mesh_inference::MeshArticulationInferenceEngine::analyze(&f.bundle);
