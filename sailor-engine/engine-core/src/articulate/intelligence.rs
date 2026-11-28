@@ -579,7 +579,12 @@ impl ContinuumSystemCompiler {
                 kind: "bend_chord".into(), indices: vec![i as u32, i as u32 + 1, i as u32 + 2],
                 rest_value: (w[2] - w[0]).length(), compliance: 0.002,
             }));
-            let volume_mesh = compile_tetrahedral_volume(f, chain, &positions);
+            let volume_mesh = if kind == ContinuumKind::Spline {
+                compile_tetrahedral_volume(f, chain, &positions)
+            } else {
+                // Membrane-like ribbons are not approximated as solid tubes.
+                None
+            };
             out.push(ContinuumSystem {
                 id: format!("continuum/{}", chain.name.replace('.', "_")), kind,
                 structure_ids: chain.segments.iter().map(|&i| f.plan.segments[i].name.clone()).collect(),
