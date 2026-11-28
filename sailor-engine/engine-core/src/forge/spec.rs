@@ -106,6 +106,10 @@ pub fn compile(prompt: &str) -> CharacterSpec {
     if has(&w, &["spider"]) > 0 { legs = 8; tail = 0; }
     if let Some(n) = count_of(&w, &["leg"]) { legs = n.min(12); notes.push(format!("legs {n} from prompt")); }
     if let Some(n) = count_of(&w, &["arm"]) { arms = n.min(8); notes.push(format!("arms {n} from prompt")); }
+    if let Some(n) = count_of(&w, &["tentacle"]) {
+        arms = n.min(8);
+        notes.push(format!("{n} flexible tentacles mapped to articulated appendage chains"));
+    }
     if let Some(n) = count_of(&w, &["wing"]) { wings = n.min(6); notes.push(format!("wings {n} from prompt")); }
     if let Some(n) = count_of(&w, &["tail"]) { tail = if n == 0 { 0 } else { tail.max(4) }; }
     if has(&w, &["tail", "tailed"]) > 0 && tail == 0 && count_of(&w, &["tail"]) != Some(0) { tail = 4; }
