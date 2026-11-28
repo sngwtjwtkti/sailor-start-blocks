@@ -135,6 +135,98 @@ pub fn solve_xpbd_chain(
     Ok((p, XpbdChainReport { iterations, max_constraint_error: max_error, finite: true }))
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct XpbdCurveReport {
+    pub iterations: usize,
+    pub max_distance_error: f32,
+    pub max_bend_error: f32,
+    pub finite: bool,
+}
+
+/// XPBD flexible-curve solver with both edge-length stretch constraints and
+/// chord-length bending constraints. The chord between points i and i+2
+/// preserves the included bend angle while remaining rotation invariant.
+pub fn solve_xpbd_curve(
+    positions: &[Vec3],
+    rest_lengths: &[f32],
+    rest_bend_chords: &[f32],
+    inverse_masses: &[f32],
+    dt: f32,
+    distance_compliance: f32,
+    bend_compliance: f32,
+    iterations: usize,
+) -> Result<(Vec<Vec3>, XpbdCurveReport), String> {
+    if positions.len() < 3 || rest_lengths.len() + 1 != positions.len()
+        || rest_bend_chords.len() + 2 != positions.len()
+        || inverse_masses.len() != positions.len() {
+        return Err("XPBD curve arrays have inconsistent lengths".into());
+    }
+    if !dt.is_finite() || dt <= 0.0
+        || !distance_compliance.is_finite() || distance_compliance < 0.0
+        || !bend_compliance.is_finite() || bend_compliance < 0.0
+        || iterations == 0 {
+        return Err("XPBD curve solver settings are invalid".into());
+    }
+    if positions.iter().any(|p| !p.is_finite())
+        || rest_lengths.iter().any(|v| !v.is_finite() || *v < 0.0)
+        || rest_bend_chords.iter().any(|v| !v.is_finite() || *v < 0.0)
+        || inverse_masses.iter().any(|v| !v.is_finite() || *v < 0.0) {
+        return Err("XPBD curve input contains invalid numeric values".into());
+    }
+    let mut p = positions.to_vec();
+    let distance_alpha = distance_compliance / (dt * dt);
+    let bend_alpha = bend_compliance / (dt * dt);
+    let mut distance_lambdas = vec![0.0f32; rest_lengths.len()];
+    let mut bend_lambdas = vec![0.0f32; rest_bend_chords.len()];
+
+    for _ in 0..iterations {
+        for i in 0..rest_lengths.len() {
+            let delta = p[i + 1] - p[i];
+            let length = delta.length();
+            if length <= 1e-8 { continue; }
+            let wa = inverse_masses[i];
+            let wb = inverse_masses[i + 1];
+            let denom = wa + wb + distance_alpha;
+            if denom <= 1e-12 { continue; }
+            let c = length - rest_lengths[i];
+            let dl = (-c - distance_alpha * distance_lambdas[i]) / denom;
+            distance_lambdas[i] += dl;
+            let n = delta / length;
+            p[i] -= n * (wa * dl);
+            p[i + 1] += n * (wb * dl);
+        }
+
+        for i in 0..rest_bend_chords.len() {
+            let delta = p[i + 2] - p[i];
+            let length = delta.length();
+            if length <= 1e-8 { continue; }
+            let wa = inverse_masses[i];
+            let wb = inverse_masses[i + 2];
+            let denom = wa + wb + bend_alpha;
+            if denom <= 1e-12 { continue; }
+            let c = length - rest_bend_chords[i];
+            let dl = (-c - bend_alpha * bend_lambdas[i]) / denom;
+            bend_lambdas[i] += dl;
+            let n = delta / length;
+            p[i] -= n * (wa * dl);
+            p[i + 2] += n * (wb * dl);
+        }
+    }
+
+    if p.iter().any(|v| !v.is_finite()) {
+        return Err("XPBD curve solve produced non-finite positions".into());
+    }
+    let max_distance_error = p.windows(2).zip(rest_lengths)
+        .map(|(w, rest)| ((w[1] - w[0]).length() - rest).abs())
+        .fold(0.0, f32::max);
+    let max_bend_error = p.windows(3).zip(rest_bend_chords)
+        .map(|(w, rest)| ((w[2] - w[0]).length() - rest).abs())
+        .fold(0.0, f32::max);
+    Ok((p, XpbdCurveReport {
+        iterations, max_distance_error, max_bend_error, finite: true,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +250,27 @@ mod tests {
         assert_eq!(out[2], p[2]);
         assert!(report.finite);
         assert!(report.max_constraint_error < 0.01, "expected the feasible two-link chain to return to rest lengths: {:?}", out);
+    }
+
+    #[test]
+    fn xpbd_curve_preserves_rest_bend_and_distance_constraints() {
+        let rest = [
+            Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::new(2.0, 1.0, 0.0)
+        ];
+        let perturbed = [
+            rest[0], Vec3::new(0.7, 0.3, 0.0), Vec3::new(1.4, 0.7, 0.0), rest[3]
+        ];
+        let lengths: Vec<f32> = rest.windows(2).map(|w| (w[1] - w[0]).length()).collect();
+        let bends: Vec<f32> = rest.windows(3).map(|w| (w[2] - w[0]).length()).collect();
+        let (solved, report) = solve_xpbd_curve(
+            &perturbed, &lengths, &bends, &[0.0, 1.0, 1.0, 0.0],
+            1.0 / 60.0, 0.0, 0.0, 64
+        ).unwrap();
+        assert_eq!(solved[0], rest[0]);
+        assert_eq!(solved[3], rest[3]);
+        assert!(report.finite);
+        assert!(report.max_distance_error < 0.02, "{:?}", report);
+        assert!(report.max_bend_error < 0.02, "{:?}", report);
     }
 
     #[test]
