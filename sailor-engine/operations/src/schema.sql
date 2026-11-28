@@ -1,0 +1,14 @@
+PRAGMA foreign_keys=ON;
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS memberships(workspace TEXT REFERENCES workspaces(id),member TEXT,role TEXT NOT NULL CHECK(role IN('owner','editor','playtester','finance')),PRIMARY KEY(workspace,member));
+CREATE UNIQUE INDEX IF NOT EXISTS one_owner ON memberships(workspace) WHERE role='owner';
+CREATE TABLE IF NOT EXISTS team_invites(key_hash TEXT PRIMARY KEY,workspace TEXT REFERENCES workspaces(id),member TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN('editor','playtester','finance')),expires INTEGER NOT NULL,used INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS endpoints(id TEXT PRIMARY KEY,workspace TEXT REFERENCES workspaces(id),url TEXT NOT NULL,secret_ref TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,workspace TEXT REFERENCES workspaces(id),kind TEXT NOT NULL,body TEXT NOT NULL,created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY,event TEXT REFERENCES events(id),endpoint TEXT REFERENCES endpoints(id),attempts INTEGER NOT NULL DEFAULT 0,due INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending',lease TEXT,lease_until INTEGER,UNIQUE(event,endpoint));
+CREATE INDEX IF NOT EXISTS due_delivery ON deliveries(state,due);
+CREATE TABLE IF NOT EXISTS rings(id TEXT PRIMARY KEY,workspace TEXT REFERENCES workspaces(id),game TEXT NOT NULL,build_hash TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('internal','closed','press','public')),opens INTEGER NOT NULL,expires INTEGER NOT NULL,embargo INTEGER NOT NULL,watermark INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS ring_keys(key_hash TEXT PRIMARY KEY,ring TEXT REFERENCES rings(id),member TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0,revoked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS ring_sessions(session_hash TEXT PRIMARY KEY,ring TEXT REFERENCES rings(id),member TEXT NOT NULL,expires INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,watermark_tag TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY,ring TEXT REFERENCES rings(id),member TEXT NOT NULL,text TEXT NOT NULL,created INTEGER NOT NULL);
