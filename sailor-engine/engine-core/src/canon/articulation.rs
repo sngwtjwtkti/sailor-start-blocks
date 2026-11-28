@@ -112,6 +112,8 @@ pub struct MechanicalConstraint {
     #[serde(default)]
     pub joint_ids: Vec<String>,
     #[serde(default)]
+    pub attachment_frames: Vec<Transform>,
+    #[serde(default)]
     pub scalar_parameters: BTreeMap<String, f32>,
     #[serde(default)]
     pub notes: String,
@@ -491,6 +493,12 @@ impl SailorArticulationIR {
             if c.id.is_empty() { r.push(Issue::new(format!("{p}/id"), "constraint id is empty")); }
             for id in &c.body_ids { if !body_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/body_ids"), "unknown body")); } }
             for id in &c.joint_ids { if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "unknown joint")); } }
+            if !c.attachment_frames.is_empty() && c.attachment_frames.len() != c.body_ids.len() {
+                r.push(Issue::new(format!("{p}/attachment_frames"), "attachment frame count must match body count"));
+            }
+            for (frame_index, frame) in c.attachment_frames.iter().enumerate() {
+                r.extend(frame.validate(&format!("{p}/attachment_frames/{frame_index}")));
+            }
             let min_bodies = match c.kind { ConstraintType::Connect | ConstraintType::Weld | ConstraintType::Distance | ConstraintType::Gear | ConstraintType::Mimic | ConstraintType::ClosedLoop => 2, _ => 1 };
             if c.body_ids.len() < min_bodies { r.push(Issue::new(format!("{p}/body_ids"), "constraint has too few bodies")); }
             if c.scalar_parameters.values().any(|v| !v.is_finite()) { r.push(Issue::new(format!("{p}/scalar_parameters"), "non-finite parameter")); }
