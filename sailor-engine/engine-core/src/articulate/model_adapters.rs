@@ -385,6 +385,42 @@ mod tests {
     }
 
     #[test]
+    fn external_adapter_terminates_a_worker_that_exceeds_its_deadline() {
+        let adapter = ExternalCommandAdapter {
+            provider: ModelProvider::External,
+            model_version: "test-timeout".into(),
+            executable: "sh".into(),
+            args: vec!["-c".into(), "exec sleep 5".into()],
+            code_license: "test".into(),
+            checkpoint_license: "test".into(),
+            checkpoint_digest: "sha256:test".into(),
+            timeout_seconds: 1,
+            dataset_rights: DatasetRights {
+                state: RightsState::Approved,
+                sources: vec!["test fixture".into()],
+                commercial_training_allowed: false,
+                inference_use_allowed: true,
+                redistribution_allowed: false,
+                review_notes: "isolated timeout test".into(),
+            },
+        };
+        let graph = SailorCharacterGraph::new(
+            "asset.timeout", "timeout test",
+            crate::canon::graph::Provenance {
+                generator: "test".into(), route: "test".into(), seed: 2, notes: Vec::new()
+            },
+        );
+        let input = ArticulationModelInput {
+            schema_version: 1,
+            prompt: "test".into(),
+            graph,
+            geometry: SailorCharacterGeometryBundle::new("asset.timeout"),
+        };
+        let error = adapter.infer(&input).unwrap_err();
+        assert!(error.contains("timeout"), "{error}");
+    }
+
+    #[test]
     fn external_adapter_blocks_unknown_rights_before_spawn() {
         let adapter = ExternalCommandAdapter {
             provider: ModelProvider::TokenRig,
