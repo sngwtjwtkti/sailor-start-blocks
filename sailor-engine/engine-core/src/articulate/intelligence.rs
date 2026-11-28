@@ -829,6 +829,13 @@ impl ArticulationValidationLab {
         let mut metric = |name: &str, value: f64, threshold: f64, passed: bool| {
             report.metrics.push(ValidationMetric { name: name.into(), value, threshold, passed });
         };
+        let biharmonic_gate = weights.rigid
+            || (weights.biharmonic_iterations > 0
+                && weights.biharmonic_energy_after <= weights.biharmonic_energy_before + 1e-5);
+        metric("bounded_biharmonic_energy_before", weights.biharmonic_energy_before as f64, 0.0,
+            weights.rigid || weights.biharmonic_energy_before.is_finite());
+        metric("bounded_biharmonic_energy_after", weights.biharmonic_energy_after as f64,
+            weights.biharmonic_energy_before as f64, biharmonic_gate);
         metric("weight_partition_max_error", weights.max_sum_error as f64, 1e-4, partition);
         metric("mesh_vertex_binding_coverage", if mesh_vertices == 0 { 1.0 } else { unique_bound as f64 / mesh_vertices as f64 }, 1.0, all_bound);
         metric("canonical_skinning_vertex_coverage",
@@ -878,6 +885,12 @@ impl ArticulationValidationLab {
         if !coverage { report.errors.push("one or more requested movement capabilities have no explicit supported/blocked state".into()); }
         if !finite_poses { report.errors.push("one or more sampled deformations produced non-finite positions".into()); }
         if !partition { report.errors.push("skin weights do not satisfy finite non-negative partition of unity".into()); }
+        if !biharmonic_gate {
+            report.errors.push(format!(
+                "bounded biharmonic skinning refinement did not lower/retain energy ({:.4e} -> {:.4e}, {} iterations)",
+                weights.biharmonic_energy_before, weights.biharmonic_energy_after, weights.biharmonic_iterations
+            ));
+        }
         if !hard_constraints_supported { report.errors.push("a hard closed-loop constraint is structurally incomplete".into()); }
         if !constraint_solve_passed { report.errors.push("rest-pose mechanical constraint projection did not satisfy all supported hard anchors".into()); }
         if !continuum_passed {
