@@ -509,17 +509,27 @@ impl SailorArticulationIR {
         }
 
         let mut forest_ids = BTreeSet::new();
+        let mut forest_joint_membership = BTreeSet::new();
         for (i, f) in self.kinematic_forests.iter().enumerate() {
             let p = format!("/articulation_ir/kinematic_forests/{i}");
             if f.id.is_empty() || !forest_ids.insert(f.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "forest id must be unique and non-empty")); }
             if f.root_body_ids.is_empty() { r.push(Issue::new(format!("{p}/root_body_ids"), "forest must have at least one root")); }
             for id in &f.root_body_ids { if !body_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/root_body_ids"), "unknown root body")); } }
-            for id in &f.joint_ids { if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "unknown joint")); } }
+            let mut local_joint_ids = BTreeSet::new();
+            for id in &f.joint_ids {
+                if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "unknown joint")); }
+                if !local_joint_ids.insert(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "duplicate joint in forest")); }
+                if !forest_joint_membership.insert(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "joint appears in more than one kinematic forest")); }
+            }
+        }
+        if forest_joint_membership.len() != joint_ids.len() {
+            r.push(Issue::new("/articulation_ir/kinematic_forests", "kinematic forests must cover every joint exactly once"));
         }
 
+        let mut constraint_ids = BTreeSet::new();
         for (i, c) in self.constraint_graph.constraints.iter().enumerate() {
             let p = format!("/articulation_ir/constraint_graph/constraints/{i}");
-            if c.id.is_empty() { r.push(Issue::new(format!("{p}/id"), "constraint id is empty")); }
+            if c.id.is_empty() || !constraint_ids.insert(c.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "constraint id must be unique and non-empty")); }
             for id in &c.body_ids { if !body_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/body_ids"), "unknown body")); } }
             for id in &c.joint_ids { if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "unknown joint")); } }
             if !c.attachment_frames.is_empty() && c.attachment_frames.len() != c.body_ids.len() {
@@ -531,6 +541,11 @@ impl SailorArticulationIR {
             let min_bodies = match c.kind { ConstraintType::Connect | ConstraintType::Weld | ConstraintType::Distance | ConstraintType::Gear | ConstraintType::Mimic | ConstraintType::ClosedLoop => 2, _ => 1 };
             if c.body_ids.len() < min_bodies { r.push(Issue::new(format!("{p}/body_ids"), "constraint has too few bodies")); }
             if c.scalar_parameters.values().any(|v| !v.is_finite()) { r.push(Issue::new(format!("{p}/scalar_parameters"), "non-finite parameter")); }
+        }
+        for (i, c) in self.constraint_graph.constraints.iter().enumerate() {
+            if c.kind == ConstraintType::ClosedLoop && c.attachment_frames.len() != 2 {
+                r.push(Issue::new(format!("/articulation_ir/constraint_graph/constraints/{i}/attachment_frames"), "closed-loop constraints require two explicit attachment frames"));
+            }
         }
         let mut coupling_ids = BTreeSet::new();
         for (i, c) in self.constraint_graph.couplings.iter().enumerate() {
@@ -563,8 +578,12 @@ impl SailorArticulationIR {
                 || !(0.0..=1.0).contains(&c.source_confidence) {
                 r.push(Issue::new(format!("{p}"), "invalid continuum limits or confidence"));
             }
-            if c.constraints.iter().any(|x| !x.rest_value.is_finite() || !x.compliance.is_finite() || x.compliance < 0.0) {
-                r.push(Issue::new(format!("{p}/constraints"), "invalid continuum constraint"));
+            if c.constraints.iter().any(|x| !x.rest_value.is_finite() || x.rest_value < 0.0 || !x.compliance.is_finite() || x.compliance < 0.0
+                || x.indices.is_empty() || x.indices.iter().any(|&index| index as usize >= c.control_points.len())) {
+                r.push(Issue::new(format!("{p}/constraints"), "invalid continuum constraint or out-of-range control-point index"));
+            }
+            for id in &c.geometry_ids {
+                if id.trim().is_empty() { r.push(Issue::new(format!("{p}/geometry_ids"), "geometry id is empty")); }
             }
         }
 
@@ -584,6 +603,10 @@ impl SailorArticulationIR {
             if !structures.contains(b.structure_id.as_str()) { r.push(Issue::new(format!("{p}/structure_id"), "unknown structure")); }
             if !deformation_ids.contains(b.deformation_system_id.as_str()) { r.push(Issue::new(format!("{p}/deformation_system_id"), "unknown deformation system")); }
             if !(0.0..=1.0).contains(&b.confidence) || !b.confidence.is_finite() { r.push(Issue::new(format!("{p}/confidence"), "confidence must be finite and in [0,1]")); }
+            let mut seen_vertices = BTreeSet::new();
+            if b.vertex_indices.iter().any(|v| !seen_vertices.insert(*v)) {
+                r.push(Issue::new(format!("{p}/vertex_indices"), "vertex indices must be unique within a geometry binding"));
+            }
         }
 
         let mut capability_ids = BTreeSet::new();
@@ -597,16 +620,47 @@ impl SailorArticulationIR {
                 if !self.constraint_graph.constraints.iter().any(|x| &x.id == id) { r.push(Issue::new(format!("{p}/required_constraint_ids"), "unknown constraint")); }
             }
         }
+        let mut hypothesis_ids = BTreeSet::new();
         for (i, h) in self.hypotheses.iter().enumerate() {
             let p = format!("/articulation_ir/hypotheses/{i}");
+            if h.id.is_empty() || !hypothesis_ids.insert(h.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "hypothesis id must be unique and non-empty")); }
             if !structures.contains(h.structure_id.as_str()) { r.push(Issue::new(format!("{p}/structure_id"), "unknown structure")); }
             if !h.confidence.is_finite() || !(0.0..=1.0).contains(&h.confidence) { r.push(Issue::new(format!("{p}/confidence"), "confidence must be finite and in [0,1]")); }
         }
         if self.inference.engine.trim().is_empty() || self.inference.engine_version.trim().is_empty() {
             r.push(Issue::new("/articulation_ir/inference", "engine and version are required"));
         }
-        if self.model_runs.iter().any(|m| m.model_version.trim().is_empty()) {
-            r.push(Issue::new("/articulation_ir/model_runs", "model version is required"));
+        for (i, run) in self.model_runs.iter().enumerate() {
+            if run.model_version.trim().is_empty() {
+                r.push(Issue::new(format!("/articulation_ir/model_runs/{i}"), "model version is required"));
+            }
+            if run.execution == ModelExecutionState::Executed
+                && run.provider != ModelProvider::SailorDeterministic
+                && (run.dataset_rights.state != RightsState::Approved || !run.dataset_rights.inference_use_allowed
+                    || run.checkpoint_digest.as_deref().unwrap_or("").trim().is_empty()) {
+                r.push(Issue::new(format!("/articulation_ir/model_runs/{i}"), "learned model execution lacks an approved inference-rights record or pinned checkpoint digest"));
+            }
+        }
+        if self.validation.tested_pose_count != self.validation.pose_results.len() {
+            r.push(Issue::new("/articulation_ir/validation/pose_results", "pose result count differs from tested_pose_count"));
+        }
+        if self.validation.tested_constraint_count != self.validation.constraint_results.len() {
+            r.push(Issue::new("/articulation_ir/validation/constraint_results", "constraint result count differs from tested_constraint_count"));
+        }
+        for (i, pose) in self.validation.pose_results.iter().enumerate() {
+            if !joint_ids.contains(pose.joint_id.as_str()) || !pose.sample_value.is_finite()
+                || !pose.dqs_fifth_percentile_before.is_finite() || !pose.dqs_fifth_percentile_after.is_finite() {
+                r.push(Issue::new(format!("/articulation_ir/validation/pose_results/{i}"), "invalid pose result or unknown joint"));
+            }
+        }
+        for (i, result) in self.validation.constraint_results.iter().enumerate() {
+            if !constraint_ids.contains(result.constraint_id.as_str()) {
+                r.push(Issue::new(format!("/articulation_ir/validation/constraint_results/{i}"), "unknown constraint result"));
+            }
+            if result.solver_evaluated != result.residual.is_some()
+                || result.residual.map_or(false, |v| !v.is_finite() || v < 0.0) {
+                r.push(Issue::new(format!("/articulation_ir/validation/constraint_results/{i}"), "constraint solve evidence is inconsistent"));
+            }
         }
         r
     }
