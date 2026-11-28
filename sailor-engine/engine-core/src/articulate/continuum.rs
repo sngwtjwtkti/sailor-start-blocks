@@ -152,12 +152,12 @@ mod tests {
 
     #[test]
     fn xpbd_preserves_pins_and_relaxes_stretch() {
-        let p = [Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0), Vec3::new(3.0, 0.0, 0.0)];
+        let p = [Vec3::ZERO, Vec3::new(1.5, 0.0, 0.0), Vec3::new(2.0, 0.0, 0.0)];
         let (out, report) = solve_xpbd_chain(&p, &[1.0, 1.0], &[0.0, 1.0, 0.0], 1.0 / 60.0, 0.0, 16).unwrap();
         assert_eq!(out[0], p[0]);
         assert_eq!(out[2], p[2]);
         assert!(report.finite);
-        assert!(report.max_constraint_error < 1.01, "expected the central node to be pulled toward equal spacing");
+        assert!(report.max_constraint_error < 0.01, "expected the feasible two-link chain to return to rest lengths: {:?}", out);
     }
 
     #[test]
