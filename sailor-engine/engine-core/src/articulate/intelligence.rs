@@ -29,16 +29,19 @@ pub struct StructureSummary {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructureAnalysis {
     pub parts: Vec<StructureSummary>,
+    pub relationship_candidates: Vec<StructuralRelationshipCandidate>,
     pub warnings: Vec<String>,
 }
 
 pub struct CharacterStructureAnalyzer;
 
 impl CharacterStructureAnalyzer {
-    pub fn analyze(bundle: &SailorCharacterGeometryBundle) -> StructureAnalysis {
+    pub fn analyze(f: &Forged) -> StructureAnalysis {
+        let bundle = &f.bundle;
         let mut warnings = Vec::new();
         let Some(mesh) = &bundle.mesh else {
-            return StructureAnalysis { parts: Vec::new(), warnings: vec!["no production mesh available".into()] };
+            return StructureAnalysis { parts: Vec::new(), relationship_candidates: Vec::new(),
+                warnings: vec!["no production mesh available".into()] };
         };
         let mut out = Vec::new();
         for (part_index, part) in bundle.parts.iter().enumerate() {
@@ -89,7 +92,67 @@ impl CharacterStructureAnalyzer {
                 connected_components: components,
             });
         }
-        StructureAnalysis { parts: out, warnings }
+        // Use explicit morphology parentage plus conservative AABB evidence.
+        // AABB overlap/proximity is a candidate only; it is not proof of a joint
+        // or a physical connection because bounds can overlap while surfaces do not.
+        let mut relationship_candidates = Vec::new();
+        let threshold = (f.spec.height_m.max(0.1) * 0.02).max(0.005);
+        for i in 0..out.len() {
+            for j in (i + 1)..out.len() {
+                let a = &out[i];
+                let b = &out[j];
+                let amin = Vec3::from(a.bounds_min);
+                let amax = Vec3::from(a.bounds_max);
+                let bmin = Vec3::from(b.bounds_min);
+                let bmax = Vec3::from(b.bounds_max);
+                let gap = Vec3::new(
+                    (amin.x - bmax.x).max(bmin.x - amax.x).max(0.0),
+                    (amin.y - bmax.y).max(bmin.y - amax.y).max(0.0),
+                    (amin.z - bmax.z).max(bmin.z - amax.z).max(0.0),
+                ).length();
+                let overlap = (amax.min(bmax) - amin.max(bmin)).max(Vec3::ZERO);
+                let overlap_volume = overlap.x * overlap.y * overlap.z;
+                let ext_a = (amax - amin).max(Vec3::ZERO);
+                let ext_b = (bmax - bmin).max(Vec3::ZERO);
+                let volume_a = ext_a.x * ext_a.y * ext_a.z;
+                let volume_b = ext_b.x * ext_b.y * ext_b.z;
+                let denominator = volume_a.min(volume_b);
+                let overlap_ratio = if denominator > 1e-10 { (overlap_volume / denominator).clamp(0.0, 1.0) } else { 0.0 };
+                let ai = f.plan.segments.iter().position(|segment| segment.name == a.part);
+                let bi = f.plan.segments.iter().position(|segment| segment.name == b.part);
+                let morphology_parent_child = ai.zip(bi).map_or(false, |(ai, bi)| {
+                    f.plan.segments[ai].parent == Some(bi) || f.plan.segments[bi].parent == Some(ai)
+                });
+                let (kind, confidence, evidence) = if morphology_parent_child {
+                    (StructuralRelationshipKind::MorphologyAttachment, 0.95,
+                        vec!["typed BodyPlan parent-child relationship".into(), "semantic part bounds".into()])
+                } else if overlap_ratio > 0.05 {
+                    (StructuralRelationshipKind::AabbOverlapCandidate, 0.6,
+                        vec!["semantic part AABBs overlap".into(), "surface connectivity requires triangle-level confirmation".into()])
+                } else if gap <= threshold {
+                    (StructuralRelationshipKind::ProximityCandidate, 0.4,
+                        vec!["semantic part AABBs are spatially close".into(), "proximity is not proof of attachment".into()])
+                } else {
+                    (StructuralRelationshipKind::SpatiallySeparate, 0.2,
+                        vec!["semantic part AABBs are separated".into()])
+                };
+                relationship_candidates.push(StructuralRelationshipCandidate {
+                    id: format!("structure_relation/{}/{}", a.part, b.part),
+                    source_structure_id: a.part.clone(),
+                    target_structure_id: b.part.clone(),
+                    kind,
+                    aabb_gap_m: gap,
+                    overlap_ratio,
+                    confidence,
+                    evidence,
+                });
+            }
+        }
+        if relationship_candidates.iter().any(|r| matches!(r.kind,
+            StructuralRelationshipKind::AabbOverlapCandidate | StructuralRelationshipKind::ProximityCandidate)) {
+            warnings.push("AABB overlap/proximity relationships are inference candidates only; they require surface/connectivity or functional confirmation.".into());
+        }
+        StructureAnalysis { parts: out, relationship_candidates, warnings }
     }
 }
 
@@ -634,7 +697,7 @@ pub struct ArticulationProductionOrchestrator;
 
 impl ArticulationProductionOrchestrator {
     pub fn build(f: &Forged, sk: &Skeleton, weights: &WeightReport, sweep: &SweepReport) -> Result<SailorArticulationIR, String> {
-        let analysis = CharacterStructureAnalyzer::analyze(&f.bundle);
+        let analysis = CharacterStructureAnalyzer::analyze(f);
         let (bodies, joints, forests) = KinematicGraphCompiler::compile(f, sk);
         let continuum = ContinuumSystemCompiler::compile(f);
         let mut deformation_systems = Vec::new();
@@ -693,6 +756,7 @@ impl ArticulationProductionOrchestrator {
         ir.deformation_systems = deformation_systems;
         ir.geometry_bindings = bindings;
         ir.hypotheses = hypotheses;
+        ir.structural_relationships = analysis.relationship_candidates;
         ir.inference.input_graph_hash = Some(graph_hash);
         ir.inference.input_geometry_hash = ir.geometry_hash.clone();
         ir.inference.requested_capabilities = ir.motion_capabilities.iter().filter(|c| c.requested).map(|c| c.action.clone()).collect();
