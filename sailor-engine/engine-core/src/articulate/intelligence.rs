@@ -436,8 +436,32 @@ impl ArticulationValidationLab {
         report.tested_pose_count = sweep.poses;
         report.tested_constraint_count = ir.constraint_graph.constraints.len();
         report.tested_geometry_binding_count = ir.geometry_bindings.len();
+        report.pose_results = sweep.results.iter().map(|pose| {
+            let id = joint_id(&pose.joint);
+            let unit = ir.joints.iter().find(|joint| joint.id == id)
+                .and_then(|joint| joint.axes.get(pose.dof as usize))
+                .map(|axis| axis.unit)
+                .unwrap_or(AxisUnit::Radians);
+            PoseValidationResult {
+                joint_id: id, axis: pose.dof, sample_value: pose.angle, unit,
+                dqs_fifth_percentile_before: pose.dqs_p5,
+                dqs_fifth_percentile_after: pose.after_p5,
+                inverted_triangles_before: pose.inversions,
+                inverted_triangles_after: pose.inversions_after,
+                corrective_applied: pose.corrected,
+            }
+        }).collect();
+        let preliminary_issues = ir.validate();
+        report.constraint_results = ir.constraint_graph.constraints.iter().map(|constraint| ConstraintValidationResult {
+            constraint_id: constraint.id.clone(),
+            kind: constraint.kind,
+            structurally_valid: preliminary_issues.is_empty(),
+            solver_evaluated: false,
+            residual: None,
+            hard: constraint.hard,
+        }).collect();
 
-        let structural_issues = ir.validate();
+        let structural_issues = preliminary_issues;
         report.errors.extend(structural_issues.iter().map(ToString::to_string));
         let mesh_vertices = f.bundle.mesh.as_ref().map_or(0, |m| m.positions.len());
         let bound_vertices: usize = ir.geometry_bindings.iter().map(|b| b.vertex_indices.len()).sum();
@@ -475,6 +499,9 @@ impl ArticulationValidationLab {
         if !partition { report.errors.push("skin weights do not satisfy finite non-negative partition of unity".into()); }
         if !hard_constraints_supported { report.errors.push("a hard closed-loop constraint is structurally incomplete".into()); }
         if sweep.poses == 0 { report.warnings.push("no joint limit poses were eligible for the mechanical sweep".into()); }
+        if !ir.constraint_graph.constraints.is_empty() {
+            report.warnings.push("constraint graph references and frames are structurally validated; dynamic loop residuals are not evaluated until posed rigid-body states are supplied to the mechanical solver.".into());
+        }
         report.passed = report.errors.is_empty() && report.metrics.iter().all(|m| m.passed);
         report
     }
