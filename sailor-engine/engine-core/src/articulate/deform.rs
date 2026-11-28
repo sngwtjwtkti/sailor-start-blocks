@@ -71,7 +71,6 @@ pub fn pose_with_coordinates(
             let translational = match joint.kind {
                 crate::canon::graph::JointKind::Slider => true,
                 crate::canon::graph::JointKind::Free => axis_index < 3,
-                crate::canon::graph::JointKind::Planar => axis_index < 2,
                 _ => false,
             };
             if translational {
