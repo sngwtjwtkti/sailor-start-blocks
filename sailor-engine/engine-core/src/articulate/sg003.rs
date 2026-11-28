@@ -64,6 +64,14 @@ pub fn score(f: &Forged, o: &ArticulationOutcome) -> Vec<Gate> {
         gate(&mut g, "morphology_and_geometry_coverage", ir.bodies.len() >= f.plan.segments.len()
             && bound_vertices.len() == mesh_vertices, format!("{} / {} mesh vertices bound; {} articulation bodies for {} morphology segments",
             bound_vertices.len(), mesh_vertices, ir.bodies.len(), f.plan.segments.len()));
+        let skin_vertices: std::collections::BTreeSet<u32> = ir.skinning_bindings.iter()
+            .flat_map(|binding| binding.vertex_weights.iter().map(|vertex| vertex.vertex_index)).collect();
+        let skinning_max_error = ir.skinning_bindings.iter()
+            .map(|binding| binding.max_normalization_error).fold(0.0f32, f32::max);
+        gate(&mut g, "canonical_skinning_complete",
+            skin_vertices.len() == mesh_vertices && !ir.skinning_bindings.is_empty() && skinning_max_error <= 1e-4,
+            format!("{} / {} vertices carry canonical weights; max partition error {:.2e}",
+                skin_vertices.len(), mesh_vertices, skinning_max_error));
         gate(&mut g, "explicit_movement_capabilities", capability_coverage, format!("{} requested actions have an explicit state", requested.len()));
         gate(&mut g, "continuum_deformation_samples", continuum_ok, format!("{} continuum systems; {} systems with finite in-limit sample poses",
             ir.continuum_systems.len(), ir.validation.continuum_results.iter().filter(|result| result.passed).count()));
