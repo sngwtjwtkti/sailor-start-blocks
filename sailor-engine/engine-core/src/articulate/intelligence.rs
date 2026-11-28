@@ -869,11 +869,13 @@ impl ArticulationProductionOrchestrator {
         ir.geometry_bindings = bindings;
         ir.hypotheses = hypotheses;
         ir.structural_relationships = analysis.relationship_candidates;
+        ir.mesh_inference = super::mesh_inference::MeshArticulationInferenceEngine::analyze(&f.bundle);
         ir.inference.input_graph_hash = Some(graph_hash);
         ir.inference.input_geometry_hash = ir.geometry_hash.clone();
         ir.inference.requested_capabilities = ir.motion_capabilities.iter().filter(|c| c.requested).map(|c| c.action.clone()).collect();
         ir.inference.warnings.extend(analysis.warnings);
-        ir.inference.warnings.push("Static geometry does not uniquely determine intent; alternatives are preserved as hypotheses.".into());
+        ir.inference.warnings.extend(ir.mesh_inference.warnings.clone());
+        ir.inference.warnings.push("Static geometry does not uniquely determine intent; geometry-only joint landmarks remain hypotheses until motion evidence or creator intent confirms them.".into());
         if f.spec.prompt.trim().is_empty() {
             ir.inference.unresolved_ambiguities.push("No creator intent was supplied.".into());
         }
