@@ -395,6 +395,7 @@ pub struct SailorArticulationIR {
     pub deformation_systems: Vec<DeformationSystem>,
     pub geometry_bindings: Vec<GeometryBinding>,
     pub hypotheses: Vec<ArticulationHypothesis>,
+    #[serde(default)]
     pub structural_relationships: Vec<StructuralRelationshipCandidate>,
     pub inference: InferenceReport,
     pub model_runs: Vec<ModelRunProvenance>,
@@ -513,6 +514,16 @@ impl SailorArticulationIR {
                 if matches!((axis.min, axis.max), (Some(a), Some(b)) if a > b) {
                     r.push(Issue::new(format!("{p}/axes/{k}"), "joint minimum exceeds maximum"));
                 }
+                let expected_unit = match j.joint_type {
+                    JointType::Revolute | JointType::Spherical => Some(AxisUnit::Radians),
+                    JointType::Prismatic => Some(AxisUnit::Meters),
+                    JointType::Free if k < 3 => Some(AxisUnit::Meters),
+                    JointType::Free => Some(AxisUnit::Radians),
+                    _ => None,
+                };
+                if expected_unit.map_or(false, |unit| axis.unit != unit) {
+                    r.push(Issue::new(format!("{p}/axes/{k}/unit"), "axis unit is inconsistent with joint type"));
+                }
             }
             let expected = match j.joint_type {
                 JointType::Fixed => Some(0), JointType::Revolute | JointType::Prismatic => Some(1),
@@ -528,6 +539,9 @@ impl SailorArticulationIR {
                     r.push(Issue::new(format!("{p}/drive"), "invalid drive parameters"));
                 }
             }
+        }
+        if child_owner.len() != body_ids.len() {
+            r.push(Issue::new("/articulation_ir/joints", "every articulated body must be driven by exactly one joint, including each forest root"));
         }
         // Every kinematic component must be a forest. Closed loops live in the
         // separate constraint graph and therefore cannot create parent cycles.
@@ -564,6 +578,14 @@ impl SailorArticulationIR {
         }
         if forest_joint_membership.len() != joint_ids.len() {
             r.push(Issue::new("/articulation_ir/kinematic_forests", "kinematic forests must cover every joint exactly once"));
+        }
+        let expected_roots: BTreeSet<&str> = self.joints.iter()
+            .filter(|joint| joint.parent_body_id.is_none())
+            .map(|joint| joint.child_body_id.as_str()).collect();
+        let declared_roots: BTreeSet<&str> = self.kinematic_forests.iter()
+            .flat_map(|forest| forest.root_body_ids.iter().map(String::as_str)).collect();
+        if expected_roots != declared_roots {
+            r.push(Issue::new("/articulation_ir/kinematic_forests/root_body_ids", "declared forest roots differ from joints without parent bodies"));
         }
 
         let mut constraint_ids = BTreeSet::new();
@@ -634,7 +656,9 @@ impl SailorArticulationIR {
             for id in &d.structure_ids { if !structures.contains(id.as_str()) { r.push(Issue::new(format!("{p}/structure_ids"), "unknown structure")); } }
             for id in &d.joint_ids { if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "unknown joint")); } }
             for id in &d.continuum_system_ids { if !continuum_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/continuum_system_ids"), "unknown continuum system")); } }
-            if d.max_influences > 8 { r.push(Issue::new(format!("{p}/max_influences"), "max influences exceeds supported ceiling of 8")); }
+            if d.max_influences == 0 || d.max_influences > 8 {
+                r.push(Issue::new(format!("{p}/max_influences"), "max influences must be within 1..=8"));
+            }
         }
         let mut binding_ids = BTreeSet::new();
         for (i, b) in self.geometry_bindings.iter().enumerate() {
@@ -658,6 +682,10 @@ impl SailorArticulationIR {
             if c.confidence < 0.0 || c.confidence > 1.0 || !c.confidence.is_finite() { r.push(Issue::new(format!("{p}/confidence"), "confidence must be finite and in [0,1]")); }
             for id in &c.required_constraint_ids {
                 if !self.constraint_graph.constraints.iter().any(|x| &x.id == id) { r.push(Issue::new(format!("{p}/required_constraint_ids"), "unknown constraint")); }
+            }
+            if c.state == CapabilityState::Supported
+                && (c.participating_structures.is_empty() || (c.required_joint_ids.is_empty() && c.required_constraint_ids.is_empty())) {
+                r.push(Issue::new(format!("{p}"), "a supported capability needs participating structures and at least one required joint or constraint"));
             }
         }
         let mut relationship_ids = BTreeSet::new();
@@ -709,24 +737,33 @@ impl SailorArticulationIR {
         }
         for (i, result) in self.validation.continuum_results.iter().enumerate() {
             if !continuum_ids.contains(result.system_id.as_str()) || !result.max_displacement_m.is_finite()
-                || result.max_displacement_m < 0.0 || !result.max_stretch_ratio.is_finite() || result.max_stretch_ratio < 0.0 {
+                || result.max_displacement_m < 0.0 || !result.max_stretch_ratio.is_finite() || result.max_stretch_ratio < 0.0
+                || (result.passed && (!result.finite || result.tested_pose_count == 0)) {
                 r.push(Issue::new(format!("/articulation_ir/validation/continuum_results/{i}"), "invalid continuum result or unknown system"));
             }
         }
         for (i, pose) in self.validation.pose_results.iter().enumerate() {
-            if !joint_ids.contains(pose.joint_id.as_str()) || !pose.sample_value.is_finite()
-                || !pose.dqs_fifth_percentile_before.is_finite() || !pose.dqs_fifth_percentile_after.is_finite() {
-                r.push(Issue::new(format!("/articulation_ir/validation/pose_results/{i}"), "invalid pose result or unknown joint"));
+            let axis = self.joints.iter().find(|joint| joint.id == pose.joint_id)
+                .and_then(|joint| joint.axes.get(pose.axis as usize));
+            if !joint_ids.contains(pose.joint_id.as_str()) || axis.is_none() || axis.map_or(false, |a| a.unit != pose.unit)
+                || !pose.sample_value.is_finite() || !pose.dqs_fifth_percentile_before.is_finite()
+                || !pose.dqs_fifth_percentile_after.is_finite() {
+                r.push(Issue::new(format!("/articulation_ir/validation/pose_results/{i}"), "invalid pose result, unknown joint/axis, or mismatched unit"));
             }
         }
         for (i, result) in self.validation.constraint_results.iter().enumerate() {
-            if !constraint_ids.contains(result.constraint_id.as_str()) {
-                r.push(Issue::new(format!("/articulation_ir/validation/constraint_results/{i}"), "unknown constraint result"));
+            let source = self.constraint_graph.constraints.iter().find(|constraint| constraint.id == result.constraint_id);
+            if !constraint_ids.contains(result.constraint_id.as_str()) || source.map_or(true, |c| c.kind != result.kind || c.hard != result.hard) {
+                r.push(Issue::new(format!("/articulation_ir/validation/constraint_results/{i}"), "unknown constraint result or mismatched constraint metadata"));
             }
             if result.solver_evaluated != result.residual.is_some()
                 || result.residual.map_or(false, |v| !v.is_finite() || v < 0.0) {
                 r.push(Issue::new(format!("/articulation_ir/validation/constraint_results/{i}"), "constraint solve evidence is inconsistent"));
             }
+        }
+        if self.validation.passed && (!self.validation.errors.is_empty()
+            || self.validation.metrics.iter().any(|metric| !metric.passed)) {
+            r.push(Issue::new("/articulation_ir/validation/passed", "validation cannot pass while errors or failed metrics remain"));
         }
         r
     }
