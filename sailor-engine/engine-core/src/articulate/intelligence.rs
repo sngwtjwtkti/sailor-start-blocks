@@ -434,6 +434,113 @@ impl DeformationMethodSelector {
     }
 }
 
+fn compile_tetrahedral_volume(
+    f: &Forged,
+    chain: &crate::forge::plan::Chain,
+    centerline: &[Vec3],
+) -> Option<TetrahedralVolumeMesh> {
+    if centerline.len() < 2 || chain.segments.is_empty() { return None; }
+    let mesh = f.bundle.mesh.as_ref()?;
+    let mut radii = Vec::with_capacity(centerline.len());
+    for point_index in 0..centerline.len() {
+        let radius = if point_index == 0 {
+            f.plan.segments[*chain.segments.first()?].r0
+        } else if point_index + 1 == centerline.len() {
+            f.plan.segments[*chain.segments.last()?].r1
+        } else {
+            let previous = f.plan.segments[chain.segments[point_index - 1]].r1;
+            let next = f.plan.segments[chain.segments[point_index]].r0;
+            (previous + next) * 0.5
+        };
+        radii.push(radius.max(0.002));
+    }
+
+    // Sweep a four-corner cross-section along the flexible centerline. This is
+    // a deterministic volumetric proxy used by the FEM solver; the actual
+    // production mesh is attached as the skinned surface below.
+    let mut volume_vertices = Vec::with_capacity(centerline.len() * 4);
+    for index in 0..centerline.len() {
+        let tangent = if index == 0 {
+            centerline[1] - centerline[0]
+        } else if index + 1 == centerline.len() {
+            centerline[index] - centerline[index - 1]
+        } else {
+            centerline[index + 1] - centerline[index - 1]
+        }.normalize_or_zero();
+        if tangent.length_squared() < 1e-8 { return None; }
+        let reference = if tangent.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+        let side = tangent.cross(reference).normalize_or_zero();
+        let up = tangent.cross(side).normalize_or_zero();
+        if side.length_squared() < 1e-8 || up.length_squared() < 1e-8 { return None; }
+        let radius = radii[index];
+        for (s, t) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let point = centerline[index] + side * (radius * s) + up * (radius * t);
+            volume_vertices.push(point.to_array());
+        }
+    }
+
+    // Six tetrahedra split each hexagonal prism into a conforming simplicial
+    // volume. Signed orientation is repaired per-cell; degenerate cells reject
+    // the FEM representation rather than creating an unstable solver input.
+    let mut tetrahedra = Vec::new();
+    for segment in 0..centerline.len() - 1 {
+        let lower = (segment * 4) as u32;
+        let upper = lower + 4;
+        let pattern = [
+            [0, 1, 2, 6], [0, 2, 3, 6], [0, 3, 7, 6],
+            [0, 7, 4, 6], [0, 4, 5, 6], [0, 5, 1, 6],
+        ];
+        for local in pattern {
+            let mut tet = [
+                lower + local[0], lower + local[1],
+                lower + local[2], lower + local[3],
+            ];
+            let a = Vec3::from(volume_vertices[tet[0] as usize]);
+            let b = Vec3::from(volume_vertices[tet[1] as usize]);
+            let c = Vec3::from(volume_vertices[tet[2] as usize]);
+            let d = Vec3::from(volume_vertices[tet[3] as usize]);
+            let signed_volume = (b - a).dot((c - a).cross(d - a)) / 6.0;
+            if !signed_volume.is_finite() || signed_volume.abs() < 1e-10 { return None; }
+            if signed_volume < 0.0 { tet.swap(1, 2); }
+            tetrahedra.push(tet);
+        }
+    }
+
+    let target_parts: BTreeSet<&str> = chain.segments.iter()
+        .map(|&index| f.plan.segments[index].name.as_str()).collect();
+    let part_indices: BTreeSet<u32> = f.bundle.parts.iter().enumerate()
+        .filter(|(_, part)| target_parts.contains(part.label.as_str()))
+        .map(|(index, _)| index as u32).collect();
+    let mut skin_vertex_indices = BTreeSet::new();
+    let mut skin_triangles_global = Vec::new();
+    for (triangle, part) in mesh.triangle_parts.iter().enumerate() {
+        if !part_indices.contains(part) { continue; }
+        let start = triangle * 3;
+        if start + 2 >= mesh.indices.len() { return None; }
+        let tri = [mesh.indices[start], mesh.indices[start + 1], mesh.indices[start + 2]];
+        skin_vertex_indices.extend(tri);
+        skin_triangles_global.push(tri);
+    }
+    if skin_vertex_indices.len() < 3 || skin_triangles_global.is_empty() { return None; }
+    let skin_vertex_indices: Vec<u32> = skin_vertex_indices.into_iter().collect();
+    let skin_lookup: BTreeMap<u32, u32> = skin_vertex_indices.iter().enumerate()
+        .map(|(local, &global)| (global, local as u32)).collect();
+    let skin_vertices: Vec<[f32; 3]> = skin_vertex_indices.iter()
+        .map(|&index| mesh.positions[index as usize]).collect();
+    let skin_triangles = skin_triangles_global.into_iter().map(|triangle| [
+        skin_lookup[&triangle[0]], skin_lookup[&triangle[1]], skin_lookup[&triangle[2]]
+    ]).collect();
+
+    Some(TetrahedralVolumeMesh {
+        vertices: volume_vertices,
+        tetrahedra,
+        skin_vertex_indices,
+        skin_vertices,
+        skin_triangles,
+        source_geometry_hash: Some(f.bundle.content_hash()),
+    })
+}
+
 pub struct ContinuumSystemCompiler;
 
 impl ContinuumSystemCompiler {
@@ -472,11 +579,13 @@ impl ContinuumSystemCompiler {
                 kind: "bend_chord".into(), indices: vec![i as u32, i as u32 + 1, i as u32 + 2],
                 rest_value: (w[2] - w[0]).length(), compliance: 0.002,
             }));
+            let volume_mesh = compile_tetrahedral_volume(f, chain, &positions);
             out.push(ContinuumSystem {
                 id: format!("continuum/{}", chain.name.replace('.', "_")), kind,
                 structure_ids: chain.segments.iter().map(|&i| f.plan.segments[i].name.clone()).collect(),
                 geometry_ids: chain.segments.iter().map(|&i| f.plan.segments[i].name.clone()).collect(),
-                control_points, constraints, stretch_limit: 1.12, twist_limit_radians: 1.8,
+                control_points, constraints, volume_mesh,
+                stretch_limit: 1.12, twist_limit_radians: 1.8,
                 simulation_profile: profile.into(), source_confidence: confidence,
             });
         }
