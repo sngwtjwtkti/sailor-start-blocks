@@ -270,6 +270,7 @@ fn joint_type(kind: crate::canon::graph::JointKind, dof_count: usize) -> JointTy
         Hinge => JointType::Revolute,
         Slider => JointType::Prismatic,
         Ball if dof_count == 3 => JointType::Spherical,
+        Planar if dof_count == 3 => JointType::Planar,
         Free if dof_count == 6 => JointType::Free,
         _ => JointType::Composite,
     }
