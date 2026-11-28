@@ -537,6 +537,13 @@ impl ArticulationValidationLab {
             .filter(|c| c.hard && c.kind == ConstraintType::ClosedLoop)
             .all(|c| c.body_ids.len() >= 2 && c.joint_ids.len() >= 2);
 
+        let continuum_passed = ir.continuum_systems.len() == report.continuum_results.len()
+            && report.continuum_results.iter().all(|result| result.passed);
+        let continuum_samples = report.continuum_results.iter().map(|result| result.tested_pose_count).sum::<usize>();
+        let fold_rate = sweep.inversions_after as f32 / sweep.band_triangle_poses.max(1) as f32;
+        let fold_gate = fold_rate <= 0.02;
+        let dqs_gate = weights.rigid || sweep.dqs_retention >= 0.97;
+        let volume_gate = (0.9..=1.1).contains(&sweep.action_volume_ratio);
         let mut metric = |name: &str, value: f64, threshold: f64, passed: bool| {
             report.metrics.push(ValidationMetric { name: name.into(), value, threshold, passed });
         };
@@ -545,18 +552,11 @@ impl ArticulationValidationLab {
         metric("requested_capability_explicitness", if required == 0 { 1.0 } else { explicit as f64 / required as f64 }, 1.0, coverage);
         metric("deformation_pose_finiteness", if finite_poses { 1.0 } else { 0.0 }, 1.0, finite_poses);
         metric("hard_loop_constraint_structure", if hard_constraints_supported { 1.0 } else { 0.0 }, 1.0, hard_constraints_supported);
-        let continuum_passed = ir.continuum_systems.len() == report.continuum_results.len()
-            && report.continuum_results.iter().all(|result| result.passed);
-        let continuum_samples = report.continuum_results.iter().map(|result| result.tested_pose_count).sum::<usize>();
         metric("continuum_deformation_samples", continuum_samples as f64,
             (ir.continuum_systems.len() * 2) as f64, continuum_passed);
-        let fold_rate = sweep.inversions_after as f32 / sweep.band_triangle_poses.max(1) as f32;
-        let fold_gate = fold_rate <= 0.02;
         metric("deformation_fold_rate", fold_rate as f64, 0.02, fold_gate);
-        let dqs_gate = weights.rigid || sweep.dqs_retention >= 0.97;
         metric("dqs_distance_retention", sweep.dqs_retention as f64, 0.97, dqs_gate);
-        let volume_gate = (0.9..=1.1).contains(&sweep.action_volume_ratio);
-        metric("action_pose_volume_ratio", sweep.action_volume_ratio as f64, 0.1, volume_gate);
+        metric("action_pose_volume_ratio", sweep.action_volume_ratio as f64, 1.1, volume_gate);
         metric("articulation_reference_errors", structural_issues.len() as f64, 0.0, structural_issues.is_empty());
         metric("tested_pose_count", sweep.poses as f64, 1.0, sweep.poses > 0);
         if bound_vertices > unique_bound {
