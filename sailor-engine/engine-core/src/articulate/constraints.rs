@@ -51,6 +51,13 @@ pub fn solve_point_constraints(
         || inverse_masses.values().any(|m| !m.is_finite() || *m < 0.0) {
         return Err("constraint solver input contains non-finite transforms or negative inverse mass".into());
     }
+    for constraint in constraints {
+        if let Some(compliance) = constraint.scalar_parameters.get("compliance") {
+            if !compliance.is_finite() || *compliance < 0.0 {
+                return Err(format!("constraint '{}' has invalid compliance", constraint.id));
+            }
+        }
+    }
     let supported: Vec<&MechanicalConstraint> = constraints.iter()
         .filter(|c| matches!(c.kind, ConstraintType::Connect | ConstraintType::Weld | ConstraintType::ClosedLoop))
         .collect();
@@ -129,8 +136,16 @@ pub fn solve_joint_couplings(
         let target_key = (c.target_joint_id.clone(), c.target_axis);
         let source = *coordinates.get(&source_key)
             .ok_or_else(|| format!("coupling '{}' has no source coordinate", c.id))?;
+        if !source.is_finite() || !c.ratio.is_finite() || !c.offset.is_finite() {
+            return Err(format!("coupling '{}' contains non-finite input", c.id));
+        }
         let (min, max) = limits.get(&target_key).copied().unwrap_or((None, None));
+        if min.map_or(false, |v| !v.is_finite()) || max.map_or(false, |v| !v.is_finite())
+            || matches!((min, max), (Some(a), Some(b)) if a > b) {
+            return Err(format!("coupling '{}' has invalid target limits", c.id));
+        }
         let raw = source * c.ratio + c.offset;
+        if !raw.is_finite() { return Err(format!("coupling '{}' produced a non-finite raw coordinate", c.id)); }
         let solved = raw.clamp(min.unwrap_or(f32::NEG_INFINITY), max.unwrap_or(f32::INFINITY));
         if !solved.is_finite() { return Err(format!("coupling '{}' produced a non-finite coordinate", c.id)); }
         coordinates.insert(target_key, solved);
@@ -166,6 +181,20 @@ mod tests {
         assert!(report.finite);
         assert!(report.unsatisfied_hard_constraints.is_empty());
         assert!(poses["body/b"].translation.length() < 1e-4);
+    }
+
+    #[test]
+    fn rejects_invalid_joint_coupling_limits_and_non_finite_inputs() {
+        let coupling = JointCoupling {
+            id: "gear/invalid".into(), source_joint_id: "joint/a".into(), target_joint_id: "joint/b".into(),
+            ratio: 1.0, offset: 0.0, source_axis: 0, target_axis: 0, relationship: "gear".into(),
+        };
+        let target = ("joint/b".into(), 0);
+        let mut coordinates = BTreeMap::from([(("joint/a".into(), 0), 1.0), (target.clone(), 0.0)]);
+        let inverted = BTreeMap::from([(target.clone(), (Some(1.0), Some(-1.0)))]);
+        assert!(solve_joint_couplings(&[coupling.clone()], &mut coordinates, &inverted).is_err());
+        coordinates.insert(("joint/a".into(), 0), f32::NAN);
+        assert!(solve_joint_couplings(&[coupling], &mut coordinates, &BTreeMap::new()).is_err());
     }
 
     #[test]
