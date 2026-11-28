@@ -14,6 +14,7 @@ pub mod sg003;
 pub mod intelligence;
 pub mod continuum;
 pub mod constraints;
+pub mod model_adapters;
 
 #[cfg(test)]
 mod tests;
