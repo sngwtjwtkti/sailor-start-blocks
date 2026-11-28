@@ -754,27 +754,6 @@ impl ArticulationProductionOrchestrator {
             let matching_chains: Vec<_> = f.plan.chains.iter()
                 .filter(|c| cap.required_chain.map_or(false, |kind| c.kind == kind)).collect();
             let has_chain = cap.required_chain.map_or(true, |_| !matching_chains.is_empty());
-            let mut joint_indices = BTreeSet::new();
-            for label in &cap.required_joint_labels {
-                for (i, joint) in sk.joints.iter().enumerate() {
-                    if joint.name.to_lowercase().contains(&label.to_lowercase()) { joint_indices.insert(i); }
-                }
-            }
-            // Generic limb/wing/tail capability names describe functional roles, not
-            // literal bone labels. When those labels are absent, bind the requested
-            // capability to the actual typed chain members.
-            if joint_indices.is_empty() {
-                for chain in &matching_chains {
-                    for &segment in &chain.segments {
-                        for (i, joint) in sk.joints.iter().enumerate() {
-                            if joint.segment == Some(segment) { joint_indices.insert(i); }
-                        }
-                    }
-                }
-            }
-            let joints: Vec<String> = joint_indices.iter().map(|&i| joint_id(&sk.joints[i].name)).collect();
-            let structures: Vec<String> = matching_chains.iter()
-                .flat_map(|c| c.segments.iter().map(|&i| f.plan.segments[i].name.clone())).collect();
             let minimum_joint_count = match cap.action.as_str() {
                 "terrestrial_locomotion" => 3,
                 "aerial_locomotion" | "wing_folding" | "tail_flexion" | "aquatic_locomotion" => 2,
@@ -784,6 +763,35 @@ impl ArticulationProductionOrchestrator {
                 "jaw_motion" => 1,
                 _ => cap.required_joint_labels.len().max(1),
             };
+            let mut joint_indices = BTreeSet::new();
+            for label in &cap.required_joint_labels {
+                for (i, joint) in sk.joints.iter().enumerate() {
+                    if joint.name.to_lowercase().contains(&label.to_lowercase()) { joint_indices.insert(i); }
+                }
+            }
+            // A semantic name match (for example the hand endpoint) is not a
+            // complete movement chain. Expand the matching morphology branches
+            // whenever fewer than the required number of joints was discovered.
+            if joint_indices.len() < minimum_joint_count {
+                for chain in &matching_chains {
+                    for &segment in &chain.segments {
+                        for (i, joint) in sk.joints.iter().enumerate() {
+                            if joint.segment == Some(segment) { joint_indices.insert(i); }
+                        }
+                    }
+                }
+                let mut frontier: Vec<usize> = joint_indices.iter().copied().collect();
+                while let Some(parent) = frontier.pop() {
+                    for child in sk.children(parent) {
+                        if sk.joints[child].role == Role::Body && joint_indices.insert(child) {
+                            frontier.push(child);
+                        }
+                    }
+                }
+            }
+            let joints: Vec<String> = joint_indices.iter().map(|&i| joint_id(&sk.joints[i].name)).collect();
+            let structures: Vec<String> = matching_chains.iter()
+                .flat_map(|c| c.segments.iter().map(|&i| f.plan.segments[i].name.clone())).collect();
             let state = if has_chain && joints.len() >= minimum_joint_count {
                 CapabilityState::Supported
             } else {
