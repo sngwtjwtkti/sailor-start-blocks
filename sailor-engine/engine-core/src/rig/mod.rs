@@ -9,6 +9,8 @@ pub mod eval;
 pub mod bake;
 pub mod export;
 pub mod sg004;
+pub mod spaces;
+pub mod interface;
 
 #[cfg(test)]
 mod tests;
