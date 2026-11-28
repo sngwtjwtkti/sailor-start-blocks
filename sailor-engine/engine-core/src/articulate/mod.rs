@@ -11,6 +11,9 @@ pub mod deform;
 pub mod face;
 pub mod sweep;
 pub mod sg003;
+pub mod intelligence;
+pub mod continuum;
+pub mod constraints;
 
 #[cfg(test)]
 mod tests;
@@ -32,6 +35,7 @@ pub struct ArticulationOutcome {
     pub weights: weights::WeightReport,
     pub face: Option<face::FaceReport>,
     pub sweep: sweep::SweepReport,
+    pub universal_validation: crate::canon::articulation::ArticulationValidationReport,
 }
 
 pub fn articulate(f: &mut Forged, q: ArticulationQuality) -> Result<ArticulationOutcome, String> {
@@ -43,7 +47,10 @@ pub fn articulate(f: &mut Forged, q: ArticulationQuality) -> Result<Articulation
     let face_r = match &face_parts { Some(fp) => Some(face::shapes(f, &sk, &mut binding, fp)?), None => None };
     let swr = sweep::run(f, &mut sk, &mut binding, q.corrective_threshold);
     write_canonical(f, &sk, binding, face_parts.as_ref());
-    Ok(ArticulationOutcome { skeleton: skr, weights: wr, face: face_r, sweep: swr })
+    let ir = intelligence::ArticulationProductionOrchestrator::build(f, &sk, &wr, &swr)?;
+    let universal_validation = ir.validation.clone();
+    f.bundle.articulation_ir = Some(ir);
+    Ok(ArticulationOutcome { skeleton: skr, weights: wr, face: face_r, sweep: swr, universal_validation })
 }
 
 fn write_canonical(f: &mut Forged, sk: &skeleton::Skeleton, a: Articulation, fp: Option<&face::FaceParts>) {
