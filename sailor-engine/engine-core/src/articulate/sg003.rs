@@ -46,6 +46,45 @@ pub fn score(f: &Forged, o: &ArticulationOutcome) -> Vec<Gate> {
         gate(&mut g, "oral_cavity_and_eyes", fr.oral_parts.len() == 9 && s.has_jaw && s.eyes == 2, format!("parts {:?}", fr.oral_parts));
         gate(&mut g, "eyes_rotate_in_place", eye_check(f), "eyeball centroid stays within 2% of its radius while the eye turns".into());
     }
+    if let Some(ir) = &f.bundle.articulation_ir {
+        let ir_issues = ir.validate();
+        let mesh_vertices = f.bundle.mesh.as_ref().map_or(0, |m| m.positions.len());
+        let bound_vertices: std::collections::BTreeSet<u32> = ir.geometry_bindings.iter()
+            .flat_map(|binding| binding.vertex_indices.iter().copied()).collect();
+        let requested = ir.motion_capabilities.iter().filter(|cap| cap.requested).collect::<Vec<_>>();
+        let capability_coverage = requested.iter().all(|cap| cap.state != crate::canon::articulation::CapabilityState::NeedsClarification);
+        let continuum_ok = ir.continuum_systems.len() == ir.validation.continuum_results.len()
+            && ir.validation.continuum_results.iter().all(|result| result.passed && result.tested_pose_count >= 2);
+        let learned_rights_ok = ir.model_runs.iter().filter(|run| run.provider != crate::canon::articulation::ModelProvider::SailorDeterministic)
+            .all(|run| run.execution != crate::canon::articulation::ModelExecutionState::Executed
+                || (run.dataset_rights.state == crate::canon::articulation::RightsState::Approved
+                    && run.dataset_rights.inference_use_allowed && run.checkpoint_digest.is_some()));
+        gate(&mut g, "universal_articulation_ir", ir_issues.is_empty(), format!("{} bodies, {} joints, {} forests, {} issues",
+            ir.bodies.len(), ir.joints.len(), ir.kinematic_forests.len(), ir_issues.len()));
+        gate(&mut g, "morphology_and_geometry_coverage", ir.bodies.len() >= f.plan.segments.len()
+            && bound_vertices.len() == mesh_vertices, format!("{} / {} mesh vertices bound; {} articulation bodies for {} morphology segments",
+            bound_vertices.len(), mesh_vertices, ir.bodies.len(), f.plan.segments.len()));
+        gate(&mut g, "explicit_movement_capabilities", capability_coverage, format!("{} requested actions have an explicit state", requested.len()));
+        gate(&mut g, "continuum_deformation_samples", continuum_ok, format!("{} continuum systems; {} systems with finite in-limit sample poses",
+            ir.continuum_systems.len(), ir.validation.continuum_results.iter().filter(|result| result.passed).count()));
+        gate(&mut g, "mechanical_constraints_separate_from_kinematics",
+            ir.constraint_graph.constraints.iter().all(|constraint| constraint.body_ids.len() >= 2)
+                && ir.joints.iter().all(|joint| joint.child_body_id.starts_with("body/")),
+            format!("{} mechanical constraints remain outside the {}-joint kinematic forest",
+                ir.constraint_graph.constraints.len(), ir.joints.len()));
+        gate(&mut g, "uncertainty_and_alternatives_preserved",
+            ir.hypotheses.iter().any(|h| h.state == crate::canon::articulation::HypothesisState::Alternative)
+                && !ir.inference.engine.is_empty(),
+            format!("{} articulation hypotheses; {} low-confidence structures",
+                ir.hypotheses.len(), ir.inference.low_confidence_structures.len()));
+        gate(&mut g, "learned_model_rights_gate", learned_rights_ok, format!("{} model run records; unapproved inference is blocked",
+            ir.model_runs.len()));
+        gate(&mut g, "f3_validation_report", ir.validation.passed, format!("{} checks, {} errors, {} pose tests, {} continuum tests",
+            ir.validation.metrics.len(), ir.validation.errors.len(), ir.validation.tested_pose_count,
+            ir.validation.continuum_results.iter().map(|result| result.tested_pose_count).sum::<usize>()));
+    } else {
+        gate(&mut g, "universal_articulation_ir", false, "F3 universal articulation output is missing".into());
+    }
     let bv = f.bundle.validate(); let cv = cross_validate(&f.graph, &f.bundle, &f.rig);
     gate(&mut g, "canonical_valid", bv.is_empty() && cv.is_empty() && f.graph.validate().is_empty() && f.rig.validate().is_empty(), format!("{} bundle, {} cross issues: {:?}", bv.len(), cv.len(), bv.iter().chain(cv.iter()).take(3).map(|i| i.to_string()).collect::<Vec<_>>()));
     g
@@ -79,10 +118,10 @@ pub fn report(cells: u32, pilots: Vec<PilotRig>) -> Sg003Report {
 }
 
 pub fn limits() -> Vec<String> { vec![
-    "Weights come from distance falloff plus graph diffusion, not a volumetric heat or bounded-biharmonic solve; no learned predictor (TokenRig/Puppeteer) is connected.".into(),
-    "FACS shapes are procedural landmark-anchored falloffs, not sculpted targets; they show the channel plumbing and motion direction, not performance quality.".into(),
-    "Eyes, teeth, gums and tongue are low-poly placeholders inside a closed head surface; the mouth has no opening in the skin yet.".into(),
-    "Correctives relax compressed, folding skin at each limit pose; they do not model muscle bulge, skin sliding or self-collision. DQS keeps pivot distance by construction, so fold and pinch counts are the meaningful deformation measures.".into(),
-    "Loop closures are supported in the compiler but no pilot plan declares one.".into(),
-    "Gates check mechanics only; no render-based or animator review was done.".into(),
+    "The canonical IR, semantic body/geometry bindings, movement capability inference, selected/alternative articulation hypotheses and rights-gated adapter contracts are implemented. The deterministic baseline still infers from Sailor BodyPlan; it does not yet discover arbitrary unseen joints directly from raw mesh geometry.".into(),
+    "Skin weights remain distance falloff plus graph diffusion, not a volumetric heat or bounded-biharmonic solve. TokenRig/Anymate are registered adapters but no learned checkpoint was executed; dataset/checkpoint rights and runtime installation remain explicit gates.".into(),
+    "The continuum path executes curve-based tail/spine/ribbon deformations and an XPBD distance-chain solver. It is not a full 3D FEM/soft-body or rigid-body dynamics solver; mechanical point constraints currently project translations, not rotational impulses/contact friction.".into(),
+    "Pose-limit sweeps and continuum stress poses are recorded with per-joint and per-system evidence. Generated closed-loop constraints are structurally checked, but their residuals are not evaluated until actual posed rigid-body states are supplied to the constraint solver.".into(),
+    "FACS shapes are procedural landmark-anchored falloffs, not sculpted targets; eyes, teeth, gums and tongue remain stylized procedural structures and the mouth does not yet have a fully open skin aperture.".into(),
+    "Correctives relax compressed/folding skin at sampled limits; they do not model muscle bulge, skin sliding or self-collision. A passing mechanical gate does not establish acting quality, visual fidelity, or animator approval.".into(),
 ] }
