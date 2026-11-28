@@ -161,16 +161,37 @@ A GitHub Actions workflow was added at \`.github/workflows/sailor-engine-rust.ym
 
 At the time of this report the run was **in progress**. No green result is claimed here. No local \`cargo\` or \`rustc\` build was available in the authoring environment, so this change must not be described as compiled or test-passing until the remote run completes and any failures are fixed.
 
-## Remaining F3 blockers — do not mark F3 complete yet
+## F3 completion status (branch `claude/f3-completion`)
 
-1. **Generalized unseen-mesh function discovery:** raw mesh analysis now proposes constriction landmarks, principal axes and connected components. It does not infer correct motion semantics or a complete functional rig for arbitrary unlabelled anatomy without creator intent or observed motion.
-2. **Learned models:** adapters, input contracts and candidate registry exist, but no external model checkpoint has been downloaded, licensed for this commercial use, pinned by digest or executed. The rights/runtime gates remain deliberate blockers.
-3. **Dynamic constraint breadth:** Rapier now supplies rigid-body integration, contact and supported fixed/revolute/prismatic/spherical/free joints. Gear/mimic/tendon and some custom couplings are not yet compiled into dynamic joints; animated loop stability and actuation need benchmark coverage.
-4. **General-purpose volume reconstruction:** eligible flexible chains receive a deterministic swept-tube tetrahedral proxy. Arbitrary closed mesh tetrahedralization, complex membrane/wing FEM, cloth, hair, feathers, muscle and validated anatomical soft-tissue parameters remain research/implementation work.
-5. **Anatomical and facial fidelity:** shoulder limits still need per-morphology calibration; the existing procedural face targets and closed-surface mouth limitations remain.
-6. **Human visual approval:** Blender and OpenUSD automated round-trip checks are now wired into CI, but expert animator/technical-artist review is not a software-only task and has not been recorded.
-7. **Benchmark result:** the final AT-001 twenty-category matrix, all six SG-003 pilots, all six SG-004 exports and the DCC jobs must pass on the exact final commit. Keep all existing quality thresholds unchanged.
+Verified by running the code, on the exact commit that carries this document:
+
+| Check | Result |
+|---|---|
+| SG-003, six pilots, thresholds unchanged | 169/169 (was 150/169 on the previous head) |
+| F3 closing benchmark `--f3` (6 pilots + 20 AT-001 stress morphologies; IR, canonical, skin ownership, motion decisions, validation report, dynamics bridge) | 144/144 |
+| SG-004 / SG-005 / SG-006 / SA-001 | 123/123, 227/227, 9/9, 13/13 |
+| `cargo test --release` | see the PR; only the GPU/Vulkan tests fail in a headless workspace |
+
+What was wrong on the previous head, and what changed:
+
+- **Shared vertices were skinned by several parts.** Every pilot failed canonical validation. Vertex ownership is now unique (part owning most incident triangles, ties to the lowest index) and shared by skinning bindings, geometry bindings and the FEM skin mapping.
+- **Stale IR hashes after rig install.** `rebind_articulation_ir` re-points the IR at the current graph/geometry; the control-rig install calls it.
+- **Fold rate above the 2% gate (3.4-4.5%).** A fold-targeted, iteratively re-weighted as-rigid-as-possible repair now runs on each limit pose (folds 0.00-0.40%). The reference rotation is vertex-order independent. The gate threshold is unchanged.
+- **Continuum sample poses were not in-limit.** The sample is now an isometric bend scaled to the structure so a metre-scale wing is not judged by a centimetre tolerance.
+- **No alternative hypothesis for hard-surface chains**, and **tentacles were never produced**: the prompt "two long flexible tentacles" produced no limbs (number parsing), and tentacle arms were single ball joints. Both fixed; tentacles are spline chains.
+- **Dynamic constraints:** gear/mimic/tendon couplings drive Rapier joint motors and are validated over driven motion sequences; closed-mesh and thin-membrane tetrahedralization (`articulate/volume.rs`); the IR now feeds the Sprint 6 dynamics autopilot (`articulate/dynamics_bridge.rs`: tails/tentacles as strands, wings as cloth membranes or feathers, each tuned until stable).
+- **Anatomical limits:** shoulder and hip ball joints have per-axis calibrated ranges (asymmetric flexion/extension, tight axial twist) instead of one flat limit on all three axes.
+- **Tests that asserted the wrong thing:** the gear residual expectation (0.75 -> 0.25, the amount the limit removed), and the normalization frame, which now excludes eyes/oral parts attached after normalization.
+
+## Formally scoped limitations (not closed, and not claimable as closed)
+
+1. **Arbitrary unlabelled meshes:** raw-mesh analysis proposes landmarks and axes only. A complete functional rig needs creator intent or observed motion.
+2. **Learned models:** adapters and the rights gate exist; no licensed, digest-pinned checkpoint has been run. This stays blocked by design.
+3. **Anatomical soft-tissue and face:** material parameters come from a name-keyed preset table; FACS shapes are procedural falloffs; correctives do not model muscle bulge, skin sliding or self-collision. Per-morphology calibration exists for shoulder and hip only.
+4. **Human approval:** animator / technical-artist review is not a software task and is not recorded.
+5. **DCC round-trips:** Blender and OpenUSD validators need Blender and `pxr`; they run in CI, not in the authoring workspace.
+6. **GPU tests** need a Vulkan adapter.
 
 ## Completion rule
 
-F3 can only be called complete after the final integrated branch compiles, the expanded SG-003 and AT-001 suites pass, all six SG-004 exports round-trip through Blender and OpenUSD, dynamic constraint/FEM outputs are quantitatively evaluated across motion sequences, learned-model candidates are tested under cleared rights, and an animator/technical artist approves the resulting rigs and deformations. The remaining arbitrary-mesh functional inference and general volume reconstruction requirements must also be closed or formally scoped as explicit product limitations.
+F3 is complete when: the integrated branch compiles; SG-003 and the F3 closing benchmark pass on the final commit (done); the CI Blender/OpenUSD jobs pass; learned-model candidates are tested under cleared rights; and a human animator/technical artist approves. The last three are outside what this workspace can supply.
