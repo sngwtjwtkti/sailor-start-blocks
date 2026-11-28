@@ -69,7 +69,7 @@ Added \`articulate/constraints.rs\`:
 - affine joint coupling evaluation with clamping to dependent-joint limits;
 - residual and unsatisfied-hard-constraint reporting.
 
-The mechanical solver is intentionally bounded: it does **not** implement full angular rigid-body constraint impulses, contact friction, inertial integration, or a general-purpose 6-DOF dynamics solver. The generated closed-loop graph is structurally checked, but dynamic residuals are marked unevaluated until a posed body-state is passed to the solver.
+The mechanical solver is intentionally bounded: it does **not** implement full angular rigid-body constraint impulses, contact friction, inertial integration, or a general-purpose 6-DOF dynamics solver. The generated attachment and closed-loop constraints are now projected from the compiled rest-pose body transforms, with a residual recorded for each supported constraint. Residuals across animated motion, angular impulses and contact are not yet validated.
 
 ### 5. Learned-model adapter and rights gate
 
@@ -119,7 +119,7 @@ At the time of this report the run was **in progress**. No green result is claim
 
 1. **Arbitrary mesh articulation discovery:** current inference is driven by Sailor BodyPlan and existing provisional Skeleton. Raw-mesh joint discovery and learned model comparison have not been executed.
 2. **Production skin weights:** current weights are the existing distance/graph-diffusion method, not a validated volumetric heat or bounded-biharmonic solve. Learned skin predictors are not installed.
-3. **Full mechanical simulation:** current point-constraint solver is translation-level; no generalized 6-DOF rigid-body solver, frictional contact, inertial dynamics or closed-loop residual validation over full motion sequences.
+3. **Full mechanical simulation:** current point-constraint solver is translation-level and validates generated links at rest pose; no generalized 6-DOF rigid-body solver, frictional contact, inertial dynamics or closed-loop residual validation over full motion sequences.
 4. **Full continuum simulation:** spline/ribbon deformation and a distance-chain constraint solver are implemented, but not a volumetric FEM/XPBD soft-body, muscle, cloth, hair or feather simulation system.
 5. **Anatomical fidelity:** shoulder limits still need per-morphology calibration; procedural face targets and closed-surface mouth limitations from the previous SG-003 report remain.
 6. **Animator and DCC review:** no Blender/other DCC round-trip, expert animator review, or visual deformation review has been performed for this new F3 path.
