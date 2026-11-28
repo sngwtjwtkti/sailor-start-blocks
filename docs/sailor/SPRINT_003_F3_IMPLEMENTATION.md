@@ -46,11 +46,11 @@ IR validation checks identity/revision, finite transforms, unique IDs, graph/for
 ### 3. Deterministic articulation intelligence
 
 Added \`articulate/intelligence.rs\`:
-- analyzes semantic geometry parts (vertex/triangle counts, centroid, bounds and connected components);
-- maps creator movement intent such as walking, flying, wing folding, grasping, slithering, tail flexion, jaw motion and swimming to typed movement-capability requests;
+- analyzes semantic geometry parts (vertex/triangle counts, centroid, bounds and connected components), and emits pairwise AABB overlap/proximity/separation candidates linked back to articulated host structures;
+- maps creator movement intent such as walking, flying, wing folding, grasping, slithering, tail flexion, jaw motion and swimming to typed movement-capability requests, requiring a minimum number of relevant joints before marking a capability supported;
 - records selected and alternative articulation hypotheses rather than silently treating a guess as certainty;
 - compiles the existing provisional skeleton into canonical articulated bodies, joints and kinematic forests;
-- compiles mechanical connection/loop constraints separately from the kinematic parent forest;
+- compiles mechanical connection/loop constraints separately from the kinematic parent forest, then projects generated rest-pose attachments and records per-constraint residuals;
 - selects rigid, DQS, hybrid, spline or ribbon deformation by semantic region;
 - generates tail, wing and long-spine continuum control systems;
 - binds semantic mesh-part vertices to their deformation systems;
@@ -69,7 +69,7 @@ Added \`articulate/constraints.rs\`:
 - affine joint coupling evaluation with clamping to dependent-joint limits;
 - residual and unsatisfied-hard-constraint reporting.
 
-The mechanical solver is intentionally bounded: it does **not** implement full angular rigid-body constraint impulses, contact friction, inertial integration, or a general-purpose 6-DOF dynamics solver. The generated attachment and closed-loop constraints are now projected from the compiled rest-pose body transforms, with a residual recorded for each supported constraint. Residuals across animated motion, angular impulses and contact are not yet validated.
+The mechanical solver is intentionally bounded: it does **not** implement full angular rigid-body constraint impulses, contact friction, inertial integration, or a general-purpose 6-DOF dynamics solver. The generated attachment and closed-loop constraints are projected from the compiled rest-pose body transforms, with a residual recorded for each supported constraint. AABB relationships are only candidates, not proof of surface connectivity. Residuals across animated motion, angular impulses and contact are not yet validated.
 
 ### 5. Learned-model adapter and rights gate
 
