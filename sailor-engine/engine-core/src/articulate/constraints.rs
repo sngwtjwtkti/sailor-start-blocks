@@ -30,6 +30,7 @@ pub struct ConstraintSolveReport {
     pub constraints_solved: usize,
     pub max_residual: f32,
     pub residuals: BTreeMap<String, f32>,
+    pub angular_residuals: BTreeMap<String, f32>,
     pub unsatisfied_hard_constraints: Vec<String>,
     pub finite: bool,
 }
@@ -59,7 +60,7 @@ pub fn solve_point_constraints(
         }
     }
     let supported: Vec<&MechanicalConstraint> = constraints.iter()
-        .filter(|c| matches!(c.kind, ConstraintType::Connect | ConstraintType::Weld | ConstraintType::ClosedLoop))
+        .filter(|c| matches!(c.kind, ConstraintType::Connect | ConstraintType::Weld | ConstraintType::ClosedLoop | ConstraintType::Distance))
         .collect();
     for c in &supported {
         if c.body_ids.len() != 2 { return Err(format!("constraint '{}' must connect exactly two bodies", c.id)); }
@@ -86,13 +87,20 @@ pub fn solve_point_constraints(
             };
             let delta = pa - pb;
             let distance = delta.length();
+            let target_distance = if c.kind == ConstraintType::Distance {
+                *c.scalar_parameters.get("rest_distance")
+                    .ok_or_else(|| format!("distance constraint '{}' requires a rest_distance parameter", c.id))?
+            } else { 0.0 };
+            if !target_distance.is_finite() || target_distance < 0.0 {
+                return Err(format!("constraint '{}' has an invalid rest_distance", c.id));
+            }
             if distance <= 1e-9 { continue; }
             let wa = *inverse_masses.get(a_id).unwrap_or(&0.0);
             let wb = *inverse_masses.get(b_id).unwrap_or(&0.0);
             let compliance = c.scalar_parameters.get("compliance").copied().unwrap_or(0.0).max(0.0);
             let denom = wa + wb + compliance;
             if denom <= 1e-12 { continue; }
-            let correction = delta / denom;
+            let correction = delta * ((distance - target_distance) / (distance * denom));
             if let Some(a) = poses.get_mut(a_id) { a.translation -= correction * wa; }
             if let Some(b) = poses.get_mut(b_id) { b.translation += correction * wb; }
         }
@@ -107,8 +115,12 @@ pub fn solve_point_constraints(
         let frame_b = c.attachment_frames.get(1).copied().unwrap_or_default();
         let a = poses.get(&c.body_ids[0]).expect("validated body");
         let b = poses.get(&c.body_ids[1]).expect("validated body");
-        let residual = (a.transform_point(Vec3::from(frame_a.translation))
+        let distance = (a.transform_point(Vec3::from(frame_a.translation))
             - b.transform_point(Vec3::from(frame_b.translation))).length();
+        let target_distance = if c.kind == ConstraintType::Distance {
+            *c.scalar_parameters.get("rest_distance").unwrap_or(&f32::NAN)
+        } else { 0.0 };
+        let residual = (distance - target_distance).abs();
         finite &= residual.is_finite();
         max_residual = max_residual.max(residual);
         residuals.insert(c.id.clone(), residual);
@@ -118,8 +130,82 @@ pub fn solve_point_constraints(
     if !finite { return Err("constraint projection produced non-finite body transforms".into()); }
     Ok(ConstraintSolveReport {
         iterations, constraints_solved: supported.len(), max_residual, residuals,
+        angular_residuals: BTreeMap::new(),
         unsatisfied_hard_constraints: unsatisfied, finite,
     })
+}
+
+/// Projects translational anchor constraints and angular weld constraints.
+/// inverse_inertias are scalar inverse inertias used for angular projection;
+/// this is a deterministic position-based solver, not time-integrated rigid-body
+/// dynamics or a substitute for a full contact solver.
+pub fn solve_rigid_constraints(
+    poses: &mut BTreeMap<String, RigidBodyPose>,
+    inverse_masses: &BTreeMap<String, f32>,
+    inverse_inertias: &BTreeMap<String, f32>,
+    constraints: &[MechanicalConstraint],
+    iterations: usize,
+    linear_tolerance: f32,
+    angular_tolerance: f32,
+) -> Result<ConstraintSolveReport, String> {
+    if inverse_inertias.values().any(|v| !v.is_finite() || *v < 0.0)
+        || !angular_tolerance.is_finite() || angular_tolerance < 0.0 {
+        return Err("rigid constraint angular settings or inverse inertias are invalid".into());
+    }
+    let mut report = solve_point_constraints(
+        poses, inverse_masses, constraints, iterations, linear_tolerance
+    )?;
+    let welds: Vec<&MechanicalConstraint> = constraints.iter()
+        .filter(|c| c.kind == ConstraintType::Weld).collect();
+    for constraint in &welds {
+        if constraint.body_ids.len() != 2 || constraint.body_ids.iter().any(|id| !poses.contains_key(id)) {
+            return Err(format!("weld '{}' must reference two posed bodies", constraint.id));
+        }
+    }
+    for _ in 0..iterations {
+        for constraint in &welds {
+            let a_id = &constraint.body_ids[0];
+            let b_id = &constraint.body_ids[1];
+            let frame_a = constraint.attachment_frames.get(0).copied().unwrap_or_default();
+            let frame_b = constraint.attachment_frames.get(1).copied().unwrap_or_default();
+            let qa = poses[a_id].rotation * Quat::from_array(frame_a.rotation);
+            let qb = poses[b_id].rotation * Quat::from_array(frame_b.rotation);
+            let wa = *inverse_inertias.get(a_id).unwrap_or(&0.0);
+            let wb = *inverse_inertias.get(b_id).unwrap_or(&0.0);
+            let total = wa + wb;
+            if total <= 1e-12 { continue; }
+            let mut target = qa.slerp(qb, (wa / total).clamp(0.0, 1.0));
+            if target.w < 0.0 { target = -target; }
+            if let Some(a) = poses.get_mut(a_id) {
+                a.rotation = (target * Quat::from_array(frame_a.rotation).inverse()).normalize();
+            }
+            if let Some(b) = poses.get_mut(b_id) {
+                b.rotation = (target * Quat::from_array(frame_b.rotation).inverse()).normalize();
+            }
+        }
+    }
+
+    let mut angular_residuals = BTreeMap::new();
+    let mut unsatisfied = report.unsatisfied_hard_constraints;
+    let mut max_angle = 0.0f32;
+    for constraint in &welds {
+        let frame_a = constraint.attachment_frames.get(0).copied().unwrap_or_default();
+        let frame_b = constraint.attachment_frames.get(1).copied().unwrap_or_default();
+        let qa = poses[&constraint.body_ids[0]].rotation * Quat::from_array(frame_a.rotation);
+        let qb = poses[&constraint.body_ids[1]].rotation * Quat::from_array(frame_b.rotation);
+        let delta = (qa * qb.inverse()).normalize();
+        let angle = 2.0 * delta.w.abs().clamp(-1.0, 1.0).acos();
+        if !angle.is_finite() { return Err(format!("weld '{}' produced a non-finite angular residual", constraint.id)); }
+        max_angle = max_angle.max(angle);
+        angular_residuals.insert(constraint.id.clone(), angle);
+        if constraint.hard && angle > angular_tolerance {
+            unsatisfied.push(constraint.id.clone());
+        }
+    }
+    report.angular_residuals = angular_residuals;
+    report.max_residual = report.max_residual.max(max_angle);
+    report.unsatisfied_hard_constraints = unsatisfied;
+    Ok(report)
 }
 
 /// Solves a set of gear/mimic couplings for scalar generalized coordinates.
@@ -195,6 +281,38 @@ mod tests {
         assert!(solve_joint_couplings(&[coupling.clone()], &mut coordinates, &inverted).is_err());
         coordinates.insert(("joint/a".into(), 0), f32::NAN);
         assert!(solve_joint_couplings(&[coupling], &mut coordinates, &BTreeMap::new()).is_err());
+    }
+
+    #[test]
+    fn weld_projects_relative_orientation_and_records_angular_residual() {
+        let mut poses = BTreeMap::from([
+            ("body/a".into(), RigidBodyPose { translation: Vec3::ZERO, rotation: Quat::IDENTITY }),
+            ("body/b".into(), RigidBodyPose { translation: Vec3::ZERO, rotation: Quat::from_rotation_y(0.8) }),
+        ]);
+        let mut constraint = point_constraint("weld/a/b", "body/a", "body/b");
+        constraint.kind = ConstraintType::Weld;
+        let inverse_mass = BTreeMap::from([("body/a".into(), 1.0), ("body/b".into(), 1.0)]);
+        let inverse_inertia = BTreeMap::from([("body/a".into(), 1.0), ("body/b".into(), 1.0)]);
+        let report = solve_rigid_constraints(
+            &mut poses, &inverse_mass, &inverse_inertia, &[constraint], 8, 1e-5, 1e-4
+        ).unwrap();
+        assert!(report.angular_residuals["weld/a/b"] <= 1e-4);
+        assert!(report.unsatisfied_hard_constraints.is_empty());
+    }
+
+    #[test]
+    fn distance_constraint_preserves_a_nonzero_anchor_separation() {
+        let mut poses = BTreeMap::from([
+            ("body/a".into(), RigidBodyPose { translation: Vec3::ZERO, rotation: Quat::IDENTITY }),
+            ("body/b".into(), RigidBodyPose { translation: Vec3::new(3.0, 0.0, 0.0), rotation: Quat::IDENTITY }),
+        ]);
+        let mut constraint = point_constraint("distance/a/b", "body/a", "body/b");
+        constraint.kind = ConstraintType::Distance;
+        constraint.scalar_parameters.insert("rest_distance".into(), 1.0);
+        let inverse_mass = BTreeMap::from([("body/a".into(), 0.0), ("body/b".into(), 1.0)]);
+        let report = solve_point_constraints(&mut poses, &inverse_mass, &[constraint], 8, 1e-4).unwrap();
+        assert!((poses["body/b"].translation.x - 1.0).abs() <= 1e-4);
+        assert!(report.residuals["distance/a/b"] <= 1e-4);
     }
 
     #[test]
