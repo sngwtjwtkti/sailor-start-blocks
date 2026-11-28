@@ -98,5 +98,30 @@ pub fn cross_validate(
     for (i, c) in g.control.iter().enumerate() {
         if !blocks.contains(c.rig_block.as_str()) { r.push(Issue::new(format!("/graph/control/{i}/rig_block"), "rig block not in rig program")); }
     }
+    if let Some(ir) = &b.articulation_ir {
+        if ir.asset_id != g.asset_id { r.push(Issue::new("/articulation_ir/asset_id", "articulation IR asset differs from character graph")); }
+        if ir.graph_hash.as_ref() != Some(&h) { r.push(Issue::new("/articulation_ir/graph_hash", "articulation IR targets a different graph revision")); }
+        let mut geometry_without_ir = b.clone();
+        geometry_without_ir.articulation_ir = None;
+        if ir.geometry_hash.as_ref() != Some(&geometry_without_ir.content_hash()) {
+            r.push(Issue::new("/articulation_ir/geometry_hash", "articulation IR targets a different geometry revision"));
+        }
+        let structures: BTreeSet<&str> = ir.bodies.iter().map(|body| body.structure_id.as_str()).collect();
+        for (i, body) in ir.bodies.iter().enumerate() {
+            for part in &body.geometry_ids {
+                if !labels.contains(part.as_str()) {
+                    r.push(Issue::new(format!("/articulation_ir/bodies/{i}/geometry_ids"), format!("unknown geometry part '{part}'")));
+                }
+            }
+        }
+        for (i, binding) in ir.geometry_bindings.iter().enumerate() {
+            if !labels.contains(binding.geometry_part.as_str()) {
+                r.push(Issue::new(format!("/articulation_ir/geometry_bindings/{i}/geometry_part"), "unknown geometry part"));
+            }
+            if !structures.contains(binding.structure_id.as_str()) {
+                r.push(Issue::new(format!("/articulation_ir/geometry_bindings/{i}/structure_id"), "unknown articulation structure"));
+            }
+        }
+    }
     r
 }
