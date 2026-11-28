@@ -406,7 +406,8 @@ impl GeometryBindingCompiler {
                 }
             }
             let joint_ids: Vec<String> = joint_indices.iter().map(|&i| joint_id(&sk.joints[i].name)).collect();
-            let method = DeformationMethodSelector::select(f, &part.label, !continuum_ids.is_empty());
+            let semantic_part = segment.map(|i| f.plan.segments[i].part.as_str()).unwrap_or(part.label.as_str());
+            let method = DeformationMethodSelector::select(f, semantic_part, !continuum_ids.is_empty());
             let id = format!("deformation/{}", part.label);
             systems.push(DeformationSystem {
                 id: id.clone(), name: format!("{}::{:?}", part.label, method), method,
