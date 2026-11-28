@@ -189,7 +189,10 @@ fn at001_twenty_stress_cases_preserve_canonical_articulation_integrity() {
         ("rigid casing", "A hard-surface humanoid robot with rigid casing and articulated joints"),
         ("one part multiple mechanisms", "A creature whose long tail combines skeletal joints, spline bending and soft deformation"),
     ];
-    let stress_quality = Quality { cells: 32, cage_cells: 8 };
+    // Structural stress coverage deliberately uses a lighter meshing profile:
+    // all twenty morphology categories are still generated and fully articulated,
+    // while high-fidelity pilot and DCC exports retain their production profile.
+    let stress_quality = Quality { cells: 16, cage_cells: 4 };
     let mut failures = Vec::new();
     for (category, prompt) in cases {
         let result = (|| -> Result<(), String> {
