@@ -233,3 +233,20 @@ fn at001_twenty_stress_cases_preserve_canonical_articulation_integrity() {
     }
     assert!(failures.is_empty(), "AT-001 stress suite failures:\n{}", failures.join("\n"));
 }
+
+#[test]
+fn continuum_fem_volumes_are_generated_only_for_tube_like_flexible_regions() {
+    let mut f = forge(PILOTS[3].1, cq()).unwrap();
+    articulate(&mut f, ArticulationQuality::default()).unwrap();
+    let ir = f.bundle.articulation_ir.as_ref().unwrap();
+    let ribbons: Vec<_> = ir.continuum_systems.iter()
+        .filter(|system| system.kind == crate::canon::articulation::ContinuumKind::Ribbon).collect();
+    let splines: Vec<_> = ir.continuum_systems.iter()
+        .filter(|system| system.kind == crate::canon::articulation::ContinuumKind::Spline).collect();
+    assert!(!ribbons.is_empty());
+    assert!(ribbons.iter().all(|system| system.volume_mesh.is_none()));
+    assert!(!splines.is_empty());
+    assert!(splines.iter().all(|system| system.volume_mesh.as_ref().map_or(false, |volume|
+        !volume.vertices.is_empty() && !volume.tetrahedra.is_empty()
+            && !volume.skin_vertices.is_empty() && !volume.skin_triangles.is_empty())));
+}
