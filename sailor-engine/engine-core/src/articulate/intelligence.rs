@@ -436,6 +436,7 @@ impl ArticulationValidationLab {
         report.tested_pose_count = sweep.poses;
         report.tested_constraint_count = ir.constraint_graph.constraints.len();
         report.tested_geometry_binding_count = ir.geometry_bindings.len();
+        report.tested_continuum_system_count = ir.continuum_systems.len();
         report.pose_results = sweep.results.iter().map(|pose| {
             let id = joint_id(&pose.joint);
             let unit = ir.joints.iter().find(|joint| joint.id == id)
@@ -451,6 +452,62 @@ impl ArticulationValidationLab {
                 corrective_applied: pose.corrected,
             }
         }).collect();
+        let mesh = f.bundle.mesh.as_ref();
+        report.continuum_results = ir.continuum_systems.iter().map(|system| {
+            let mut vertex_set = BTreeSet::new();
+            for binding in &ir.geometry_bindings {
+                if system.geometry_ids.iter().any(|id| id == &binding.geometry_part) {
+                    for &vertex in &binding.vertex_indices { vertex_set.insert(vertex); }
+                }
+            }
+            let rest_curve: Vec<Vec3> = system.control_points.iter().map(|p| Vec3::from(p.position)).collect();
+            let total_length: f32 = rest_curve.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+            let mut finite = !vertex_set.is_empty() && total_length > 1e-8;
+            let mut max_displacement = 0.0f32;
+            let mut max_stretch_ratio = 1.0f32;
+            let mut tested = 0usize;
+            if let Some(mesh) = mesh {
+                let rest_positions: Vec<Vec3> = vertex_set.iter()
+                    .filter_map(|&index| mesh.positions.get(index as usize).copied().map(Vec3::from)).collect();
+                if rest_positions.len() != vertex_set.len() { finite = false; }
+                for direction in [-1.0f32, 1.0f32] {
+                    let mut posed_curve = rest_curve.clone();
+                    if posed_curve.len() > 2 {
+                        for index in 1..posed_curve.len() - 1 {
+                            let tangent = (rest_curve[index + 1] - rest_curve[index - 1]).normalize_or_zero();
+                            let cross = tangent.cross(Vec3::Z);
+                            let side = if cross.length_squared() > 1e-6 { cross.normalize() } else { Vec3::X };
+                            let t = index as f32 / (posed_curve.len() - 1) as f32;
+                            let envelope = (t * std::f32::consts::PI).sin();
+                            posed_curve[index] += side * (total_length * 0.08 * envelope * direction);
+                        }
+                    }
+                    let posed_length: f32 = posed_curve.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+                    if total_length > 1e-8 {
+                        max_stretch_ratio = max_stretch_ratio.max(posed_length / total_length);
+                    }
+                    match super::continuum::deform_along_polyline(&rest_positions, &rest_curve, &posed_curve) {
+                        Ok(deformed) => {
+                            tested += 1;
+                            for (before, after) in rest_positions.iter().zip(&deformed) {
+                                finite &= after.is_finite();
+                                max_displacement = max_displacement.max((*after - *before).length());
+                            }
+                        }
+                        Err(_) => finite = false,
+                    }
+                }
+            } else {
+                finite = false;
+            }
+            let passed = finite && tested == 2 && max_stretch_ratio <= system.stretch_limit + 1e-4;
+            ContinuumValidationResult {
+                system_id: system.id.clone(), geometry_vertices: vertex_set.len(),
+                tested_pose_count: tested, max_displacement_m: max_displacement,
+                max_stretch_ratio, finite, passed,
+            }
+        }).collect();
+
         let preliminary_issues = ir.validate();
         report.constraint_results = ir.constraint_graph.constraints.iter().map(|constraint| ConstraintValidationResult {
             constraint_id: constraint.id.clone(),
@@ -488,6 +545,10 @@ impl ArticulationValidationLab {
         metric("requested_capability_explicitness", if required == 0 { 1.0 } else { explicit as f64 / required as f64 }, 1.0, coverage);
         metric("deformation_pose_finiteness", if finite_poses { 1.0 } else { 0.0 }, 1.0, finite_poses);
         metric("hard_loop_constraint_structure", if hard_constraints_supported { 1.0 } else { 0.0 }, 1.0, hard_constraints_supported);
+        let continuum_passed = ir.continuum_systems.len() == ir.validation.continuum_results.len()
+            && ir.validation.continuum_results.iter().all(|result| result.passed);
+        metric("continuum_deformation_samples", ir.validation.continuum_results.iter().map(|result| result.tested_pose_count).sum::<usize>() as f64,
+            (ir.continuum_systems.len() * 2) as f64, continuum_passed);
         metric("articulation_reference_errors", structural_issues.len() as f64, 0.0, structural_issues.is_empty());
         metric("tested_pose_count", sweep.poses as f64, 1.0, sweep.poses > 0);
         if bound_vertices < unique_bound {
@@ -498,6 +559,9 @@ impl ArticulationValidationLab {
         if !finite_poses { report.errors.push("one or more sampled deformations produced non-finite positions".into()); }
         if !partition { report.errors.push("skin weights do not satisfy finite non-negative partition of unity".into()); }
         if !hard_constraints_supported { report.errors.push("a hard closed-loop constraint is structurally incomplete".into()); }
+        if !continuum_passed {
+            report.errors.push("one or more continuum deformation samples failed finite-position or stretch-limit validation".into());
+        }
         if sweep.poses == 0 { report.warnings.push("no joint limit poses were eligible for the mechanical sweep".into()); }
         if !ir.constraint_graph.constraints.is_empty() {
             report.warnings.push("constraint graph references and frames are structurally validated; dynamic loop residuals are not evaluated until posed rigid-body states are supplied to the mechanical solver.".into());
