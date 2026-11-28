@@ -730,14 +730,30 @@ impl ArticulationProductionOrchestrator {
             let joints: Vec<String> = joint_indices.iter().map(|&i| joint_id(&sk.joints[i].name)).collect();
             let structures: Vec<String> = matching_chains.iter()
                 .flat_map(|c| c.segments.iter().map(|&i| f.plan.segments[i].name.clone())).collect();
-            let state = if has_chain && !joints.is_empty() { CapabilityState::Supported } else { CapabilityState::Blocked };
+            let minimum_joint_count = match cap.action.as_str() {
+                "terrestrial_locomotion" => 3,
+                "aerial_locomotion" | "wing_folding" | "tail_flexion" | "aquatic_locomotion" => 2,
+                "object_manipulation" => 3,
+                "axial_locomotion" => 3,
+                "jaw_motion" => 1,
+                _ => cap.required_joint_labels.len().max(1),
+            };
+            let state = if has_chain && joints.len() >= minimum_joint_count {
+                CapabilityState::Supported
+            } else {
+                CapabilityState::Blocked
+            };
+            let joint_count = joints.len();
             MotionCapability {
                 id: format!("capability/{}", cap.action), action: cap.action, requested: true, state,
                 participating_structures: structures,
                 required_joint_ids: joints, required_constraint_ids: Vec::new(),
                 confidence: if state == CapabilityState::Supported { cap.confidence } else { 1.0 },
-                notes: if state == CapabilityState::Supported { "capability is represented by provisional articulation; motion still requires animator-control and performance validation".into() }
-                    else { "requested capability is explicitly blocked by missing morphology or required joints; revise the design before release".into() },
+                notes: if state == CapabilityState::Supported {
+                    format!("{joint_count} provisional joints cover the required articulation; action performance still needs animator and pose-sequence validation")
+                } else {
+                    format!("capability blocked: found {joint_count} relevant joints, requires at least {minimum_joint_count} and a matching morphology chain")
+                },
             }
         }).collect();
 
