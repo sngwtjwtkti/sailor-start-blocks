@@ -600,6 +600,8 @@ impl SailorArticulationIR {
                     JointType::Prismatic => Some(AxisUnit::Meters),
                     JointType::Free if k < 3 => Some(AxisUnit::Meters),
                     JointType::Free => Some(AxisUnit::Radians),
+                    JointType::Planar if k < 2 => Some(AxisUnit::Meters),
+                    JointType::Planar => Some(AxisUnit::Radians),
                     _ => None,
                 };
                 if expected_unit.map_or(false, |unit| axis.unit != unit) {
