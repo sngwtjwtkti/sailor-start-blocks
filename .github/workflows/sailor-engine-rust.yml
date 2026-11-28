@@ -1,22 +1,24 @@
-name: Sailor Engine Rust CI
+name: Sailor Engine Rust and DCC CI
 
 on:
   pull_request:
     paths:
       - "sailor-engine/engine-core/**"
+      - "tools/blender/**"
       - ".github/workflows/sailor-engine-rust.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: sailor-engine-\${{ github.ref }}
+  group: sailor-engine-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   engine-core:
+    name: Compile, test and export the six pilot rigs
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,3 +36,47 @@ jobs:
 
       - name: Run engine tests
         run: cargo test --manifest-path sailor-engine/engine-core/Cargo.toml -- --nocapture
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path sailor-engine/engine-core/Cargo.toml --all-targets
+
+      - name: Generate SG-004 interchange for all six pilots
+        run: |
+          mkdir -p artifacts/sg004
+          cargo run --manifest-path sailor-engine/engine-core/Cargo.toml -- --sg004 artifacts/sg004/sg004-report.json --cells 64
+
+      - name: Upload SG-004 interchange artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sailor-sg004-interchange
+          path: artifacts/sg004/
+          if-no-files-found: warn
+          retention-days: 14
+
+  blender-dcc:
+    name: Blender import, rig-script and GLB round-trip smoke tests
+    needs: engine-core
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download SG-004 interchange artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: sailor-sg004-interchange
+          path: artifacts/sg004
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender
+
+      - name: Report Blender version
+        run: blender --version
+
+      - name: Import, inspect and round-trip all six pilots
+        run: |
+          blender --background --factory-startup --python tools/blender/validate_sailor_exports.py -- artifacts/sg004
