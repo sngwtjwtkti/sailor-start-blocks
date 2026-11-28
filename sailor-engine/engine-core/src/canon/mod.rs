@@ -192,6 +192,29 @@ pub fn cross_validate(
         if vertex_count > 0 && weighted_vertices.len() != vertex_count {
             r.push(Issue::new("/articulation_ir/skinning_bindings", format!("{} of {vertex_count} mesh vertices have canonical skinning weights", weighted_vertices.len())));
         }
+        for (i, skinning) in ir.skinning_bindings.iter().enumerate() {
+            let semantic_binding = ir.geometry_bindings.iter()
+                .find(|binding| binding.geometry_part == skinning.geometry_part);
+            match semantic_binding {
+                Some(binding) => {
+                    let expected: BTreeSet<u32> = binding.vertex_indices.iter().copied().collect();
+                    let actual: BTreeSet<u32> = skinning.vertex_weights.iter().map(|vertex| vertex.vertex_index).collect();
+                    if expected != actual {
+                        r.push(Issue::new(format!("/articulation_ir/skinning_bindings/{i}/vertex_weights"),
+                            "canonical skinning vertices differ from the geometry/deformer binding"));
+                    }
+                }
+                None => r.push(Issue::new(format!("/articulation_ir/skinning_bindings/{i}/geometry_part"),
+                    "skinning binding has no matching geometry binding")),
+            }
+            if let Some(deformer) = ir.deformation_systems.iter()
+                .find(|system| system.id == skinning.deformation_system_id) {
+                if skinning.max_influences > deformer.max_influences {
+                    r.push(Issue::new(format!("/articulation_ir/skinning_bindings/{i}/max_influences"),
+                        "skinning influence count exceeds the deformation system declaration"));
+                }
+            }
+        }
     }
     r
 }
