@@ -741,6 +741,48 @@ impl ArticulationValidationLab {
 pub struct ArticulationProductionOrchestrator;
 
 impl ArticulationProductionOrchestrator {
+    /// Runs a specialist model as an isolated candidate against the exact same
+    /// versioned graph/geometry input. The candidate is never silently promoted
+    /// over Sailor's deterministic output; the caller must compare reports and
+    /// explicitly choose which validated revision to commit.
+    pub fn evaluate_model_candidate<A: super::model_adapters::ArticulationModelAdapter>(
+        f: &Forged,
+        adapter: &A,
+    ) -> Result<super::model_adapters::ArticulationModelOutput, String> {
+        let mut geometry = f.bundle.clone();
+        geometry.articulation_ir = None;
+        let input_graph_hash = f.graph.content_hash();
+        let input_geometry_hash = geometry.content_hash();
+        let input = super::model_adapters::ArticulationModelInput {
+            schema_version: 1,
+            prompt: f.spec.prompt.clone(),
+            graph: f.graph.clone(),
+            geometry,
+        };
+        let mut output = adapter.infer(&input)?;
+        if output.provenance.provider != adapter.provider()
+            || output.provenance.model_version != adapter.model_version() {
+            return Err("model adapter provenance does not match the invoked provider/version".into());
+        }
+        let candidate = &mut output.articulation;
+        if candidate.asset_id != f.spec.asset_id
+            || candidate.graph_hash.as_ref() != Some(&input_graph_hash)
+            || candidate.geometry_hash.as_ref() != Some(&input_geometry_hash) {
+            return Err("model candidate does not target the exact Sailor asset, graph and geometry revisions".into());
+        }
+        if !candidate.model_runs.iter().any(|run| run == &output.provenance) {
+            candidate.model_runs.push(output.provenance.clone());
+        }
+        if !candidate.validation.passed {
+            return Err(format!("model candidate failed its validation report: {:?}", candidate.validation.errors));
+        }
+        let issues = candidate.validate();
+        if !issues.is_empty() {
+            return Err(format!("model candidate failed canonical IR validation: {}", issues.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")));
+        }
+        Ok(output)
+    }
+
     pub fn build(f: &Forged, sk: &Skeleton, weights: &WeightReport, sweep: &SweepReport) -> Result<SailorArticulationIR, String> {
         let analysis = CharacterStructureAnalyzer::analyze(f);
         let (bodies, joints, forests) = KinematicGraphCompiler::compile(f, sk);
