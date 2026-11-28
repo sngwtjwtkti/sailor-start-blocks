@@ -17,6 +17,7 @@ pub mod constraints;
 pub mod model_adapters;
 pub mod mesh_inference;
 pub mod physics;
+pub mod volume;
 
 #[cfg(test)]
 mod tests;
