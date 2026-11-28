@@ -55,6 +55,170 @@ pub(super) fn cotangent_adjacency(positions: &[[f32; 3]], indices: &[u32]) -> Ve
     }).collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BiharmonicRefinementReport {
+    pub energy_before: f32,
+    pub energy_after: f32,
+    pub iterations: usize,
+}
+
+/// Project a vector onto the probability simplex. Entries outside the
+/// candidate joint set remain zero.
+fn project_vertex_simplex(values: &mut [f32], active: &[usize]) {
+    if active.is_empty() { return; }
+    let mut sorted: Vec<f32> = active.iter().map(|&j| values[j]).collect();
+    sorted.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    let mut cumulative = 0.0f32;
+    let mut theta = 0.0f32;
+    let mut rho = 0usize;
+    for (i, value) in sorted.iter().enumerate() {
+        cumulative += *value;
+        let candidate = (cumulative - 1.0) / (i + 1) as f32;
+        if *value - candidate > 0.0 {
+            rho = i + 1;
+            theta = candidate;
+        }
+    }
+    if rho == 0 {
+        let uniform = 1.0 / active.len() as f32;
+        for &joint in active { values[joint] = uniform; }
+    } else {
+        for &joint in active {
+            values[joint] = (values[joint] - theta).max(0.0);
+        }
+        let sum: f32 = active.iter().map(|&joint| values[joint]).sum();
+        if sum > 1e-12 {
+            for &joint in active { values[joint] /= sum; }
+        }
+    }
+}
+
+fn apply_symmetric_normalized_laplacian(
+    field: &[f32],
+    vertices: usize,
+    joints: usize,
+    adjacency: &[Vec<(u32, f32)>],
+    degree: &[f32],
+) -> Vec<f32> {
+    let mut out = vec![0.0f32; field.len()];
+    for vertex in 0..vertices {
+        let root_degree = degree[vertex].max(1e-8).sqrt();
+        for joint in 0..joints {
+            let mut value = field[vertex * joints + joint];
+            for &(other, weight) in &adjacency[vertex] {
+                let other = other as usize;
+                let denom = root_degree * degree[other].max(1e-8).sqrt();
+                value -= (weight / denom) * field[other * joints + joint];
+            }
+            out[vertex * joints + joint] = value;
+        }
+    }
+    out
+}
+
+fn biharmonic_energy(
+    field: &[f32],
+    seed: &[f32],
+    vertices: usize,
+    joints: usize,
+    adjacency: &[Vec<(u32, f32)>],
+    degree: &[f32],
+    active: &[Vec<usize>],
+    fidelity: f32,
+) -> f32 {
+    let lap = apply_symmetric_normalized_laplacian(field, vertices, joints, adjacency, degree);
+    let smooth_energy = lap.iter().map(|value| value * value).sum::<f32>();
+    let fidelity_energy = (0..vertices).map(|vertex| {
+        active[vertex].iter().map(|&joint| {
+            let delta = field[vertex * joints + joint] - seed[vertex * joints + joint];
+            delta * delta
+        }).sum::<f32>()
+    }).sum::<f32>() * fidelity;
+    smooth_energy + fidelity_energy
+}
+
+/// Matrix-free projected-gradient refinement minimizing
+/// ||L_sym w||^2 + fidelity * ||w - w_seed||^2 under per-vertex simplex
+/// constraints. Candidate joint support and rigid vertices are preserved.
+fn bounded_biharmonic_refine(
+    weights: &mut [Vec<(u16, f32)>],
+    candidates: &[Vec<usize>],
+    adjacency: &[Vec<(u32, f32)>],
+    rigid_vertices: &BTreeMap<u32, u16>,
+    joint_count: usize,
+    iterations: usize,
+) -> BiharmonicRefinementReport {
+    let vertices = weights.len();
+    if vertices == 0 || joint_count == 0 || iterations == 0 {
+        return BiharmonicRefinementReport { energy_before: 0.0, energy_after: 0.0, iterations: 0 };
+    }
+    let active: Vec<Vec<usize>> = candidates.iter().map(|values| {
+        let mut v = values.clone();
+        v.sort_unstable();
+        v.dedup();
+        v.retain(|&joint| joint < joint_count);
+        v
+    }).collect();
+    let mut degree = vec![0.0f32; vertices];
+    for (vertex, neighbours) in adjacency.iter().enumerate() {
+        degree[vertex] = neighbours.iter().map(|(_, weight)| *weight).sum();
+    }
+    let mut seed = vec![0.0f32; vertices * joint_count];
+    for (vertex, entries) in weights.iter().enumerate() {
+        for &(joint, value) in entries {
+            let index = joint as usize;
+            if index < joint_count { seed[vertex * joint_count + index] = value; }
+        }
+    }
+    let mut field = seed.clone();
+    for vertex in 0..vertices {
+        project_vertex_simplex(&mut field[vertex * joint_count..(vertex + 1) * joint_count], &active[vertex]);
+    }
+    let fidelity = 0.15f32;
+    let energy_before = biharmonic_energy(&field, &seed, vertices, joint_count, adjacency, &degree, &active, fidelity);
+    // The spectrum of L_sym is in [0,2], so L_sym squared has a
+    // conservative Lipschitz ceiling of 4. Add the fidelity Hessian.
+    let step = 1.0 / (4.0 + fidelity);
+    let mut actual_iterations = 0usize;
+
+    for iteration in 0..iterations {
+        let lap = apply_symmetric_normalized_laplacian(&field, vertices, joint_count, adjacency, &degree);
+        let bi_lap = apply_symmetric_normalized_laplacian(&lap, vertices, joint_count, adjacency, &degree);
+        let mut next = field.clone();
+        for vertex in 0..vertices {
+            if rigid_vertices.contains_key(&(vertex as u32)) { continue; }
+            for &joint in &active[vertex] {
+                let index = vertex * joint_count + joint;
+                let gradient = bi_lap[index] + fidelity * (field[index] - seed[index]);
+                next[index] = field[index] - step * gradient;
+            }
+            project_vertex_simplex(
+                &mut next[vertex * joint_count..(vertex + 1) * joint_count],
+                &active[vertex],
+            );
+        }
+        field = next;
+        actual_iterations = iteration + 1;
+    }
+
+    let energy_after = biharmonic_energy(&field, &seed, vertices, joint_count, adjacency, &degree, &active, fidelity);
+    for vertex in 0..vertices {
+        if rigid_vertices.contains_key(&(vertex as u32)) { continue; }
+        let mut entries = Vec::new();
+        for &joint in &active[vertex] {
+            let value = field[vertex * joint_count + joint];
+            if value > 1e-6 { entries.push((joint as u16, value)); }
+        }
+        if !entries.is_empty() { weights[vertex] = top(entries, 6); }
+    }
+
+    BiharmonicRefinementReport {
+        energy_before,
+        energy_after,
+        iterations: actual_iterations,
+    }
+}
+
 fn top(mut m: Vec<(u16, f32)>, k: usize) -> Vec<(u16, f32)> {
     m.retain(|x| x.1 > 1e-6); m.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0))); m.truncate(k);
     let s: f32 = m.iter().map(|x| x.1).sum(); if s > 0.0 { for x in &mut m { x.1 /= s; } } m
@@ -105,6 +269,13 @@ pub fn bind(f: &Forged, sk: &Skeleton, rigid: bool, iters: usize, fp: Option<&Fa
             w = next;
         }
     }
+    let biharmonic_report = if rigid {
+        BiharmonicRefinementReport { energy_before: 0.0, energy_after: 0.0, iterations: 0 }
+    } else {
+        bounded_biharmonic_refine(
+            &mut w, &cands, &cotan_adj, &rigid_v, sk.joints.len(), iters.saturating_mul(3).max(1)
+        )
+    };
     // Twist helpers take the distal part of their bone's weight.
     let mut twist_v = 0;
     for v in 0..n { let p = Vec3::from(m.positions[v]); let mut add = vec![];
@@ -141,12 +312,50 @@ pub fn bind(f: &Forged, sk: &Skeleton, rigid: bool, iters: usize, fp: Option<&Fa
     let mut symmetry = 1.0f32;
     for (i, j) in sk.joints.iter().enumerate() { if j.name.contains(".l") { if let Some(o) = sk.index(&j.name.replace(".l", ".r")) { let (x, y) = (tot[i], tot[o]); if x.max(y) > 1e-6 { symmetry = symmetry.min(x.min(y) / x.max(y)); } } } }
     let negative = a.weights.iter().flatten().filter(|x| **x < 0.0).count();
-    Ok((a, WeightReport { vertices: n, max_sum_error: serr, max_influences: maxinf, negative, unbound, roughness: (rough / edges.max(1) as f64) as f32, single_influence_ratio: single as f32 / n.max(1) as f32, rigid, symmetry, twist_vertices: twist_v, jaw_vertices: jaw_v }))
+    Ok((a, WeightReport {
+        vertices: n, max_sum_error: serr, max_influences: maxinf, negative, unbound,
+        roughness: (rough / edges.max(1) as f64) as f32,
+        single_influence_ratio: single as f32 / n.max(1) as f32,
+        rigid, symmetry, twist_vertices: twist_v, jaw_vertices: jaw_v,
+        biharmonic_energy_before: biharmonic_report.energy_before,
+        biharmonic_energy_after: biharmonic_report.energy_after,
+        biharmonic_iterations: biharmonic_report.iterations,
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_biharmonic_refinement_lowers_energy_and_keeps_simplex_bounds() {
+        let positions = [
+            [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0],
+            [2.0, 0.0, 0.0], [2.0, 1.0, 0.0],
+        ];
+        let indices = [0, 1, 2, 1, 3, 2, 1, 4, 3, 4, 5, 3];
+        let adjacency = cotangent_adjacency(&positions, &indices);
+        let candidates = vec![vec![0, 1]; positions.len()];
+        let mut weights = vec![
+            vec![(0, 0.99), (1, 0.01)],
+            vec![(0, 0.95), (1, 0.05)],
+            vec![(0, 0.9), (1, 0.1)],
+            vec![(0, 0.1), (1, 0.9)],
+            vec![(0, 0.05), (1, 0.95)],
+            vec![(0, 0.01), (1, 0.99)],
+        ];
+        let report = bounded_biharmonic_refine(
+            &mut weights, &candidates, &adjacency, &BTreeMap::new(), 2, 24
+        );
+        assert!(report.energy_after <= report.energy_before + 1e-5,
+            "energy increased: {:?}", report);
+        for vertex in &weights {
+            let sum: f32 = vertex.iter().map(|(_, weight)| *weight).sum();
+            assert!((sum - 1.0).abs() < 1e-4, "weights do not sum to one: {:?}", vertex);
+            assert!(vertex.iter().all(|(_, weight)| (0.0..=1.0).contains(weight)));
+            assert!(vertex.iter().all(|(joint, _)| *joint <= 1));
+        }
+    }
 
     #[test]
     fn cotangent_adjacency_is_symmetric_positive_and_finite() {
