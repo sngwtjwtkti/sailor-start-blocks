@@ -174,20 +174,20 @@ pub fn solve_rigid_constraints(
             let wb = *inverse_inertias.get(b_id).unwrap_or(&0.0);
             let total = wa + wb;
             if total <= 1e-12 { continue; }
-            let mut target = qa.slerp(qb, (wa / total).clamp(0.0, 1.0));
-            if target.w < 0.0 { target = -target; }
+            let qb_aligned = if qa.dot(qb) < 0.0 { -qb } else { qb };
+            let qa_new = qa.slerp(qb_aligned, (wa / total).clamp(0.0, 1.0)).normalize();
+            let qb_new = qb.slerp(qa, (wb / total).clamp(0.0, 1.0)).normalize();
             if let Some(a) = poses.get_mut(a_id) {
-                a.rotation = (target * Quat::from_array(frame_a.rotation).inverse()).normalize();
+                a.rotation = (qa_new * Quat::from_array(frame_a.rotation).inverse()).normalize();
             }
             if let Some(b) = poses.get_mut(b_id) {
-                b.rotation = (target * Quat::from_array(frame_b.rotation).inverse()).normalize();
+                b.rotation = (qb_new * Quat::from_array(frame_b.rotation).inverse()).normalize();
             }
         }
     }
 
     let mut angular_residuals = BTreeMap::new();
     let mut unsatisfied = report.unsatisfied_hard_constraints;
-    let mut max_angle = 0.0f32;
     for constraint in &welds {
         let frame_a = constraint.attachment_frames.get(0).copied().unwrap_or_default();
         let frame_b = constraint.attachment_frames.get(1).copied().unwrap_or_default();
@@ -196,14 +196,12 @@ pub fn solve_rigid_constraints(
         let delta = (qa * qb.inverse()).normalize();
         let angle = 2.0 * delta.w.abs().clamp(-1.0, 1.0).acos();
         if !angle.is_finite() { return Err(format!("weld '{}' produced a non-finite angular residual", constraint.id)); }
-        max_angle = max_angle.max(angle);
         angular_residuals.insert(constraint.id.clone(), angle);
         if constraint.hard && angle > angular_tolerance {
             unsatisfied.push(constraint.id.clone());
         }
     }
     report.angular_residuals = angular_residuals;
-    report.max_residual = report.max_residual.max(max_angle);
     report.unsatisfied_hard_constraints = unsatisfied;
     Ok(report)
 }
