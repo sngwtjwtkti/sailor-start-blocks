@@ -393,6 +393,10 @@ pub struct ContinuumValidationResult {
     pub tested_pose_count: usize,
     pub max_displacement_m: f32,
     pub max_stretch_ratio: f32,
+    #[serde(default)]
+    pub max_distance_error_m: f32,
+    #[serde(default)]
+    pub max_bend_error_m: f32,
     pub finite: bool,
     pub passed: bool,
 }
@@ -839,6 +843,8 @@ impl SailorArticulationIR {
         for (i, result) in self.validation.continuum_results.iter().enumerate() {
             if !continuum_ids.contains(result.system_id.as_str()) || !result.max_displacement_m.is_finite()
                 || result.max_displacement_m < 0.0 || !result.max_stretch_ratio.is_finite() || result.max_stretch_ratio < 0.0
+                || !result.max_distance_error_m.is_finite() || result.max_distance_error_m < 0.0
+                || !result.max_bend_error_m.is_finite() || result.max_bend_error_m < 0.0
                 || (result.passed && (!result.finite || result.tested_pose_count == 0)) {
                 r.push(Issue::new(format!("/articulation_ir/validation/continuum_results/{i}"), "invalid continuum result or unknown system"));
             }
