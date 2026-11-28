@@ -1,0 +1,547 @@
+//! Sprint 003 deterministic articulation intelligence.
+//!
+//! Neural predictions are optional hypotheses. This module builds an inspectable
+//! deterministic baseline from the character specification, geometry and
+//! provisional skeleton, then validates the resulting universal IR.
+use super::skeleton::{Role, Skeleton};
+use super::sweep::SweepReport;
+use super::weights::WeightReport;
+use crate::canon::articulation::*;
+use crate::canon::coords::{CoordinateSystem, Transform};
+use crate::canon::geometry_bundle::SailorCharacterGeometryBundle;
+use crate::forge::assemble::Forged;
+use crate::forge::plan::ChainKind;
+use crate::forge::spec::Surface;
+use glam::Vec3;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructureSummary {
+    pub part: String,
+    pub vertices: usize,
+    pub triangles: usize,
+    pub centroid: [f32; 3],
+    pub bounds_min: [f32; 3],
+    pub bounds_max: [f32; 3],
+    pub connected_components: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructureAnalysis {
+    pub parts: Vec<StructureSummary>,
+    pub warnings: Vec<String>,
+}
+
+pub struct CharacterStructureAnalyzer;
+
+impl CharacterStructureAnalyzer {
+    pub fn analyze(bundle: &SailorCharacterGeometryBundle) -> StructureAnalysis {
+        let mut warnings = Vec::new();
+        let Some(mesh) = &bundle.mesh else {
+            return StructureAnalysis { parts: Vec::new(), warnings: vec!["no production mesh available".into()] };
+        };
+        let mut out = Vec::new();
+        for (part_index, part) in bundle.parts.iter().enumerate() {
+            let mut vertices = BTreeSet::new();
+            let mut triangles = Vec::new();
+            for (tri, label) in mesh.triangle_parts.iter().enumerate() {
+                if *label as usize == part_index {
+                    triangles.push(tri);
+                    for &v in &mesh.indices[tri * 3..tri * 3 + 3] { vertices.insert(v); }
+                }
+            }
+            if vertices.is_empty() { continue; }
+            let points: Vec<Vec3> = vertices.iter().map(|&i| Vec3::from(mesh.positions[i as usize])).collect();
+            let centroid = points.iter().copied().sum::<Vec3>() / points.len() as f32;
+            let mut lo = Vec3::splat(f32::INFINITY);
+            let mut hi = Vec3::splat(f32::NEG_INFINITY);
+            for p in &points { lo = lo.min(*p); hi = hi.max(*p); }
+
+            // Connected-component count is measured on the part-restricted triangle graph.
+            let allowed: BTreeSet<u32> = vertices.clone();
+            let mut adjacency: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+            for &tri in &triangles {
+                let t = &mesh.indices[tri * 3..tri * 3 + 3];
+                for k in 0..3 {
+                    let a = t[k]; let b = t[(k + 1) % 3];
+                    adjacency.entry(a).or_default().push(b);
+                    adjacency.entry(b).or_default().push(a);
+                }
+            }
+            let mut seen = BTreeSet::new();
+            let mut components = 0usize;
+            for &seed in &allowed {
+                if !seen.insert(seed) { continue; }
+                components += 1;
+                let mut stack = vec![seed];
+                while let Some(v) = stack.pop() {
+                    if let Some(neighbours) = adjacency.get(&v) {
+                        for &n in neighbours { if seen.insert(n) { stack.push(n); } }
+                    }
+                }
+            }
+            if components > 1 {
+                warnings.push(format!("part '{}' has {components} disconnected mesh components; verify they are intentional", part.label));
+            }
+            out.push(StructureSummary {
+                part: part.label.clone(), vertices: vertices.len(), triangles: triangles.len(),
+                centroid: centroid.to_array(), bounds_min: lo.to_array(), bounds_max: hi.to_array(),
+                connected_components: components,
+            });
+        }
+        StructureAnalysis { parts: out, warnings }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FunctionalCapabilitySpec {
+    pub action: String,
+    pub required_chain: Option<ChainKind>,
+    pub required_joint_labels: Vec<String>,
+    pub confidence: f32,
+}
+
+pub struct CharacterFunctionCompiler;
+
+impl CharacterFunctionCompiler {
+    pub fn compile(prompt: &str) -> Vec<FunctionalCapabilitySpec> {
+        let p = prompt.to_lowercase();
+        let mut out = Vec::new();
+        let mut push = |terms: &[&str], action: &str, chain, joints: Vec<&str>, confidence| {
+            if terms.iter().any(|t| p.contains(t)) {
+                out.push(FunctionalCapabilitySpec {
+                    action: action.into(), required_chain: chain,
+                    required_joint_labels: joints.into_iter().map(str::to_string).collect(),
+                    confidence,
+                });
+            }
+        };
+        push(&["walk", "walking", "run", "running", "climb", "crawl", "jump", "locomotion"],
+            "terrestrial_locomotion", Some(ChainKind::Leg), vec!["hip", "knee", "ankle"], 0.86);
+        push(&["fly", "flying", "flight", "soar", "glide", "take off", "takeoff"],
+            "aerial_locomotion", Some(ChainKind::Wing), vec!["wing_root", "wing_fold"], 0.82);
+        push(&["fold its wings", "fold wings", "folding wings"], "wing_folding",
+            Some(ChainKind::Wing), vec!["wing_root", "wing_fold"], 0.9);
+        push(&["grasp", "grab", "hold", "pick up", "manipulate"], "object_manipulation",
+            Some(ChainKind::Arm), vec!["shoulder", "elbow", "wrist", "hand"], 0.78);
+        push(&["slither", "snake-like", "serpentine", "undulate"], "axial_locomotion",
+            Some(ChainKind::Spine), vec!["spine"], 0.8);
+        push(&["wag", "whip", "flexible tail", "bend its tail"], "tail_flexion",
+            Some(ChainKind::Tail), vec!["tail"], 0.82);
+        push(&["open its mouth", "open mouth", "bite", "speak", "jaw"], "jaw_motion",
+            Some(ChainKind::Head), vec!["jaw"], 0.84);
+        push(&["swim", "swimming"], "aquatic_locomotion",
+            Some(ChainKind::Tail), vec!["tail", "spine"], 0.7);
+        out
+    }
+}
+
+pub struct ArticulationHypothesisGenerator;
+
+impl ArticulationHypothesisGenerator {
+    pub fn generate(f: &Forged) -> Vec<ArticulationHypothesis> {
+        let mut out = Vec::new();
+        for chain in &f.plan.chains {
+            if chain.segments.is_empty() { continue; }
+            let structures = chain.segments.iter().map(|&i| f.plan.segments[i].name.as_str()).collect::<Vec<_>>();
+            let (body_class, method, confidence, alt) = match (f.spec.surface, chain.kind) {
+                (Surface::HardSurface, _) => (BodyClass::Rigid, DeformationMethod::RigidTransform, 0.94, None),
+                (_, ChainKind::Tail) => (BodyClass::Hybrid, DeformationMethod::Spline, 0.84, Some(DeformationMethod::DualQuaternionSkinning)),
+                (_, ChainKind::Wing) => (BodyClass::Hybrid, DeformationMethod::Ribbon, 0.82, Some(DeformationMethod::HybridSkinning)),
+                (_, ChainKind::Spine) if chain.segments.len() >= 4 => (BodyClass::Hybrid, DeformationMethod::Spline, 0.78, Some(DeformationMethod::DualQuaternionSkinning)),
+                _ => (BodyClass::Skeletal, DeformationMethod::DualQuaternionSkinning, 0.9, Some(DeformationMethod::LinearBlendSkinning)),
+            };
+            let id = format!("hypothesis/{}", chain.name.replace('.', "_"));
+            out.push(ArticulationHypothesis {
+                id: id.clone(), structure_id: structures[0].to_string(),
+                interpretation: format!("{:?} chain '{}' uses {:?} articulation", chain.kind, chain.name, method),
+                body_class, deformation_method: method, confidence,
+                state: HypothesisState::Selected,
+                evidence: vec!["typed BodyPlan chain".into(), format!("{} segments", chain.segments.len())],
+                assumptions: vec!["No observed motion sequence was supplied; movement intent comes from the prompt/body plan.".into()],
+            });
+            if let Some(alt_method) = alt {
+                out.push(ArticulationHypothesis {
+                    id: format!("{id}/alternative"), structure_id: structures[0].to_string(),
+                    interpretation: format!("Alternative interpretation: {:?} deformation", alt_method),
+                    body_class, deformation_method: alt_method, confidence: (confidence - 0.12).max(0.1),
+                    state: HypothesisState::Alternative,
+                    evidence: vec!["same rest geometry admits more than one plausible movement model".into()],
+                    assumptions: vec!["Requires creator intent or motion evidence to disambiguate.".into()],
+                });
+            }
+        }
+        out
+    }
+}
+
+fn body_id(name: &str) -> String { format!("body/{name}") }
+fn joint_id(name: &str) -> String { format!("joint/{name}") }
+fn normal_axis(v: [f32; 3]) -> [f32; 3] {
+    let n = Vec3::from(v).normalize_or_zero();
+    if n.length_squared() < 1e-8 { [1.0, 0.0, 0.0] } else { n.to_array() }
+}
+
+fn joint_type(kind: crate::canon::graph::JointKind, dof_count: usize) -> JointType {
+    use crate::canon::graph::JointKind::*;
+    match kind {
+        Fixed => JointType::Fixed,
+        Hinge => JointType::Revolute,
+        Slider => JointType::Prismatic,
+        Ball if dof_count == 3 => JointType::Spherical,
+        Free if dof_count == 6 => JointType::Free,
+        _ => JointType::Composite,
+    }
+}
+
+pub struct KinematicGraphCompiler;
+
+impl KinematicGraphCompiler {
+    pub fn compile(f: &Forged, sk: &Skeleton) -> (Vec<ArticulatedBody>, Vec<JointDefinition>, Vec<KinematicForest>) {
+        let bodies: Vec<ArticulatedBody> = sk.joints.iter().map(|j| {
+            let seg = j.segment.map(|i| &f.plan.segments[i]);
+            let structure = match j.role {
+                Role::Body => seg.map(|s| s.name.clone()).unwrap_or_else(|| j.name.clone()),
+                Role::Twist => format!("{}::twist", seg.map(|s| s.name.as_str()).unwrap_or("unknown")),
+                Role::Jaw | Role::Eye => format!("face::{}", j.name),
+            };
+            let geometry_ids = match j.role {
+                Role::Body | Role::Twist => seg.map(|s| vec![s.name.clone()]).unwrap_or_default(),
+                Role::Jaw | Role::Eye => f.plan.head.map(|h| vec![f.plan.segments[h].name.clone()]).unwrap_or_default(),
+            };
+            let physical_class = match (f.spec.surface, j.role) {
+                (Surface::HardSurface, _) => BodyClass::Rigid,
+                (_, Role::Body) if seg.map_or(false, |s| matches!(s.part.as_str(), "wing" | "tail")) => BodyClass::Hybrid,
+                (_, Role::Body) => BodyClass::Skeletal,
+                (_, Role::Twist | Role::Jaw | Role::Eye) => BodyClass::Hybrid,
+            };
+            ArticulatedBody {
+                id: body_id(&j.name), semantic_label: seg.map(|s| s.part.clone()).unwrap_or_else(|| j.name.clone()),
+                structure_id: structure, geometry_ids, physical_class,
+                rest_frame: Transform::at(j.head.to_array()),
+                mass_kg: None, center_of_mass: None, collision_shape_ids: Vec::new(),
+                inference_confidence: match j.role { Role::Body => 0.88, Role::Twist => 0.75, Role::Jaw | Role::Eye => 0.72 },
+            }
+        }).collect();
+
+        let mut joints = Vec::new();
+        for (i, j) in sk.joints.iter().enumerate() {
+            let dofs: Vec<JointAxis> = j.dofs.iter().enumerate().map(|(axis_i, d)| JointAxis {
+                axis: normal_axis(d.axis),
+                unit: if j.kind == crate::canon::graph::JointKind::Free && axis_i >= 3 { AxisUnit::Meters } else { AxisUnit::Radians },
+                min: Some(d.min), max: Some(d.max),
+            }).collect();
+            let parent_body_id = j.parent.map(|p| body_id(&sk.joints[p].name));
+            let parent_frame = match j.parent {
+                Some(p) => Transform::at((j.head - sk.joints[p].head).to_array()),
+                None => Transform::at(j.head.to_array()),
+            };
+            joints.push(JointDefinition {
+                id: joint_id(&j.name), name: j.name.clone(), parent_body_id,
+                child_body_id: body_id(&j.name),
+                joint_type: joint_type(j.kind, dofs.len()),
+                parent_frame, child_frame: Transform::default(), axes: dofs,
+                drive: None, source_confidence: bodies[i].inference_confidence,
+                source: "sailor.provisional_body_plan".into(),
+            });
+        }
+        let roots: Vec<String> = sk.joints.iter().filter(|j| j.parent.is_none()).map(|j| body_id(&j.name)).collect();
+        let forest = KinematicForest {
+            id: "kinematic_forest/main".into(), root_body_ids: roots,
+            joint_ids: sk.joints.iter().map(|j| joint_id(&j.name)).collect(),
+            transform_convention: "right_handed_meters_y_up_negative_z_forward_local_joint_frames".into(),
+        };
+        (bodies, joints, vec![forest])
+    }
+}
+
+pub struct ConstraintGraphEngine;
+
+impl ConstraintGraphEngine {
+    pub fn compile(sk: &Skeleton) -> MechanicalConstraintGraph {
+        let mut graph = MechanicalConstraintGraph::default();
+        for (i, j) in sk.joints.iter().enumerate() {
+            if let Some(parent) = j.parent {
+                graph.constraints.push(MechanicalConstraint {
+                    id: format!("connect/{}/{}", sk.joints[parent].name, j.name),
+                    kind: ConstraintType::Connect,
+                    body_ids: vec![body_id(&sk.joints[parent].name), body_id(&j.name)],
+                    joint_ids: vec![joint_id(&j.name)],
+                    scalar_parameters: BTreeMap::new(),
+                    notes: "Tree parent/child articulation connection; not a closed-loop solver.".into(),
+                    hard: true,
+                });
+            }
+            let _ = i;
+        }
+        for (a, b) in &sk.loops {
+            graph.constraints.push(MechanicalConstraint {
+                id: format!("closed_loop/{}/{}", sk.joints[*a].name, sk.joints[*b].name),
+                kind: ConstraintType::ClosedLoop,
+                body_ids: vec![body_id(&sk.joints[*a].name), body_id(&sk.joints[*b].name)],
+                joint_ids: vec![joint_id(&sk.joints[*a].name), joint_id(&sk.joints[*b].name)],
+                scalar_parameters: BTreeMap::new(),
+                notes: "Explicit loop closure. Requires mechanical position/constraint solver before dynamic simulation.".into(),
+                hard: true,
+            });
+        }
+        graph
+    }
+
+    /// Evaluates an affine mimic/gear relationship. The caller supplies source and
+    /// target generalized coordinates; the target is clamped to its legal limits.
+    pub fn solve_coupling(source: f32, ratio: f32, offset: f32, min: Option<f32>, max: Option<f32>) -> (f32, f32) {
+        let raw = source * ratio + offset;
+        let solved = raw.clamp(min.unwrap_or(f32::NEG_INFINITY), max.unwrap_or(f32::INFINITY));
+        (solved, (raw - solved).abs())
+    }
+}
+
+pub struct DeformationMethodSelector;
+
+impl DeformationMethodSelector {
+    pub fn select(f: &Forged, part: &str, has_continuum: bool) -> DeformationMethod {
+        if f.spec.surface == Surface::HardSurface { return DeformationMethod::RigidTransform; }
+        if has_continuum {
+            return match part {
+                "wing" => DeformationMethod::Ribbon,
+                "tail" | "torso" => DeformationMethod::Spline,
+                _ => DeformationMethod::HybridSkinning,
+            };
+        }
+        if matches!(part, "head" | "neck" | "shoulder" | "hip" | "arm" | "leg") {
+            DeformationMethod::DualQuaternionSkinning
+        } else {
+            DeformationMethod::HybridSkinning
+        }
+    }
+}
+
+pub struct ContinuumSystemCompiler;
+
+impl ContinuumSystemCompiler {
+    pub fn compile(f: &Forged) -> Vec<ContinuumSystem> {
+        let mut out = Vec::new();
+        for chain in &f.plan.chains {
+            let (kind, profile, confidence) = match chain.kind {
+                ChainKind::Tail => (ContinuumKind::Spline, "tail_spline", 0.86),
+                ChainKind::Wing => (ContinuumKind::Ribbon, "wing_ribbon", 0.8),
+                ChainKind::Spine if chain.segments.len() >= 5 => (ContinuumKind::Spline, "axial_spline", 0.76),
+                _ => continue,
+            };
+            let Some(&first) = chain.segments.first() else { continue };
+            let mut positions = vec![Vec3::from(f.plan.segments[first].a)];
+            for &segment in &chain.segments { positions.push(Vec3::from(f.plan.segments[segment].b)); }
+            let mut control_points = Vec::new();
+            for (i, p) in positions.iter().enumerate() {
+                let tangent = if i == 0 { positions[1] - positions[0] }
+                    else if i + 1 == positions.len() { positions[i] - positions[i - 1] }
+                    else { positions[i + 1] - positions[i - 1] };
+                control_points.push(ContinuumControlPoint {
+                    id: format!("{}:{i}", chain.name), position: p.to_array(),
+                    tangent: tangent.normalize_or_zero().to_array(), pinned: i == 0,
+                    weight: if i == 0 { 1.0 } else { 0.5 },
+                });
+            }
+            let constraints = positions.windows(2).enumerate().map(|(i, w)| ContinuumConstraint {
+                kind: "edge_length".into(), indices: vec![i as u32, i as u32 + 1],
+                rest_value: (w[1] - w[0]).length(), compliance: 0.0001,
+            }).collect();
+            out.push(ContinuumSystem {
+                id: format!("continuum/{}", chain.name.replace('.', "_")), kind,
+                structure_ids: chain.segments.iter().map(|&i| f.plan.segments[i].name.clone()).collect(),
+                geometry_ids: chain.segments.iter().map(|&i| f.plan.segments[i].name.clone()).collect(),
+                control_points, constraints, stretch_limit: 1.12, twist_limit_radians: 1.8,
+                simulation_profile: profile.into(), source_confidence: confidence,
+            });
+        }
+        out
+    }
+}
+
+pub struct GeometryBindingCompiler;
+
+impl GeometryBindingCompiler {
+    pub fn compile(
+        f: &Forged,
+        sk: &Skeleton,
+        continuum: &[ContinuumSystem],
+        systems: &mut Vec<DeformationSystem>,
+    ) -> Vec<GeometryBinding> {
+        let Some(mesh) = &f.bundle.mesh else { return Vec::new() };
+        let Some(binding) = &f.bundle.articulation else { return Vec::new() };
+        let mut vertices_by_part: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (tri, &part) in mesh.triangle_parts.iter().enumerate() {
+            let entry = vertices_by_part.entry(part).or_default();
+            entry.extend_from_slice(&mesh.indices[tri * 3..tri * 3 + 3]);
+        }
+        for values in vertices_by_part.values_mut() { values.sort_unstable(); values.dedup(); }
+
+        let mut out = Vec::new();
+        for (part_index, part) in f.bundle.parts.iter().enumerate() {
+            let Some(vertices) = vertices_by_part.get(&(part_index as u32)) else { continue };
+            let segment = f.plan.segments.iter().position(|s| s.name == part.label);
+            let structure_id = segment.map(|i| f.plan.segments[i].name.clone())
+                .or_else(|| f.plan.head.map(|h| f.plan.segments[h].name.clone()))
+                .unwrap_or_else(|| f.plan.segments[0].name.clone());
+            let continuum_ids: Vec<String> = continuum.iter().filter(|c| c.geometry_ids.iter().any(|g| g == &part.label))
+                .map(|c| c.id.clone()).collect();
+            let mut joint_indices = BTreeSet::new();
+            for &v in vertices {
+                if let Some(weights) = binding.weights.get(v as usize) {
+                    for k in 0..4 {
+                        if weights[k] > 0.0 {
+                            let idx = binding.influences[v as usize][k] as usize;
+                            if idx < sk.joints.len() { joint_indices.insert(idx); }
+                        }
+                    }
+                }
+            }
+            let joint_ids: Vec<String> = joint_indices.iter().map(|&i| joint_id(&sk.joints[i].name)).collect();
+            let method = DeformationMethodSelector::select(f, &part.label, !continuum_ids.is_empty());
+            let id = format!("deformation/{}", part.label);
+            systems.push(DeformationSystem {
+                id: id.clone(), name: format!("{}::{:?}", part.label, method), method,
+                geometry_parts: vec![part.label.clone()], structure_ids: vec![structure_id.clone()],
+                joint_ids, continuum_system_ids: continuum_ids,
+                max_influences: if method == DeformationMethod::RigidTransform { 1 } else { 4 },
+                realtime: true,
+            });
+            out.push(GeometryBinding {
+                id: format!("geometry_binding/{}", part.label),
+                geometry_part: part.label.clone(), structure_id,
+                deformation_system_id: id, vertex_indices: vertices.clone(),
+                confidence: if segment.is_some() { 0.96 } else { 0.74 },
+                source: if segment.is_some() { "semantic_part_to_body_plan".into() } else { "attached_extra_to_head_hypothesis".into() },
+            });
+        }
+        out
+    }
+}
+
+pub struct ArticulationValidationLab;
+
+impl ArticulationValidationLab {
+    pub fn validate(f: &Forged, ir: &SailorArticulationIR, weights: &WeightReport, sweep: &SweepReport) -> ArticulationValidationReport {
+        let mut report = ArticulationValidationReport::default();
+        report.tested_pose_count = sweep.poses;
+        report.tested_constraint_count = ir.constraint_graph.constraints.len();
+        report.tested_geometry_binding_count = ir.geometry_bindings.len();
+
+        let structural_issues = ir.validate();
+        report.errors.extend(structural_issues.iter().map(ToString::to_string));
+        let mesh_vertices = f.bundle.mesh.as_ref().map_or(0, |m| m.positions.len());
+        let bound_vertices: usize = ir.geometry_bindings.iter().map(|b| b.vertex_indices.len()).sum();
+        let unique_bound: usize = {
+            let mut values = BTreeSet::new();
+            for b in &ir.geometry_bindings { for &v in &b.vertex_indices { values.insert(v); } }
+            values.len()
+        };
+        let required = ir.motion_capabilities.iter().filter(|c| c.requested).count();
+        let explicit = ir.motion_capabilities.iter().filter(|c| c.requested && c.state != CapabilityState::NeedsClarification).count();
+        let finite_poses = sweep.finite;
+        let partition = weights.max_sum_error < 1e-4 && weights.negative == 0 && weights.unbound == 0;
+        let coverage = required == explicit;
+        let all_bound = mesh_vertices == 0 || unique_bound == mesh_vertices;
+        let hard_constraints_supported = ir.constraint_graph.constraints.iter()
+            .filter(|c| c.hard && c.kind == ConstraintType::ClosedLoop)
+            .all(|c| c.body_ids.len() >= 2 && c.joint_ids.len() >= 2);
+
+        let mut metric = |name: &str, value: f64, threshold: f64, passed: bool| {
+            report.metrics.push(ValidationMetric { name: name.into(), value, threshold, passed });
+        };
+        metric("weight_partition_max_error", weights.max_sum_error as f64, 1e-4, partition);
+        metric("mesh_vertex_binding_coverage", if mesh_vertices == 0 { 1.0 } else { unique_bound as f64 / mesh_vertices as f64 }, 1.0, all_bound);
+        metric("requested_capability_explicitness", if required == 0 { 1.0 } else { explicit as f64 / required as f64 }, 1.0, coverage);
+        metric("deformation_pose_finiteness", if finite_poses { 1.0 } else { 0.0 }, 1.0, finite_poses);
+        metric("hard_loop_constraint_structure", if hard_constraints_supported { 1.0 } else { 0.0 }, 1.0, hard_constraints_supported);
+        metric("articulation_reference_errors", structural_issues.len() as f64, 0.0, structural_issues.is_empty());
+        metric("tested_pose_count", sweep.poses as f64, 1.0, sweep.poses > 0);
+        if bound_vertices < unique_bound {
+            report.warnings.push("duplicate geometry binding indices were found".into());
+        }
+        if !all_bound { report.errors.push(format!("only {unique_bound}/{mesh_vertices} mesh vertices are covered by geometry bindings")); }
+        if !coverage { report.errors.push("one or more requested movement capabilities have no explicit supported/blocked state".into()); }
+        if !finite_poses { report.errors.push("one or more sampled deformations produced non-finite positions".into()); }
+        if !partition { report.errors.push("skin weights do not satisfy finite non-negative partition of unity".into()); }
+        if !hard_constraints_supported { report.errors.push("a hard closed-loop constraint is structurally incomplete".into()); }
+        if sweep.poses == 0 { report.warnings.push("no joint limit poses were eligible for the mechanical sweep".into()); }
+        report.passed = report.errors.is_empty() && report.metrics.iter().all(|m| m.passed);
+        report
+    }
+}
+
+pub struct ArticulationProductionOrchestrator;
+
+impl ArticulationProductionOrchestrator {
+    pub fn build(f: &Forged, sk: &Skeleton, weights: &WeightReport, sweep: &SweepReport) -> Result<SailorArticulationIR, String> {
+        let analysis = CharacterStructureAnalyzer::analyze(&f.bundle);
+        let (bodies, joints, forests) = KinematicGraphCompiler::compile(f, sk);
+        let continuum = ContinuumSystemCompiler::compile(f);
+        let mut deformation_systems = Vec::new();
+        let bindings = GeometryBindingCompiler::compile(f, sk, &continuum, &mut deformation_systems);
+        let mut constraints = ConstraintGraphEngine::compile(sk);
+        // Keep inferred motion intent explicit: if the geometry cannot support a request,
+        // represent it as blocked rather than silently dropping it.
+        let capabilities = CharacterFunctionCompiler::compile(&f.spec.prompt).into_iter().map(|cap| {
+            let has_chain = cap.required_chain.map_or(true, |kind| f.plan.chains.iter().any(|c| c.kind == kind));
+            let joints: Vec<String> = sk.joints.iter().filter(|j| {
+                cap.required_joint_labels.iter().any(|label| j.name.to_lowercase().contains(&label.to_lowercase()))
+            }).map(|j| joint_id(&j.name)).collect();
+            let state = if has_chain && !joints.is_empty() { CapabilityState::Supported } else { CapabilityState::Blocked };
+            MotionCapability {
+                id: format!("capability/{}", cap.action), action: cap.action, requested: true, state,
+                participating_structures: f.plan.chains.iter().filter(|c| cap.required_chain.map_or(false, |k| c.kind == k))
+                    .flat_map(|c| c.segments.iter().map(|&i| f.plan.segments[i].name.clone())).collect(),
+                required_joint_ids: joints, required_constraint_ids: Vec::new(),
+                confidence: if state == CapabilityState::Supported { cap.confidence } else { 1.0 },
+                notes: if state == CapabilityState::Supported { "capability has a matching provisional movement chain".into() }
+                    else { "requested capability is blocked by missing morphology or required joints; revise the design before release".into() },
+            }
+        }).collect();
+
+        let hypotheses = ArticulationHypothesisGenerator::generate(f);
+        let graph_hash = f.graph.content_hash();
+        let geometry_hash = f.bundle.content_hash();
+        let mut ir = SailorArticulationIR::empty(&f.spec.asset_id);
+        ir.graph_hash = Some(graph_hash.clone());
+        ir.geometry_hash = Some(geometry_hash);
+        ir.bodies = bodies;
+        ir.joints = joints;
+        ir.kinematic_forests = forests;
+        ir.constraint_graph = std::mem::take(&mut constraints);
+        ir.continuum_systems = continuum;
+        ir.motion_capabilities = capabilities;
+        ir.deformation_systems = deformation_systems;
+        ir.geometry_bindings = bindings;
+        ir.hypotheses = hypotheses;
+        ir.inference.input_graph_hash = Some(graph_hash);
+        ir.inference.input_geometry_hash = ir.geometry_hash.clone();
+        ir.inference.requested_capabilities = ir.motion_capabilities.iter().filter(|c| c.requested).map(|c| c.action.clone()).collect();
+        ir.inference.warnings.extend(analysis.warnings);
+        ir.inference.warnings.push("Static geometry does not uniquely determine intent; alternatives are preserved as hypotheses.".into());
+        if f.spec.prompt.trim().is_empty() {
+            ir.inference.unresolved_ambiguities.push("No creator intent was supplied.".into());
+        }
+        ir.inference.low_confidence_structures = ir.hypotheses.iter()
+            .filter(|h| h.confidence < 0.75).map(|h| h.structure_id.clone()).collect();
+        ir.inference.assumptions.push(format!("Source morphology: {:?}; surface: {:?}.", f.spec.archetype, f.spec.surface));
+        ir.inference.assumptions.push("No motion capture sequence or external neural inference was supplied.".into());
+        ir.model_runs.push(ModelRunProvenance {
+            provider: ModelProvider::SailorDeterministic, model_version: env!("CARGO_PKG_VERSION").into(),
+            execution: ModelExecutionState::Executed, code_license: "repository license".into(),
+            checkpoint_license: "not_applicable".into(), checkpoint_digest: None,
+            dataset_rights: DatasetRights {
+                state: RightsState::Approved, sources: vec!["deterministic Sailor procedural morphology; no external dataset".into()],
+                commercial_training_allowed: false, inference_use_allowed: true, redistribution_allowed: true,
+                review_notes: "No third-party model weights or training data were used by this deterministic inference run.".into(),
+            },
+            hardware: None, elapsed_ms: None, details: vec!["deterministic provisional articulation only; not a learned rig predictor".into()],
+        });
+        ir.validation = ArticulationValidationLab::validate(f, &ir, weights, sweep);
+        if !ir.validation.passed {
+            return Err(format!("F3 articulation validation failed: {}", ir.validation.errors.join("; ")));
+        }
+        Ok(ir)
+    }
+}
