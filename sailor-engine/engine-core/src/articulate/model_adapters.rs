@@ -27,6 +27,17 @@ pub struct ArticulationModelCandidate {
     pub notes: Vec<String>,
 }
 
+fn unknown_rights(notes: &str) -> DatasetRights {
+    DatasetRights {
+        state: RightsState::Unknown,
+        sources: Vec::new(),
+        commercial_training_allowed: false,
+        inference_use_allowed: false,
+        redistribution_allowed: false,
+        review_notes: notes.into(),
+    }
+}
+
 pub struct ArticulationModelRegistry;
 
 impl ArticulationModelRegistry {
@@ -52,6 +63,78 @@ impl ArticulationModelRegistry {
                 required_tasks: vec!["joint discovery".into(), "skeleton topology".into(), "skinning weights".into()],
                 required_hardware: vec!["CUDA-capable GPU; verify the pinned repository requirements".into()],
                 notes: vec!["Research candidate only; no inference performed by this registry.".into()],
+            },
+            ArticulationModelCandidate {
+                provider: ModelProvider::UniRig,
+                model_version: "UniRig research adapter (version/checkpoint not pinned)".into(),
+                code_license: "requires verification".into(),
+                checkpoint_license: "unknown".into(),
+                checkpoint_digest: None,
+                dataset_rights: unknown_rights("UniRig training corpus and checkpoint provenance not reviewed"),
+                execution: ModelExecutionState::NotInstalled,
+                required_tasks: vec!["articulation graph inference".into(), "rig hierarchy".into()],
+                required_hardware: vec!["runtime and accelerator requirements not pinned".into()],
+                notes: vec!["Research candidate only; no inference performed by this registry.".into()],
+            },
+            ArticulationModelCandidate {
+                provider: ModelProvider::Puppeteer,
+                model_version: "Puppeteer research adapter (version/checkpoint not pinned)".into(),
+                code_license: "requires verification".into(),
+                checkpoint_license: "unknown".into(),
+                checkpoint_digest: None,
+                dataset_rights: unknown_rights("Puppeteer training corpus and checkpoint provenance not reviewed"),
+                execution: ModelExecutionState::NotInstalled,
+                required_tasks: vec!["rig inference".into(), "articulation prediction".into()],
+                required_hardware: vec!["runtime and accelerator requirements not pinned".into()],
+                notes: vec!["Research candidate only; no inference performed by this registry.".into()],
+            },
+            ArticulationModelCandidate {
+                provider: ModelProvider::Rigel3D,
+                model_version: "Rigel3D research adapter (version/checkpoint not pinned)".into(),
+                code_license: "requires verification".into(),
+                checkpoint_license: "unknown".into(),
+                checkpoint_digest: None,
+                dataset_rights: unknown_rights("Rigel3D training corpus and checkpoint provenance not reviewed"),
+                execution: ModelExecutionState::NotInstalled,
+                required_tasks: vec!["articulation and deformation inference".into()],
+                required_hardware: vec!["runtime and accelerator requirements not pinned".into()],
+                notes: vec!["Research candidate only; no inference performed by this registry.".into()],
+            },
+            ArticulationModelCandidate {
+                provider: ModelProvider::RigMo,
+                model_version: "RigMo research adapter (version/checkpoint not pinned)".into(),
+                code_license: "requires verification".into(),
+                checkpoint_license: "unknown".into(),
+                checkpoint_digest: None,
+                dataset_rights: unknown_rights("RigMo model and motion dataset provenance not reviewed"),
+                execution: ModelExecutionState::NotInstalled,
+                required_tasks: vec!["motion-conditioned articulation".into()],
+                required_hardware: vec!["runtime and accelerator requirements not pinned".into()],
+                notes: vec!["Cross-frontier research candidate; F3 adapter pending.".into()],
+            },
+            ArticulationModelCandidate {
+                provider: ModelProvider::Act,
+                model_version: "ACT research adapter (version/checkpoint not pinned)".into(),
+                code_license: "requires verification".into(),
+                checkpoint_license: "unknown".into(),
+                checkpoint_digest: None,
+                dataset_rights: unknown_rights("ACT model and motion dataset provenance not reviewed"),
+                execution: ModelExecutionState::NotInstalled,
+                required_tasks: vec!["motion-conditioned articulation".into()],
+                required_hardware: vec!["runtime and accelerator requirements not pinned".into()],
+                notes: vec!["Cross-frontier research candidate; F3 adapter pending.".into()],
+            },
+            ArticulationModelCandidate {
+                provider: ModelProvider::AniGen,
+                model_version: "AniGen research adapter (version/checkpoint not pinned)".into(),
+                code_license: "requires verification".into(),
+                checkpoint_license: "unknown".into(),
+                checkpoint_digest: None,
+                dataset_rights: unknown_rights("AniGen model and motion dataset provenance not reviewed"),
+                execution: ModelExecutionState::NotInstalled,
+                required_tasks: vec!["motion-conditioned articulation".into()],
+                required_hardware: vec!["runtime and accelerator requirements not pinned".into()],
+                notes: vec!["Cross-frontier research candidate; F3 adapter pending.".into()],
             },
             ArticulationModelCandidate {
                 provider: ModelProvider::Anymate,
@@ -151,13 +234,21 @@ impl ArticulationModelAdapter for ExternalCommandAdapter {
             ));
         }
         let stdout = String::from_utf8(output.stdout).map_err(|e| format!("model adapter output is not UTF-8: {e}"))?;
-        let articulation = SailorArticulationIR::from_json(&stdout)
+        let mut articulation = SailorArticulationIR::from_json(&stdout)
             .map_err(|e| format!("model adapter returned invalid SailorArticulationIR: {e}"))?;
         if articulation.asset_id != input.graph.asset_id {
             return Err("model adapter returned an articulation for a different asset".into());
         }
         if articulation.graph_hash.as_ref() != Some(&input.graph.content_hash()) {
             return Err("model adapter returned an articulation for a different graph revision".into());
+        }
+        let mut geometry_without_ir = input.geometry.clone();
+        geometry_without_ir.articulation_ir = None;
+        if articulation.geometry_hash.as_ref() != Some(&geometry_without_ir.content_hash()) {
+            return Err("model adapter returned an articulation for a different geometry revision".into());
+        }
+        if !articulation.validation.passed {
+            return Err(format!("model adapter output failed its own validation: {:?}", articulation.validation.errors));
         }
         let provenance = ModelRunProvenance {
             provider: self.provider,
@@ -171,6 +262,7 @@ impl ArticulationModelAdapter for ExternalCommandAdapter {
             elapsed_ms: None,
             details: vec!["executed through the versioned JSON stdin/stdout adapter contract".into()],
         };
+        articulation.model_runs.push(provenance.clone());
         Ok(ArticulationModelOutput { articulation, provenance, diagnostics: Vec::new() })
     }
 }
