@@ -103,8 +103,18 @@ pub fn cross_validate(
         if ir.graph_hash.as_ref() != Some(&h) { r.push(Issue::new("/articulation_ir/graph_hash", "articulation IR targets a different graph revision")); }
         let mut geometry_without_ir = b.clone();
         geometry_without_ir.articulation_ir = None;
-        if ir.geometry_hash.as_ref() != Some(&geometry_without_ir.content_hash()) {
+        let expected_geometry_hash = geometry_without_ir.content_hash();
+        if ir.geometry_hash.as_ref() != Some(&expected_geometry_hash) {
             r.push(Issue::new("/articulation_ir/geometry_hash", "articulation IR targets a different geometry revision"));
+        }
+        if ir.inference.input_graph_hash.as_ref() != ir.graph_hash.as_ref()
+            || ir.inference.input_geometry_hash.as_ref() != ir.geometry_hash.as_ref() {
+            r.push(Issue::new("/articulation_ir/inference", "inference provenance hashes differ from the articulation source revisions"));
+        }
+        let graph_joint_names: BTreeSet<&str> = g.kinematic.iter().map(|joint| joint.name.as_str()).collect();
+        let ir_joint_names: BTreeSet<&str> = ir.joints.iter().map(|joint| joint.name.as_str()).collect();
+        if graph_joint_names != ir_joint_names {
+            r.push(Issue::new("/articulation_ir/joints", "universal articulation joints differ from the canonical character graph"));
         }
         let structures: BTreeSet<&str> = ir.bodies.iter().map(|body| body.structure_id.as_str()).collect();
         for (i, body) in ir.bodies.iter().enumerate() {
@@ -114,6 +124,8 @@ pub fn cross_validate(
                 }
             }
         }
+        let vertex_count = b.mesh.as_ref().map_or(0, |mesh| mesh.positions.len());
+        let mut bound_vertices = BTreeSet::new();
         for (i, binding) in ir.geometry_bindings.iter().enumerate() {
             if !labels.contains(binding.geometry_part.as_str()) {
                 r.push(Issue::new(format!("/articulation_ir/geometry_bindings/{i}/geometry_part"), "unknown geometry part"));
@@ -121,6 +133,15 @@ pub fn cross_validate(
             if !structures.contains(binding.structure_id.as_str()) {
                 r.push(Issue::new(format!("/articulation_ir/geometry_bindings/{i}/structure_id"), "unknown articulation structure"));
             }
+            for &vertex in &binding.vertex_indices {
+                if vertex as usize >= vertex_count {
+                    r.push(Issue::new(format!("/articulation_ir/geometry_bindings/{i}/vertex_indices"), "vertex index exceeds the geometry mesh"));
+                }
+                bound_vertices.insert(vertex);
+            }
+        }
+        if vertex_count > 0 && bound_vertices.len() != vertex_count {
+            r.push(Issue::new("/articulation_ir/geometry_bindings", format!("{} of {vertex_count} mesh vertices have a semantic deformation binding", bound_vertices.len())));
         }
     }
     r
