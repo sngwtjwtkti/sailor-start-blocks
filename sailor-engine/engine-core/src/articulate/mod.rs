@@ -15,6 +15,7 @@ pub mod intelligence;
 pub mod continuum;
 pub mod constraints;
 pub mod model_adapters;
+pub mod mesh_inference;
 
 #[cfg(test)]
 mod tests;
