@@ -381,6 +381,8 @@ pub struct ConstraintValidationResult {
     /// False until a concrete posed body-state is supplied to the mechanical solver.
     pub solver_evaluated: bool,
     pub residual: Option<f32>,
+    #[serde(default)]
+    pub angular_residual: Option<f32>,
     pub hard: bool,
 }
 
@@ -861,7 +863,9 @@ impl SailorArticulationIR {
                 r.push(Issue::new(format!("/articulation_ir/validation/constraint_results/{i}"), "unknown constraint result or mismatched constraint metadata"));
             }
             if result.solver_evaluated != result.residual.is_some()
-                || result.residual.map_or(false, |v| !v.is_finite() || v < 0.0) {
+                || result.residual.map_or(false, |v| !v.is_finite() || v < 0.0)
+                || result.angular_residual.map_or(false, |v| !v.is_finite() || v < 0.0)
+                || (result.kind == ConstraintType::Weld && result.solver_evaluated && result.angular_residual.is_none()) {
                 r.push(Issue::new(format!("/articulation_ir/validation/constraint_results/{i}"), "constraint solve evidence is inconsistent"));
             }
         }
