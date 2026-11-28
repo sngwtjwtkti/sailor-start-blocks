@@ -143,3 +143,25 @@ pub fn bind(f: &Forged, sk: &Skeleton, rigid: bool, iters: usize, fp: Option<&Fa
     let negative = a.weights.iter().flatten().filter(|x| **x < 0.0).count();
     Ok((a, WeightReport { vertices: n, max_sum_error: serr, max_influences: maxinf, negative, unbound, roughness: (rough / edges.max(1) as f64) as f32, single_influence_ratio: single as f32 / n.max(1) as f32, rigid, symmetry, twist_vertices: twist_v, jaw_vertices: jaw_v }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cotangent_adjacency_is_symmetric_positive_and_finite() {
+        let positions = [
+            [0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 1.0, 0.0], [2.0, 1.0, 0.2]
+        ];
+        let indices = [0, 1, 2, 1, 3, 2];
+        let adjacency = cotangent_adjacency(&positions, &indices);
+        assert_eq!(adjacency.len(), positions.len());
+        for (u, neighbours) in adjacency.iter().enumerate() {
+            for &(v, weight) in neighbours {
+                assert!(weight.is_finite() && weight > 0.0);
+                assert!(adjacency[v as usize].iter().any(|(back, other)|
+                    *back as usize == u && (*other - weight).abs() < 1e-5));
+            }
+        }
+    }
+}
