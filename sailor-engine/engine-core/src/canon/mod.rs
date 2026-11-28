@@ -132,6 +132,37 @@ pub fn cross_validate(
                 }
             }
         }
+        for (system_index, system) in ir.continuum_systems.iter().enumerate() {
+            let Some(volume) = &system.volume_mesh else { continue };
+            let mut expected_skin = BTreeSet::new();
+            for binding in &ir.geometry_bindings {
+                if system.geometry_ids.iter().any(|part| part == &binding.geometry_part) {
+                    expected_skin.extend(binding.vertex_indices.iter().copied());
+                }
+            }
+            let actual_skin: BTreeSet<u32> = volume.skin_vertex_indices.iter().copied().collect();
+            if actual_skin != expected_skin {
+                r.push(Issue::new(
+                    format!("/articulation_ir/continuum_systems/{system_index}/volume_mesh/skin_vertex_indices"),
+                    "FEM skin mapping differs from the semantic geometry binding vertex set"
+                ));
+            }
+            if let Some(mesh) = &b.mesh {
+                for (skin_index, &global_index) in volume.skin_vertex_indices.iter().enumerate() {
+                    if let Some(source) = mesh.positions.get(global_index as usize) {
+                        if let Some(skin) = volume.skin_vertices.get(skin_index) {
+                            let error = (glam::Vec3::from(*source) - glam::Vec3::from(*skin)).length();
+                            if !error.is_finite() || error > 1e-5 {
+                                r.push(Issue::new(
+                                    format!("/articulation_ir/continuum_systems/{system_index}/volume_mesh/skin_vertices/{skin_index}"),
+                                    "FEM skin position differs from its source production mesh vertex"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for (i, system) in ir.deformation_systems.iter().enumerate() {
             for part in &system.geometry_parts {
                 if !labels.contains(part.as_str()) {
