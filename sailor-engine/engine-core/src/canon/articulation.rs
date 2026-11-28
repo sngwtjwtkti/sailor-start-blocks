@@ -292,6 +292,30 @@ pub struct ValidationMetric {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PoseValidationResult {
+    pub joint_id: String,
+    pub axis: u8,
+    pub sample_value: f32,
+    pub unit: AxisUnit,
+    pub dqs_fifth_percentile_before: f32,
+    pub dqs_fifth_percentile_after: f32,
+    pub inverted_triangles_before: usize,
+    pub inverted_triangles_after: usize,
+    pub corrective_applied: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConstraintValidationResult {
+    pub constraint_id: String,
+    pub kind: ConstraintType,
+    pub structurally_valid: bool,
+    /// False until a concrete posed body-state is supplied to the mechanical solver.
+    pub solver_evaluated: bool,
+    pub residual: Option<f32>,
+    pub hard: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArticulationValidationReport {
     pub passed: bool,
     pub metrics: Vec<ValidationMetric>,
@@ -300,12 +324,17 @@ pub struct ArticulationValidationReport {
     pub tested_pose_count: usize,
     pub tested_constraint_count: usize,
     pub tested_geometry_binding_count: usize,
+    #[serde(default)]
+    pub pose_results: Vec<PoseValidationResult>,
+    #[serde(default)]
+    pub constraint_results: Vec<ConstraintValidationResult>,
 }
 
 impl Default for ArticulationValidationReport {
     fn default() -> Self {
         Self { passed: false, metrics: Vec::new(), errors: Vec::new(), warnings: Vec::new(),
-            tested_pose_count: 0, tested_constraint_count: 0, tested_geometry_binding_count: 0 }
+            tested_pose_count: 0, tested_constraint_count: 0, tested_geometry_binding_count: 0,
+            pose_results: Vec::new(), constraint_results: Vec::new() }
     }
 }
 
