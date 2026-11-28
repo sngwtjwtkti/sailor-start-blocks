@@ -799,6 +799,22 @@ impl ArticulationValidationLab {
         let partition = weights.max_sum_error < 1e-4 && weights.negative == 0 && weights.unbound == 0;
         let coverage = required == explicit;
         let all_bound = mesh_vertices == 0 || unique_bound == mesh_vertices;
+        let mut canonical_skin_vertices = BTreeSet::new();
+        let mut canonical_skinning_max_error = 0.0f32;
+        let mut canonical_skinning_valid = true;
+        for binding in &ir.skinning_bindings {
+            canonical_skinning_max_error = canonical_skinning_max_error.max(binding.max_normalization_error);
+            if binding.max_normalization_error > 1e-4 || binding.vertex_weights.is_empty() {
+                canonical_skinning_valid = false;
+            }
+            for vertex in &binding.vertex_weights {
+                if !canonical_skin_vertices.insert(vertex.vertex_index) {
+                    canonical_skinning_valid = false;
+                }
+            }
+        }
+        canonical_skinning_valid &= mesh_vertices > 0 && canonical_skin_vertices.len() == mesh_vertices
+            && !ir.skinning_bindings.is_empty();
         let hard_constraints_supported = ir.constraint_graph.constraints.iter()
             .filter(|c| c.hard && c.kind == ConstraintType::ClosedLoop)
             .all(|c| c.body_ids.len() >= 2 && c.joint_ids.len() >= 2);
@@ -815,6 +831,11 @@ impl ArticulationValidationLab {
         };
         metric("weight_partition_max_error", weights.max_sum_error as f64, 1e-4, partition);
         metric("mesh_vertex_binding_coverage", if mesh_vertices == 0 { 1.0 } else { unique_bound as f64 / mesh_vertices as f64 }, 1.0, all_bound);
+        metric("canonical_skinning_vertex_coverage",
+            if mesh_vertices == 0 { 0.0 } else { canonical_skin_vertices.len() as f64 / mesh_vertices as f64 },
+            1.0, canonical_skinning_valid);
+        metric("canonical_skinning_partition_max_error", canonical_skinning_max_error as f64,
+            1e-4, canonical_skinning_valid && canonical_skinning_max_error <= 1e-4);
         metric("requested_capability_explicitness", if required == 0 { 1.0 } else { explicit as f64 / required as f64 }, 1.0, coverage);
         metric("deformation_pose_finiteness", if finite_poses { 1.0 } else { 0.0 }, 1.0, finite_poses);
         metric("hard_loop_constraint_structure", if hard_constraints_supported { 1.0 } else { 0.0 }, 1.0, hard_constraints_supported);
@@ -848,6 +869,12 @@ impl ArticulationValidationLab {
             report.warnings.push("some mesh vertices are referenced by more than one semantic geometry binding; verify intentional surface sharing".into());
         }
         if !all_bound { report.errors.push(format!("only {unique_bound}/{mesh_vertices} mesh vertices are covered by geometry bindings")); }
+        if !canonical_skinning_valid {
+            report.errors.push(format!(
+                "canonical skinning covers {}/{} vertices across {} semantic bindings with maximum normalization error {:.3e}",
+                canonical_skin_vertices.len(), mesh_vertices, ir.skinning_bindings.len(), canonical_skinning_max_error
+            ));
+        }
         if !coverage { report.errors.push("one or more requested movement capabilities have no explicit supported/blocked state".into()); }
         if !finite_poses { report.errors.push("one or more sampled deformations produced non-finite positions".into()); }
         if !partition { report.errors.push("skin weights do not satisfy finite non-negative partition of unity".into()); }
