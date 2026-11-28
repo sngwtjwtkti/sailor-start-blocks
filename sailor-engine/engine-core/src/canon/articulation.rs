@@ -234,6 +234,29 @@ pub struct ArticulationHypothesis {
     pub assumptions: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StructuralRelationshipKind {
+    MorphologyAttachment,
+    AabbOverlapCandidate,
+    ProximityCandidate,
+    SpatiallySeparate,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StructuralRelationshipCandidate {
+    pub id: String,
+    pub source_structure_id: String,
+    pub target_structure_id: String,
+    pub kind: StructuralRelationshipKind,
+    pub aabb_gap_m: f32,
+    /// Intersection volume divided by the smaller AABB volume; zero when degenerate.
+    pub overlap_ratio: f32,
+    /// Heuristic confidence only; must be calibrated against labelled geometry.
+    pub confidence: f32,
+    pub evidence: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InferenceReport {
     pub engine: String,
@@ -372,6 +395,7 @@ pub struct SailorArticulationIR {
     pub deformation_systems: Vec<DeformationSystem>,
     pub geometry_bindings: Vec<GeometryBinding>,
     pub hypotheses: Vec<ArticulationHypothesis>,
+    pub structural_relationships: Vec<StructuralRelationshipCandidate>,
     pub inference: InferenceReport,
     pub model_runs: Vec<ModelRunProvenance>,
     pub validation: ArticulationValidationReport,
@@ -397,6 +421,7 @@ impl SailorArticulationIR {
             deformation_systems: Vec::new(),
             geometry_bindings: Vec::new(),
             hypotheses: Vec::new(),
+            structural_relationships: Vec::new(),
             inference: InferenceReport {
                 engine: "sailor.articulation-intelligence".into(),
                 engine_version: env!("CARGO_PKG_VERSION").into(),
@@ -633,6 +658,23 @@ impl SailorArticulationIR {
             if c.confidence < 0.0 || c.confidence > 1.0 || !c.confidence.is_finite() { r.push(Issue::new(format!("{p}/confidence"), "confidence must be finite and in [0,1]")); }
             for id in &c.required_constraint_ids {
                 if !self.constraint_graph.constraints.iter().any(|x| &x.id == id) { r.push(Issue::new(format!("{p}/required_constraint_ids"), "unknown constraint")); }
+            }
+        }
+        let mut relationship_ids = BTreeSet::new();
+        for (i, relation) in self.structural_relationships.iter().enumerate() {
+            let p = format!("/articulation_ir/structural_relationships/{i}");
+            if relation.id.is_empty() || !relationship_ids.insert(relation.id.as_str()) {
+                r.push(Issue::new(format!("{p}/id"), "relationship id must be unique and non-empty"));
+            }
+            if !structures.contains(relation.source_structure_id.as_str())
+                || !structures.contains(relation.target_structure_id.as_str())
+                || relation.source_structure_id == relation.target_structure_id {
+                r.push(Issue::new(format!("{p}"), "relationship must reference two distinct known structures"));
+            }
+            if !relation.aabb_gap_m.is_finite() || relation.aabb_gap_m < 0.0
+                || !relation.overlap_ratio.is_finite() || !(0.0..=1.0).contains(&relation.overlap_ratio)
+                || !relation.confidence.is_finite() || !(0.0..=1.0).contains(&relation.confidence) {
+                r.push(Issue::new(format!("{p}"), "relationship metrics must be finite and within valid ranges"));
             }
         }
         let mut hypothesis_ids = BTreeSet::new();
