@@ -204,8 +204,16 @@ impl CharacterFunctionCompiler {
             Some(ChainKind::Head), vec!["jaw"], 0.84);
         push(&["swim", "swimming"], "aquatic_locomotion",
             Some(ChainKind::Tail), vec!["tail", "spine"], 0.7);
+        push(&["tentacle", "tentacles", "octopus", "jellyfish", "flexible appendage"],
+            "tentacular_locomotion", Some(ChainKind::Arm), vec!["tentacle"], 0.78);
         out
     }
+}
+
+fn is_soft_tentacle_prompt(f: &Forged) -> bool {
+    let prompt = f.spec.prompt.to_lowercase();
+    ["tentacle", "tentacles", "octopus", "jellyfish", "soft-bodied", "flexible appendage"]
+        .iter().any(|term| prompt.contains(term))
 }
 
 pub struct ArticulationHypothesisGenerator;
@@ -213,11 +221,13 @@ pub struct ArticulationHypothesisGenerator;
 impl ArticulationHypothesisGenerator {
     pub fn generate(f: &Forged) -> Vec<ArticulationHypothesis> {
         let mut out = Vec::new();
+        let soft_tentacles = is_soft_tentacle_prompt(f);
         for chain in &f.plan.chains {
             if chain.segments.is_empty() { continue; }
             let structures = chain.segments.iter().map(|&i| f.plan.segments[i].name.as_str()).collect::<Vec<_>>();
             let (body_class, method, confidence, alt) = match (f.spec.surface, chain.kind) {
                 (Surface::HardSurface, _) => (BodyClass::Rigid, DeformationMethod::RigidTransform, 0.94, None),
+                (_, ChainKind::Arm) if soft_tentacles => (BodyClass::Soft, DeformationMethod::XpbdSoftBody, 0.78, Some(DeformationMethod::Spline)),
                 (_, ChainKind::Tail) => (BodyClass::Hybrid, DeformationMethod::Spline, 0.84, Some(DeformationMethod::DualQuaternionSkinning)),
                 (_, ChainKind::Wing) => (BodyClass::Hybrid, DeformationMethod::Ribbon, 0.82, Some(DeformationMethod::HybridSkinning)),
                 (_, ChainKind::Spine) if chain.segments.len() >= 4 => (BodyClass::Hybrid, DeformationMethod::Spline, 0.78, Some(DeformationMethod::DualQuaternionSkinning)),
@@ -281,8 +291,11 @@ impl KinematicGraphCompiler {
                 Role::Body | Role::Twist => seg.map(|s| vec![s.name.clone()]).unwrap_or_default(),
                 Role::Jaw | Role::Eye => f.plan.head.map(|h| vec![f.plan.segments[h].name.clone()]).unwrap_or_default(),
             };
+            let soft_tentacle_region = is_soft_tentacle_prompt(f)
+                && seg.map_or(false, |segment| segment.part == "arm");
             let physical_class = match (f.spec.surface, j.role) {
                 (Surface::HardSurface, _) => BodyClass::Rigid,
+                (_, Role::Body) if soft_tentacle_region => BodyClass::Soft,
                 (_, Role::Body) if seg.map_or(false, |s| matches!(s.part.as_str(), "wing" | "tail")) => BodyClass::Hybrid,
                 (_, Role::Body) => BodyClass::Skeletal,
                 (_, Role::Twist | Role::Jaw | Role::Eye) => BodyClass::Hybrid,
@@ -404,6 +417,9 @@ pub struct DeformationMethodSelector;
 impl DeformationMethodSelector {
     pub fn select(f: &Forged, part: &str, has_continuum: bool) -> DeformationMethod {
         if f.spec.surface == Surface::HardSurface { return DeformationMethod::RigidTransform; }
+        if has_continuum && is_soft_tentacle_prompt(f) && part == "arm" {
+            return DeformationMethod::XpbdSoftBody;
+        }
         if has_continuum {
             return match part {
                 "wing" => DeformationMethod::Ribbon,
@@ -424,8 +440,10 @@ pub struct ContinuumSystemCompiler;
 impl ContinuumSystemCompiler {
     pub fn compile(f: &Forged) -> Vec<ContinuumSystem> {
         let mut out = Vec::new();
+        let soft_tentacles = is_soft_tentacle_prompt(f);
         for chain in &f.plan.chains {
             let (kind, profile, confidence) = match chain.kind {
+                ChainKind::Arm if soft_tentacles => (ContinuumKind::Spline, "tentacle_xpbd_chain", 0.78),
                 ChainKind::Tail => (ContinuumKind::Spline, "tail_spline", 0.86),
                 ChainKind::Wing => (ContinuumKind::Ribbon, "wing_ribbon", 0.8),
                 ChainKind::Spine if chain.segments.len() >= 5 => (ContinuumKind::Spline, "axial_spline", 0.76),
@@ -761,6 +779,7 @@ impl ArticulationProductionOrchestrator {
                 "terrestrial_locomotion" => 3,
                 "aerial_locomotion" | "wing_folding" | "tail_flexion" | "aquatic_locomotion" => 2,
                 "object_manipulation" => 3,
+                "tentacular_locomotion" => 2,
                 "axial_locomotion" => 3,
                 "jaw_motion" => 1,
                 _ => cap.required_joint_labels.len().max(1),
