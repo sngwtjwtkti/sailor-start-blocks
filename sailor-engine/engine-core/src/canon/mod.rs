@@ -111,6 +111,14 @@ pub fn cross_validate(
             || ir.inference.input_geometry_hash.as_ref() != ir.geometry_hash.as_ref() {
             r.push(Issue::new("/articulation_ir/inference", "inference provenance hashes differ from the articulation source revisions"));
         }
+        if ir.mesh_inference.source_geometry_hash.as_ref() != Some(&expected_geometry_hash) {
+            r.push(Issue::new("/articulation_ir/mesh_inference/source_geometry_hash", "mesh inference was not derived from the current geometry revision"));
+        }
+        for (region_index, region) in ir.mesh_inference.regions.iter().enumerate() {
+            if !labels.contains(region.geometry_part.as_str()) && !region.geometry_part.starts_with("unlabelled_part_") {
+                r.push(Issue::new(format!("/articulation_ir/mesh_inference/regions/{region_index}/geometry_part"), "mesh inference references an unknown geometry part"));
+            }
+        }
         let graph_joint_names: BTreeSet<&str> = g.kinematic.iter().map(|joint| joint.name.as_str()).collect();
         let ir_joint_names: BTreeSet<&str> = ir.joints.iter().map(|joint| joint.name.as_str()).collect();
         if graph_joint_names != ir_joint_names {
