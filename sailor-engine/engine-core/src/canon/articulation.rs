@@ -258,6 +258,52 @@ pub struct StructuralRelationshipCandidate {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MeshJointHypothesis {
+    pub id: String,
+    pub geometry_part: String,
+    pub normalized_axis_position: f32,
+    pub position: [f32; 3],
+    pub principal_axis: [f32; 3],
+    pub local_radius_m: f32,
+    pub confidence: f32,
+    pub candidate_types: Vec<JointType>,
+    pub evidence: Vec<String>,
+    pub ambiguity: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MeshRegionObservation {
+    pub geometry_part: String,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+    pub connected_components: usize,
+    pub centroid: [f32; 3],
+    pub principal_axis: [f32; 3],
+    pub extent_m: f32,
+    pub cross_section_radii_m: Vec<f32>,
+    pub joint_hypotheses: Vec<MeshJointHypothesis>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MeshArticulationInference {
+    pub algorithm: String,
+    pub source_geometry_hash: Option<ContentHash>,
+    pub regions: Vec<MeshRegionObservation>,
+    pub warnings: Vec<String>,
+}
+
+impl Default for MeshArticulationInference {
+    fn default() -> Self {
+        Self {
+            algorithm: "sailor.mesh-structure-observation.v1".into(),
+            source_geometry_hash: None,
+            regions: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InferenceReport {
     pub engine: String,
     pub engine_version: String,
@@ -397,6 +443,8 @@ pub struct SailorArticulationIR {
     pub hypotheses: Vec<ArticulationHypothesis>,
     #[serde(default)]
     pub structural_relationships: Vec<StructuralRelationshipCandidate>,
+    #[serde(default)]
+    pub mesh_inference: MeshArticulationInference,
     pub inference: InferenceReport,
     pub model_runs: Vec<ModelRunProvenance>,
     pub validation: ArticulationValidationReport,
@@ -423,6 +471,7 @@ impl SailorArticulationIR {
             geometry_bindings: Vec::new(),
             hypotheses: Vec::new(),
             structural_relationships: Vec::new(),
+            mesh_inference: MeshArticulationInference::default(),
             inference: InferenceReport {
                 engine: "sailor.articulation-intelligence".into(),
                 engine_version: env!("CARGO_PKG_VERSION").into(),
@@ -699,6 +748,43 @@ impl SailorArticulationIR {
             if c.state == CapabilityState::Supported
                 && (c.participating_structures.is_empty() || (c.required_joint_ids.is_empty() && c.required_constraint_ids.is_empty())) {
                 r.push(Issue::new(format!("{p}"), "a supported capability needs participating structures and at least one required joint or constraint"));
+            }
+        }
+        if self.mesh_inference.algorithm.trim().is_empty() {
+            r.push(Issue::new("/articulation_ir/mesh_inference/algorithm", "mesh inference algorithm identifier is required"));
+        }
+        let mut mesh_region_ids = BTreeSet::new();
+        let mut mesh_hypothesis_ids = BTreeSet::new();
+        for (i, region) in self.mesh_inference.regions.iter().enumerate() {
+            let p = format!("/articulation_ir/mesh_inference/regions/{i}");
+            if region.geometry_part.trim().is_empty() || !mesh_region_ids.insert(region.geometry_part.as_str()) {
+                r.push(Issue::new(format!("{p}/geometry_part"), "mesh region geometry part must be unique and non-empty"));
+            }
+            if region.vertex_count == 0 || region.triangle_count == 0 || region.connected_components == 0 {
+                r.push(Issue::new(format!("{p}"), "mesh region must contain vertices, triangles and a connected component"));
+            }
+            let axis_length = region.principal_axis.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if !region.centroid.iter().all(|v| v.is_finite()) || !region.principal_axis.iter().all(|v| v.is_finite())
+                || !region.extent_m.is_finite() || region.extent_m <= 0.0 || (axis_length - 1.0).abs() > 1e-3
+                || region.cross_section_radii_m.iter().any(|v| !v.is_finite() || *v < 0.0) {
+                r.push(Issue::new(format!("{p}"), "mesh observation contains invalid geometry measurements"));
+            }
+            for (j, hypothesis) in region.joint_hypotheses.iter().enumerate() {
+                let hp = format!("{p}/joint_hypotheses/{j}");
+                if hypothesis.id.is_empty() || !mesh_hypothesis_ids.insert(hypothesis.id.as_str()) {
+                    r.push(Issue::new(format!("{hp}/id"), "mesh joint hypothesis id must be unique and non-empty"));
+                }
+                let joint_axis_length = hypothesis.principal_axis.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if hypothesis.geometry_part != region.geometry_part
+                    || !hypothesis.position.iter().all(|v| v.is_finite())
+                    || !hypothesis.normalized_axis_position.is_finite()
+                    || !(0.0..=1.0).contains(&hypothesis.normalized_axis_position)
+                    || !hypothesis.local_radius_m.is_finite() || hypothesis.local_radius_m < 0.0
+                    || !hypothesis.confidence.is_finite() || !(0.0..=1.0).contains(&hypothesis.confidence)
+                    || (joint_axis_length - 1.0).abs() > 1e-3
+                    || hypothesis.candidate_types.is_empty() {
+                    r.push(Issue::new(format!("{hp}"), "mesh joint hypothesis contains invalid geometry or confidence"));
+                }
             }
         }
         let mut relationship_ids = BTreeSet::new();
