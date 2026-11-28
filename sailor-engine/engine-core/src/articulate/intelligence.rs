@@ -7,7 +7,7 @@ use super::skeleton::{Role, Skeleton};
 use super::sweep::SweepReport;
 use super::weights::WeightReport;
 use crate::canon::articulation::*;
-use crate::canon::coords::{CoordinateSystem, Transform};
+use crate::canon::coords::Transform;
 use crate::canon::geometry_bundle::SailorCharacterGeometryBundle;
 use crate::forge::assemble::Forged;
 use crate::forge::plan::ChainKind;
@@ -484,19 +484,38 @@ impl ArticulationProductionOrchestrator {
         // Keep inferred motion intent explicit: if the geometry cannot support a request,
         // represent it as blocked rather than silently dropping it.
         let capabilities = CharacterFunctionCompiler::compile(&f.spec.prompt).into_iter().map(|cap| {
-            let has_chain = cap.required_chain.map_or(true, |kind| f.plan.chains.iter().any(|c| c.kind == kind));
-            let joints: Vec<String> = sk.joints.iter().filter(|j| {
-                cap.required_joint_labels.iter().any(|label| j.name.to_lowercase().contains(&label.to_lowercase()))
-            }).map(|j| joint_id(&j.name)).collect();
+            let matching_chains: Vec<_> = f.plan.chains.iter()
+                .filter(|c| cap.required_chain.map_or(false, |kind| c.kind == kind)).collect();
+            let has_chain = cap.required_chain.map_or(true, |_| !matching_chains.is_empty());
+            let mut joint_indices = BTreeSet::new();
+            for label in &cap.required_joint_labels {
+                for (i, joint) in sk.joints.iter().enumerate() {
+                    if joint.name.to_lowercase().contains(&label.to_lowercase()) { joint_indices.insert(i); }
+                }
+            }
+            // Generic limb/wing/tail capability names describe functional roles, not
+            // literal bone labels. When those labels are absent, bind the requested
+            // capability to the actual typed chain members.
+            if joint_indices.is_empty() {
+                for chain in &matching_chains {
+                    for &segment in &chain.segments {
+                        for (i, joint) in sk.joints.iter().enumerate() {
+                            if joint.segment == Some(segment) { joint_indices.insert(i); }
+                        }
+                    }
+                }
+            }
+            let joints: Vec<String> = joint_indices.iter().map(|&i| joint_id(&sk.joints[i].name)).collect();
+            let structures: Vec<String> = matching_chains.iter()
+                .flat_map(|c| c.segments.iter().map(|&i| f.plan.segments[i].name.clone())).collect();
             let state = if has_chain && !joints.is_empty() { CapabilityState::Supported } else { CapabilityState::Blocked };
             MotionCapability {
                 id: format!("capability/{}", cap.action), action: cap.action, requested: true, state,
-                participating_structures: f.plan.chains.iter().filter(|c| cap.required_chain.map_or(false, |k| c.kind == k))
-                    .flat_map(|c| c.segments.iter().map(|&i| f.plan.segments[i].name.clone())).collect(),
+                participating_structures: structures,
                 required_joint_ids: joints, required_constraint_ids: Vec::new(),
                 confidence: if state == CapabilityState::Supported { cap.confidence } else { 1.0 },
-                notes: if state == CapabilityState::Supported { "capability has a matching provisional movement chain".into() }
-                    else { "requested capability is blocked by missing morphology or required joints; revise the design before release".into() },
+                notes: if state == CapabilityState::Supported { "capability is represented by provisional articulation; motion still requires animator-control and performance validation".into() }
+                    else { "requested capability is explicitly blocked by missing morphology or required joints; revise the design before release".into() },
             }
         }).collect();
 
