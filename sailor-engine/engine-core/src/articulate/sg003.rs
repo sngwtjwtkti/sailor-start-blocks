@@ -72,6 +72,13 @@ pub fn score(f: &Forged, o: &ArticulationOutcome) -> Vec<Gate> {
             skin_vertices.len() == mesh_vertices && !ir.skinning_bindings.is_empty() && skinning_max_error <= 1e-4,
             format!("{} / {} vertices carry canonical weights; max partition error {:.2e}",
                 skin_vertices.len(), mesh_vertices, skinning_max_error));
+        let biharmonic_ok = o.weights.rigid
+            || (o.weights.biharmonic_iterations > 0
+                && o.weights.biharmonic_energy_after <= o.weights.biharmonic_energy_before + 1e-5);
+        gate(&mut g, "biharmonic_skinning_refinement", biharmonic_ok,
+            format!("energy {:.3e} → {:.3e} over {} projected iterations",
+                o.weights.biharmonic_energy_before, o.weights.biharmonic_energy_after,
+                o.weights.biharmonic_iterations));
         gate(&mut g, "explicit_movement_capabilities", capability_coverage, format!("{} requested actions have an explicit state", requested.len()));
         gate(&mut g, "continuum_deformation_samples", continuum_ok, format!("{} continuum systems; {} systems with finite in-limit sample poses",
             ir.continuum_systems.len(), ir.validation.continuum_results.iter().filter(|result| result.passed).count()));
