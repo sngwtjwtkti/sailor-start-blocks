@@ -18,6 +18,12 @@ pub struct WeightReport {
     pub roughness: f32, pub single_influence_ratio: f32, pub rigid: bool,
     /// Worst min/max ratio of area-weighted total weight between mirrored joints.
     pub symmetry: f32, pub twist_vertices: usize, pub jaw_vertices: usize,
+    #[serde(default)]
+    pub biharmonic_energy_before: f32,
+    #[serde(default)]
+    pub biharmonic_energy_after: f32,
+    #[serde(default)]
+    pub biharmonic_iterations: usize,
 }
 
 fn seg_dist(p: Vec3, a: Vec3, b: Vec3) -> (f32, f32) { let ab = b - a; let t = ((p - a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0); ((p - (a + ab * t)).length(), t) }
