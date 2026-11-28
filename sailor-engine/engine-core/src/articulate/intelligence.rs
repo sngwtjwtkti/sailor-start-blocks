@@ -525,9 +525,15 @@ impl ArticulationValidationLab {
             24,
             1e-4,
         );
+        let expected_constraint_count = ir.constraint_graph.constraints.iter()
+            .filter(|constraint| matches!(constraint.kind, ConstraintType::Connect | ConstraintType::Weld | ConstraintType::ClosedLoop))
+            .count();
+        let all_constraint_kinds_supported = expected_constraint_count == ir.constraint_graph.constraints.len();
         let (constraint_residuals, constraint_solve_passed) = match mechanical_solve {
             Ok(result) => {
-                let ok = result.finite && result.unsatisfied_hard_constraints.is_empty();
+                let ok = result.finite && result.unsatisfied_hard_constraints.is_empty()
+                    && result.constraints_solved == expected_constraint_count
+                    && all_constraint_kinds_supported;
                 (result.residuals, ok)
             }
             Err(error) => {
@@ -583,6 +589,8 @@ impl ArticulationValidationLab {
         metric("deformation_pose_finiteness", if finite_poses { 1.0 } else { 0.0 }, 1.0, finite_poses);
         metric("hard_loop_constraint_structure", if hard_constraints_supported { 1.0 } else { 0.0 }, 1.0, hard_constraints_supported);
         metric("rest_pose_mechanical_constraint_solve", if constraint_solve_passed { 1.0 } else { 0.0 }, 1.0, constraint_solve_passed);
+        let all_constraints_evaluated = report.constraint_results.iter().all(|result| result.solver_evaluated);
+        metric("constraint_solver_coverage", if all_constraints_evaluated { 1.0 } else { 0.0 }, 1.0, all_constraints_evaluated);
         let max_constraint_residual = report.constraint_results.iter().filter_map(|result| result.residual).fold(0.0f32, f32::max);
         metric("rest_pose_constraint_max_residual_m", max_constraint_residual as f64, 1e-4,
             constraint_solve_passed && report.constraint_results.iter().filter(|result| result.hard).all(|result| result.residual.map_or(false, |v| v <= 1e-4)));
