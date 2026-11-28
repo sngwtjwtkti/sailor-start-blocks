@@ -154,3 +154,79 @@ fn sg003_f3_gates_run_across_all_six_required_pilot_archetypes() {
     }
     assert!(failures.is_empty(), "F3 failed the six-archetype pilot matrix:\n{}", failures.join("\n"));
 }
+
+#[test]
+fn asymmetric_body_plan_does_not_mirror_both_sides() {
+    let f = forge("A highly asymmetric winged creature with one much larger wing", cq()).unwrap();
+    let left = f.plan.segments.iter().find(|segment| segment.name == "wing_0.l").unwrap();
+    let right = f.plan.segments.iter().find(|segment| segment.name == "wing_0.r").unwrap();
+    let mirrored_left = [-left.a[0], left.a[1], left.a[2]];
+    let difference = Vec3::from(right.a) - Vec3::from(mirrored_left);
+    assert!(difference.length() > 0.01, "asymmetry request was silently mirrored");
+}
+
+#[test]
+fn at001_twenty_stress_cases_preserve_canonical_articulation_integrity() {
+    let cases = [
+        ("close limbs", "A stylized humanoid with closely overlapping arms and legs"),
+        ("thin appendages", "A slender winged creature with very thin wings and appendages"),
+        ("bulky anatomy", "A giant heavy muscular bulky wolf quadruped"),
+        ("asymmetric morphology", "A highly asymmetric winged humanoid with one oversized right wing"),
+        ("repeated limbs", "A spider insect with eight legs and repeated articulated appendages"),
+        ("unusual joint orientation", "A mechanical humanoid with unusual sideways joint orientations"),
+        ("multiple articulation roots", "A mech character with two independent articulated mechanisms"),
+        ("closed linkage", "A mechanical lizard with closed-loop piston linkages"),
+        ("nearby separate surfaces", "A humanoid wearing close-fitting armor plates and separate surface accessories"),
+        ("hybrid mechanisms", "A hybrid creature with a skeletal torso and flexible appendages"),
+        ("insectoid", "An insectoid creature with six legs, antennae and mandibles"),
+        ("quadruped tail", "A quadruped wolf with a long articulated tail"),
+        ("multi-wing dragon", "A six-wing dragon with four legs, a segmented tail and a movable jaw"),
+        ("axial body", "A long serpentine snake with many spine segments and no limbs"),
+        ("slider mechanism", "A hard-surface robot with sliding piston joints and mechanical limbs"),
+        ("multiple tails", "A winged creature with two long tails and two wings"),
+        ("soft tentacles", "A soft-bodied octopus with eight flexible tentacles"),
+        ("bird flight", "A large eagle with two wings and two legs that can fly"),
+        ("rigid casing", "A hard-surface humanoid robot with rigid casing and articulated joints"),
+        ("one part multiple mechanisms", "A creature whose long tail combines skeletal joints, spline bending and soft deformation"),
+    ];
+    let stress_quality = Quality { cells: 32, cage_cells: 8 };
+    let mut failures = Vec::new();
+    for (category, prompt) in cases {
+        let result = (|| -> Result<(), String> {
+            let mut forged = forge(prompt, stress_quality).map_err(|e| format!("forge: {e}"))?;
+            articulate(&mut forged, ArticulationQuality::default()).map_err(|e| format!("articulate: {e}"))?;
+            let ir = forged.bundle.articulation_ir.as_ref()
+                .ok_or_else(|| "universal articulation IR missing".to_string())?;
+            let issues = ir.validate();
+            if !issues.is_empty() {
+                return Err(format!("{} canonical IR issues: {}", issues.len(),
+                    issues.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")));
+            }
+            let mesh = forged.bundle.mesh.as_ref().ok_or("production mesh missing")?;
+            let skin_vertices: std::collections::BTreeSet<u32> = ir.skinning_bindings.iter()
+                .flat_map(|binding| binding.vertex_weights.iter().map(|vertex| vertex.vertex_index)).collect();
+            if skin_vertices.len() != mesh.positions.len() {
+                return Err(format!("canonical skinning coverage {}/{}", skin_vertices.len(), mesh.positions.len()));
+            }
+            if ir.skinning_bindings.iter().any(|binding| binding.max_normalization_error > 1e-4) {
+                return Err("skin weights violate partition of unity".into());
+            }
+            if mesh.positions.iter().flatten().any(|value| !value.is_finite()) {
+                return Err("mesh contains non-finite coordinates".into());
+            }
+            if forged.bundle.validate().len() != 0
+                || !crate::canon::cross_validate(&forged.graph, &forged.bundle, &forged.rig).is_empty() {
+                return Err("bundle or graph cross-validation failed".into());
+            }
+            if ir.motion_capabilities.iter().any(|capability|
+                capability.requested && capability.state == crate::canon::articulation::CapabilityState::NeedsClarification) {
+                return Err("requested movement capability was left without an explicit supported/blocked decision".into());
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            failures.push(format!("{category} [{prompt}]: {error}"));
+        }
+    }
+    assert!(failures.is_empty(), "AT-001 stress suite failures:\n{}", failures.join("\n"));
+}
