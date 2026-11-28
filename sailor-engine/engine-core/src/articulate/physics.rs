@@ -27,6 +27,9 @@ pub struct RapierSimulationConfig {
     pub steps: usize,
     pub solver_iterations: usize,
     pub fallback_collider_half_extent: f32,
+    /// Fix every kinematic-forest root in place so a posed mechanism can be driven without
+    /// the whole character free-falling. Off by default (the smoke test wants free bodies).
+    pub fix_roots: bool,
 }
 
 impl Default for RapierSimulationConfig {
@@ -37,6 +40,7 @@ impl Default for RapierSimulationConfig {
             steps: 120,
             solver_iterations: 8,
             fallback_collider_half_extent: 0.05,
+            fix_roots: false,
         }
     }
 }
@@ -80,8 +84,48 @@ pub struct RapierSimulationReport {
     pub unsupported_continuum_ids: Vec<String>,
 }
 
+#[derive(Clone)]
+struct JointRuntime {
+    handle: rapier3d::prelude::ImpulseJointHandle,
+    axis: JointAxis,
+    parent: RigidBodyHandle,
+    child: RigidBodyHandle,
+    frame1: Pose,
+    frame2: Pose,
+    limits: Option<(f32, f32)>,
+}
+
+#[derive(Clone)]
+struct ConstraintRuntime {
+    id: String,
+    a: RigidBodyHandle,
+    b: RigidBodyHandle,
+    frame_a: Pose,
+    frame_b: Pose,
+}
+
+/// Measured behaviour of a coupled, driven motion sequence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CoupledSequenceReport {
+    pub steps: usize,
+    /// Worst |measured dependent coordinate − affine coupling target| after the first settle window.
+    pub max_coupling_error: f32,
+    /// Worst |measured driver coordinate − commanded value| after the settle window.
+    pub max_tracking_error: f32,
+    /// Worst anchor separation (m) of any compiled weld/loop/distance constraint.
+    pub max_anchor_residual: f32,
+    /// Worst excursion beyond a joint limit, in the joint's own unit.
+    pub max_limit_violation: f32,
+    pub max_body_speed: f32,
+    pub finite: bool,
+    pub coupling_count: usize,
+}
+
 pub struct RapierArticulationWorld {
     world: PhysicsWorld,
+    joint_runtime: BTreeMap<String, JointRuntime>,
+    constraint_runtime: Vec<ConstraintRuntime>,
+    couplings: Vec<crate::canon::articulation::JointCoupling>,
     body_handles: BTreeMap<String, RigidBodyHandle>,
     body_ids: Vec<String>,
     unsupported_joint_ids: Vec<String>,
@@ -357,8 +401,13 @@ impl RapierArticulationWorld {
         let mut body_handles = BTreeMap::new();
         let mut unsupported_joint_ids = Vec::new();
         let mut unsupported_constraint_ids = Vec::new();
+        let root_bodies: BTreeSet<&str> = ir.joints.iter()
+            .filter(|joint| joint.parent_body_id.is_none())
+            .map(|joint| joint.child_body_id.as_str()).collect();
         for body in &ir.bodies {
-            let mut builder = RigidBodyBuilder::dynamic().position(rapier_pose(&body.rest_frame));
+            let builder = if config.fix_roots && root_bodies.contains(body.id.as_str()) {
+                RigidBodyBuilder::fixed()
+            } else { RigidBodyBuilder::dynamic() }.position(rapier_pose(&body.rest_frame));
             let handle = world.insert_body(builder);
             body_handles.insert(body.id.clone(), handle);
 
@@ -381,6 +430,7 @@ impl RapierArticulationWorld {
         }
 
         let mut supported_joint_count = 0usize;
+        let mut joint_runtime = BTreeMap::new();
         for joint in &ir.joints {
             let Some(parent_id) = &joint.parent_body_id else { continue };
             let parent = *body_handles.get(parent_id)
@@ -389,7 +439,21 @@ impl RapierArticulationWorld {
                 .ok_or_else(|| format!("joint '{}' references missing child body '{}'", joint.id, joint.child_body_id))?;
             match compile_joint(joint.joint_type, &joint.axes, &joint.parent_frame, &joint.child_frame) {
                 Ok(data) => {
-                    world.insert_impulse_joint(parent, child, data);
+                    let (frame1, frame2) = (data.local_frame1, data.local_frame2);
+                    let limits_of = |axis: JointAxis| {
+                        let l = data.limits[axis as usize];
+                        if l.min.is_finite() && l.max.is_finite() { Some((l.min, l.max)) } else { None }
+                    };
+                    let motor_axis = match joint.joint_type {
+                        JointType::Revolute => Some(JointAxis::AngX),
+                        JointType::Prismatic => Some(JointAxis::LinX),
+                        _ => None,
+                    };
+                    let limits = motor_axis.and_then(limits_of);
+                    let handle = world.insert_impulse_joint(parent, child, data);
+                    if let Some(axis) = motor_axis {
+                        joint_runtime.insert(joint.id.clone(), JointRuntime { handle, axis, parent, child, frame1, frame2, limits });
+                    }
                     supported_joint_count += 1;
                 }
                 Err(error) => unsupported_joint_ids.push(format!("{}: {error}", joint.id)),
@@ -398,6 +462,7 @@ impl RapierArticulationWorld {
 
         let joint_id_set: BTreeSet<&str> = ir.joints.iter().map(|joint| joint.id.as_str()).collect();
         let mut supported_constraint_count = 0usize;
+        let mut constraint_runtime = Vec::new();
         for constraint in &ir.constraint_graph.constraints {
             if constraint.kind == ConstraintType::Connect
                 && constraint.joint_ids.iter().any(|joint_id| joint_id_set.contains(joint_id.as_str())) {
@@ -447,15 +512,27 @@ impl RapierArticulationWorld {
                     (Some(joint), true)
                 }
                 ConstraintType::Connect => (None, false),
-                ConstraintType::Gear | ConstraintType::Mimic | ConstraintType::Tendon
-                | ConstraintType::Contact | ConstraintType::Custom => (None, false),
+                // Gear / mimic / tendon relationships are executed as live motor couplings by
+                // `step_coupled` using the IR's affine JointCoupling records, so they are
+                // supported as long as every coupling they imply has a drivable joint.
+                ConstraintType::Gear | ConstraintType::Mimic | ConstraintType::Tendon => {
+                    let coupled = ir.constraint_graph.couplings.iter().any(|c|
+                        constraint.joint_ids.contains(&c.source_joint_id) || constraint.joint_ids.contains(&c.target_joint_id));
+                    if coupled { supported_constraint_count += 1; continue; }
+                    (None, false)
+                }
+                ConstraintType::Contact | ConstraintType::Custom => (None, false),
             };
             if let Some(builder) = builder {
                 world.insert_impulse_joint(body_a, body_b, builder.build());
+                constraint_runtime.push(ConstraintRuntime {
+                    id: constraint.id.clone(), a: body_a, b: body_b,
+                    frame_a: rapier_pose(&frame_a), frame_b: rapier_pose(&frame_b),
+                });
                 supported_constraint_count += 1;
             } else if !supported {
                 unsupported_constraint_ids.push(format!(
-                    "{}: runtime backend does not compile {:?} constraints; affine gear/mimic coupling evaluation remains available in Sailor's deterministic coupling solver",
+                    "{}: runtime backend has no executable representation for {:?} constraints without JointCoupling records",
                     constraint.id, constraint.kind
                 ));
             }
@@ -480,7 +557,17 @@ impl RapierArticulationWorld {
         }
 
         let body_ids = body_handles.keys().cloned().collect();
+        let couplings = ir.constraint_graph.couplings.clone();
+        for coupling in &couplings {
+            for id in [&coupling.source_joint_id, &coupling.target_joint_id] {
+                if !joint_runtime.contains_key(id) {
+                    unsupported_constraint_ids.push(format!(
+                        "{}: coupling joint '{}' is not a drivable revolute/prismatic joint", coupling.id, id));
+                }
+            }
+        }
         Ok(Self {
+            joint_runtime, constraint_runtime, couplings,
             world, body_handles, body_ids,
             unsupported_joint_ids, unsupported_constraint_ids,
             soft_body_handles, unsupported_continuum_ids,
@@ -525,6 +612,134 @@ impl RapierArticulationWorld {
             soft_body_count: self.soft_body_handles.len(),
             unsupported_continuum_ids: self.unsupported_continuum_ids.clone(),
         })
+    }
+
+    fn coordinate_of(&self, rt: &JointRuntime) -> Option<f32> {
+        let b1 = self.world.bodies.get(rt.parent)?;
+        let b2 = self.world.bodies.get(rt.child)?;
+        let q1 = *b1.rotation() * rt.frame1.rotation;
+        let q2 = *b2.rotation() * rt.frame2.rotation;
+        let mut rel = q1.inverse() * q2;
+        match rt.axis {
+            JointAxis::AngX => {
+                if rel.w < 0.0 { rel = -rel; }
+                Some(2.0 * rel.x.atan2(rel.w))
+            }
+            JointAxis::LinX => {
+                let p1 = b1.translation() + *b1.rotation() * rt.frame1.translation;
+                let p2 = b2.translation() + *b2.rotation() * rt.frame2.translation;
+                Some((q1.inverse() * (p2 - p1)).x)
+            }
+            _ => None,
+        }
+    }
+
+    /// Measured generalized coordinate (radians or metres) of a revolute/prismatic joint.
+    pub fn joint_coordinate(&self, joint_id: &str) -> Option<f32> {
+        self.coordinate_of(self.joint_runtime.get(joint_id)?)
+    }
+
+    /// Commands a joint's position motor.
+    pub fn set_joint_target(&mut self, joint_id: &str, value: f32, stiffness: f32, damping: f32) -> Result<(), String> {
+        self.set_joint_motor(joint_id, value, 0.0, stiffness, damping)
+    }
+
+    /// Position motor with a velocity feed-forward, so damping does not drag a moving target.
+    pub fn set_joint_motor(&mut self, joint_id: &str, value: f32, velocity: f32, stiffness: f32, damping: f32) -> Result<(), String> {
+        if !value.is_finite() || !velocity.is_finite() { return Err(format!("non-finite target for joint '{joint_id}'")); }
+        let rt = self.joint_runtime.get(joint_id).ok_or_else(|| format!("joint '{joint_id}' is not drivable"))?.clone();
+        let joint = self.world.impulse_joints.get_mut(rt.handle, true)
+            .ok_or_else(|| format!("joint '{joint_id}' disappeared from the Rapier world"))?;
+        joint.data.set_motor(rt.axis, value, velocity, stiffness, damping);
+        Ok(())
+    }
+
+    pub fn anchor_residuals(&self) -> BTreeMap<String, f32> {
+        let mut out = BTreeMap::new();
+        for c in &self.constraint_runtime {
+            let (Some(a), Some(b)) = (self.world.bodies.get(c.a), self.world.bodies.get(c.b)) else { continue };
+            let pa = a.translation() + *a.rotation() * c.frame_a.translation;
+            let pb = b.translation() + *b.rotation() * c.frame_b.translation;
+            out.insert(c.id.clone(), (pa - pb).length());
+        }
+        out
+    }
+
+    /// Runs a driven motion sequence. `commands(step)` yields (joint id, target coordinate) pairs;
+    /// every IR affine coupling then re-targets its dependent joint from the *measured* source
+    /// coordinate, so gear/mimic/tendon relationships are enforced dynamically through motors.
+    pub fn step_coupled(
+        &mut self,
+        steps: usize,
+        stiffness: f32,
+        damping: f32,
+        mut commands: impl FnMut(usize) -> Vec<(String, f32)>,
+    ) -> Result<CoupledSequenceReport, String> {
+        if steps == 0 { return Err("sequence needs at least one step".into()); }
+        let settle = steps / 4;
+        let mut report = CoupledSequenceReport {
+            steps, max_coupling_error: 0.0, max_tracking_error: 0.0, max_anchor_residual: 0.0,
+            max_limit_violation: 0.0, max_body_speed: 0.0, finite: true, coupling_count: self.couplings.len(),
+        };
+        let couplings = self.couplings.clone();
+        let dt = self.config.timestep_seconds;
+        let mut previous: BTreeMap<String, f32> = BTreeMap::new();
+        for step in 0..steps {
+            let cmds = commands(step);
+            for (id, value) in &cmds {
+                let lo_hi = self.joint_runtime.get(id).and_then(|rt| rt.limits);
+                let v = lo_hi.map(|(lo, hi)| value.clamp(lo, hi)).unwrap_or(*value);
+                let vel = previous.get(id).map(|p| (v - p) / dt).unwrap_or(0.0);
+                previous.insert(id.clone(), v);
+                self.set_joint_motor(id, v, vel, stiffness, damping)?;
+            }
+            for c in &couplings {
+                let Some(src) = self.joint_runtime.get(&c.source_joint_id).cloned() else { continue };
+                let Some(tgt) = self.joint_runtime.get(&c.target_joint_id).cloned() else { continue };
+                let source = self.coordinate_of(&src).ok_or("source coordinate unavailable")?;
+                let mut target = source * c.ratio + c.offset;
+                if let Some((lo, hi)) = tgt.limits { target = target.clamp(lo, hi); }
+                let vel = previous.get(&c.target_joint_id).map(|p| (target - p) / dt).unwrap_or(0.0);
+                previous.insert(c.target_joint_id.clone(), target);
+                self.set_joint_motor(&c.target_joint_id, target, vel, stiffness, damping)?;
+            }
+            self.world.step();
+            let measuring = step >= settle;
+            for c in &couplings {
+                let (Some(src), Some(tgt)) = (self.joint_runtime.get(&c.source_joint_id), self.joint_runtime.get(&c.target_joint_id)) else { continue };
+                let (Some(s), Some(t)) = (self.coordinate_of(src), self.coordinate_of(tgt)) else { continue };
+                if !s.is_finite() || !t.is_finite() { report.finite = false; continue; }
+                let mut want = s * c.ratio + c.offset;
+                if let Some((lo, hi)) = tgt.limits { want = want.clamp(lo, hi); }
+                if measuring { report.max_coupling_error = report.max_coupling_error.max((t - want).abs()); }
+            }
+            if measuring {
+                for (id, value) in &cmds {
+                    if let Some(rt) = self.joint_runtime.get(id) {
+                        if let Some(m) = self.coordinate_of(rt) {
+                            let v = rt.limits.map(|(lo, hi)| value.clamp(lo, hi)).unwrap_or(*value);
+                            report.max_tracking_error = report.max_tracking_error.max((m - v).abs());
+                        }
+                    }
+                }
+            }
+            for rt in self.joint_runtime.values() {
+                if let (Some(m), Some((lo, hi))) = (self.coordinate_of(rt), rt.limits) {
+                    report.max_limit_violation = report.max_limit_violation.max((lo - m).max(m - hi).max(0.0));
+                }
+            }
+            for r in self.anchor_residuals().values() {
+                if !r.is_finite() { report.finite = false } else { report.max_anchor_residual = report.max_anchor_residual.max(*r) }
+            }
+            for handle in self.body_handles.values() {
+                if let Some(b) = self.world.bodies.get(*handle) {
+                    let v = b.linvel();
+                    let speed = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+                    if !speed.is_finite() { report.finite = false } else { report.max_body_speed = report.max_body_speed.max(speed) }
+                }
+            }
+        }
+        Ok(report)
     }
 
     pub fn contact_pair_count(&self) -> usize {
@@ -641,6 +856,99 @@ mod tests {
         let mut world = PhysicsWorld::new();
         let error = RapierFemBackend::insert(&mut world, &continuum, RapierFemMaterialConfig::default()).unwrap_err();
         assert!(error.contains("tetrahedral volume mesh"));
+    }
+
+    fn mechanism_ir(target_prismatic: bool, ratio: f32) -> SailorArticulationIR {
+        use crate::canon::articulation::{
+            ArticulatedBody, BodyClass, ConstraintType, JointAxis as Ax, JointCoupling, JointDefinition,
+            KinematicForest, MechanicalConstraint,
+        };
+        let mut ir = SailorArticulationIR::empty("mechanism.test");
+        let body = |id: &str, x: f32| ArticulatedBody {
+            id: format!("body/{id}"), semantic_label: id.into(), structure_id: format!("structure/{id}"),
+            geometry_ids: Vec::new(), physical_class: BodyClass::Rigid, rest_frame: Transform::at([x, 0.0, 0.0]),
+            mass_kg: Some(1.0), center_of_mass: None, collision_shape_ids: Vec::new(), inference_confidence: 1.0,
+        };
+        ir.bodies = vec![body("frame", 0.0), body("a", 0.3), body("b", 1.0)];
+        let root = JointDefinition {
+            id: "joint/frame".into(), name: "frame".into(), parent_body_id: None, child_body_id: "body/frame".into(),
+            joint_type: JointType::Fixed, parent_frame: Transform::default(), child_frame: Transform::default(),
+            axes: Vec::new(), drive: None, source_confidence: 1.0, source: "test".into(),
+        };
+        let a = JointDefinition {
+            id: "joint/a".into(), name: "a".into(), parent_body_id: Some("body/frame".into()), child_body_id: "body/a".into(),
+            joint_type: JointType::Revolute, parent_frame: Transform::at([0.3, 0.0, 0.0]), child_frame: Transform::default(),
+            axes: vec![Ax { axis: [0.0, 0.0, 1.0], unit: crate::canon::articulation::AxisUnit::Radians, min: Some(-1.2), max: Some(1.2) }],
+            drive: None, source_confidence: 1.0, source: "test".into(),
+        };
+        let b = JointDefinition {
+            id: "joint/b".into(), name: "b".into(), parent_body_id: Some("body/frame".into()), child_body_id: "body/b".into(),
+            joint_type: if target_prismatic { JointType::Prismatic } else { JointType::Revolute },
+            parent_frame: Transform::at([1.0, 0.0, 0.0]), child_frame: Transform::default(),
+            axes: vec![if target_prismatic {
+                Ax { axis: [0.0, 1.0, 0.0], unit: crate::canon::articulation::AxisUnit::Meters, min: Some(-0.2), max: Some(0.2) }
+            } else {
+                Ax { axis: [0.0, 0.0, 1.0], unit: crate::canon::articulation::AxisUnit::Radians, min: Some(-1.2), max: Some(1.2) }
+            }],
+            drive: None, source_confidence: 1.0, source: "test".into(),
+        };
+        ir.joints = vec![root, a, b];
+        ir.kinematic_forests.push(KinematicForest {
+            id: "forest/frame".into(), root_body_ids: vec!["body/frame".into()],
+            joint_ids: vec!["joint/frame".into(), "joint/a".into(), "joint/b".into()],
+            transform_convention: "right_handed_meters_y_up_negative_z_forward".into(),
+        });
+        ir.constraint_graph.constraints.push(MechanicalConstraint {
+            id: "constraint/gear".into(), kind: ConstraintType::Gear, body_ids: vec!["body/a".into(), "body/b".into()],
+            joint_ids: vec!["joint/a".into(), "joint/b".into()], attachment_frames: Vec::new(),
+            scalar_parameters: BTreeMap::new(), notes: "gear".into(), hard: true,
+        });
+        ir.constraint_graph.couplings.push(JointCoupling {
+            id: "coupling/gear".into(), source_joint_id: "joint/a".into(), target_joint_id: "joint/b".into(),
+            ratio, offset: 0.0, source_axis: 0, target_axis: 0, relationship: "gear".into(),
+        });
+        ir
+    }
+
+    fn drive(step: usize) -> Vec<(String, f32)> {
+        vec![("joint/a".into(), 0.8 * (step as f32 / 60.0 * std::f32::consts::TAU * 0.5).sin())]
+    }
+
+    #[test]
+    fn gear_coupling_is_enforced_dynamically_across_a_motion_sequence() {
+        let ir = mechanism_ir(false, -1.5);
+        assert!(ir.validate().is_empty(), "{:?}", ir.validate());
+        let mut world = RapierArticulationWorld::from_ir(&ir, None, RapierSimulationConfig {
+            gravity: [0.0, -9.81, 0.0], fix_roots: true, ..RapierSimulationConfig::default()
+        }).unwrap();
+        let r = world.step_coupled(210, 600.0, 60.0, drive).unwrap();
+        assert!(r.finite && r.coupling_count == 1);
+        assert!(r.max_tracking_error < 0.06, "driver tracking {}", r.max_tracking_error);
+        assert!(r.max_coupling_error < 0.06, "gear ratio held within {} rad", r.max_coupling_error);
+        assert!(r.max_limit_violation < 0.03, "limits {}", r.max_limit_violation);
+        let a = world.joint_coordinate("joint/a").unwrap(); let b = world.joint_coordinate("joint/b").unwrap();
+        assert!(a.abs() > 0.05, "the driver actually moved: {a}");
+        assert!((b - (-1.5 * a).clamp(-1.2, 1.2)).abs() < 0.06, "b={b} a={a}");
+    }
+
+    #[test]
+    fn revolute_driver_can_pull_a_prismatic_follower_with_a_mimic_ratio() {
+        let ir = mechanism_ir(true, 0.2);
+        let mut world = RapierArticulationWorld::from_ir(&ir, None, RapierSimulationConfig { fix_roots: true, ..RapierSimulationConfig::default() }).unwrap();
+        let r = world.step_coupled(240, 3000.0, 300.0, drive).unwrap();
+        assert!(r.finite && r.max_coupling_error < 0.02, "slider follows within {} m", r.max_coupling_error);
+        assert!(r.max_limit_violation < 0.02);
+    }
+
+    #[test]
+    fn unfixed_roots_fall_but_fixed_roots_hold_still() {
+        let ir = mechanism_ir(false, 1.0);
+        let mut free = RapierArticulationWorld::from_ir(&ir, None, RapierSimulationConfig::default()).unwrap();
+        let r = free.step(60).unwrap();
+        assert!(r.body_states.iter().any(|b| b.translation[1] < -0.5));
+        let mut held = RapierArticulationWorld::from_ir(&ir, None, RapierSimulationConfig { fix_roots: true, ..RapierSimulationConfig::default() }).unwrap();
+        let s = held.step_coupled(60, 600.0, 60.0, |_| vec![("joint/a".into(), 0.0)]).unwrap();
+        assert!(s.max_body_speed < 0.5, "held mechanism stays quiet: {}", s.max_body_speed);
     }
 
     #[test]
