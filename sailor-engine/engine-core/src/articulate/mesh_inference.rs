@@ -122,7 +122,7 @@ fn infer_region(
     for i in 3..(SECTION_BINS - 3) {
         if counts[i] < 3 || radii[i] <= 1e-6 { continue; }
         let neighbour_radius = (radii[i - 2] + radii[i - 1] + radii[i + 1] + radii[i + 2]) * 0.25;
-        if neighbour_radius <= 1e-6 || radii[i] >= neighbour_radius * 0.78 { continue; }
+        if neighbour_radius <= 1e-6 || radii[i] >= neighbour_radius * 0.86 { continue; }
         if i.saturating_sub(last_candidate_bin) < 3 { continue; }
         let constriction = ((neighbour_radius - radii[i]) / neighbour_radius).clamp(0.0, 1.0);
         let confidence = (0.18 + constriction * 0.58).clamp(0.0, 0.68);
