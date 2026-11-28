@@ -16,6 +16,7 @@ pub mod continuum;
 pub mod constraints;
 pub mod model_adapters;
 pub mod mesh_inference;
+pub mod physics;
 
 #[cfg(test)]
 mod tests;
