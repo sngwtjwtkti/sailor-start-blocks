@@ -225,7 +225,7 @@ impl ArticulationHypothesisGenerator {
             if chain.segments.is_empty() { continue; }
             let structures = chain.segments.iter().map(|&i| f.plan.segments[i].name.as_str()).collect::<Vec<_>>();
             let (body_class, method, confidence, alt) = match (f.spec.surface, chain.kind) {
-                (Surface::HardSurface, _) => (BodyClass::Rigid, DeformationMethod::RigidTransform, 0.94, None),
+                (Surface::HardSurface, _) => (BodyClass::Rigid, DeformationMethod::RigidTransform, 0.94, Some(DeformationMethod::HybridSkinning)),
                 (_, ChainKind::Arm) if soft_tentacles => (BodyClass::Soft, DeformationMethod::XpbdSoftBody, 0.78, Some(DeformationMethod::Spline)),
                 (_, ChainKind::Tail) => (BodyClass::Hybrid, DeformationMethod::Spline, 0.84, Some(DeformationMethod::DualQuaternionSkinning)),
                 (_, ChainKind::Wing) => (BodyClass::Hybrid, DeformationMethod::Ribbon, 0.82, Some(DeformationMethod::HybridSkinning)),
@@ -787,15 +787,21 @@ impl ArticulationValidationLab {
                     .filter_map(|&index| mesh.positions.get(index as usize).copied().map(Vec3::from)).collect();
                 if rest_positions.len() != vertex_set.len() { finite = false; }
                 for direction in [-1.0f32, 1.0f32] {
+                    // In-limit sample pose: an isometric bend. Every segment keeps its rest length and
+                    // the chain curls by a bounded total angle (0.4 rad) about one lateral axis, so the
+                    // pose is reachable inside the joint limits and any stretch seen is the solver's.
                     let mut posed_curve = rest_curve.clone();
                     if posed_curve.len() > 2 {
-                        for index in 1..posed_curve.len() - 1 {
-                            let tangent = (rest_curve[index + 1] - rest_curve[index - 1]).normalize_or_zero();
-                            let cross = tangent.cross(Vec3::Z);
-                            let side = if cross.length_squared() > 1e-6 { cross.normalize() } else { Vec3::X };
-                            let t = index as f32 / (posed_curve.len() - 1) as f32;
-                            let envelope = (t * std::f32::consts::PI).sin();
-                            posed_curve[index] += side * (total_length * 0.08 * envelope * direction);
+                        let first = (rest_curve[1] - rest_curve[0]).normalize_or_zero();
+                        let cross = first.cross(Vec3::Z);
+                        let axis = if cross.length_squared() > 1e-6 { cross.normalize() } else { Vec3::X };
+                        let per_joint = direction * 0.4 / (posed_curve.len() - 1) as f32;
+                        let mut cumulative = 0.0f32;
+                        for index in 1..posed_curve.len() {
+                            cumulative += per_joint;
+                            let segment = rest_curve[index] - rest_curve[index - 1];
+                            let rotated = glam::Quat::from_axis_angle(axis, cumulative) * segment;
+                            posed_curve[index] = posed_curve[index - 1] + rotated;
                         }
                     }
                     let posed_length: f32 = posed_curve.windows(2).map(|w| (w[1] - w[0]).length()).sum();
