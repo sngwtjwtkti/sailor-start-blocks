@@ -321,13 +321,31 @@ impl KinematicGraphCompiler {
                 source: "sailor.provisional_body_plan".into(),
             });
         }
-        let roots: Vec<String> = sk.joints.iter().filter(|j| j.parent.is_none()).map(|j| body_id(&j.name)).collect();
-        let forest = KinematicForest {
-            id: "kinematic_forest/main".into(), root_body_ids: roots,
-            joint_ids: sk.joints.iter().map(|j| joint_id(&j.name)).collect(),
-            transform_convention: "right_handed_meters_y_up_negative_z_forward_local_joint_frames".into(),
-        };
-        (bodies, joints, vec![forest])
+        // Partition the skeleton by actual root ancestor. Disconnected rigs
+        // (e.g. independently articulated machinery or detached appendages) are
+        // separate kinematic forests; constraints between them remain in the
+        // mechanical constraint graph.
+        let mut joints_by_root = BTreeMap::<usize, Vec<usize>>::new();
+        for index in 0..sk.joints.len() {
+            let mut root = index;
+            let mut traversed = BTreeSet::new();
+            while let Some(parent) = sk.joints[root].parent {
+                if !traversed.insert(root) {
+                    break;
+                }
+                root = parent;
+            }
+            joints_by_root.entry(root).or_default().push(index);
+        }
+        let forests: Vec<KinematicForest> = joints_by_root.into_iter().map(|(root, members)| {
+            KinematicForest {
+                id: format!("kinematic_forest/{}", sk.joints[root].name),
+                root_body_ids: vec![body_id(&sk.joints[root].name)],
+                joint_ids: members.iter().map(|&i| joint_id(&sk.joints[i].name)).collect(),
+                transform_convention: "right_handed_meters_y_up_negative_z_forward_local_joint_frames".into(),
+            }
+        }).collect();
+        (bodies, joints, forests)
     }
 }
 
