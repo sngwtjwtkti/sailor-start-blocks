@@ -20,7 +20,7 @@ Added \`canon/articulation.rs\` and exposed it through \`canon/mod.rs\`.
 
 The schema contains:
 - articulated bodies and their semantic structure/geometry associations;
-- one or more kinematic forests and typed joints with axis units, limits, local frames and optional drives;
+- one or more kinematic forests (one per independent root in the current compiler) and typed joints with axis units, limits, local frames and optional drives;
 - a separate mechanical constraint graph for connections, welds, closed loops, gear/mimic relationships and other typed relationships;
 - continuum systems for splines, curves, ribbons, cages, volumes and soft bodies;
 - explicit movement capability state (supported, proposed, blocked or needs clarification);
@@ -29,7 +29,7 @@ The schema contains:
 - inference/model provenance including checkpoint, code, data-rights and execution-state fields;
 - validation metrics and per-pose, per-constraint and per-continuum evidence records.
 
-IR validation checks identity/revision, finite transforms, unique IDs, graph/forest integrity, joint axes and limits, constraint references and frames, coupling references/axes, continuum indices, deformation-system references, geometry bindings, capability references, hypothesis references, model rights provenance, and report/evidence counts.
+IR validation checks identity/revision, finite transforms, unique IDs, exact kinematic root/joint coverage, graph/forest integrity, joint axes/units/limits, constraint references and frames, coupling references/axes, continuum indices and unique control-point IDs, deformation-system references, geometry bindings, capability references, hypothesis references, model rights provenance, and finite report/evidence metrics.
 
 ### 2. Geometry and graph integration
 
@@ -41,7 +41,9 @@ IR validation checks identity/revision, finite transforms, unique IDs, graph/for
 - matching inference source hashes;
 - joint names agree with the canonical character graph;
 - body and geometry references resolve;
-- geometry binding vertex indices are in range and cover the current production mesh.
+- geometry binding vertex indices are in range and cover the current production mesh;
+- continuum and deformer geometry-part references resolve to bundle parts;
+- each geometry binding references a deformer that explicitly declares that geometry part.
 
 ### 3. Deterministic articulation intelligence
 
@@ -51,9 +53,10 @@ Added \`articulate/intelligence.rs\`:
 - records selected and alternative articulation hypotheses rather than silently treating a guess as certainty;
 - compiles the existing provisional skeleton into canonical articulated bodies, joints and kinematic forests;
 - compiles mechanical connection/loop constraints separately from the kinematic parent forest, then projects generated rest-pose attachments and records per-constraint residuals;
-- selects rigid, DQS, hybrid, spline or ribbon deformation by semantic region;
-- generates tail, wing and long-spine continuum control systems;
+- selects rigid, DQS, hybrid, spline, ribbon or prompt-conditioned XPBD tentacle deformation by semantic region;
+- generates tail, wing and long-spine continuum control systems, plus an explicit soft-tentacle route when the prompt asks for tentacles/jellyfish/flexible appendages;
 - binds semantic mesh-part vertices to their deformation systems;
+- compiles separate kinematic forests for disconnected roots rather than treating a multi-root system as one parent chain;
 - records joint sweep and continuum stress-pose measurements in the validation report.
 
 The deterministic compiler currently uses Sailor's typed BodyPlan and provisional Skeleton as its primary articulation evidence. It is not yet an ML system that can infer all joints and constraints for an arbitrary unlabelled mesh.
@@ -79,7 +82,7 @@ Added \`articulate/model_adapters.rs\`:
 - provenance capture for provider, model version, checkpoint digest, code/checkpoint license, rights and execution;
 - registry records for TokenRig, Anymate, UniRig, Puppeteer, Rigel3D, RigMo, ACT and AniGen.
 
-No external model checkpoint has been downloaded or run. Registry entries with unknown rights or no pinned checkpoint remain non-executable. The deterministic Sailor baseline is not represented as a learned model.
+No external model checkpoint has been downloaded or run. Registry entries with unknown rights or no pinned checkpoint remain non-executable. TokenRig's repository code license is not treated as proof of checkpoint or dataset rights. The deterministic Sailor baseline is not represented as a learned model.
 
 ### 6. SG-003 gates
 
@@ -102,10 +105,13 @@ Existing thresholds are not relaxed. Pose fold, DQS retention, volume, weight pa
 - wing ribbon continuum generation and sampled deformation;
 - alternative hypothesis retention;
 - explicit movement capability mapping for a flying/folding/walking winged creature;
+- flexible tentacles map to soft-body / XPBD continuum rather than ordinary skeletal arm deformation;
+- multiple independent roots compile into separate kinematic forests;
 - external model adapter blocks an unapproved model before process launch;
 - curve deformation transports a surface offset;
 - XPBD-style chain solver handles a feasible pinned-endpoint case and rejects invalid input;
-- closed-loop point projection and affine gear/mimic coupling behavior.
+- closed-loop point projection and affine gear/mimic coupling behavior;
+- invalid gear/mimic limits and non-finite source coordinates are rejected.
 
 Existing articulation and SG-003 pilot tests remain in place.
 
