@@ -158,15 +158,18 @@
 - [x] Add versioned SailorArticulationIR alongside legacy skin bindings: articulated bodies, kinematic forests, typed joints/limits, separate mechanical constraint graph, continuum systems, motion capabilities, geometry bindings, hypotheses, provenance and validation evidence.
 - [x] Integrate the IR into SailorCharacterGeometryBundle, bundle validation and graph/geometry cross-validation without breaking older bundles.
 - [x] Add deterministic structure analysis, AABB-based relationship candidates tied to articulated host structures, minimum-joint movement-intent mapping, articulation hypothesis generation, multi-root kinematic forest compilation, per-region deformer selection (including prompt-conditioned soft tentacle/XPBD route) and geometry binding generation.
-- [x] Add spline/ribbon curve deformation, pinned distance-chain solving, translation-level mechanical anchor projection with per-constraint rest-pose residuals, and affine joint coupling evaluation.
+- [x] Add curve/ribbon deformation, XPBD distance/stretch/bend solvers, projected biharmonic skin-weight refinement, and generalized-coordinate evaluation for slider/free joints.
+- [x] Add Rapier rigid-body simulation, semantic collision proxies, supported joint/constraint compilation, contact reporting, tetrahedral continuum volumes, and a Rapier FEM insertion backend.
+- [x] Add canonical per-vertex skinning payloads with full semantic-part coverage and partition-of-unity validation.
+- [x] Add 20-category AT-001 stress tests, asymmetric morphology generation, and headless Blender/OpenUSD validation jobs.
 - [x] Add a rights-gated external model adapter contract and production-orchestrator candidate evaluation; unpinned/unreviewed model candidates remain disabled or not installed.
 - [x] Extend SG-003 with F3 coverage, movement-capability, continuum, hypothesis, model-rights and validation-report gates. Existing mechanical thresholds are not relaxed.
 - [x] Add Rust CI for cargo check --all-targets and cargo test; see .github/workflows/sailor-engine-rust.yml.
 - [x] Record scope, evidence and remaining blockers in docs/sailor/SPRINT_003_F3_IMPLEMENTATION.md.
 - [ ] Confirm remote CI compilation and test results; fix every compile/test failure before treating the implementation as validated.
 - [ ] Run expanded SG-003 on all six pilot morphologies; inspect the new F3 gate output and preserve all existing thresholds.
-- [ ] Evaluate raw-mesh articulation discovery and execute learned model candidates only after checkpoint/runtime installation and commercial rights review.
-- [ ] Upgrade mechanical solving to measured 6-DOF dynamics/contact and animated closed-loop residual evaluation; validate continuum systems beyond the current curve and chain primitives.
-- [ ] Complete anatomical limit calibration, actual DCC round-trips and animator/technical-artist review.
+- [ ] Improve raw-mesh functional inference beyond geometric hypotheses; execute TokenRig/UniRig/Puppeteer/Anymate only after checkpoint, runtime, dataset and commercial code rights are pinned and reviewed.
+- [ ] Complete dynamic gear/mimic/tendon actuators and validate closed-loop mechanism stability across animated motion sequences; benchmark FEM material calibration against representative deformable characters.
+- [ ] Complete per-morphology anatomical limit calibration and obtain technical-artist/animator visual approval after automated Blender/OpenUSD round-trips pass.
 
 **Status:** F3 has a new integrated deterministic IR and initial executable solvers, but remains in progress. No compiled/green CI result or learned-model inference result is claimed yet.
