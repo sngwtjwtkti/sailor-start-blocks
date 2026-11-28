@@ -539,9 +539,9 @@ impl SkinningInferenceEngine {
                 geometry_part: part.label.clone(),
                 deformation_system_id: format!("deformation/{}", part.label),
                 algorithm: if binding.dual_quaternion {
-                    "sailor.distance_seed_cotangent_diffusion.dqs.v1".into()
+                    "sailor.distance_seed_cotangent_diffusion_projected_biharmonic_dqs.v2".into()
                 } else {
-                    "sailor.rigid_part_binding.v1".into()
+                    "sailor.rigid_part_binding.v2".into()
                 },
                 max_influences: max_influences.min(u8::MAX as usize) as u8,
                 max_normalization_error,
