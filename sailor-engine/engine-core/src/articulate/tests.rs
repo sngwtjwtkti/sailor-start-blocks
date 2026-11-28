@@ -60,6 +60,8 @@ fn universal_ir_covers_structure_continuum_and_geometry_bindings() {
     assert!(!ir.joints.is_empty());
     assert!(!ir.kinematic_forests.is_empty());
     assert!(!ir.geometry_bindings.is_empty());
+    assert!(!ir.mesh_inference.regions.is_empty(), "raw mesh structure observations were not produced");
+    assert!(ir.mesh_inference.source_geometry_hash.is_some());
     assert!(ir.continuum_systems.iter().any(|c| c.kind == crate::canon::articulation::ContinuumKind::Ribbon));
     assert!(ir.hypotheses.iter().any(|h| h.state == crate::canon::articulation::HypothesisState::Alternative));
     assert!(ir.validation.passed, "{:?}", ir.validation.errors);
