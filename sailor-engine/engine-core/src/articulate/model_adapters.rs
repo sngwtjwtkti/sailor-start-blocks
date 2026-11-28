@@ -10,8 +10,10 @@ use crate::canon::articulation::{
 use crate::canon::geometry_bundle::SailorCharacterGeometryBundle;
 use crate::canon::graph::SailorCharacterGraph;
 use serde::{Deserialize, Serialize};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArticulationModelCandidate {
@@ -256,6 +258,7 @@ pub struct ExternalCommandAdapter {
     pub checkpoint_license: String,
     pub checkpoint_digest: String,
     pub dataset_rights: DatasetRights,
+    pub timeout_seconds: u64,
 }
 
 impl ArticulationModelAdapter for ExternalCommandAdapter {
@@ -269,6 +272,9 @@ impl ArticulationModelAdapter for ExternalCommandAdapter {
         if self.checkpoint_digest.trim().is_empty() || self.model_version.trim().is_empty() {
             return Err("model inference blocked: checkpoint digest and pinned version are required".into());
         }
+        if self.timeout_seconds == 0 {
+            return Err("model adapter timeout must be greater than zero".into());
+        }
         let payload = serde_json::to_vec(input).map_err(|e| format!("serialize model input: {e}"))?;
         let mut child = Command::new(&self.executable)
             .args(&self.args)
@@ -277,19 +283,63 @@ impl ArticulationModelAdapter for ExternalCommandAdapter {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("start articulation model adapter: {e}"))?;
-        {
-            let stdin = child.stdin.as_mut().ok_or("model adapter stdin unavailable")?;
-            stdin.write_all(&payload).map_err(|e| format!("write model input: {e}"))?;
-        }
-        let output = child.wait_with_output().map_err(|e| format!("wait for model adapter: {e}"))?;
-        if !output.status.success() {
+        let mut stdin = child.stdin.take().ok_or("model adapter stdin unavailable")?;
+        stdin.write_all(&payload).map_err(|e| format!("write model input: {e}"))?;
+        drop(stdin);
+
+        // Drain both pipes concurrently so a verbose worker cannot deadlock on a
+        // full OS pipe while the parent is polling its deadline.
+        let mut stdout_pipe = child.stdout.take().ok_or("model adapter stdout unavailable")?;
+        let mut stderr_pipe = child.stderr.take().ok_or("model adapter stderr unavailable")?;
+        let stdout_thread = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            stdout_pipe.read_to_end(&mut bytes).map(|_| bytes)
+        });
+        let stderr_thread = thread::spawn(move || {
+            let mut bytes = Vec::new();
+            stderr_pipe.read_to_end(&mut bytes).map(|_| bytes)
+        });
+
+        let started = Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {
+                    if started.elapsed() >= Duration::from_secs(self.timeout_seconds) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = stdout_thread.join();
+                        let _ = stderr_thread.join();
+                        return Err(format!(
+                            "model adapter exceeded {} second timeout and was terminated",
+                            self.timeout_seconds
+                        ));
+                    }
+                    thread::sleep(Duration::from_millis(25));
+                }
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_thread.join();
+                    let _ = stderr_thread.join();
+                    return Err(format!("poll model adapter process: {error}"));
+                }
+            }
+        };
+        let stdout = stdout_thread.join()
+            .map_err(|_| "model adapter stdout reader panicked")?
+            .map_err(|e| format!("read model adapter stdout: {e}"))?;
+        let stderr = stderr_thread.join()
+            .map_err(|_| "model adapter stderr reader panicked")?
+            .map_err(|e| format!("read model adapter stderr: {e}"))?;
+        if !status.success() {
             return Err(format!(
                 "model adapter failed ({:?}): {}",
-                output.status.code(),
-                String::from_utf8_lossy(&output.stderr)
+                status.code(),
+                String::from_utf8_lossy(&stderr)
             ));
         }
-        let stdout = String::from_utf8(output.stdout).map_err(|e| format!("model adapter output is not UTF-8: {e}"))?;
+        let stdout = String::from_utf8(stdout).map_err(|e| format!("model adapter output is not UTF-8: {e}"))?;
         let mut articulation = SailorArticulationIR::from_json(&stdout)
             .map_err(|e| format!("model adapter returned invalid SailorArticulationIR: {e}"))?;
         if articulation.asset_id != input.graph.asset_id {
@@ -344,6 +394,7 @@ mod tests {
             code_license: "MIT".into(),
             checkpoint_license: "unknown".into(),
             checkpoint_digest: "sha256:placeholder".into(),
+            timeout_seconds: 600,
             dataset_rights: DatasetRights {
                 state: RightsState::Unknown,
                 sources: vec!["unreviewed".into()],
