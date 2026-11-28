@@ -44,12 +44,15 @@ impl Skeleton {
 pub fn compile(f: &Forged) -> Result<Skeleton, String> {
     let plan = &f.plan; let segs = &plan.segments;
     if segs.is_empty() { return Err("body plan has no segments".into()); }
-    let spline_seg: Vec<bool> = (0..segs.len()).map(|i| plan.chains.iter().any(|c| matches!(c.kind, ChainKind::Tail | ChainKind::Spine) && c.segments.contains(&i))).collect();
+    // Soft tentacles bend like a tail: a smooth curve spread over many small hinges, never one ball joint
+    // that would have to swing the whole appendage from its root.
+    let soft_tentacles = super::intelligence::is_soft_tentacle_prompt(f);
+    let spline_seg: Vec<bool> = (0..segs.len()).map(|i| plan.chains.iter().any(|c| (matches!(c.kind, ChainKind::Tail | ChainKind::Spine) || (soft_tentacles && c.kind == ChainKind::Arm)) && c.segments.contains(&i))).collect();
     let mut joints: Vec<SkJoint> = segs.iter().enumerate().map(|(i, s)| {
         let g = &f.graph.kinematic[i];
         let (a, b) = (Vec3::from(s.a), Vec3::from(s.b));
         let mut kind = g.kind; let mut dofs = g.dofs.clone();
-        if (kind == JointKind::Spline || (spline_seg[i] && dofs.is_empty())) && s.parent.is_some() {
+        if (kind == JointKind::Spline || (spline_seg[i] && (dofs.is_empty() || (soft_tentacles && s.part == "arm")))) && s.parent.is_some() {
             // Per-link bend: a smooth curve spreads a large bend over many small hinges.
             kind = JointKind::Spline; dofs = vec![dof(Vec3::X, -0.35, 0.35), dof(Vec3::Y, -0.45, 0.45)];
         }

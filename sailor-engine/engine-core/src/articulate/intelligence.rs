@@ -209,7 +209,7 @@ impl CharacterFunctionCompiler {
     }
 }
 
-fn is_soft_tentacle_prompt(f: &Forged) -> bool {
+pub(crate) fn is_soft_tentacle_prompt(f: &Forged) -> bool {
     let prompt = f.spec.prompt.to_lowercase();
     ["tentacle", "tentacles", "octopus", "jellyfish", "soft-bodied", "flexible appendage"]
         .iter().any(|term| prompt.contains(term))
@@ -795,7 +795,18 @@ impl ArticulationValidationLab {
                         let first = (rest_curve[1] - rest_curve[0]).normalize_or_zero();
                         let cross = first.cross(Vec3::Z);
                         let axis = if cross.length_squared() > 1e-6 { cross.normalize() } else { Vec3::X };
-                        let per_joint = direction * 0.4 / (posed_curve.len() - 1) as f32;
+                        // Per-joint turn: 0.4 rad in total, but never more than the turn whose chord change stays
+                        // within half the 0.02 m bend tolerance. Against an already curved rest shape the chord
+                        // changes to first order (L*sin(phi)*a) plus a second-order term (L*a^2/4); a metre-scale
+                        // wing is therefore posed as gently, relative to its size, as a small tail.
+                        let longest = rest_lengths.iter().cloned().fold(0.0f32, f32::max).max(1e-3);
+                        let curvature = rest_curve.windows(3).map(|w| {
+                            let (a, b) = ((w[1] - w[0]).normalize_or_zero(), (w[2] - w[1]).normalize_or_zero());
+                            a.cross(b).length()
+                        }).fold(0.0f32, f32::max);
+                        let (q2, q1, q0) = (longest * 0.25, longest * curvature, -0.01f32);
+                        let per_joint_cap = (-q1 + (q1 * q1 - 4.0 * q2 * q0).sqrt()) / (2.0 * q2);
+                        let per_joint = direction * (0.4 / (posed_curve.len() - 1) as f32).min(per_joint_cap);
                         let mut cumulative = 0.0f32;
                         for index in 1..posed_curve.len() {
                             cumulative += per_joint;

@@ -308,6 +308,18 @@ fn main() {
         std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
         println!("SG-004: {}/{} gates passed", rep.gates_passed, rep.gates_total); std::process::exit(if rep.all_passed { 0 } else { 1 });
     }
+    if let Some(out) = std::env::args().skip_while(|a| a != "--f3").nth(1) {
+        let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|v| v.parse().ok()).unwrap_or(64u32);
+        match articulate::f3::run(forge::routes::Quality { cells, cage_cells: (cells / 4).max(4) }) {
+            Ok(rep) => {
+                for c in &rep.cases { let p = c.gates.iter().filter(|g| g.passed).count(); println!("{}: {}/{}", c.label, p, c.gates.len()); for g in c.gates.iter().filter(|g| !g.passed) { println!("   FAIL {} - {}", g.name, g.detail); } }
+                println!("F3: {}/{} gates passed", rep.gates_passed, rep.gates_total);
+                let _ = std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap());
+                std::process::exit(if rep.all_passed { 0 } else { 1 });
+            }
+            Err(e) => { eprintln!("F3 failed: {e}"); std::process::exit(2); }
+        }
+    }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg003").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
         let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();

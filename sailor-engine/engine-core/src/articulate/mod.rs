@@ -11,6 +11,8 @@ pub mod deform;
 pub mod face;
 pub mod sweep;
 pub mod sg003;
+pub mod dynamics_bridge;
+pub mod f3;
 pub mod intelligence;
 pub mod continuum;
 pub mod constraints;
