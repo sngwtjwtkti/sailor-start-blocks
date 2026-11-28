@@ -6,7 +6,8 @@
 //! fixed-step simulation, and returns measured body/contact state. Unsupported
 //! relationships are returned explicitly; they are never silently discarded.
 use crate::canon::articulation::{
-    ConstraintType, JointAxis as SailorJointAxis, JointType, SailorArticulationIR,
+    ConstraintType, ContinuumSystem, JointAxis as SailorJointAxis, JointType,
+    SailorArticulationIR, TetrahedralVolumeMesh,
 };
 use crate::canon::coords::Transform;
 use crate::canon::geometry_bundle::SailorCharacterGeometryBundle;
@@ -14,7 +15,8 @@ use rapier3d::glamx::{Quat as RQuat, Vec3 as RVec3};
 use rapier3d::math::{Pose, Rotation, Vector};
 use rapier3d::prelude::{
     ColliderBuilder, GenericJointBuilder, IntegrationParameters, JointAxesMask, JointAxis,
-    PhysicsWorld, RigidBodyBuilder, RigidBodyHandle,
+    PhysicsWorld, RigidBodyBuilder, RigidBodyHandle, SoftBodyBuilder,
+    SoftBodyCellModel, SoftBodyHandle, SoftBodyMaterial, SoftBodySolver,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -74,6 +76,8 @@ pub struct RapierSimulationReport {
     pub supported_constraint_count: usize,
     pub unsupported_joint_ids: Vec<String>,
     pub unsupported_constraint_ids: Vec<String>,
+    pub soft_body_count: usize,
+    pub unsupported_continuum_ids: Vec<String>,
 }
 
 pub struct RapierArticulationWorld {
@@ -82,6 +86,8 @@ pub struct RapierArticulationWorld {
     body_ids: Vec<String>,
     unsupported_joint_ids: Vec<String>,
     unsupported_constraint_ids: Vec<String>,
+    soft_body_handles: Vec<SoftBodyHandle>,
+    unsupported_continuum_ids: Vec<String>,
     supported_joint_count: usize,
     supported_constraint_count: usize,
     config: RapierSimulationConfig,
@@ -225,6 +231,76 @@ fn compile_joint(
         JointType::Fixed | JointType::Spherical | JointType::Free => {}
     }
     Ok(builder.build())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RapierFemMaterialConfig {
+    pub total_mass_kg: f32,
+    pub young_modulus_pa: f32,
+    pub poisson_ratio: f32,
+    pub damping_ratio: f32,
+}
+
+impl Default for RapierFemMaterialConfig {
+    fn default() -> Self {
+        Self {
+            total_mass_kg: 1.0,
+            young_modulus_pa: 1.0e4,
+            poisson_ratio: 0.3,
+            damping_ratio: 1.0,
+        }
+    }
+}
+
+impl RapierFemMaterialConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.total_mass_kg.is_finite() || self.total_mass_kg <= 0.0
+            || !self.young_modulus_pa.is_finite() || self.young_modulus_pa <= 0.0
+            || !self.poisson_ratio.is_finite() || !(0.0..0.5).contains(&self.poisson_ratio)
+            || !self.damping_ratio.is_finite() || self.damping_ratio < 0.0 {
+            return Err("invalid Rapier FEM material settings".into());
+        }
+        Ok(())
+    }
+}
+
+/// Inserts a true tetrahedral FEM body. A surface-only triangle mesh is not
+/// accepted as a volume mesh; callers must supply a positive, hash-matched
+/// tetrahedralization and its corresponding skinned production surface.
+pub struct RapierFemBackend;
+
+impl RapierFemBackend {
+    pub fn insert(
+        world: &mut PhysicsWorld,
+        system: &ContinuumSystem,
+        material: RapierFemMaterialConfig,
+    ) -> Result<SoftBodyHandle, String> {
+        material.validate()?;
+        let volume: &TetrahedralVolumeMesh = system.volume_mesh.as_ref()
+            .ok_or_else(|| format!("continuum '{}' has no tetrahedral volume mesh; surface-only geometry cannot run FEM", system.id))?;
+        if volume.vertices.len() < 4 || volume.tetrahedra.is_empty()
+            || volume.skin_vertices.len() < 3 || volume.skin_triangles.is_empty() {
+            return Err(format!("continuum '{}' has incomplete FEM volume or skin data", system.id));
+        }
+        let vertices: Vec<Vector> = volume.vertices.iter()
+            .map(|v| Vector::new(v[0], v[1], v[2])).collect();
+        let skin_vertices: Vec<Vector> = volume.skin_vertices.iter()
+            .map(|v| Vector::new(v[0], v[1], v[2])).collect();
+        let rapier_material = SoftBodyMaterial {
+            young_modulus: material.young_modulus_pa,
+            poisson_ratio: material.poisson_ratio,
+            elastic_damping_ratio: material.damping_ratio,
+            ..SoftBodyMaterial::default()
+        };
+        let builder = SoftBodyBuilder::new(vertices)
+            .cells(volume.tetrahedra.clone())
+            .skin(skin_vertices, volume.skin_triangles.clone())
+            .cell_model(SoftBodyCellModel::Corotational)
+            .material(rapier_material)
+            .mass(material.total_mass_kg)
+            .solver(SoftBodySolver::Fem);
+        Ok(world.insert_soft_body(builder))
+    }
 }
 
 fn semantic_part_bounds(
@@ -385,10 +461,22 @@ impl RapierArticulationWorld {
             }
         }
 
+        let mut soft_body_handles = Vec::new();
+        let mut unsupported_continuum_ids = Vec::new();
+        for continuum in &ir.continuum_systems {
+            match RapierFemBackend::insert(
+                &mut world, continuum, RapierFemMaterialConfig::default()
+            ) {
+                Ok(handle) => soft_body_handles.push(handle),
+                Err(error) => unsupported_continuum_ids.push(format!("{}: {error}", continuum.id)),
+            }
+        }
+
         let body_ids = body_handles.keys().cloned().collect();
         Ok(Self {
             world, body_handles, body_ids,
             unsupported_joint_ids, unsupported_constraint_ids,
+            soft_body_handles, unsupported_continuum_ids,
             supported_joint_count, supported_constraint_count, config,
         })
     }
@@ -427,6 +515,8 @@ impl RapierArticulationWorld {
             supported_constraint_count: self.supported_constraint_count,
             unsupported_joint_ids: self.unsupported_joint_ids.clone(),
             unsupported_constraint_ids: self.unsupported_constraint_ids.clone(),
+            soft_body_count: self.soft_body_handles.len(),
+            unsupported_continuum_ids: self.unsupported_continuum_ids.clone(),
         })
     }
 
@@ -487,6 +577,63 @@ mod tests {
         assert_eq!(report.body_states.len(), 1);
         assert!(report.body_states[0].translation[1] < 5.0);
         assert!(report.body_states[0].linear_velocity[1] < 0.0);
+    }
+
+    #[test]
+    fn fem_backend_steps_a_valid_tetrahedral_volume_mesh() {
+        let volume = TetrahedralVolumeMesh {
+            vertices: vec![
+                [0.0, 0.0, 0.0], [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0], [0.0, 0.0, 1.0],
+            ],
+            tetrahedra: vec![[0, 2, 1, 3]],
+            skin_vertex_indices: vec![0, 1, 2, 3],
+            skin_vertices: vec![
+                [0.0, 0.0, 0.0], [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0], [0.0, 0.0, 1.0],
+            ],
+            skin_triangles: vec![[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+            source_geometry_hash: None,
+        };
+        // The bridge accepts FEM data only when the continuum has a declared
+        // volume. Its hash is validated by the canonical IR before this call.
+        let continuum = ContinuumSystem {
+            id: "continuum/test".into(),
+            kind: crate::canon::articulation::ContinuumKind::SoftBody,
+            structure_ids: vec!["structure/test".into()],
+            geometry_ids: vec!["part/test".into()],
+            control_points: Vec::new(),
+            constraints: Vec::new(),
+            volume_mesh: Some(volume),
+            stretch_limit: 1.1,
+            twist_limit_radians: 1.0,
+            simulation_profile: "rapier_fem_test".into(),
+            source_confidence: 1.0,
+        };
+        let mut world = PhysicsWorld::new();
+        let handle = RapierFemBackend::insert(&mut world, &continuum, RapierFemMaterialConfig::default()).unwrap();
+        assert!(world.soft_bodies.get(handle).is_some());
+        world.step();
+    }
+
+    #[test]
+    fn fem_backend_rejects_surface_only_continua() {
+        let continuum = ContinuumSystem {
+            id: "continuum/no-volume".into(),
+            kind: crate::canon::articulation::ContinuumKind::Spline,
+            structure_ids: vec!["structure/test".into()],
+            geometry_ids: vec!["part/test".into()],
+            control_points: Vec::new(),
+            constraints: Vec::new(),
+            volume_mesh: None,
+            stretch_limit: 1.1,
+            twist_limit_radians: 1.0,
+            simulation_profile: "surface_only".into(),
+            source_confidence: 1.0,
+        };
+        let mut world = PhysicsWorld::new();
+        let error = RapierFemBackend::insert(&mut world, &continuum, RapierFemMaterialConfig::default()).unwrap_err();
+        assert!(error.contains("tetrahedral volume mesh"));
     }
 
     #[test]
