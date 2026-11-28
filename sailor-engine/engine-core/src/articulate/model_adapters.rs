@@ -283,12 +283,14 @@ impl ArticulationModelAdapter for ExternalCommandAdapter {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("start articulation model adapter: {e}"))?;
-        let mut stdin = child.stdin.take().ok_or("model adapter stdin unavailable")?;
-        stdin.write_all(&payload).map_err(|e| format!("write model input: {e}"))?;
-        drop(stdin);
+        let stdin_pipe = child.stdin.take().ok_or("model adapter stdin unavailable")?;
+        let stdin_thread = thread::spawn(move || {
+            let mut stdin = stdin_pipe;
+            stdin.write_all(&payload)
+        });
 
-        // Drain both pipes concurrently so a verbose worker cannot deadlock on a
-        // full OS pipe while the parent is polling its deadline.
+        // Drain both output pipes concurrently and feed stdin on a third thread
+        // so a verbose or non-reading worker cannot deadlock before the deadline.
         let mut stdout_pipe = child.stdout.take().ok_or("model adapter stdout unavailable")?;
         let mut stderr_pipe = child.stderr.take().ok_or("model adapter stderr unavailable")?;
         let stdout_thread = thread::spawn(move || {
@@ -308,6 +310,7 @@ impl ArticulationModelAdapter for ExternalCommandAdapter {
                     if started.elapsed() >= Duration::from_secs(self.timeout_seconds) {
                         let _ = child.kill();
                         let _ = child.wait();
+                        let _ = stdin_thread.join();
                         let _ = stdout_thread.join();
                         let _ = stderr_thread.join();
                         return Err(format!(
@@ -320,12 +323,16 @@ impl ArticulationModelAdapter for ExternalCommandAdapter {
                 Err(error) => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    let _ = stdin_thread.join();
                     let _ = stdout_thread.join();
                     let _ = stderr_thread.join();
                     return Err(format!("poll model adapter process: {error}"));
                 }
             }
         };
+        stdin_thread.join()
+            .map_err(|_| "model adapter stdin writer panicked")?
+            .map_err(|e| format!("write model input: {e}"))?;
         let stdout = stdout_thread.join()
             .map_err(|_| "model adapter stdout reader panicked")?
             .map_err(|e| format!("read model adapter stdout: {e}"))?;
