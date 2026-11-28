@@ -170,6 +170,28 @@ pub fn cross_validate(
         if vertex_count > 0 && bound_vertices.len() != vertex_count {
             r.push(Issue::new("/articulation_ir/geometry_bindings", format!("{} of {vertex_count} mesh vertices have a semantic deformation binding", bound_vertices.len())));
         }
+        let mut weighted_vertices = BTreeSet::new();
+        for (i, skinning) in ir.skinning_bindings.iter().enumerate() {
+            if !labels.contains(skinning.geometry_part.as_str()) {
+                r.push(Issue::new(format!("/articulation_ir/skinning_bindings/{i}/geometry_part"), "unknown geometry part"));
+            }
+            if let Some(deformer) = ir.deformation_systems.iter().find(|system| system.id == skinning.deformation_system_id) {
+                if !deformer.geometry_parts.iter().any(|part| part == &skinning.geometry_part) {
+                    r.push(Issue::new(format!("/articulation_ir/skinning_bindings/{i}/deformation_system_id"), "deformer does not declare the skinning geometry part"));
+                }
+            }
+            for vertex in &skinning.vertex_weights {
+                if vertex.vertex_index as usize >= vertex_count {
+                    r.push(Issue::new(format!("/articulation_ir/skinning_bindings/{i}/vertex_weights"), "skinning vertex index exceeds geometry mesh"));
+                }
+                if !weighted_vertices.insert(vertex.vertex_index) {
+                    r.push(Issue::new(format!("/articulation_ir/skinning_bindings/{i}/vertex_weights"), "mesh vertex is skinned by more than one semantic part binding"));
+                }
+            }
+        }
+        if vertex_count > 0 && weighted_vertices.len() != vertex_count {
+            r.push(Issue::new("/articulation_ir/skinning_bindings", format!("{} of {vertex_count} mesh vertices have canonical skinning weights", weighted_vertices.len())));
+        }
     }
     r
 }
