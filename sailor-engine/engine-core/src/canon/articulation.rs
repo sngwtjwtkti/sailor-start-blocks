@@ -442,6 +442,51 @@ pub struct ContinuumValidationResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DynamicBodyValidationState {
+    pub body_id: String,
+    pub translation: [f32; 3],
+    pub rotation_xyzw: [f32; 4],
+    pub linear_velocity: [f32; 3],
+    pub angular_velocity: [f32; 3],
+    pub is_sleeping: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DynamicPhysicsValidationReport {
+    pub executed: bool,
+    pub steps: usize,
+    pub simulated_seconds: f32,
+    pub expected_body_count: usize,
+    pub observed_body_count: usize,
+    pub contact_pair_count: usize,
+    pub supported_joint_count: usize,
+    pub expected_joint_count: usize,
+    pub unsupported_joint_ids: Vec<String>,
+    pub supported_constraint_count: usize,
+    pub expected_constraint_count: usize,
+    pub unsupported_constraint_ids: Vec<String>,
+    pub soft_body_count: usize,
+    pub expected_soft_body_count: usize,
+    pub unsupported_continuum_ids: Vec<String>,
+    pub finite: bool,
+    pub states: Vec<DynamicBodyValidationState>,
+    pub errors: Vec<String>,
+}
+
+impl Default for DynamicPhysicsValidationReport {
+    fn default() -> Self {
+        Self {
+            executed: false, steps: 0, simulated_seconds: 0.0,
+            expected_body_count: 0, observed_body_count: 0, contact_pair_count: 0,
+            supported_joint_count: 0, expected_joint_count: 0, unsupported_joint_ids: Vec::new(),
+            supported_constraint_count: 0, expected_constraint_count: 0, unsupported_constraint_ids: Vec::new(),
+            soft_body_count: 0, expected_soft_body_count: 0, unsupported_continuum_ids: Vec::new(),
+            finite: false, states: Vec::new(), errors: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArticulationValidationReport {
     pub passed: bool,
     pub metrics: Vec<ValidationMetric>,
@@ -457,6 +502,8 @@ pub struct ArticulationValidationReport {
     pub continuum_results: Vec<ContinuumValidationResult>,
     #[serde(default)]
     pub constraint_results: Vec<ConstraintValidationResult>,
+    #[serde(default)]
+    pub dynamic_physics: DynamicPhysicsValidationReport,
 }
 
 impl Default for ArticulationValidationReport {
@@ -464,7 +511,7 @@ impl Default for ArticulationValidationReport {
         Self { passed: false, metrics: Vec::new(), errors: Vec::new(), warnings: Vec::new(),
             tested_pose_count: 0, tested_constraint_count: 0, tested_geometry_binding_count: 0,
             tested_continuum_system_count: 0, pose_results: Vec::new(), continuum_results: Vec::new(),
-            constraint_results: Vec::new() }
+            constraint_results: Vec::new(), dynamic_physics: DynamicPhysicsValidationReport::default() }
     }
 }
 
@@ -974,6 +1021,29 @@ impl SailorArticulationIR {
         }
         if self.validation.tested_continuum_system_count != self.validation.continuum_results.len() {
             r.push(Issue::new("/articulation_ir/validation/continuum_results", "continuum result count differs from tested_continuum_system_count"));
+        }
+        let dynamic = &self.validation.dynamic_physics;
+        if dynamic.executed {
+            if !dynamic.simulated_seconds.is_finite() || dynamic.simulated_seconds < 0.0
+                || dynamic.observed_body_count != dynamic.states.len()
+                || dynamic.observed_body_count > dynamic.expected_body_count
+                || dynamic.supported_joint_count + dynamic.unsupported_joint_ids.len() != dynamic.expected_joint_count
+                || dynamic.supported_constraint_count + dynamic.unsupported_constraint_ids.len() != dynamic.expected_constraint_count
+                || dynamic.soft_body_count + dynamic.unsupported_continuum_ids.len() != dynamic.expected_soft_body_count {
+                r.push(Issue::new("/articulation_ir/validation/dynamic_physics", "dynamic physics report counts are inconsistent"));
+            }
+            for (i, state) in dynamic.states.iter().enumerate() {
+                if !body_ids.contains(state.body_id.as_str())
+                    || !state.translation.iter().all(|v| v.is_finite())
+                    || !state.rotation_xyzw.iter().all(|v| v.is_finite())
+                    || !state.linear_velocity.iter().all(|v| v.is_finite())
+                    || !state.angular_velocity.iter().all(|v| v.is_finite()) {
+                    r.push(Issue::new(format!("/articulation_ir/validation/dynamic_physics/states/{i}"), "dynamic body state has invalid references or non-finite values"));
+                }
+            }
+            if dynamic.finite && !dynamic.errors.is_empty() {
+                r.push(Issue::new("/articulation_ir/validation/dynamic_physics/finite", "dynamic report cannot be finite while errors remain"));
+            }
         }
         for (i, result) in self.validation.continuum_results.iter().enumerate() {
             if !continuum_ids.contains(result.system_id.as_str()) || !result.max_displacement_m.is_finite()
