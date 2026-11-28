@@ -156,6 +156,21 @@ pub struct ContinuumConstraint {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TetrahedralVolumeMesh {
+    /// Rest-pose volumetric particles in Sailor meters.
+    pub vertices: Vec<[f32; 3]>,
+    /// Positively oriented tetrahedral cells.
+    pub tetrahedra: Vec<[u32; 4]>,
+    /// Original production-mesh vertex indices represented by the skin.
+    pub skin_vertex_indices: Vec<u32>,
+    /// Skin positions in the same order as skin_vertex_indices.
+    pub skin_vertices: Vec<[f32; 3]>,
+    /// Triangles indexing skin_vertices, not tetrahedral vertices.
+    pub skin_triangles: Vec<[u32; 3]>,
+    pub source_geometry_hash: Option<ContentHash>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ContinuumSystem {
     pub id: String,
     pub kind: ContinuumKind,
@@ -164,6 +179,8 @@ pub struct ContinuumSystem {
     pub control_points: Vec<ContinuumControlPoint>,
     #[serde(default)]
     pub constraints: Vec<ContinuumConstraint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_mesh: Option<TetrahedralVolumeMesh>,
     pub stretch_limit: f32,
     pub twist_limit_radians: f32,
     pub simulation_profile: String,
@@ -743,6 +760,41 @@ impl SailorArticulationIR {
                     || x.indices.iter().any(|&index| index as usize >= c.control_points.len())
             }) {
                 r.push(Issue::new(format!("{p}/constraints"), "invalid continuum constraint type, arity, numeric value or control-point index"));
+            }
+            if let Some(volume) = &c.volume_mesh {
+                if volume.vertices.len() < 4 || volume.tetrahedra.is_empty() {
+                    r.push(Issue::new(format!("{p}/volume_mesh"), "FEM requires at least four volume vertices and one tetrahedron"));
+                }
+                if volume.source_geometry_hash.as_ref() != self.geometry_hash.as_ref() {
+                    r.push(Issue::new(format!("{p}/volume_mesh/source_geometry_hash"), "tetrahedral volume was not derived from the current geometry revision"));
+                }
+                if volume.vertices.iter().any(|vertex| !vertex.iter().all(|value| value.is_finite())) {
+                    r.push(Issue::new(format!("{p}/volume_mesh/vertices"), "tetrahedral volume contains non-finite vertices"));
+                }
+                for (tet_index, tet) in volume.tetrahedra.iter().enumerate() {
+                    if tet.iter().any(|&index| index as usize >= volume.vertices.len()) {
+                        r.push(Issue::new(format!("{p}/volume_mesh/tetrahedra/{tet_index}"), "tetrahedron vertex index is out of range"));
+                        continue;
+                    }
+                    let a = glam::Vec3::from(volume.vertices[tet[0] as usize]);
+                    let b = glam::Vec3::from(volume.vertices[tet[1] as usize]);
+                    let c0 = glam::Vec3::from(volume.vertices[tet[2] as usize]);
+                    let d = glam::Vec3::from(volume.vertices[tet[3] as usize]);
+                    let signed_volume = (b - a).dot((c0 - a).cross(d - a)) / 6.0;
+                    if !signed_volume.is_finite() || signed_volume <= 1e-10 {
+                        r.push(Issue::new(format!("{p}/volume_mesh/tetrahedra/{tet_index}"), "tetrahedra must have strictly positive non-degenerate signed volume"));
+                    }
+                }
+                if volume.skin_vertex_indices.len() != volume.skin_vertices.len() {
+                    r.push(Issue::new(format!("{p}/volume_mesh/skin_vertices"), "skin vertex positions and original mesh indices differ in length"));
+                }
+                if volume.skin_vertex_indices.iter().copied().collect::<BTreeSet<_>>().len() != volume.skin_vertex_indices.len() {
+                    r.push(Issue::new(format!("{p}/volume_mesh/skin_vertex_indices"), "skin mesh vertex mapping contains duplicates"));
+                }
+                if volume.skin_vertices.iter().any(|vertex| !vertex.iter().all(|value| value.is_finite()))
+                    || volume.skin_triangles.iter().flatten().any(|&index| index as usize >= volume.skin_vertices.len()) {
+                    r.push(Issue::new(format!("{p}/volume_mesh/skin"), "skin mesh contains invalid coordinates or indices"));
+                }
             }
             for id in &c.geometry_ids {
                 if id.trim().is_empty() { r.push(Issue::new(format!("{p}/geometry_ids"), "geometry id is empty")); }
