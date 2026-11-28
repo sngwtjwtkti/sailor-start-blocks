@@ -47,6 +47,8 @@ mod articulate;
 mod motion;
 mod pipeline;
 mod rig;
+mod dynamics;
+mod appearance;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -255,6 +257,18 @@ fn main() {
             std::process::exit(2);
         }
         return;
+    }
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sa001").nth(1) {
+        let rep = appearance::sa001::run();
+        for g in &rep.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); }
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
+        println!("SA-001: {}/{} gates passed", rep.gates.iter().filter(|g| g.passed).count(), rep.gates.len()); std::process::exit(if rep.passed { 0 } else { 1 });
+    }
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sg006").nth(1) {
+        let rep = dynamics::sg006::run();
+        for g in &rep.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); }
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
+        println!("SG-006: {}/{} gates passed", rep.gates.iter().filter(|g| g.passed).count(), rep.gates.len()); std::process::exit(if rep.passed { 0 } else { 1 });
     }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg005").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);

@@ -10,6 +10,8 @@ pub mod synth;
 pub mod layers;
 pub mod priors;
 pub mod sg005;
+pub mod contacts;
+pub mod matching;
 
 #[cfg(test)]
 mod tests;

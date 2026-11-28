@@ -16,6 +16,4 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 png = "0.17"
 sha2 = "0.10"
 rapier3d = { version = "0.36.1", features = ["fem"] }
-
-[dev-dependencies]
 naga = { version = "24", features = ["wgsl-in"] }
