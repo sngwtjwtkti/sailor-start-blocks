@@ -1,0 +1,583 @@
+//! Canonical universal articulation representation (Sprint 003 / F3).
+//!
+//! The IR deliberately separates kinematic forests, mechanical constraints and
+//! continuum deformers. A bone hierarchy is one tool in the representation,
+//! not the representation itself. It is versioned independently from the
+//! legacy runtime skin-binding arrays so existing assets remain loadable.
+use super::coords::{CoordinateSystem, Transform};
+use super::ids::ContentHash;
+use super::{Issue, Report};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const ARTICULATION_IR_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BodyClass { Rigid, Skeletal, Soft, Hybrid }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JointType { Fixed, Revolute, Prismatic, Spherical, Planar, Free, Composite }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AxisUnit { Radians, Meters }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JointAxis {
+    /// Unit vector in the joint's local frame.
+    pub axis: [f32; 3],
+    pub unit: AxisUnit,
+    pub min: Option<f32>,
+    pub max: Option<f32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JointDrive {
+    pub mode: DriveMode,
+    pub stiffness: f32,
+    pub damping: f32,
+    pub max_force: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DriveMode { Position, Velocity, Force, Passive }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArticulatedBody {
+    pub id: String,
+    pub semantic_label: String,
+    pub structure_id: String,
+    /// Geometry part labels associated with this functional body.
+    #[serde(default)]
+    pub geometry_ids: Vec<String>,
+    pub physical_class: BodyClass,
+    pub rest_frame: Transform,
+    #[serde(default)]
+    pub mass_kg: Option<f32>,
+    #[serde(default)]
+    pub center_of_mass: Option<[f32; 3]>,
+    #[serde(default)]
+    pub collision_shape_ids: Vec<String>,
+    pub inference_confidence: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KinematicForest {
+    pub id: String,
+    pub root_body_ids: Vec<String>,
+    pub joint_ids: Vec<String>,
+    pub transform_convention: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JointDefinition {
+    pub id: String,
+    pub name: String,
+    pub parent_body_id: Option<String>,
+    pub child_body_id: String,
+    pub joint_type: JointType,
+    /// Frames are local to the corresponding parent/child bodies.
+    pub parent_frame: Transform,
+    pub child_frame: Transform,
+    pub axes: Vec<JointAxis>,
+    pub drive: Option<JointDrive>,
+    pub source_confidence: f32,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MechanicalConstraintGraph {
+    #[serde(default)]
+    pub constraints: Vec<MechanicalConstraint>,
+    #[serde(default)]
+    pub couplings: Vec<JointCoupling>,
+}
+
+impl Default for MechanicalConstraintGraph {
+    fn default() -> Self { Self { constraints: Vec::new(), couplings: Vec::new() } }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConstraintType { Connect, Weld, Gear, Mimic, Tendon, Distance, Contact, ClosedLoop, Custom }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MechanicalConstraint {
+    pub id: String,
+    pub kind: ConstraintType,
+    pub body_ids: Vec<String>,
+    #[serde(default)]
+    pub joint_ids: Vec<String>,
+    #[serde(default)]
+    pub scalar_parameters: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub notes: String,
+    pub hard: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JointCoupling {
+    pub id: String,
+    pub source_joint_id: String,
+    pub target_joint_id: String,
+    /// target = source * ratio + offset. This is intentionally an affine,
+    /// auditable relationship rather than an executable expression string.
+    pub ratio: f32,
+    pub offset: f32,
+    pub source_axis: u8,
+    pub target_axis: u8,
+    pub relationship: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContinuumKind { Spline, Curve, Ribbon, Cage, Volume, SoftBody }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContinuumControlPoint {
+    pub id: String,
+    pub position: [f32; 3],
+    pub tangent: [f32; 3],
+    pub pinned: bool,
+    pub weight: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContinuumConstraint {
+    pub kind: String,
+    pub indices: Vec<u32>,
+    pub rest_value: f32,
+    pub compliance: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ContinuumSystem {
+    pub id: String,
+    pub kind: ContinuumKind,
+    pub structure_ids: Vec<String>,
+    pub geometry_ids: Vec<String>,
+    pub control_points: Vec<ContinuumControlPoint>,
+    #[serde(default)]
+    pub constraints: Vec<ContinuumConstraint>,
+    pub stretch_limit: f32,
+    pub twist_limit_radians: f32,
+    pub simulation_profile: String,
+    pub source_confidence: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapabilityState { Supported, Proposed, Blocked, NeedsClarification }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MotionCapability {
+    pub id: String,
+    pub action: String,
+    pub requested: bool,
+    pub state: CapabilityState,
+    pub participating_structures: Vec<String>,
+    pub required_joint_ids: Vec<String>,
+    pub required_constraint_ids: Vec<String>,
+    pub confidence: f32,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeformationMethod { RigidTransform, LinearBlendSkinning, DualQuaternionSkinning, HybridSkinning, Spline, Ribbon, Cage, Volume, XpbdSoftBody, PoseSpaceCorrective, BlendShape }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeformationSystem {
+    pub id: String,
+    pub name: String,
+    pub method: DeformationMethod,
+    pub geometry_parts: Vec<String>,
+    pub structure_ids: Vec<String>,
+    pub joint_ids: Vec<String>,
+    pub continuum_system_ids: Vec<String>,
+    pub max_influences: u8,
+    pub realtime: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GeometryBinding {
+    pub id: String,
+    pub geometry_part: String,
+    pub structure_id: String,
+    pub deformation_system_id: String,
+    /// Empty means "all vertices assigned to this semantic part".
+    #[serde(default)]
+    pub vertex_indices: Vec<u32>,
+    pub confidence: f32,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HypothesisState { Selected, Alternative, Rejected, RequiresReview }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArticulationHypothesis {
+    pub id: String,
+    pub structure_id: String,
+    pub interpretation: String,
+    pub body_class: BodyClass,
+    pub deformation_method: DeformationMethod,
+    pub confidence: f32,
+    pub state: HypothesisState,
+    pub evidence: Vec<String>,
+    pub assumptions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InferenceReport {
+    pub engine: String,
+    pub engine_version: String,
+    pub input_graph_hash: Option<ContentHash>,
+    pub input_geometry_hash: Option<ContentHash>,
+    pub requested_capabilities: Vec<String>,
+    pub unresolved_ambiguities: Vec<String>,
+    pub low_confidence_structures: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelProvider { SailorDeterministic, TokenRig, Anymate, UniRig, Puppeteer, Rigel3D, AniGen, RigMo, Act, External }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelExecutionState { NotInstalled, Ready, Executed, Failed, DisabledByRightsGate }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RightsState { Approved, Restricted, Unknown }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DatasetRights {
+    pub state: RightsState,
+    pub sources: Vec<String>,
+    pub commercial_training_allowed: bool,
+    pub inference_use_allowed: bool,
+    pub redistribution_allowed: bool,
+    pub review_notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelRunProvenance {
+    pub provider: ModelProvider,
+    pub model_version: String,
+    pub execution: ModelExecutionState,
+    pub code_license: String,
+    pub checkpoint_license: String,
+    pub checkpoint_digest: Option<String>,
+    pub dataset_rights: DatasetRights,
+    pub hardware: Option<String>,
+    pub elapsed_ms: Option<u64>,
+    pub details: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ValidationMetric {
+    pub name: String,
+    pub value: f64,
+    pub threshold: f64,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArticulationValidationReport {
+    pub passed: bool,
+    pub metrics: Vec<ValidationMetric>,
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+    pub tested_pose_count: usize,
+    pub tested_constraint_count: usize,
+    pub tested_geometry_binding_count: usize,
+}
+
+impl Default for ArticulationValidationReport {
+    fn default() -> Self {
+        Self { passed: false, metrics: Vec::new(), errors: Vec::new(), warnings: Vec::new(),
+            tested_pose_count: 0, tested_constraint_count: 0, tested_geometry_binding_count: 0 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SailorArticulationIR {
+    pub schema_version: u32,
+    pub id: String,
+    pub asset_id: String,
+    pub revision: u32,
+    pub character_graph_revision: u32,
+    pub coordinate_system: CoordinateSystem,
+    pub graph_hash: Option<ContentHash>,
+    pub geometry_hash: Option<ContentHash>,
+    pub bodies: Vec<ArticulatedBody>,
+    pub kinematic_forests: Vec<KinematicForest>,
+    pub joints: Vec<JointDefinition>,
+    pub constraint_graph: MechanicalConstraintGraph,
+    pub continuum_systems: Vec<ContinuumSystem>,
+    pub motion_capabilities: Vec<MotionCapability>,
+    pub deformation_systems: Vec<DeformationSystem>,
+    pub geometry_bindings: Vec<GeometryBinding>,
+    pub hypotheses: Vec<ArticulationHypothesis>,
+    pub inference: InferenceReport,
+    pub model_runs: Vec<ModelRunProvenance>,
+    pub validation: ArticulationValidationReport,
+}
+
+impl SailorArticulationIR {
+    pub fn empty(asset_id: &str) -> Self {
+        Self {
+            schema_version: ARTICULATION_IR_SCHEMA_VERSION,
+            id: format!("articulation/{asset_id}/1"),
+            asset_id: asset_id.to_string(),
+            revision: 1,
+            character_graph_revision: 1,
+            coordinate_system: CoordinateSystem::SAILOR,
+            graph_hash: None,
+            geometry_hash: None,
+            bodies: Vec::new(),
+            kinematic_forests: Vec::new(),
+            joints: Vec::new(),
+            constraint_graph: MechanicalConstraintGraph::default(),
+            continuum_systems: Vec::new(),
+            motion_capabilities: Vec::new(),
+            deformation_systems: Vec::new(),
+            geometry_bindings: Vec::new(),
+            hypotheses: Vec::new(),
+            inference: InferenceReport {
+                engine: "sailor.articulation-intelligence".into(),
+                engine_version: env!("CARGO_PKG_VERSION").into(),
+                input_graph_hash: None,
+                input_geometry_hash: None,
+                requested_capabilities: Vec::new(),
+                unresolved_ambiguities: Vec::new(),
+                low_confidence_structures: Vec::new(),
+                assumptions: Vec::new(),
+                warnings: Vec::new(),
+            },
+            model_runs: Vec::new(),
+            validation: ArticulationValidationReport::default(),
+        }
+    }
+
+    pub fn validate(&self) -> Report {
+        let mut r = Vec::new();
+        if self.schema_version != ARTICULATION_IR_SCHEMA_VERSION {
+            r.push(Issue::new("/articulation_ir/schema_version", "unsupported articulation IR schema"));
+        }
+        if self.id.trim().is_empty() || self.asset_id.trim().is_empty() {
+            r.push(Issue::new("/articulation_ir", "id and asset_id must be non-empty"));
+        }
+        if self.revision == 0 || self.character_graph_revision == 0 {
+            r.push(Issue::new("/articulation_ir/revision", "revisions are one-based"));
+        }
+        r.extend(self.coordinate_system.validate("/articulation_ir/coordinate_system"));
+
+        let mut body_ids = BTreeSet::new();
+        let mut structures = BTreeSet::new();
+        for (i, b) in self.bodies.iter().enumerate() {
+            let p = format!("/articulation_ir/bodies/{i}");
+            if b.id.is_empty() || !body_ids.insert(b.id.as_str()) {
+                r.push(Issue::new(format!("{p}/id"), "body id must be unique and non-empty"));
+            }
+            if b.structure_id.is_empty() || !structures.insert(b.structure_id.as_str()) {
+                r.push(Issue::new(format!("{p}/structure_id"), "structure ids must be unique and non-empty"));
+            }
+            if b.semantic_label.is_empty() { r.push(Issue::new(format!("{p}/semantic_label"), "semantic label is empty")); }
+            if !(0.0..=1.0).contains(&b.inference_confidence) || !b.inference_confidence.is_finite() {
+                r.push(Issue::new(format!("{p}/inference_confidence"), "confidence must be finite and in [0,1]"));
+            }
+            if b.mass_kg.map_or(false, |m| !m.is_finite() || m <= 0.0) {
+                r.push(Issue::new(format!("{p}/mass_kg"), "mass must be finite and positive"));
+            }
+            if b.center_of_mass.map_or(false, |v| !v.iter().all(|x| x.is_finite())) {
+                r.push(Issue::new(format!("{p}/center_of_mass"), "center of mass is non-finite"));
+            }
+            r.extend(b.rest_frame.validate(&format!("{p}/rest_frame")));
+        }
+
+        let mut joint_ids = BTreeSet::new();
+        let mut child_owner = BTreeMap::<&str, &str>::new();
+        let mut parent_edges = Vec::<(&str, &str)>::new();
+        for (i, j) in self.joints.iter().enumerate() {
+            let p = format!("/articulation_ir/joints/{i}");
+            if j.id.is_empty() || !joint_ids.insert(j.id.as_str()) {
+                r.push(Issue::new(format!("{p}/id"), "joint id must be unique and non-empty"));
+            }
+            if !body_ids.contains(j.child_body_id.as_str()) {
+                r.push(Issue::new(format!("{p}/child_body_id"), "unknown child body"));
+            }
+            if let Some(parent) = &j.parent_body_id {
+                if !body_ids.contains(parent.as_str()) {
+                    r.push(Issue::new(format!("{p}/parent_body_id"), "unknown parent body"));
+                }
+                if parent == &j.child_body_id {
+                    r.push(Issue::new(format!("{p}/parent_body_id"), "joint cannot connect a body to itself"));
+                }
+                parent_edges.push((parent.as_str(), j.child_body_id.as_str()));
+            }
+            if let Some(previous) = child_owner.insert(j.child_body_id.as_str(), j.id.as_str()) {
+                r.push(Issue::new(format!("{p}/child_body_id"), format!("body already driven by joint '{previous}'")));
+            }
+            if !(0.0..=1.0).contains(&j.source_confidence) || !j.source_confidence.is_finite() {
+                r.push(Issue::new(format!("{p}/source_confidence"), "confidence must be finite and in [0,1]"));
+            }
+            r.extend(j.parent_frame.validate(&format!("{p}/parent_frame")));
+            r.extend(j.child_frame.validate(&format!("{p}/child_frame")));
+            for (k, axis) in j.axes.iter().enumerate() {
+                let n = axis.axis.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if !axis.axis.iter().all(|v| v.is_finite()) || (n - 1.0).abs() > 1e-3 {
+                    r.push(Issue::new(format!("{p}/axes/{k}/axis"), "joint axis must be a finite unit vector"));
+                }
+                if axis.min.map_or(false, |v| !v.is_finite()) || axis.max.map_or(false, |v| !v.is_finite()) {
+                    r.push(Issue::new(format!("{p}/axes/{k}"), "joint limits must be finite"));
+                }
+                if matches!((axis.min, axis.max), (Some(a), Some(b)) if a > b) {
+                    r.push(Issue::new(format!("{p}/axes/{k}"), "joint minimum exceeds maximum"));
+                }
+            }
+            let expected = match j.joint_type {
+                JointType::Fixed => Some(0), JointType::Revolute | JointType::Prismatic => Some(1),
+                JointType::Spherical | JointType::Planar => Some(3), JointType::Free => Some(6),
+                JointType::Composite => None,
+            };
+            if expected.map_or(false, |n| j.axes.len() != n) {
+                r.push(Issue::new(format!("{p}/axes"), format!("{} joint expects {} axes, found {}", format!("{:?}", j.joint_type), expected.unwrap(), j.axes.len())));
+            }
+            if let Some(d) = &j.drive {
+                if !d.stiffness.is_finite() || d.stiffness < 0.0 || !d.damping.is_finite() || d.damping < 0.0
+                    || d.max_force.map_or(false, |v| !v.is_finite() || v <= 0.0) {
+                    r.push(Issue::new(format!("{p}/drive"), "invalid drive parameters"));
+                }
+            }
+        }
+        // Every kinematic component must be a forest. Closed loops live in the
+        // separate constraint graph and therefore cannot create parent cycles.
+        let mut children = BTreeMap::<&str, Vec<&str>>::new();
+        for (p, c) in &parent_edges { children.entry(*p).or_default().push(*c); }
+        let mut visiting = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        fn visit<'a>(n: &'a str, edges: &BTreeMap<&'a str, Vec<&'a str>>, visiting: &mut BTreeSet<&'a str>, visited: &mut BTreeSet<&'a str>) -> bool {
+            if visited.contains(n) { return true; }
+            if !visiting.insert(n) { return false; }
+            if let Some(cs) = edges.get(n) { for c in cs { if !visit(c, edges, visiting, visited) { return false; } } }
+            visiting.remove(n); visited.insert(n); true
+        }
+        for b in &self.bodies {
+            if !visit(b.id.as_str(), &children, &mut visiting, &mut visited) {
+                r.push(Issue::new("/articulation_ir/joints", "kinematic parent relationships contain a cycle"));
+                break;
+            }
+        }
+
+        let mut forest_ids = BTreeSet::new();
+        for (i, f) in self.kinematic_forests.iter().enumerate() {
+            let p = format!("/articulation_ir/kinematic_forests/{i}");
+            if f.id.is_empty() || !forest_ids.insert(f.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "forest id must be unique and non-empty")); }
+            if f.root_body_ids.is_empty() { r.push(Issue::new(format!("{p}/root_body_ids"), "forest must have at least one root")); }
+            for id in &f.root_body_ids { if !body_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/root_body_ids"), "unknown root body")); } }
+            for id in &f.joint_ids { if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "unknown joint")); } }
+        }
+
+        for (i, c) in self.constraint_graph.constraints.iter().enumerate() {
+            let p = format!("/articulation_ir/constraint_graph/constraints/{i}");
+            if c.id.is_empty() { r.push(Issue::new(format!("{p}/id"), "constraint id is empty")); }
+            for id in &c.body_ids { if !body_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/body_ids"), "unknown body")); } }
+            for id in &c.joint_ids { if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "unknown joint")); } }
+            let min_bodies = match c.kind { ConstraintType::Connect | ConstraintType::Weld | ConstraintType::Distance | ConstraintType::Gear | ConstraintType::Mimic | ConstraintType::ClosedLoop => 2, _ => 1 };
+            if c.body_ids.len() < min_bodies { r.push(Issue::new(format!("{p}/body_ids"), "constraint has too few bodies")); }
+            if c.scalar_parameters.values().any(|v| !v.is_finite()) { r.push(Issue::new(format!("{p}/scalar_parameters"), "non-finite parameter")); }
+        }
+        let mut coupling_ids = BTreeSet::new();
+        for (i, c) in self.constraint_graph.couplings.iter().enumerate() {
+            let p = format!("/articulation_ir/constraint_graph/couplings/{i}");
+            if c.id.is_empty() || !coupling_ids.insert(c.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "coupling id must be unique and non-empty")); }
+            if !joint_ids.contains(c.source_joint_id.as_str()) || !joint_ids.contains(c.target_joint_id.as_str()) {
+                r.push(Issue::new(format!("{p}"), "coupling refers to an unknown joint"));
+            }
+            if !c.ratio.is_finite() || !c.offset.is_finite() { r.push(Issue::new(format!("{p}"), "coupling coefficients must be finite")); }
+            if c.source_axis as usize >= self.joints.iter().find(|j| j.id == c.source_joint_id).map_or(0, |j| j.axes.len())
+                || c.target_axis as usize >= self.joints.iter().find(|j| j.id == c.target_joint_id).map_or(0, |j| j.axes.len()) {
+                r.push(Issue::new(format!("{p}"), "coupling axis index is out of range"));
+            }
+        }
+
+        let mut continuum_ids = BTreeSet::new();
+        for (i, c) in self.continuum_systems.iter().enumerate() {
+            let p = format!("/articulation_ir/continuum_systems/{i}");
+            if c.id.is_empty() || !continuum_ids.insert(c.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "continuum id must be unique and non-empty")); }
+            if c.structure_ids.is_empty() { r.push(Issue::new(format!("{p}/structure_ids"), "continuum system needs a structure")); }
+            for id in &c.structure_ids { if !structures.contains(id.as_str()) { r.push(Issue::new(format!("{p}/structure_ids"), "unknown structure")); } }
+            if c.control_points.len() < 2 { r.push(Issue::new(format!("{p}/control_points"), "continuum curve needs at least two control points")); }
+            for (k, cp) in c.control_points.iter().enumerate() {
+                if cp.id.is_empty() || !cp.position.iter().all(|v| v.is_finite()) || !cp.tangent.iter().all(|v| v.is_finite())
+                    || !cp.weight.is_finite() || cp.weight < 0.0 {
+                    r.push(Issue::new(format!("{p}/control_points/{k}"), "invalid control point"));
+                }
+            }
+            if !c.stretch_limit.is_finite() || c.stretch_limit < 1.0 || !c.twist_limit_radians.is_finite() || c.twist_limit_radians < 0.0
+                || !(0.0..=1.0).contains(&c.source_confidence) {
+                r.push(Issue::new(format!("{p}"), "invalid continuum limits or confidence"));
+            }
+            if c.constraints.iter().any(|x| !x.rest_value.is_finite() || !x.compliance.is_finite() || x.compliance < 0.0) {
+                r.push(Issue::new(format!("{p}/constraints"), "invalid continuum constraint"));
+            }
+        }
+
+        let mut deformation_ids = BTreeSet::new();
+        for (i, d) in self.deformation_systems.iter().enumerate() {
+            let p = format!("/articulation_ir/deformation_systems/{i}");
+            if d.id.is_empty() || !deformation_ids.insert(d.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "deformation system id must be unique and non-empty")); }
+            for id in &d.structure_ids { if !structures.contains(id.as_str()) { r.push(Issue::new(format!("{p}/structure_ids"), "unknown structure")); } }
+            for id in &d.joint_ids { if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/joint_ids"), "unknown joint")); } }
+            for id in &d.continuum_system_ids { if !continuum_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/continuum_system_ids"), "unknown continuum system")); } }
+            if d.max_influences > 8 { r.push(Issue::new(format!("{p}/max_influences"), "max influences exceeds supported ceiling of 8")); }
+        }
+        let mut binding_ids = BTreeSet::new();
+        for (i, b) in self.geometry_bindings.iter().enumerate() {
+            let p = format!("/articulation_ir/geometry_bindings/{i}");
+            if b.id.is_empty() || !binding_ids.insert(b.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "binding id must be unique and non-empty")); }
+            if !structures.contains(b.structure_id.as_str()) { r.push(Issue::new(format!("{p}/structure_id"), "unknown structure")); }
+            if !deformation_ids.contains(b.deformation_system_id.as_str()) { r.push(Issue::new(format!("{p}/deformation_system_id"), "unknown deformation system")); }
+            if !(0.0..=1.0).contains(&b.confidence) || !b.confidence.is_finite() { r.push(Issue::new(format!("{p}/confidence"), "confidence must be finite and in [0,1]")); }
+        }
+
+        let mut capability_ids = BTreeSet::new();
+        for (i, c) in self.motion_capabilities.iter().enumerate() {
+            let p = format!("/articulation_ir/motion_capabilities/{i}");
+            if c.id.is_empty() || !capability_ids.insert(c.id.as_str()) { r.push(Issue::new(format!("{p}/id"), "capability id must be unique and non-empty")); }
+            for id in &c.participating_structures { if !structures.contains(id.as_str()) { r.push(Issue::new(format!("{p}/participating_structures"), "unknown structure")); } }
+            for id in &c.required_joint_ids { if !joint_ids.contains(id.as_str()) { r.push(Issue::new(format!("{p}/required_joint_ids"), "unknown joint")); } }
+            if c.confidence < 0.0 || c.confidence > 1.0 || !c.confidence.is_finite() { r.push(Issue::new(format!("{p}/confidence"), "confidence must be finite and in [0,1]")); }
+            for id in &c.required_constraint_ids {
+                if !self.constraint_graph.constraints.iter().any(|x| &x.id == id) { r.push(Issue::new(format!("{p}/required_constraint_ids"), "unknown constraint")); }
+            }
+        }
+        for (i, h) in self.hypotheses.iter().enumerate() {
+            let p = format!("/articulation_ir/hypotheses/{i}");
+            if !structures.contains(h.structure_id.as_str()) { r.push(Issue::new(format!("{p}/structure_id"), "unknown structure")); }
+            if !h.confidence.is_finite() || !(0.0..=1.0).contains(&h.confidence) { r.push(Issue::new(format!("{p}/confidence"), "confidence must be finite and in [0,1]")); }
+        }
+        if self.inference.engine.trim().is_empty() || self.inference.engine_version.trim().is_empty() {
+            r.push(Issue::new("/articulation_ir/inference", "engine and version are required"));
+        }
+        if self.model_runs.iter().any(|m| m.model_version.trim().is_empty()) {
+            r.push(Issue::new("/articulation_ir/model_runs", "model version is required"));
+        }
+        r
+    }
+
+    pub fn to_json(&self) -> Result<String, serde_json::Error> { serde_json::to_string_pretty(self) }
+    pub fn from_json(s: &str) -> Result<Self, String> {
+        let ir: Self = serde_json::from_str(s).map_err(|e| e.to_string())?;
+        let issues = ir.validate();
+        if issues.is_empty() { Ok(ir) } else { Err(issues.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("; ")) }
+    }
+}
