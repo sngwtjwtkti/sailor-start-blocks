@@ -83,11 +83,17 @@ fn hinge(min: f32, max: f32) -> Vec<Dof> { vec![Dof { axis: [1.0, 0.0, 0.0], min
 
 fn dofs(s: &plan::Segment) -> Vec<Dof> {
     match s.joint {
-        JointKind::Free => { let mut v = ball(1e3); v.extend(ball(1e3)); v }
+        JointKind::Free => {
+            let mut v: Vec<Dof> = [Vec3::X, Vec3::Y, Vec3::Z].iter()
+                .map(|axis| Dof { axis: (*axis).into(), min: -10.0, max: 10.0, rest: 0.0 })
+                .collect();
+            v.extend(ball(std::f32::consts::PI));
+            v
+        }
         JointKind::Ball => ball(match s.part.as_str() { "arm" => 2.6, "leg" => 1.6, "neck" => 1.0, "head" => 0.9, "wing" => 1.5, "hand" => 1.2, _ => 0.6 }),
         JointKind::Hinge => match s.part.as_str() { "leg" => hinge(-0.05, 2.5), "arm" => hinge(0.0, 2.6), "wing" => hinge(-2.2, 0.4), _ => hinge(-0.8, 0.8) },
         JointKind::Universal => vec![Dof { axis: [1.0, 0.0, 0.0], min: -1.0, max: 1.0, rest: 0.0 }, Dof { axis: [0.0, 0.0, 1.0], min: -1.0, max: 1.0, rest: 0.0 }],
-        JointKind::Slider => hinge(-0.2, 0.2),
+        JointKind::Slider => vec![Dof { axis: [1.0, 0.0, 0.0], min: -0.2, max: 0.2, rest: 0.0 }],
         JointKind::Fixed | JointKind::Spline => vec![],
     }
 }
