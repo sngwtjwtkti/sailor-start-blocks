@@ -217,6 +217,29 @@ pub struct GeometryBinding {
     pub source: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VertexJointInfluence {
+    pub joint_id: String,
+    pub weight: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VertexSkinningWeight {
+    pub vertex_index: u32,
+    pub influences: Vec<VertexJointInfluence>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkinningBinding {
+    pub id: String,
+    pub geometry_part: String,
+    pub deformation_system_id: String,
+    pub algorithm: String,
+    pub max_influences: u8,
+    pub max_normalization_error: f32,
+    pub vertex_weights: Vec<VertexSkinningWeight>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HypothesisState { Selected, Alternative, Rejected, RequiresReview }
@@ -446,6 +469,8 @@ pub struct SailorArticulationIR {
     pub motion_capabilities: Vec<MotionCapability>,
     pub deformation_systems: Vec<DeformationSystem>,
     pub geometry_bindings: Vec<GeometryBinding>,
+    #[serde(default)]
+    pub skinning_bindings: Vec<SkinningBinding>,
     pub hypotheses: Vec<ArticulationHypothesis>,
     #[serde(default)]
     pub structural_relationships: Vec<StructuralRelationshipCandidate>,
@@ -475,6 +500,7 @@ impl SailorArticulationIR {
             motion_capabilities: Vec::new(),
             deformation_systems: Vec::new(),
             geometry_bindings: Vec::new(),
+            skinning_bindings: Vec::new(),
             hypotheses: Vec::new(),
             structural_relationships: Vec::new(),
             mesh_inference: MeshArticulationInference::default(),
@@ -732,6 +758,57 @@ impl SailorArticulationIR {
                 r.push(Issue::new(format!("{p}/max_influences"), "max influences must be within 1..=8"));
             }
         }
+        let mut skinning_ids = BTreeSet::new();
+        for (i, binding) in self.skinning_bindings.iter().enumerate() {
+            let p = format!("/articulation_ir/skinning_bindings/{i}");
+            if binding.id.is_empty() || !skinning_ids.insert(binding.id.as_str()) {
+                r.push(Issue::new(format!("{p}/id"), "skinning binding id must be unique and non-empty"));
+            }
+            if binding.geometry_part.trim().is_empty() || binding.algorithm.trim().is_empty() {
+                r.push(Issue::new(format!("{p}"), "geometry part and skinning algorithm are required"));
+            }
+            if !deformation_ids.contains(binding.deformation_system_id.as_str()) {
+                r.push(Issue::new(format!("{p}/deformation_system_id"), "unknown deformation system"));
+            }
+            if binding.max_influences == 0 || binding.max_influences > 8
+                || !binding.max_normalization_error.is_finite() || binding.max_normalization_error < 0.0 {
+                r.push(Issue::new(format!("{p}"), "invalid influence ceiling or normalization error"));
+            }
+            let mut vertex_ids = BTreeSet::new();
+            let mut measured_error = 0.0f32;
+            for (j, vertex) in binding.vertex_weights.iter().enumerate() {
+                let vp = format!("{p}/vertex_weights/{j}");
+                if !vertex_ids.insert(vertex.vertex_index) {
+                    r.push(Issue::new(format!("{vp}/vertex_index"), "duplicate vertex in skinning binding"));
+                }
+                if vertex.influences.is_empty() || vertex.influences.len() > binding.max_influences as usize {
+                    r.push(Issue::new(format!("{vp}/influences"), "vertex influence count is empty or exceeds the declared maximum"));
+                }
+                let mut influence_ids = BTreeSet::new();
+                let mut sum = 0.0f32;
+                for (k, influence) in vertex.influences.iter().enumerate() {
+                    if !joint_ids.contains(influence.joint_id.as_str()) {
+                        r.push(Issue::new(format!("{vp}/influences/{k}/joint_id"), "unknown joint influence"));
+                    }
+                    if !influence_ids.insert(influence.joint_id.as_str()) {
+                        r.push(Issue::new(format!("{vp}/influences/{k}/joint_id"), "duplicate joint influence"));
+                    }
+                    if !influence.weight.is_finite() || influence.weight < 0.0 {
+                        r.push(Issue::new(format!("{vp}/influences/{k}/weight"), "weight must be finite and non-negative"));
+                    } else {
+                        sum += influence.weight;
+                    }
+                }
+                measured_error = measured_error.max((sum - 1.0).abs());
+            }
+            if (measured_error - binding.max_normalization_error).abs() > 1e-5 {
+                r.push(Issue::new(format!("{p}/max_normalization_error"), "declared normalization error differs from measured vertex weights"));
+            }
+            if measured_error > 1e-4 {
+                r.push(Issue::new(format!("{p}/vertex_weights"), format!("skin weights violate partition of unity (max error {measured_error:.3e})")));
+            }
+        }
+
         let mut binding_ids = BTreeSet::new();
         for (i, b) in self.geometry_bindings.iter().enumerate() {
             let p = format!("/articulation_ir/geometry_bindings/{i}");
