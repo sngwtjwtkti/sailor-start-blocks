@@ -708,9 +708,13 @@ impl SailorArticulationIR {
                 || !(0.0..=1.0).contains(&c.source_confidence) {
                 r.push(Issue::new(format!("{p}"), "invalid continuum limits or confidence"));
             }
-            if c.constraints.iter().any(|x| !x.rest_value.is_finite() || x.rest_value < 0.0 || !x.compliance.is_finite() || x.compliance < 0.0
-                || x.indices.is_empty() || x.indices.iter().any(|&index| index as usize >= c.control_points.len())) {
-                r.push(Issue::new(format!("{p}/constraints"), "invalid continuum constraint or out-of-range control-point index"));
+            if c.constraints.iter().any(|x| {
+                let expected = match x.kind.as_str() { "edge_length" => Some(2), "bend_chord" => Some(3), _ => None };
+                !x.rest_value.is_finite() || x.rest_value < 0.0 || !x.compliance.is_finite() || x.compliance < 0.0
+                    || expected.map_or(true, |count| x.indices.len() != count)
+                    || x.indices.iter().any(|&index| index as usize >= c.control_points.len())
+            }) {
+                r.push(Issue::new(format!("{p}/constraints"), "invalid continuum constraint type, arity, numeric value or control-point index"));
             }
             for id in &c.geometry_ids {
                 if id.trim().is_empty() { r.push(Issue::new(format!("{p}/geometry_ids"), "geometry id is empty")); }
