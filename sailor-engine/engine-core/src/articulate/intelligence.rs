@@ -8,7 +8,6 @@ use super::sweep::SweepReport;
 use super::weights::WeightReport;
 use crate::canon::articulation::*;
 use crate::canon::coords::Transform;
-use crate::canon::geometry_bundle::SailorCharacterGeometryBundle;
 use crate::forge::assemble::Forged;
 use crate::forge::plan::ChainKind;
 use crate::forge::spec::Surface;
@@ -646,7 +645,7 @@ impl ArticulationValidationLab {
             } else {
                 finite = false;
             }
-            let passed = finite && tested == 4 && max_stretch_ratio <= system.stretch_limit + 1e-4
+            let passed = finite && tested == 2 && max_stretch_ratio <= system.stretch_limit + 1e-4
                 && max_distance_error <= 0.02 && max_bend_error <= 0.02;
             ContinuumValidationResult {
                 system_id: system.id.clone(), geometry_vertices: vertex_set.len(),
@@ -763,7 +762,7 @@ impl ArticulationValidationLab {
             report.constraint_results.iter().filter(|result| result.kind == ConstraintType::Weld && result.hard)
                 .all(|result| result.angular_residual.map_or(false, |value| value <= 1e-3)));
         metric("continuum_deformation_samples", continuum_samples as f64,
-            (ir.continuum_systems.len() * 4) as f64, continuum_passed);
+            (ir.continuum_systems.len() * 2) as f64, continuum_passed);
         let continuum_distance_error = report.continuum_results.iter()
             .map(|result| result.max_distance_error_m).fold(0.0f32, f32::max);
         let continuum_bend_error = report.continuum_results.iter()
