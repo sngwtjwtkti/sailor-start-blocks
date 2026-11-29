@@ -62,18 +62,8 @@ pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
 pub fn ao_settings() -> [f32; 4] {
     match std::env::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
 }
-/// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the procedural sky for a view direction.
-pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 {
-    let d = dir.normalize(); let l = (-sun_dir).normalize();
-    let up = d.y.max(0.0);
-    let zenith = Vec3::new(0.10, 0.25, 0.62); let horizon = Vec3::new(0.62, 0.74, 0.88);
-    let mut c = horizon.lerp(zenith, up.powf(0.45));
-    let haze = (1.0 - d.y.abs()).powf(8.0); c += Vec3::new(0.9, 0.82, 0.7) * haze * 0.35;
-    if d.y < 0.0 { c = c.lerp(Vec3::new(0.22, 0.24, 0.22), (-d.y * 4.0).min(1.0)); }
-    let mu = d.dot(l).max(0.0);
-    c += Vec3::new(1.0, 0.9, 0.7) * (mu.powf(64.0) * 0.8 + if mu > 0.9995 { 40.0 } else { 0.0 });
-    c
-}
+/// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the physical atmosphere (crate::atmosphere) for a view direction.
+pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { crate::atmosphere::radiance(dir, -sun_dir) }
 /// `subs`: index ranges with an optional array-layer override (multi-material imported assets).
 struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)> }
 pub struct Scene {
@@ -193,6 +183,7 @@ fn f16_bits(v: f32) -> u16 {
     sign | ((exp as u16) << 10) | ((b >> 13) & 0x3ff) as u16
 }
 fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let sun_dir = crate::lighting::TimeOfDay::from_env().mood().sun_dir;
     let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("sky-generated HDR environment"),
         size: wgpu::Extent3d { width: ENV_SIZE, height: ENV_SIZE, depth_or_array_layers: 6 }, mip_level_count: ENV_MIPS, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba16Float,
@@ -201,7 +192,7 @@ fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView 
         for face in 0..6 {
             let mut px: Vec<u16> = Vec::with_capacity((size * size * 4) as usize);
             for y in 0..size { for x in 0..size {
-                let c = env_texel(cube_dir(face, x, y, size), mip, SUN_DIR);
+                let c = env_texel(cube_dir(face, x, y, size), mip, sun_dir);
                 px.extend([f16_bits(c.x), f16_bits(c.y), f16_bits(c.z), f16_bits(1.0)]);
             } }
             queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: face }, aspect: wgpu::TextureAspect::All },

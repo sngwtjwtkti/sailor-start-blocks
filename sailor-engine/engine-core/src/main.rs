@@ -42,6 +42,7 @@ mod moderation;
 mod motion_match;
 mod server;
 mod analytics;
+mod atmosphere;
 mod hud;
 mod animation;
 mod rigging;
@@ -290,6 +291,20 @@ fn headless(path: &str) {
     }
 }
 
+/// Render the judged platformer run at several moments: `--platformer-shot <prefix>` writes <prefix>-<tick>.png.
+fn platformer_shots(prefix: &str) {
+    let run = judge::play(-0.1, 3600);
+    for tick in [0usize, 60, 100, 150, 200, 270] {
+        let mut s = platformer::level();
+        for f in run.rec.frames.iter().take(tick) { f.apply(&mut s.input); s.step(); }
+        let p = s.player_pos(); let mut cam = camera::Camera::new(16.0 / 9.0);
+        cam.target = glam::Vec3::new(p.x + 2.5, p.y + 0.2, 0.0); cam.eye = cam.target + glam::Vec3::new(-1.5, 2.2, 9.5);
+        let items = s.draw_list(); let hud = hud::HudState::from_sim(&s).layout(1280, 720);
+        let t = tick as f32 * sim::STEP as f32; let lights = s.lights(t);
+        match renderer::screenshot(&format!("{prefix}-{tick}.png"), 1280, 720, &cam, &items, &hud, t, &lights) { Ok(a) => println!("tick {tick}: saved using {a}"), Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); } }
+    }
+}
+
 fn main() {
     // --relay <bind>: run the multiplayer UDP relay (e.g. 0.0.0.0:7777) until killed.
     if let Some(bind) = std::env::args().skip_while(|a| a != "--relay").nth(1) {
@@ -456,7 +471,7 @@ fn main() {
         std::env::set_var("SAILOR_CHARACTER_SEED", seed);
     }
     if let Some(t) = std::env::args().skip_while(|a| a != "--time-of-day").nth(1) {
-        if crate::lighting::TimeOfDay::parse(&t).is_none() { eprintln!("--time-of-day must be day, dusk or night"); std::process::exit(2); }
+        if crate::lighting::TimeOfDay::parse(&t).is_none() { eprintln!("--time-of-day must be day, dusk, night or an hour 0-24 (e.g. 17.5)"); std::process::exit(2); }
         std::env::set_var("SAILOR_TIME_OF_DAY", t);
     }
     if let Some(s) = std::env::args().skip_while(|a|a!="--face-channels").nth(1) {
@@ -476,6 +491,7 @@ fn main() {
             Err(e) => { eprintln!("export failed: {e}"); std::process::exit(1); }
         }
     }
+    if let Some(i) = args.iter().position(|a| a == "--platformer-shot") { return platformer_shots(args.get(i + 1).map(String::as_str).unwrap_or("platformer")); }
     if let Some(i) = args.iter().position(|a| a == "--screenshot") {
         return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));
     }
