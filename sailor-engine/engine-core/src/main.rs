@@ -4,6 +4,10 @@ mod ai;
 mod audio;
 #[cfg_attr(not(test), allow(dead_code))]
 mod bot_qa;
+mod feel;
+mod telemetry;
+mod script;
+mod replay;
 mod hud;
 mod animation;
 mod rigging;

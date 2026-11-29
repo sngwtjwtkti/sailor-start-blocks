@@ -1,6 +1,7 @@
 //! Fixed-timestep clock, physics/collision solver and the demo world.
 use crate::{ecs::*, animation::Rig, ai::{Brain, Pickup, Trigger, GameEvent}, streaming::{ChunkCoord, Streamer}};
 use glam::{Quat, Vec2, Vec3};
+use crate::{feel::{Tuning, JumpAssist, Hitstop, Trauma, SampleVariation}, telemetry::{Telemetry, Channel}, script::{ScriptHost, Command, Snapshot}};
 
 pub const STEP: f64 = 1.0 / 60.0;
 
@@ -27,6 +28,9 @@ pub struct Sim {
     pub streamer: Streamer, pub score: u32, pub events: Vec<GameEvent>,
     /// Player vitals for the HUD: health drops when a guard catches you, stamina drains while sprinting.
     pub health: f32, pub stamina: f32, stride: f32,
+    /// Fixed-step counter, game-feel state, telemetry and the optional Luau game script.
+    pub tick: u64, pub tuning: Tuning, pub jump: JumpAssist, pub hitstop: Hitstop, pub trauma: Trauma, pub footsteps: SampleVariation,
+    pub telemetry: Telemetry, pub script: Option<Box<ScriptHost>>,
 }
 pub const MAX_HEALTH: f32 = 100.0;
 pub const MAX_STAMINA: f32 = 100.0;
@@ -66,7 +70,9 @@ impl Sim {
         Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
             brains: Storage::default(), pickups: Storage::default(), triggers: Storage::default(), chunks: Storage::default(),
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
-            health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0 }
+            health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
+            tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
+            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
         self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
@@ -167,9 +173,75 @@ impl Sim {
         s
     }
 
+    /// Camera shake offset for this tick (apply to the camera position in the renderer).
+    pub fn shake_offset(&self) -> Vec3 { self.trauma.offset(self.tick, &self.tuning) }
+
+    /// Attach a Luau game script and run its `on_start` hook.
+    pub fn attach_script(&mut self, source: &str, seed: u64) -> Result<(), String> {
+        let mut host = ScriptHost::new(source, seed)?;
+        let cmds = host.call("on_start", &self.snapshot(0.0), None);
+        self.script = Some(Box::new(host));
+        self.apply(cmds);
+        Ok(())
+    }
+    fn snapshot(&self, dt: f32) -> Snapshot {
+        Snapshot { tick: self.tick, player: self.player_pos().to_array(), score: self.score, health: self.health, stamina: self.stamina, dt }
+    }
+    fn apply(&mut self, cmds: Vec<Command>) {
+        for c in cmds {
+            match c {
+                Command::SpawnPickup { pos, value } => { if self.ecs.entities().count() < 512 { self.spawn_pickup(Vec3::from_array(pos), value); } }
+                Command::Shake(a) => self.trauma.add(a, &self.tuning),
+                Command::Hitstop(n) => self.hitstop.trigger(n),
+                Command::Heal(a) => if a.is_finite() { self.health = (self.health + a).clamp(0.0, MAX_HEALTH) },
+                Command::Emit { channel, cause, name } => self.telemetry.emit(self.tick, channel, &cause, &name),
+                Command::Log(_) => {}
+            }
+        }
+    }
+    /// Turn this step's game events into feedback on several channels, then let the script react.
+    pub(crate) fn react(&mut self, from: usize, dt: f32) {
+        let new: Vec<GameEvent> = self.events[from..].to_vec();
+        let t = self.tick;
+        for ev in &new {
+            match ev {
+                GameEvent::Jumped => { self.telemetry.emit(t, Channel::Motion, "jump", "squash_stretch"); self.telemetry.emit(t, Channel::Sound, "jump", "jump_sfx"); }
+                GameEvent::Footstep => { let i = self.footsteps.pick(4, t); self.telemetry.emit(t, Channel::Sound, "footstep", &format!("footstep_{i}")); }
+                GameEvent::Caught => {
+                    self.trauma.add(self.tuning.caught_trauma, &self.tuning); self.hitstop.trigger(self.tuning.hitstop_frames);
+                    self.telemetry.emit(t, Channel::Visual, "caught", "screen_shake"); self.telemetry.emit(t, Channel::Motion, "caught", "hitstop");
+                    self.telemetry.emit(t, Channel::Sound, "caught", "hit_sfx"); self.telemetry.emit(t, Channel::Ui, "caught", "health_flash");
+                }
+                GameEvent::PickedUp { .. } => { self.telemetry.emit(t, Channel::Sound, "pickup", "coin_sfx"); self.telemetry.emit(t, Channel::Visual, "pickup", "sparkle"); self.telemetry.emit(t, Channel::Ui, "pickup", "score_pulse"); }
+                GameEvent::GuardAlert => { self.telemetry.emit(t, Channel::Sound, "alert", "alert_sting"); self.telemetry.emit(t, Channel::Ui, "alert", "alert_icon"); }
+                GameEvent::ZoneEntered => { self.telemetry.emit(t, Channel::Sound, "zone", "zone_chime"); self.telemetry.emit(t, Channel::Ui, "zone", "objective_update"); }
+            }
+        }
+        if self.script.is_some() {
+            let snap = self.snapshot(dt);
+            let mut host = self.script.take().unwrap();
+            let mut cmds = host.call("on_tick", &snap, None);
+            for ev in &new { cmds.extend(host.call("on_event", &snap, Some(&format!("{ev:?}")))); }
+            self.script = Some(host);
+            self.apply(cmds);
+        }
+    }
+
     pub fn step(&mut self) {
         let dt = STEP as f32 * self.time_scale;
         if !dt.is_finite() || dt <= 0.0 { return; }
+        self.tick += 1;
+        self.trauma.tick(dt, &self.tuning);
+        if self.hitstop.freeze() { return; }
+        let from = self.events.len();
+        self.step_core();
+        self.react(from, dt);
+    }
+
+    fn step_core(&mut self) {
+        let dt = STEP as f32 * self.time_scale;
+        if !dt.is_finite() || dt <= 0.0 { return; }
+
         let focus = self.player_pos();
         self.streamer.update(focus);
         let ids: Vec<EntityId> = self.ecs.entities().filter(|&e| !self.parked(e)).collect();
@@ -205,7 +277,7 @@ impl Sim {
             let k = (14.0 * dt).min(1.0);
             v.linear.x += (want.x - v.linear.x) * k;
             v.linear.z += (want.z - v.linear.z) * k;
-            if inp.jump_queued && b.grounded() { v.linear.y = pc.jump_speed; self.events.push(GameEvent::Jumped); }
+            if self.jump.update(b.grounded(), v.linear.y, inp.jump_queued, &self.tuning) { v.linear.y = pc.jump_speed; self.events.push(GameEvent::Jumped); }
             let ground_speed = Vec2::new(v.linear.x, v.linear.z).length();
             if b.grounded() && ground_speed > 1.0 {
                 self.stride += ground_speed * dt;

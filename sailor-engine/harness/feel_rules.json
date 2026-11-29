@@ -1,0 +1,15 @@
+{
+  "note": "Starting defaults from common game-feel practice. Tune per game in tuning.json.",
+  "rules": [
+    {"id": "coyote", "check": "feel::tests::coyote_window_inside_and_outside", "value": "6 frames"},
+    {"id": "input-buffer", "check": "feel::tests::buffered_press_fires_on_landing_only_inside_window", "value": "6 frames"},
+    {"id": "hitstop", "check": "feel::tests::hitstop_freezes_exactly_n_steps", "value": "3 frames"},
+    {"id": "shake-cap", "check": "feel::tests::shake_is_capped_decays_and_is_deterministic + bot invariants", "value": "0.35 m"},
+    {"id": "squash-volume", "check": "feel::tests::squash_preserves_volume_and_settles"},
+    {"id": "layered-feedback", "check": "bot_qa::tests::bot_run_feedback_and_footstep_rules_hold", "value": ">= 2 channels per primary action"},
+    {"id": "footstep-variation", "check": "bot_qa::tests::bot_run_feedback_and_footstep_rules_hold", "value": "never the same sample twice in a row"},
+    {"id": "replay-determinism", "check": "bot_qa::tests::recorded_input_replays_to_the_same_fingerprint"},
+    {"id": "script-sandbox", "check": "script::tests::sandbox_has_no_file_os_or_network_access"},
+    {"id": "script-budget", "check": "script::tests::runaway_loop_is_stopped_by_the_budget_and_host_survives"}
+  ]
+}
