@@ -1451,6 +1451,7 @@ $('#homeForm').addEventListener('submit',async function(e){
   if(!selectedImages.home.length&&connectorIntent(p)==='setup'){homeInput.value='';syncHome();connectorsSheet(null);return}
   // Greetings and questions get an instant free answer — they never start a paid build.
   if(!isGameRequest(p,selectedImages.home.length)){homeInput.value='';syncHome();showHomeReply(p);track('chat_reply',{where:'home'});return}
+  if(wallet&&Number(wallet.balance)-Number(wallet.held||0)<=0){outOfCreditsSheet();return}
   creating=true;syncHome();
   var gi=await sb.from('games').insert({prompt:p}).select().single();
   if(gi.error){creating=false;syncHome();toast('Could not start your game: '+gi.error.message);return}
@@ -2041,7 +2042,7 @@ async function startBuild(g,request,sourceMessage){
     if(/OUT_OF_CREDITS|credit/i.test(msg)){outOfCreditsSheet();await refresh(g.id);return false}
     toast(msg);await refresh(g.id);rerender(g);return false;
   }
-  await refresh(g.id);rerender(g);return true;
+  await refresh(g.id);rerender(g);try{moBuildStarted(g)}catch(e){}return true;
 }
 
 /* chat composer */
@@ -2551,12 +2552,16 @@ moBanners();
 /* ---------- Watch real state changes to trigger moments ---------- */
 function moGameChanged(prev,g){
   if(!prev||!g||prev.status===g.status)return;
-  if(g.status==='building'&&MO.free()&&'Notification' in window&&Notification.permission==='default'&&MO.since('notifAsked',14))setTimeout(function(){if(MO.free())notificationsSheet(g)},1800);
   if(prev.status==='building'&&g.status==='ready'){
     moNotify(g,'"'+(g.title||'Your game')+'" is ready','It passed its tests. Tap to play.');
     if(!MO.get('rated')&&MO.since('rateAsked',45))setTimeout(function(){if(MO.free()&&route&&route.name==='chat')rateSheet()},7000);
   }
   if(prev.status==='building'&&g.status==='failed')moNotify(g,'"'+(g.title||'Your game')+'" needs a retry','Tap to see what happened and try again.');
+}
+/* Ask for notifications the moment a build is really running, once every 14 days, never over another sheet */
+function moBuildStarted(g){
+  if(!('Notification' in window)||Notification.permission!=='default'||!MO.since('notifAsked',14))return;
+  setTimeout(function(){if(MO.free()&&route&&route.name==='chat'&&route.id===g.id)notificationsSheet(g)},2500);
 }
 function moMessageChanged(prev,row){
   if(row&&row.state==='paused'&&/out of credits/i.test(String(row.content||''))&&(!prev||prev.state!=='paused')){var g=findGame(row.game_id);if(g)moNotify(g,'Sailor paused "'+(g.title||'your game')+'"','You’re out of credits. Everything is saved.');if(document.visibilityState==='visible')outOfCreditsSheet()}
