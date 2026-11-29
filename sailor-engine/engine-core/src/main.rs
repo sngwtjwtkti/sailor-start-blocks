@@ -49,6 +49,7 @@ mod pipeline;
 mod rig;
 mod dynamics;
 mod appearance;
+mod look;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -251,6 +252,8 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(p) = std::env::args().skip_while(|a| a != "--look-dump").nth(1) { look::dump::run(&p); return; }
+    if std::env::args().any(|a| a == "--look-render") { if let Err(e) = look::run_cli() { eprintln!("look render failed: {e}"); std::process::exit(2); } return; }
     if std::env::args().any(|arg| arg == "--build-character") {
         if let Err(error) = pipeline::run_cli() {
             eprintln!("native character build failed: {error}");

@@ -123,7 +123,7 @@ fn head(b: &mut B, parent: usize, at: Vec3, r: f32) -> usize {
 
 fn upright(spec: &CharacterSpec, b: &mut B) -> Option<usize> {
     let h = spec.height_m; let st = spec.stylization; let bk = 0.7 + 0.6 * spec.bulk;
-    let head_r = h * (0.062 + 0.05 * st);
+    let head_r = h * (0.062 + 0.05 * st + 0.25 * (st - 0.75).max(0.0));
     let hip_y = h * (0.50 - 0.07 * st);
     let neck_len = h * 0.06;
     let shoulder_y = h - 2.0 * head_r - neck_len;
