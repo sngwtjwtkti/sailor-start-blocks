@@ -10,6 +10,11 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.ico?v=sailor" type="image/x-icon">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sailor">
+<meta name="theme-color" content="#FFFFFF">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand+SC&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -467,6 +472,122 @@ body.view-play .swipe-edge{display:block}
 .composer>.image-rail{max-width:560px;margin:0 auto 8px}.composer textarea{min-width:0}
 .avatar img{width:100%;height:100%;border-radius:inherit;object-fit:cover}
 .profile-settings-note{font-size:.85rem;color:var(--muted);margin:6px 0 14px}.price-note{font-size:.85rem;color:var(--muted)}
+/* ===== Sailor moments: app banner, out of credits, notifications, rate, offline, share, sign in ===== */
+.mo-scene{position:relative;height:118px;margin:0 -20px 4px;overflow:hidden;pointer-events:none}
+.mo-scene .mo-ship{position:absolute;bottom:22px;left:22px;width:70px;height:61px}
+.mo-scene .mo-ship svg{width:100%;height:100%;display:block}
+.mo-wave{position:absolute;left:-40px;width:calc(100% + 80px);bottom:14px;height:18px}
+.mo-wave path{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;animation:mo-wv 2.4s linear infinite}
+@keyframes mo-wv{to{transform:translateX(-40px)}}
+.mo-wall{position:absolute;right:30px;bottom:12px;width:32px;height:98px;border:2.4px solid var(--ink);border-radius:4px;background:linear-gradient(var(--ink),var(--ink)) 0 25%/100% 2px no-repeat,linear-gradient(var(--ink),var(--ink)) 0 50%/100% 2px no-repeat,linear-gradient(var(--ink),var(--ink)) 0 75%/100% 2px no-repeat,linear-gradient(var(--ink),var(--ink)) 50% 12%/2px 25% no-repeat,linear-gradient(var(--ink),var(--ink)) 50% 62%/2px 25% no-repeat,var(--bg);transform-origin:50% 100%}
+.mo-crack{position:absolute;right:40px;bottom:46px;width:26px;height:36px;opacity:0;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.mo-bang{position:absolute;right:50px;bottom:64px;width:56px;height:56px;opacity:0}
+.mo-bang i{position:absolute;left:50%;top:50%;width:3px;height:12px;background:var(--ink);border-radius:2px;transform-origin:50% 0}
+.mo-crash .mo-ship{left:auto;right:84px;animation:mo-sail 2.1s cubic-bezier(.5,0,.6,1) .35s both}
+.mo-crash .mo-wall{animation:mo-shake .5s 1.45s}
+.mo-crash .mo-bang{animation:mo-bang .6s 1.43s}
+.mo-crash .mo-crack{animation:mo-on .2s 1.47s forwards}
+@keyframes mo-sail{0%{transform:translateX(-240px)}55%{transform:translateX(18px) rotate(3deg)}62%{transform:translateX(-10px) rotate(-15deg)}75%{transform:translateX(3px) rotate(6deg)}88%{transform:translateX(-2px) rotate(-2deg)}100%{transform:none}}
+@keyframes mo-shake{20%{transform:rotate(4deg)}45%{transform:rotate(-3deg)}70%{transform:rotate(1.5deg)}}
+@keyframes mo-bang{0%{opacity:0;transform:scale(.3)}30%{opacity:1}100%{opacity:0;transform:scale(1.3)}}
+@keyframes mo-on{to{opacity:1}}
+.mo-meter{display:flex;align-items:center;gap:12px;border:2px solid var(--ink);border-radius:999px;padding:8px 16px 8px 8px;margin:0 0 14px;text-align:left}
+.mo-meter .mo-coin{width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;flex:none}
+.mo-meter .mo-coin svg{width:20px;height:20px}
+.mo-meter .mo-mid{display:block;flex:1;min-width:0}
+.mo-meter b{display:block;font-family:var(--display);font-size:1.1rem;font-weight:400;line-height:1}
+.mo-bar{display:block;height:9px;border:2px solid var(--ink);border-radius:9px;margin-top:6px;overflow:hidden}
+.mo-bar i{display:block;height:100%;width:100%;background:var(--ink);transition:width 1.3s cubic-bezier(.6,0,.3,1)}
+.mo-num{font-family:var(--display);font-size:1.6rem;line-height:1;font-variant-numeric:tabular-nums}
+.mo-in{opacity:0;transform:translateY(10px);animation:mo-rise .5s cubic-bezier(.2,1.2,.4,1) forwards}
+@keyframes mo-rise{to{opacity:1;transform:none}}
+/* notification wheel */
+.mo-stk{position:relative;height:96px;margin:4px 0 14px;perspective:520px}
+.mo-drum{position:absolute;left:0;right:0;top:14px;height:66px;transform-style:preserve-3d}
+.mo-nt{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:12px;background:var(--bg);border:2px solid var(--ink);border-radius:999px;padding:8px 16px 8px 8px;text-align:left;backface-visibility:hidden;-webkit-backface-visibility:hidden;will-change:transform,opacity}
+.mo-nt>*{opacity:var(--co,1)}
+.mo-nt .mo-lg{width:46px;height:46px;border-radius:50%;background:var(--ink);display:grid;place-items:center;flex:none}
+.mo-nt .mo-lg svg{width:34px;height:30px}
+.mo-nt .mo-lg .boat .hull,.mo-nt .mo-lg .boat .flag{fill:var(--bg)}
+.mo-nt .mo-lg .boat .mast{stroke:var(--bg)}
+.mo-nt .mo-lg .boat .main,.mo-nt .mo-lg .boat .jib{fill:var(--ink);stroke:var(--bg)}
+.mo-nt .mo-lg .boat .hatch{stroke:var(--bg)}
+.mo-nt .mo-lg .boat .hl{stroke:var(--ink)}
+.mo-nt .mo-tx{flex:1;min-width:0}
+.mo-nt .mo-tx b{display:block;font-family:var(--display);font-weight:400;font-size:1.08rem;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo-nt .mo-tx span{display:block;font-size:.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo-nt time{font-size:.7rem;color:var(--muted);align-self:flex-start;margin-top:6px}
+/* rate */
+.mo-hop .mo-ship{animation:mo-hop .9s cubic-bezier(.3,1.6,.5,1)}
+@keyframes mo-hop{0%{transform:none}30%{transform:translateY(-24px) rotate(-10deg)}55%{transform:translateY(-8px) rotate(8deg)}75%{transform:translateY(-13px) rotate(-4deg)}100%{transform:none}}
+.mo-dip .mo-ship{animation:mo-dip 1.2s ease}
+@keyframes mo-dip{50%{transform:translateY(5px) rotate(5deg)}}
+.mo-flags{display:flex;justify-content:center;gap:8px;margin:0 0 14px}
+.mo-flag{border:0;background:none;padding:4px;cursor:pointer;color:var(--ink)}
+.mo-flag svg{width:38px;height:42px;display:block}
+.mo-flag .fl{fill:var(--bg);stroke:var(--ink);stroke-width:2.4;stroke-linejoin:round;transition:fill .2s}
+.mo-flag.on .fl{fill:var(--ink)}
+.mo-flag.on{animation:mo-flag .5s cubic-bezier(.2,1.6,.4,1) both;animation-delay:calc(var(--i)*55ms)}
+@keyframes mo-flag{0%{transform:scale(.7) rotate(-14deg)}100%{transform:none}}
+/* offline */
+.mo-fog .mo-ship{opacity:.35;filter:blur(1.2px);animation:mo-drift 6s ease-in-out infinite}
+@keyframes mo-drift{50%{transform:translateX(16px) rotate(2deg)}}
+.mo-lh{position:absolute;right:34px;bottom:14px;width:42px;height:112px}
+.mo-lh .t{fill:var(--bg);stroke:var(--ink);stroke-width:2.4;stroke-linejoin:round}
+.mo-lh .k{fill:var(--ink)}
+.mo-lh .lamp{fill:var(--ink);animation:mo-blink 1.6s steps(1) infinite}
+@keyframes mo-blink{50%{fill:var(--bg)}}
+.mo-beam{position:absolute;right:48px;bottom:100px;width:210px;height:44px;transform-origin:100% 50%;background:linear-gradient(270deg,color-mix(in srgb,var(--ink) 22%,transparent),transparent);clip-path:polygon(0 0,100% 42%,100% 58%,0 100%);animation:mo-sweep 3.2s ease-in-out infinite}
+@keyframes mo-sweep{0%,100%{transform:rotate(-8deg);opacity:.25}50%{transform:rotate(10deg);opacity:1}}
+.mo-mist{position:absolute;left:-60px;right:-60px;height:28px;background:radial-gradient(closest-side,var(--bg),transparent);animation:mo-mist 8s ease-in-out infinite alternate}
+@keyframes mo-mist{from{transform:translateX(-40px)}to{transform:translateX(40px)}}
+.mo-sig{display:flex;align-items:center;justify-content:center;gap:7px;font-size:.8rem;color:var(--muted);margin:-8px 0 14px}
+.mo-sig i{width:7px;height:7px;border-radius:50%;background:var(--ink);animation:mo-dot 1.2s infinite}
+.mo-sig i:nth-child(2){animation-delay:.2s}.mo-sig i:nth-child(3){animation-delay:.4s}
+@keyframes mo-dot{0%,100%{opacity:.2}50%{opacity:1}}
+/* share */
+.mo-bottle{position:absolute;left:90px;bottom:56px;width:38px;height:22px;opacity:0}
+.mo-bottle .b{fill:var(--bg);stroke:var(--ink);stroke-width:2.2}.mo-bottle .c{fill:var(--ink)}
+.mo-toss .mo-ship{animation:mo-sailin 1.2s cubic-bezier(.3,0,.3,1) both}
+@keyframes mo-sailin{from{transform:translateX(-110px)}to{transform:none}}
+.mo-toss .mo-bottle{animation:mo-throw 1.2s cubic-bezier(.4,0,.5,1) 1s forwards,mo-float 2.4s ease-in-out 2.2s infinite}
+@keyframes mo-throw{0%{opacity:1;transform:none}55%{transform:translate(70px,-30px) rotate(200deg)}100%{opacity:1;transform:translate(130px,38px) rotate(345deg)}}
+@keyframes mo-float{0%,100%{opacity:1;transform:translate(130px,38px) rotate(345deg)}50%{opacity:1;transform:translate(136px,42px) rotate(360deg)}}
+.mo-shares{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 4px;margin:4px 0 6px}
+.mo-sh{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:none;color:var(--ink);font:inherit;font-size:.72rem;cursor:pointer;text-decoration:none;opacity:0;animation:mo-rise .45s cubic-bezier(.2,1.5,.4,1) forwards;animation-delay:calc(400ms + var(--i)*50ms);transform:translateY(12px)}
+.mo-sh i{width:50px;height:50px;border-radius:50%;border:2px solid var(--ink);display:grid;place-items:center;font-style:normal;font-family:var(--display);font-size:1.15rem;transition:transform .2s cubic-bezier(.2,1.6,.4,1)}
+.mo-sh:active i{transform:scale(.92);background:var(--ink);color:var(--bg)}
+.mo-sh i svg{width:22px;height:22px}
+/* sign in */
+.mo-dock .mo-ship{left:54px;animation:mo-moor 3s ease-in-out infinite}
+@keyframes mo-moor{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(1.5deg) translateY(2px)}}
+.mo-arrive .mo-ship{animation:mo-arrive 2.2s cubic-bezier(.3,0,.25,1) both,mo-moor 3s ease-in-out 2.2s infinite}
+@keyframes mo-arrive{from{transform:translateX(-150px) rotate(-4deg)}to{transform:none}}
+.mo-pier{position:absolute;right:0;bottom:20px;width:150px;height:60px;fill:none;stroke:var(--ink);stroke-linecap:round}
+.mo-rope{position:absolute;left:116px;bottom:34px;width:96px;height:30px;fill:none;stroke:var(--ink);stroke-width:2;stroke-dasharray:3 3}
+.auth .mo-scene{margin:0 -8px 6px}
+/* app banner */
+.mo-banner{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px 10px 14px;background:var(--bg);border-bottom:2px solid var(--ink);color:var(--ink);text-align:left;animation:mo-drop .5s cubic-bezier(.2,1.2,.4,1)}
+@keyframes mo-drop{from{transform:translateY(-100%);opacity:0}}
+.mo-banner[hidden]{display:none}
+.mo-banner .mo-ic{width:44px;height:44px;border-radius:12px;background:var(--ink);display:grid;place-items:center;flex:none}
+.mo-banner .mo-ic svg{width:34px;height:30px}
+.mo-banner .mo-ic .boat .hull,.mo-banner .mo-ic .boat .flag{fill:var(--bg)}
+.mo-banner .mo-ic .boat .mast{stroke:var(--bg)}
+.mo-banner .mo-ic .boat .main,.mo-banner .mo-ic .boat .jib{fill:var(--ink);stroke:var(--bg)}
+.mo-banner .mo-ic .boat .hatch{stroke:var(--bg)}
+.mo-banner .mo-ic .boat .hl{stroke:var(--ink)}
+.mo-banner .mo-copy{flex:1;min-width:0;line-height:1.2}
+.mo-banner .mo-copy b{display:block;font-family:var(--display);font-weight:400;font-size:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo-banner .mo-copy span{display:block;font-size:.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo-banner .mo-get{flex:none;border:0;border-radius:999px;background:var(--ink);color:var(--bg);font-family:var(--display);font-size:.98rem;padding:8px 14px;cursor:pointer}
+.mo-banner .mo-x{flex:none;width:32px;height:32px;border:0;background:none;color:var(--ink);display:grid;place-items:center;cursor:pointer;border-radius:50%}
+.mo-banner .mo-x svg{width:18px;height:18px}
+.home .mo-banner{border:2px solid var(--ink);border-radius:18px;margin:4px 0 0}
+.mo-steps{list-style:none;padding:0;margin:0 0 14px;text-align:left;counter-reset:s}
+.mo-steps li{counter-increment:s;display:flex;gap:14px;align-items:center;padding:10px 0;border-bottom:1.5px dashed var(--wave)}
+.mo-steps li::before{content:counter(s);font-family:var(--display);font-size:1.7rem;width:24px;text-align:center}
+@media(prefers-reduced-motion:reduce){.mo-scene *,.mo-banner,.mo-sh,.mo-in{animation:none!important;opacity:1!important;transform:none!important}}
 </style>
 </head>
 <body>
@@ -856,7 +977,7 @@ function chk(r){if(r&&r.error)toast('Could not save: '+r.error.message);return r
 var reduceMotion=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function bySeq(a,b){return a.seq-b.seq}
 function findGame(id){for(var i=0;i<games.length;i++)if(games[i].id===id)return games[i];return null}
-function upsertGame(g){var i=games.findIndex(function(x){return x.id===g.id});if(i>-1)games[i]=g;else games.unshift(g);return g}
+function upsertGame(g){var i=games.findIndex(function(x){return x.id===g.id}),prev=i>-1?games[i]:null;if(i>-1)games[i]=g;else games.unshift(g);try{moGameChanged(prev,g)}catch(e){}return g}
 
 /* ---------- Header boat ---------- */
 var boatPos='center',firstRoute=true;
@@ -1149,7 +1270,7 @@ async function resumeBuild(g,m,silent){
   if(!b.data){if(!silent)toast('Could not find this build');return false}
   var r=await sb.rpc('resume_build',{_build:b.data.id});
   if(r.error){if(!silent)toast(r.error.message);return false}
-  if(!r.data.ok){if(silent)return r.data.reason!=='OUT_OF_CREDITS'&&r.data.reason!=='NOT_PAUSED'?false:r.data.reason==='NOT_PAUSED';if(r.data.reason==='OUT_OF_CREDITS'){toast('Top up first, then tap Continue');go('#/credits')}else toast('This build is not paused');return false}
+  if(!r.data.ok){if(silent)return r.data.reason!=='OUT_OF_CREDITS'&&r.data.reason!=='NOT_PAUSED'?false:r.data.reason==='NOT_PAUSED';if(r.data.reason==='OUT_OF_CREDITS'){outOfCreditsSheet()}else toast('This build is not paused');return false}
   g.status='building';lastKey='';await refresh(g.id);rerender(g);if(!silent)toast('Continuing where Sailor stopped');return true;
 }
 /* ---------- Message details (worked for, credits used, full timeline) ---------- */
@@ -1673,7 +1794,7 @@ function watch(id){
   chan=sb.channel('game-'+id)
     .on('postgres_changes',{event:'*',schema:'public',table:'messages',filter:'game_id=eq.'+id},function(p){
       var row=p.new;if(!row||!row.id)return;var list=msgs[id]||(msgs[id]=[]);
-      var i=list.findIndex(function(m){return m.id===row.id});if(i>-1)list[i]=row;else{list.push(row);list.sort(bySeq)}
+      var i=list.findIndex(function(m){return m.id===row.id});try{moMessageChanged(i>-1?list[i]:null,row)}catch(e){}if(i>-1)list[i]=row;else{list.push(row);list.sort(bySeq)}
       if(route.id===id)renderChat();
     })
     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'games',filter:'id=eq.'+id},function(p){if(p.new){upsertGame(p.new);if(route.id===id)renderChat()}})
@@ -1917,7 +2038,7 @@ async function startBuild(g,request,sourceMessage){
   if(r.error){
     var msg=r.error.message||'Could not start the build.';
     try{var b=await r.error.context.json();if(b&&b.error)msg=b.error}catch(e){}
-    if(/OUT_OF_CREDITS|credit/i.test(msg)){toast('You are out of credits. Top up to keep building.');go('#/credits');await refresh(g.id);return false}
+    if(/OUT_OF_CREDITS|credit/i.test(msg)){outOfCreditsSheet();await refresh(g.id);return false}
     toast(msg);await refresh(g.id);rerender(g);return false;
   }
   await refresh(g.id);rerender(g);return true;
@@ -2005,17 +2126,18 @@ function publishSheet(g){
   if(!g.version){sheet('<div class="sicon">'+icon('rocket')+'</div><h2>Not built yet</h2><p>Sailor is still making "'+esc(g.title||'your game')+'". As soon as it finishes and passes its tests, you can publish it here and share one link that anyone can play.</p><button class="btn btn-primary" data-close type="button">Got it</button>');return}
   var u=shareAddress(g),reserved=!gameDomainsReady&&!(g.custom_domain&&g.domain_status==='active');
   sheet('<div class="sicon">'+icon('rocket')+'</div><h2>'+(g.is_public?(reserved?'Your game is published':'Your game is live'):'Publish your game')+'</h2><p>'+(g.is_public&&!reserved?'Anyone with the share link can play "'+esc(g.title)+'".':'Put "'+esc(g.title)+'" online so anyone with the link can play it.')+'</p><div class="linkbox">'+esc(u)+'</div>'+(reserved?'<p>This address is saved, but game subdomain hosting is not connected yet. Sharing will be available when that connection is live.</p>':'')+
-    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><a class="btn btn-quiet publish-action" id="pubVisit" href="'+esc(u)+'" target="_blank" rel="noopener"'+(g.is_public&&!reserved?'':' hidden')+'>'+icon('globe')+'Open live game</a><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button><button class="btn btn-quiet publish-action" id="pubAds" type="button">'+icon('zap')+'Ads</button>',function(s){
+    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="pubGo" type="button">'+icon(g.is_public?'link':'rocket')+(g.is_public?'Copy link':'Publish and copy link')+'</button><a class="btn btn-quiet publish-action" id="pubVisit" href="'+esc(u)+'" target="_blank" rel="noopener"'+(g.is_public&&!reserved?'':' hidden')+'>'+icon('globe')+'Open live game</a><button class="btn btn-quiet publish-action" id="pubShare" type="button"'+(g.is_public&&!reserved?'':' hidden')+'>'+icon('up')+'Share</button><button class="btn btn-quiet publish-action" id="pubDom" type="button">'+icon('globe')+'Connect domain</button><button class="btn btn-quiet publish-action" id="pubDroid" type="button">'+icon('android')+'Android app</button><button class="btn btn-quiet publish-action" id="pubAds" type="button">'+icon('zap')+'Ads</button>',function(s){
     var box=s.querySelector('.linkbox'),row=document.createElement('div');row.className='address-row';box.replaceWith(row);row.appendChild(box);var pen=document.createElement('button');pen.className='ibtn';pen.type='button';pen.setAttribute('aria-label','Edit game address');pen.title='Edit game address';pen.innerHTML=icon('pencil');row.appendChild(pen);pen.onclick=function(){editAddress(g)};
     s.querySelector('#pubGo').addEventListener('click',function(){var b=this;
       sheetAction(s,b,g.is_public?'Copying link…':'Publishing your game…',async function(){
         await ensureGamePublic(g);if(!sheetIsOpen(s))return;
         if(reserved){s.querySelector('h2').textContent='Your game is published';sheetFeedback(s,'Published. The address cannot open until Sailor game hosting is connected. No different link was copied.',true);return}
-        s.querySelector('h2').textContent='Your game is live';s.querySelector('.sheet-content > p').textContent='Anyone with the share link can play "'+g.title+'".';s.querySelector('#pubVisit').hidden=false;
+        s.querySelector('h2').textContent='Your game is live';s.querySelector('.sheet-content > p').textContent='Anyone with the share link can play "'+g.title+'".';s.querySelector('#pubVisit').hidden=false;s.querySelector('#pubShare').hidden=false;
         var copied=false;try{if(navigator.clipboard){await withTimeout(navigator.clipboard.writeText(u),3000);copied=true}}catch(e){}
         if(sheetIsOpen(s))sheetFeedback(s,copied?'Your game is live. Link copied.':'Your game is live. Copy the link above or open your game below.',false);
       }).then(function(){if(g.is_public)b.innerHTML=icon('link')+'Copy link'});
     });
+    s.querySelector('#pubShare').addEventListener('click',function(){closeSheet(true);shareGameSheet(g,u)});
     s.querySelector('#pubDom').addEventListener('click',function(){closeSheet();domainFlow(g)});
     s.querySelector('#pubDroid').addEventListener('click',function(){closeSheet();androidSheet(g)});
     s.querySelector('#pubAds').addEventListener('click',function(){closeSheet();adsSheet(g)});
@@ -2258,6 +2380,188 @@ async function boot(){
     },0);
   });
 }
+/* ===================== Sailor moments =====================
+   App banner, out of credits, notifications, rating, offline, share and sign-in sheets.
+   All of them reuse sheet()/closeSheet(), so gestures, focus, scroll locking and cleanup stay shared. */
+var MO={
+  ship:function(){return '<div class="mo-ship"><svg class="boat" viewBox="0 0 64 56" aria-hidden="true">'+BOATG+'</svg></div>'},
+  wave:'<svg class="mo-wave" viewBox="0 0 440 18" preserveAspectRatio="none" aria-hidden="true"><path d="M0 9q10-8 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0"/></svg>',
+  logo:function(){return '<svg class="boat" viewBox="0 0 64 56" aria-hidden="true">'+BOATG+'</svg>'},
+  get:function(k){try{return Number(localStorage.getItem('sailor.mo.'+k)||0)}catch(e){return 0}},
+  set:function(k,v){try{localStorage.setItem('sailor.mo.'+k,String(v==null?Date.now():v))}catch(e){}},
+  since:function(k,days){var t=MO.get(k);return !t||Date.now()-t>days*864e5},
+  free:function(){return !$('#sheet')&&document.visibilityState==='visible'}
+};
+
+/* ---------- Out of credits: the ship sails into a wall ---------- */
+var moCreditsAt=0;
+function outOfCreditsSheet(){
+  if(Date.now()-moCreditsAt<20000&&$('#sheet'))return;moCreditsAt=Date.now();
+  var avail=wallet?Math.max(0,Number(wallet.balance)-Number(wallet.held||0)):0,start=Math.max(avail,24);
+  var bang='<div class="mo-bang">'+[0,45,90,135,180,225,270,315].map(function(a){return '<i style="transform:rotate('+a+'deg) translateY(9px)"></i>'}).join('')+'</div>';
+  sheet('<div class="mo-scene mo-crash" aria-hidden="true">'+MO.wave+'<div class="mo-wall"></div><svg class="mo-crack" viewBox="0 0 26 36"><path d="M2 3 L11 12 L5 20 L14 27 L10 34"/></svg>'+bang+MO.ship()+'</div>'+
+    '<h2>Oops! You’re out of credits.</h2><p>Your ship hit a wall, but nothing is lost. Sailor saved your game right where it stopped. Top up and tap Continue to keep building.</p>'+
+    '<div class="mo-meter"><span class="mo-coin">'+icon('coin')+'</span><span class="mo-mid"><b>Credits left</b><span class="mo-bar"><i></i></span></span><span class="mo-num">'+fmtCred(start)+'</span></div>'+
+    '<button class="btn btn-primary" id="moTop" type="button">Get more credits</button><button class="btn btn-quiet" data-close type="button">Not now</button>',
+  function(s){
+    
+    var bar=s.querySelector('.mo-bar i'),num=s.querySelector('.mo-num');
+    setTimeout(function(){bar.style.width='0%';var t0=performance.now();(function f(t){var k=Math.min(1,(t-t0)/1300);num.textContent=fmtCred(Math.round(start*(1-k)));if(k<1&&s.isConnected)requestAnimationFrame(f)})(t0)},1500);
+    s.querySelector('#moTop').addEventListener('click',function(){closeSheet();go('#/credits')});
+  });
+  track('out_of_credits_shown');
+}
+
+/* ---------- Notifications: consent sheet with the 3-card wheel ---------- */
+function moWheel(el,list){var cards={},p=0,v=0,target=0,raf=0;
+  el.innerHTML='<div class="mo-drum"></div>';var drum=el.firstChild;
+  function card(i,m){var d=document.createElement('div');d.className='mo-nt';d.innerHTML='<span class="mo-lg">'+MO.logo()+'</span><span class="mo-tx"><b>'+esc(m[0])+'</b><span>'+esc(m[1])+'</span></span><time>'+esc(m[2])+'</time>';drum.appendChild(d);cards[i]=d}
+  function place(){Object.keys(cards).forEach(function(k){var c=cards[k],d=+k-p,t=Math.min(Math.abs(d),2.2),s=d<0?-1:1;
+    var y=s*13*Math.sin(Math.min(t,2)*Math.PI/4)/Math.SQRT1_2,op=Math.max(0,Math.min(1,(1.75-t)/.6));
+    c.style.transform='translate3d(0,'+y.toFixed(2)+'px,'+(-38*t*t).toFixed(1)+'px) rotateX('+(-s*34*t).toFixed(2)+'deg) scale('+(1-.035*t).toFixed(3)+')';
+    c.style.opacity=op.toFixed(3);c.style.zIndex=100-Math.round(t*40);c.style.setProperty('--co',Math.max(0,1-1.5*t).toFixed(3));
+    if(t>2.1&&Math.abs(+k-target)>2){c.remove();delete cards[k]}})}
+  function tick(){var f=-110*(p-target)-14*v;v+=f/60;p+=v/60;place();if(Math.abs(p-target)<5e-4&&Math.abs(v)<1e-3){p=target;place();raf=0;return}raf=requestAnimationFrame(tick)}
+  var n=3;card(0,list[0]);card(-1,list[1]);card(1,list[2]);place();
+  return function(){target-=1;card(target-1,list[n++%list.length]);if(!raf)raf=requestAnimationFrame(tick)};
+}
+function moNotifyReg(){if(!('serviceWorker' in navigator))return Promise.resolve(null);return navigator.serviceWorker.register('/sw.js').then(function(){return navigator.serviceWorker.ready}).catch(function(){return null})}
+function notificationsSheet(g){
+  if(!('Notification' in window)||Notification.permission!=='default')return;
+  MO.set('notifAsked');
+  var title=g&&g.title?g.title:'Your game';
+  var list=[[title+' is ready','It passed its tests. Tap to play.','now'],['Sailor needs you','Your build is paused. Everything is saved.','2m'],['New version shipped',title+' just got better.','1h'],[title+' needs a retry','Tap to see what happened and try again.','3h']];
+  sheet('<div class="mo-stk" aria-hidden="true"></div><h2>Know the moment it’s ready.</h2><p>Games take a few minutes to build. We’ll ping this device when yours is ready to play, or if Sailor needs you.</p><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="moAllow" type="button">'+icon('bell')+'Enable notifications</button><button class="btn btn-quiet" data-close type="button">Not now</button>',
+  function(s){
+    var next=moWheel(s.querySelector('.mo-stk'),list),iv=setInterval(next,2600);s.cleanup=function(){clearInterval(iv)};
+    s.querySelector('#moAllow').addEventListener('click',function(){var b=this;b.disabled=true;
+      Notification.requestPermission().then(function(r){
+        if(r==='granted'){moNotifyReg();sheetFeedback(s,'Notifications are on. We’ll let you know.',false);b.innerHTML=icon('check')+'Notifications on';track('notifications_enabled');setTimeout(function(){if(sheetIsOpen(s))closeSheet()},1400)}
+        else{b.disabled=false;sheetFeedback(s,r==='denied'?'Notifications are blocked. Turn them on for this site in your browser settings.':'No problem. You can turn them on any time.',r==='denied')}
+      });
+    });
+  });
+}
+function moNotify(g,title,body){
+  if(!('Notification' in window)||Notification.permission!=='granted'||document.visibilityState==='visible')return;
+  var url='/#/chat/'+g.id,opt={body:body,icon:'/icon-192.png',badge:'/icon-192.png',tag:'sailor-'+g.id,data:{url:url}};
+  moNotifyReg().then(function(reg){if(reg&&reg.showNotification)return reg.showNotification(title,opt);var n=new Notification(title,opt);n.onclick=function(){window.focus();go('#/chat/'+g.id);n.close()}}).catch(function(){});
+}
+
+/* ---------- Rate Sailor: five flags ---------- */
+var FLAG_SVG='<svg viewBox="0 0 38 42" aria-hidden="true"><path d="M8 4V40" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><path class="fl" d="M9 5L34 12.5 9 20Z"/></svg>';
+function rateSheet(){
+  MO.set('rateAsked');
+  sheet('<div class="mo-scene" aria-hidden="true">'+MO.wave+MO.ship()+'</div><h2>Enjoying the voyage?</h2><p id="moRateP">Tap a flag to rate Sailor.</p><div class="mo-flags">'+[1,2,3,4,5].map(function(i){return '<button class="mo-flag" type="button" data-v="'+i+'" style="--i:'+i+'" aria-label="'+i+' out of 5">'+FLAG_SVG+'</button>'}).join('')+'</div>'+
+    '<textarea class="field" id="moRateTx" rows="3" maxlength="2000" placeholder="What should we fix first?" hidden></textarea><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary" id="moRateGo" type="button" disabled>Submit</button><button class="btn btn-quiet" data-close type="button">Not now</button>',
+  function(s){
+    var sc=s.querySelector('.mo-scene'),sc2=sc.querySelector('.mo-ship');sc2.style.left='calc(50% - 35px)';
+    var fl=s.querySelectorAll('.mo-flag'),go2=s.querySelector('#moRateGo'),tx=s.querySelector('#moRateTx'),pp=s.querySelector('#moRateP'),val=0,done=false;
+    fl.forEach(function(f){f.addEventListener('click',function(){val=+f.dataset.v;fl.forEach(function(x){x.classList.remove('on');void x.offsetWidth;if(+x.dataset.v<=val)x.classList.add('on');x.setAttribute('aria-pressed',+x.dataset.v<=val)});
+      sc.classList.remove('mo-hop','mo-dip');void sc.offsetWidth;sc.classList.add(val>=4?'mo-hop':'mo-dip');go2.disabled=false;done=false;
+      tx.hidden=val>=4;pp.textContent=val>=4?'Thank you, captain! Want to tell a friend?':val===3?'Thanks. What would make it a 5?':'Sorry the sea was rough. What went wrong?';
+      go2.textContent=val>=4?'Share Sailor with a friend':'Send feedback';track('sailor_rating',{value:val})})});
+    go2.addEventListener('click',function(){if(!val||done)return;done=true;MO.set('rated');
+      if(val>=4){var u='https://sailor.build',txt='I’m making games with Sailor. Describe a game, play it in minutes.';
+        if(navigator.share){navigator.share({title:'Sailor',text:txt,url:u}).catch(function(){})}else{try{navigator.clipboard.writeText(txt+' '+u)}catch(e){}sheetFeedback(s,'Link copied. Thanks for spreading the word!',false)}
+        setTimeout(function(){if(sheetIsOpen(s))closeSheet()},1600)}
+      else{track('sailor_rating_feedback',{value:val,text:tx.value.slice(0,2000)});sheetFeedback(s,'Thanks. Every note is read by the crew.',false);go2.disabled=true;setTimeout(function(){if(sheetIsOpen(s))closeSheet()},1600)}
+    });
+  });
+}
+
+/* ---------- Offline: lost in the fog ---------- */
+var moOffline=null;
+function offlineSheet(){
+  moOffline=sheet('<div class="mo-scene mo-fog" aria-hidden="true"><div class="mo-beam"></div><svg class="mo-lh" viewBox="0 0 42 112"><path class="t" d="M13 28H29L35 108H7Z"/><path class="t" d="M11 52H31M9 78H33"/><rect class="t" x="12" y="13" width="18" height="15" rx="2"/><rect class="lamp" x="16" y="17" width="10" height="7"/><path class="k" d="M9 13L21 3 33 13Z"/></svg>'+MO.wave+MO.ship()+'<div class="mo-mist" style="bottom:28px"></div><div class="mo-mist" style="bottom:54px;animation-duration:10s;animation-direction:alternate-reverse"></div><div class="mo-mist" style="bottom:8px;animation-duration:12s"></div></div>'+
+    '<h2>Lost in the fog.</h2><p>You’re offline. Everything you made is saved. We’ll reconnect the moment the fog lifts.</p><div class="mo-sig" role="status"><i></i><i></i><i></i><span>Looking for a signal</span></div><button class="btn btn-primary" id="moRetry" type="button">Try again</button>',
+  function(s){s.querySelector('#moRetry').addEventListener('click',function(){var b=this;b.disabled=true;b.textContent='Searching…';
+    fetch('/favicon.ico?ping='+Date.now(),{cache:'no-store'}).then(function(){moBackOnline()}).catch(function(){b.disabled=false;b.textContent='Still foggy. Try again'})})});
+}
+function moBackOnline(){if(moOffline&&sheetIsOpen(moOffline)){var s=moOffline;s.querySelector('h2').textContent='The fog lifted.';s.querySelector('.sheet-content > p').textContent='You’re back online.';var g=s.querySelector('.mo-sig');if(g)g.hidden=true;setTimeout(function(){if(sheetIsOpen(s))closeSheet()},900)}moOffline=null}
+window.addEventListener('offline',function(){if(!$('#sheet'))offlineSheet();else toast('You’re offline. Your work is saved.')});
+window.addEventListener('online',function(){if(moOffline)moBackOnline();else toast('Back online')});
+
+/* ---------- Share your game: a message in a bottle ---------- */
+function shareGameSheet(g,u){
+  var title=g.title||'my game',txt='Play "'+title+'", a game I made with Sailor',eu=encodeURIComponent(u),et=encodeURIComponent(txt);
+  var opts=[['link','Copy link',null],['W','WhatsApp','https://wa.me/?text='+encodeURIComponent(txt+' '+u)],['X','X','https://twitter.com/intent/tweet?text='+et+'&url='+eu],['T','Telegram','https://t.me/share/url?url='+eu+'&text='+et],['f','Facebook','https://www.facebook.com/sharer/sharer.php?u='+eu],['sms','Messages','sms:?&body='+encodeURIComponent(txt+' '+u)],['mail','Email','mailto:?subject='+encodeURIComponent(title)+'&body='+encodeURIComponent(txt+'\n'+u)]];
+  if(navigator.share)opts.push(['more','More',null]);
+  var ic={link:icon('link'),sms:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>',mail:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7l8 6 8-6"/></svg>',more:icon('more')};
+  sheet('<div class="mo-scene mo-toss" aria-hidden="true">'+MO.wave+MO.ship()+'<svg class="mo-bottle" viewBox="0 0 38 22"><path class="b" d="M3 7H25Q32 7 32 11Q32 15 25 15H3Q1 15 1 11Q1 7 3 7Z"/><rect class="c" x="32" y="9" width="5" height="4" rx="1"/></svg></div>'+
+    '<h2>Send it out to sea.</h2><p>Anyone with the link can play "'+esc(title)+'".</p><div class="linkbox">'+esc(u)+'</div><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div>'+
+    '<div class="mo-shares">'+opts.map(function(o,i){var inner='<i>'+(ic[o[0]]||esc(o[0]))+'</i>'+esc(o[1]);return o[2]?'<a class="mo-sh" style="--i:'+i+'" href="'+esc(o[2])+'" target="_blank" rel="noopener" data-n="'+esc(o[1])+'">'+inner+'</a>':'<button class="mo-sh" type="button" style="--i:'+i+'" data-k="'+o[0]+'">'+inner+'</button>'}).join('')+'</div>',
+  function(s){
+    s.querySelectorAll('[data-k]').forEach(function(b){b.addEventListener('click',async function(){
+      if(b.dataset.k==='more'){try{await navigator.share({title:title,text:txt,url:u})}catch(e){}return}
+      var ok=false;try{if(navigator.clipboard){await withTimeout(navigator.clipboard.writeText(u),3000);ok=true}}catch(e){}
+      sheetFeedback(s,ok?'Link copied.':'Copy the link above.',!ok);track('share_game',{via:'copy'})})});
+    s.querySelectorAll('a.mo-sh').forEach(function(a){a.addEventListener('click',function(){track('share_game',{via:a.dataset.n})})});
+  });
+}
+
+/* ---------- Sign in: bottom sheet on the landing page ---------- */
+var DOCK_SVG='<svg class="mo-pier" viewBox="0 0 150 60" aria-hidden="true"><path d="M6 14H150" stroke-width="5"/><path d="M20 14V60M58 14V60M96 14V60M134 14V60" stroke-width="4"/></svg><svg class="mo-rope" viewBox="0 0 96 30" aria-hidden="true"><path d="M2 26Q40 34 92 4"/></svg>';
+function authSheet(){
+  var gm=$('#googleBtn')?$('#googleBtn').innerHTML:'Continue with Google';
+  sheet('<div class="mo-scene mo-dock" aria-hidden="true">'+MO.wave+DOCK_SVG+MO.ship()+'</div><h2>Welcome aboard.</h2><p>Sign in to start building your dream game. It’s free to start.</p>'+
+    '<button class="btn btn-primary publish-action" id="moG" type="button">'+gm+'</button><button class="btn btn-ghost publish-action" id="moE" type="button">'+icon('user')+'Continue with email</button><p class="fine">By continuing you agree to the <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a>.</p>',
+  function(s){
+    s.querySelector('#moG').addEventListener('click',function(){closeSheet(true);$('#googleBtn').click()});
+    s.querySelector('#moE').addEventListener('click',function(){closeSheet(true);go('#/auth');setTimeout(function(){var e=$('#emailBtn');if(e&&e.getAttribute('aria-expanded')!=='true')e.click()},120)});
+  });
+  track('auth_sheet_shown');
+}
+document.addEventListener('click',function(e){
+  var a=e.target.closest&&e.target.closest('a[href="#/auth"]');if(!a||user)return;
+  var land=a.closest('[data-view="landing"]');if(!land)return;
+  e.preventDefault();authSheet();
+},true);
+/* Full-screen sign in: the ship sails into the dock above the form */
+(function(){var lg=$('.auth-card .logo');if(!lg)return;var d=document.createElement('div');d.className='mo-scene mo-dock mo-arrive';d.setAttribute('aria-hidden','true');d.innerHTML=MO.wave+DOCK_SVG+MO.ship();lg.replaceWith(d)})();
+
+/* ---------- Get the app banner: landing + home ---------- */
+var moInstall=null;
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();moInstall=e;moBanners()});
+window.addEventListener('appinstalled',function(){MO.set('installed');moInstall=null;moBanners();toast('Sailor is on your home screen')});
+function moStandalone(){return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true}
+function moIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
+function moBannerHTML(where){return '<span class="mo-ic">'+MO.logo()+'</span><span class="mo-copy"><b>'+(where==='home'?'Sailor is better as an app':'Get the Sailor app')+'</b><span>'+(where==='home'?'Build alerts and one-tap access to your games.':'Build games from your home screen. Free.')+'</span></span><button class="mo-get" type="button">'+(where==='home'?'Install':'Get app')+'</button><button class="mo-x" type="button" aria-label="Close">'+icon('x')+'</button>'}
+function moBanners(){
+  var show=!moStandalone()&&MO.since('bannerClosed',21)&&!MO.get('installed')&&(!!moInstall||moIOS()||/android/i.test(navigator.userAgent));
+  [['landing','[data-view="landing"]'],['home','[data-view="home"]']].forEach(function(w){
+    var host=$(w[1]);if(!host)return;var b=host.querySelector('.mo-banner');
+    if(!show){if(b)b.hidden=true;return}
+    if(!b){b=document.createElement('div');b.className='mo-banner';b.setAttribute('role','region');b.setAttribute('aria-label','Get the Sailor app');b.innerHTML=moBannerHTML(w[0]);host.insertBefore(b,host.firstChild);
+      b.querySelector('.mo-x').addEventListener('click',function(){MO.set('bannerClosed');track('app_banner_closed',{where:w[0]});moBanners()});
+      b.querySelector('.mo-get').addEventListener('click',function(){track('app_banner_install',{where:w[0]});moInstallFlow()})}
+    b.hidden=false;
+  });
+}
+function moInstallFlow(){
+  if(moInstall){var p=moInstall;moInstall=null;p.prompt();p.userChoice.then(function(c){if(c&&c.outcome==='accepted'){MO.set('installed')}moBanners()}).catch(function(){});return}
+  var ios=moIOS();
+  sheet('<div class="sicon">'+MO.logo()+'</div><h2>Put Sailor on your home screen</h2><p>It opens full screen, like any other app.</p><ol class="mo-steps">'+
+    (ios?'<li>Tap the Share button in Safari’s toolbar.</li><li>Scroll down and tap “Add to Home Screen”.</li><li>Tap “Add”. Sailor is on your home screen.</li>'
+        :'<li>Open your browser menu (⋮).</li><li>Tap “Install app” or “Add to Home screen”.</li><li>Confirm. Sailor is on your home screen.</li>')+
+    '</ol><button class="btn btn-primary" data-close type="button">Got it</button>');
+}
+moBanners();
+
+/* ---------- Watch real state changes to trigger moments ---------- */
+function moGameChanged(prev,g){
+  if(!prev||!g||prev.status===g.status)return;
+  if(g.status==='building'&&MO.free()&&'Notification' in window&&Notification.permission==='default'&&MO.since('notifAsked',14))setTimeout(function(){if(MO.free())notificationsSheet(g)},1800);
+  if(prev.status==='building'&&g.status==='ready'){
+    moNotify(g,'"'+(g.title||'Your game')+'" is ready','It passed its tests. Tap to play.');
+    if(!MO.get('rated')&&MO.since('rateAsked',45))setTimeout(function(){if(MO.free()&&route&&route.name==='chat')rateSheet()},7000);
+  }
+  if(prev.status==='building'&&g.status==='failed')moNotify(g,'"'+(g.title||'Your game')+'" needs a retry','Tap to see what happened and try again.');
+}
+function moMessageChanged(prev,row){
+  if(row&&row.state==='paused'&&/out of credits/i.test(String(row.content||''))&&(!prev||prev.state!=='paused')){var g=findGame(row.game_id);if(g)moNotify(g,'Sailor paused "'+(g.title||'your game')+'"','You’re out of credits. Everything is saved.');if(document.visibilityState==='visible')outOfCreditsSheet()}
+}
+
 boot().catch(function(e){console.error('Boot failed',e);try{onRoute()}catch(_){}});
 })();
 </script>
