@@ -27,6 +27,11 @@ mod nav_geo;
 mod fx_gpu;
 mod platformer;
 mod judge;
+mod mocap;
+mod motion_qa;
+mod motion_fix;
+mod skin_qa;
+mod fit_humanoid;
 mod hud;
 mod animation;
 mod rigging;
@@ -278,8 +283,11 @@ fn headless(path: &str) {
 fn main() {
     // --judge <game> [--out verdict.json] [--replays dir]: headless recorder + judge; exit code 1 when any check fails.
     if let Some(game) = std::env::args().skip_while(|a| a != "--judge").nth(1) {
-        if game != "platformer" { eprintln!("unknown game '{game}' (known: platformer)"); std::process::exit(2); }
-        let (verdict, replays) = judge::judge();
+        let (verdict, replays) = match game.as_str() {
+            "platformer" => judge::judge(),
+            "animation" => (judge::judge_animation(), vec![]),
+            _ => { eprintln!("unknown game '{game}' (known: platformer, animation)"); std::process::exit(2); }
+        };
         let text = serde_json::to_string_pretty(&verdict).unwrap_or_default();
         match std::env::args().skip_while(|a| a != "--out").nth(1) { Some(f) => { let _ = std::fs::write(f, &text); } None => println!("{text}") }
         if let Some(dir) = std::env::args().skip_while(|a| a != "--replays").nth(1) {

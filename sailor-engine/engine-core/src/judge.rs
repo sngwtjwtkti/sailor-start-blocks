@@ -90,3 +90,33 @@ mod tests {
         assert!(!play(3.0, 3600).completed, "a very late press fails");
     }
 }
+
+/// Judge the animation and rigging toolchain end to end on synthetic but measured cases.
+pub fn judge_animation() -> Value {
+    use crate::{mocap::*, motion_fix::*, motion_qa::analyze, skin_qa::*};
+    let (p, s) = (Proportions::default(), Skel::humanoid(&Proportions::default()));
+    let mut checks: Vec<Value> = vec![];
+    let mut check = |name: &str, pass: bool, detail: Value| checks.push(json!({"name": name, "pass": pass, "detail": detail}));
+    let clean = analyze(&s, &p, &gen_walk(&s, &p, 2.0, 30.0, 1.0, 1.0), true);
+    check("judge: a clean walk passes", clean.pass(), json!({"skate": clean.skate, "pop": clean.pop, "seam": clean.seam}));
+    let mut sk = gen_walk(&s, &p, 2.0, 30.0, 1.0, 0.75); let before = analyze(&s, &p, &sk, true); lock_feet(&s, &p, &mut sk, 3); let after = analyze(&s, &p, &sk, true);
+    check("judge: skating is detected", before.skate > 0.05, json!({"skate": before.skate}));
+    check("fix: foot locking removes skating", after.skate < 0.02 && after.penetration < 0.01, json!({"skate_after": after.skate}));
+    let mut pop = gen_walk(&s, &p, 2.0, 30.0, 1.0, 1.0); pop.frames[20].root.y += 0.4; let found = analyze(&s, &p, &pop, true).pop; let n = despike(&s, &p, &mut pop);
+    check("fix: pops are found and removed", found > 0.1 && analyze(&s, &p, &pop, true).pop < 0.1, json!({"pop_before": found, "repaired": n}));
+    let mut lp = gen_walk(&s, &p, 1.75, 30.0, 1.0, 1.0); let sb = analyze(&s, &p, &lp, true).seam; close_loop(&mut lp, 8); let sa = analyze(&s, &p, &lp, true).seam;
+    check("fix: loop seam closes", sb > 2.0 && sa < 1.0, json!({"before": sb, "after": sa}));
+    let dp = Proportions { thigh: 0.27, shin: 0.27, foot_h: 0.04, ..p }; let ds = Skel::humanoid(&dp);
+    let rt = analyze(&ds, &dp, &retarget(&p, &ds, &dp, &gen_walk(&s, &p, 2.0, 30.0, 1.0, 1.0)), true);
+    check("retarget: short-legged character keeps feet planted", rt.pass(), json!({"skate": rt.skate, "penetration": rt.penetration}));
+    let tube_m = tube(60, 16, 0.1, 0.2); let d = deform_report(&tube_m, 0.15);
+    check("skinning: linear blending collapses on twist, dual quaternion holds", d.lbs_worst > 0.5 && d.dqs_worst < 0.15 && d.recommend == Recommend::Dqs, json!({"lbs_worst": d.lbs_worst, "dqs_worst": d.dqs_worst}));
+    let wr = check_weights(&tube_m, 2, 4); check("skinning: weights are sane", wr.ok, json!({"max_edge_jump": wr.max_edge_jump}));
+    let pass = checks.iter().all(|c| c["pass"] == true);
+    json!({"game": "animation", "pass": pass, "checks": checks,
+        "pending_model_judges": ["real generated meshes and mocap clips (needs GPU generation)", "visual review of deformation", "motion naturalness with human raters"],
+        "note": "Pass means the repair tools and judges work on measured synthetic cases. It does not yet cover real generated assets."})
+}
+
+#[cfg(test)]
+mod anim_tests { #[test] fn animation_judge_passes() { let v = super::judge_animation(); assert!(v["pass"] == true, "{v:#}"); assert!(v["checks"].as_array().unwrap().len() >= 8); } }
