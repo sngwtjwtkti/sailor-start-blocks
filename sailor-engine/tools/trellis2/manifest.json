@@ -1,0 +1,11 @@
+{
+  "provider": "TRELLIS.2",
+  "role": "shape+PBR generator for long-tail (non-template) characters, props, creatures",
+  "code_license": "MIT (microsoft/TRELLIS.2)",
+  "checkpoint_license": "MIT (microsoft/TRELLIS.2-4B) - verify on the pinned revision",
+  "dependency_notes": "nvdiffrast and nvdiffrec have their own licences (NVIDIA); FlexGEMM/CuMesh licences not stated in README. Legal review required before commercial shipping.",
+  "checkpoint_digest": null,
+  "execution": "DisabledUntilPinned",
+  "hardware": "NVIDIA >=24GB VRAM, Linux, CUDA 12.4",
+  "never_for": "hero characters (those use Sailor templates)"
+}

@@ -4,7 +4,7 @@ use glam::{Mat3, Vec2, Vec3};
 pub mod mat {
     pub const SKIN: u8 = 0; pub const EYE: u8 = 1; pub const LIP: u8 = 2; pub const HAIR: u8 = 3; pub const CLOTH: u8 = 4; pub const CLOTH2: u8 = 5;
     pub const SHOE: u8 = 6; pub const TEETH: u8 = 7; pub const COAT: u8 = 8; pub const SCALE: u8 = 9; pub const METAL: u8 = 10; pub const MEMBRANE: u8 = 11;
-    pub const HORN: u8 = 12; pub const EMISSIVE: u8 = 13; pub const MOUTH: u8 = 14; pub const LASH: u8 = 15; pub const GROUND: u8 = 16; pub const HOOF: u8 = 17; pub const TRIM: u8 = 18;
+    pub const HORN: u8 = 12; pub const EMISSIVE: u8 = 13; pub const MOUTH: u8 = 14; pub const LASH: u8 = 15; pub const GROUND: u8 = 16; pub const HOOF: u8 = 17; pub const TRIM: u8 = 18; pub const IMPORTED: u8 = 19;
 }
 
 #[derive(Clone, Debug)]
@@ -27,7 +27,26 @@ pub struct Scene {
     pub idx: Vec<[u32; 3]>, pub tmat: Vec<u8>, pub taux: Vec<u16>, pub two_sided: Vec<bool>,
     pub eyes: Vec<Eye>, pub decals: Vec<Decal>, pub palette: Option<Palette>,
     pub head_c: Vec3, pub head_r: f32, pub height: f32, pub head_params: Option<super::face::FaceParams>,
+    pub textures: Vec<Tex>, pub imp_mats: Vec<ImpMat>,
 }
+
+/// RGBA8 texture (sRGB) for imported assets.
+#[derive(Clone, Debug, Default)]
+pub struct Tex { pub w: u32, pub h: u32, pub px: Vec<u8> }
+impl Tex {
+    /// Bilinear, wrapping, sRGB->linear.
+    pub fn sample(&self, uv: Vec2) -> Vec3 {
+        if self.w == 0 || self.h == 0 { return Vec3::splat(0.5); }
+        let (u, v) = (uv.x - uv.x.floor(), uv.y - uv.y.floor()); let (fx, fy) = (u * self.w as f32 - 0.5, v * self.h as f32 - 0.5);
+        let (x0, y0) = (fx.floor(), fy.floor()); let (tx, ty) = (fx - x0, fy - y0);
+        let g = |x: i32, y: i32| -> Vec3 { let xi = x.rem_euclid(self.w as i32) as usize; let yi = y.rem_euclid(self.h as i32) as usize; let i = (yi * self.w as usize + xi) * 4;
+            Vec3::new(self.px[i] as f32, self.px[i + 1] as f32, self.px[i + 2] as f32) / 255.0 };
+        let a = g(x0 as i32, y0 as i32).lerp(g(x0 as i32 + 1, y0 as i32), tx); let b = g(x0 as i32, y0 as i32 + 1).lerp(g(x0 as i32 + 1, y0 as i32 + 1), tx);
+        let c = a.lerp(b, ty); Vec3::new(c.x.powf(2.2), c.y.powf(2.2), c.z.powf(2.2))
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ImpMat { pub base: [f32; 4], pub rough: f32, pub metal: f32, pub albedo: Option<usize> }
 
 impl Scene {
     pub fn push_vert(&mut self, p: Vec3, n: Vec3, t: Vec3, uv: Vec2) -> u32 { self.pos.push(p); self.nrm.push(n); self.tan.push(t); self.uv.push(uv); (self.pos.len() - 1) as u32 }

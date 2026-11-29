@@ -101,6 +101,11 @@ fn surface(env: &Env, m: u8, aux: u16, p: Vec3, n: Vec3, t: Vec3, uv: Vec2) -> S
         mat::TEETH => { let mut s = Surf::new(Vec3::new(0.82, 0.78, 0.68)); s.rough = 0.3; s.spec = 0.7; s.sss = 0.2; s }
         mat::MOUTH => { let mut s = Surf::new(Vec3::new(0.06, 0.008, 0.01)); s.rough = 0.6; s.spec = 0.1; s }
         mat::LASH => { let mut s = Surf::new(Vec3::splat(0.012)); s.rough = 0.4; s.spec = 0.4; s }
+        mat::IMPORTED => {
+            let im = env.sc.imp_mats.get(aux as usize); let mut c = Vec3::splat(0.6); let (mut r, mut me) = (0.6, 0.0);
+            if let Some(im) = im { c = Vec3::new(im.base[0], im.base[1], im.base[2]); r = im.rough; me = im.metal; if let Some(t) = im.albedo.and_then(|i| env.sc.textures.get(i)) { c *= t.sample(uv); } }
+            let mut s = Surf::new(c); s.rough = r; s.metal = me; s.spec = 0.6; s.sss = 0.25; s.wrap = 0.12; s
+        }
         mat::TRIM => { let mut s = Surf::new(v3(pal.trim)); s.rough = 0.5; s }
         mat::HOOF => { let mut s = Surf::new(Vec3::new(0.05, 0.04, 0.035) * (0.8 + 0.4 * fbm(p * Vec3::new(30.0, 300.0, 30.0), 2))); s.rough = 0.45; s.spec = 0.7; s }
         mat::COAT => {

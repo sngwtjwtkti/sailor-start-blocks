@@ -2,6 +2,7 @@
 //! `--look-render <out_dir> [--prompt "..."|--pilots] [--style name|all] [--size N] [--ss N] [--yaw R] [--face]`
 #![allow(dead_code)]
 pub mod dress;
+pub mod ingest;
 pub mod dump;
 pub mod face;
 pub mod noise;
@@ -33,6 +34,17 @@ pub fn run_cli() -> Result<(), String> {
     let yaws: Vec<f32> = arg("--yaw").map(|s| s.split(',').filter_map(|v| v.parse().ok()).collect()).unwrap_or(vec![0.5]);
     let face = args.iter().any(|a| a == "--face");
     let styles: Vec<StyleProfile> = match arg("--style").as_deref() { None | Some("all") => StyleProfile::presets(), Some(n) => vec![StyleProfile::by_name(n).ok_or(format!("unknown style {n}"))?] };
+    if let Some(g) = arg("--glb") {
+        let yaw0: f32 = arg("--glb-yaw").and_then(|s| s.parse().ok()).unwrap_or(180.0);
+        let name = arg("--name").unwrap_or_else(|| std::path::Path::new(&g).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or("glb".into()));
+        let sc = ingest::scene_from_glb(&g, yaw0)?;
+        for st in &styles { st.validate()?; for (k, yaw) in yaws.iter().enumerate() {
+            let t0 = std::time::Instant::now(); let img = render::render(&sc, st, &render::RenderOpts { size, ss, yaw: *yaw, face, ..Default::default() });
+            let path = format!("{out}/{name}_{}{}.png", st.name, if yaws.len() > 1 { format!("_v{k}") } else { String::new() });
+            img.save_png(&path)?; println!("{path} ({:.1}s, {} tris)", t0.elapsed().as_secs_f32(), sc.idx.len());
+        } }
+        return Ok(());
+    }
     let prompts: Vec<(String, String)> = if args.iter().any(|a| a == "--pilots") { crate::forge::sg001::PILOTS.iter().map(|(a, p)| (format!("{:?}", a).to_lowercase(), p.to_string())).collect() }
         else { let p = arg("--prompt").ok_or("need --prompt or --pilots")?; vec![(arg("--name").unwrap_or("character".into()), p)] };
     for (name, prompt) in prompts { for st in &styles {
