@@ -31,7 +31,7 @@
 - Judges and fixers are verified on synthetic skeletons and a box-built person, not on real generated meshes or mocap.
 - Arms, spine and fingers are not yet covered by foot-style contact repair; legs only.
 - Facial rigs, cloth and hair secondary motion are separate work.
-- Motion matching is not built; `animctl.rs` blends clips but does not search a motion database.
+- Motion matching (`motion_match.rs`) is built and tested on synthetic walks (picks the clip for the requested speed, switches within 12 frames, lands on matching foot phase, no thrashing). It has not been run on real mocap, and it is not yet connected to `animctl.rs` or the renderer.
 
 ## Sources
 

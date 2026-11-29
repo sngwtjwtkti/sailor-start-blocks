@@ -7,6 +7,8 @@
 - `anticheat.rs`: server-side checks for impossible input, input flooding, jump spam and teleport/speed hacks, with strikes that fade.
 - `update.rs`: content manifests, minimal download plans, hash verification on arrival.
 - `jobs.rs`: the "describe a game" job runner as a state machine (stages, retries with backoff, spend cap, duplicate-request protection, judge-driven revisions).
+- `server.rs`: authoritative server core (validates inputs with the anti-cheat monitor, steps the true state, never stalls on a silent player, kicks cheaters). Generic over any deterministic game; not yet hooked to the relay socket or the full `Sim`.
+- `analytics.rs`: sampled, privacy-scrubbed analytics batches and crash reports with recent log lines.
 - `moderation.rs`: first-layer prompt screening (structure, minors plus sexual content, injection, personal data).
 
 ## Written but NOT applied or run
@@ -27,7 +29,7 @@
 - GPU work: rented per job.
 
 ## Not built
-- A real game server with authoritative simulation (only the relay and the checks exist).
-- Voice chat, push notifications, analytics and crash reporting.
+- The authoritative server is not yet connected to the relay or to the full `Sim` (multi-player `Sim`).
+- Voice chat and push notifications; analytics and crash code exist but send nowhere.
 - A model-based moderation classifier behind the rule layer.
 - Deployment of anything.
