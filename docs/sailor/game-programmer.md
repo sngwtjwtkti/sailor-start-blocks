@@ -24,3 +24,13 @@ Camera shake: `Sim::shake_offset()` exists but the renderer does not apply it ye
 11. `input.rs` keyboard, gamepad, touch stick and buttons, rebinding
 
 Known gaps: none of these draw or play anything yet (renderer, audio output and animation skinning are not connected); no active ragdoll, no GPU particles, no navmesh from arbitrary geometry (grid only), no multiplayer.
+
+## Added in the judge-and-remaining-systems pass
+
+- `platformer.rs` + `judge.rs`: one small platformer; bots at many timing offsets play it, every run is recorded and replayed, and `--judge platformer` prints a JSON verdict (fairness, completion, pacing, replay determinism, invariants, layered feedback, forgiveness window, failability). Measured here: perfect run 4.7 s, timing window about 1.9 m (-1.0 m early to +0.9 m late).
+- Cloud runner: `sailor-engine/runner/` (Dockerfile, run.sh) and `.github/workflows/sailor-judge.yml` (runs the tests and the judge on pull requests, uploads verdict and replays). The Dockerfile is unbuilt; nothing is deployed to a paid cloud.
+- `netcode.rs`: rollback netcode core with prediction, resimulation, redundant input sends and desync checksums; tested with simulated latency and 25% packet loss. No sockets yet.
+- `ragdoll.rs`: PD joint motors with strength dial and limits; not yet coupled to Rapier bodies.
+- `nav_geo.rs`: bakes a walkable grid from arbitrary triangles (slope, headroom, step height, cliffs, agent radius); one floor layer per bake.
+- `fx_gpu.rs` + `fx_particles.wgsl`: GPU particle shader, validated by naga and matched to a CPU reference; never run on a GPU.
+- Wiring done: camera shake from the sim reaches the windowed camera. Not done: frustum culling, UI, mixer-from-telemetry, animation controller to skinning, iOS/Android builds (no NDK/Xcode here).

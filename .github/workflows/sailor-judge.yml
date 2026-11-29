@@ -1,0 +1,44 @@
+name: Sailor Judge
+
+on:
+  pull_request:
+    paths:
+      - "sailor-engine/engine-core/**"
+      - "sailor-engine/harness/**"
+      - ".github/workflows/sailor-judge.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sailor-judge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  judge:
+    name: Recorder + judge on the platformer
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sailor-engine/engine-core
+      - name: Logic tests for the new engine modules
+        run: >
+          cargo test --manifest-path sailor-engine/engine-core/Cargo.toml --
+          feel:: script:: telemetry:: bot_qa:: gas:: behavior:: nav:: nav_geo:: world:: content:: camrig:: save::
+          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge::
+      - name: Run the judge
+        run: |
+          mkdir -p artifacts/judge
+          cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --judge platformer --out artifacts/judge/platformer-verdict.json --replays artifacts/judge/replays
+      - name: Upload verdict and replays
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sailor-judge
+          path: artifacts/judge/
+          retention-days: 30

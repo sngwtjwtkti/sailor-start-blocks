@@ -21,6 +21,12 @@ mod mixer;
 mod fx;
 mod lod;
 mod input;
+mod netcode;
+mod ragdoll;
+mod nav_geo;
+mod fx_gpu;
+mod platformer;
+mod judge;
 mod hud;
 mod animation;
 mod rigging;
@@ -118,6 +124,7 @@ impl ApplicationHandler for App {
                 for _ in 0..self.clock.advance(dt) { self.sim.step(); self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP); }
                 if let Some(r) = &mut self.renderer {
                     self.follow.update(self.sim.player_pos(), dt as f32, &mut r.camera);
+                    r.camera.eye += self.sim.shake_offset();
                     let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
                     let mut items = self.sim.draw_list(); items.extend(terrain::scenery(&self.plants, t));
                     r.render(&items, &hud::HudState::from_sim(&self.sim));
@@ -269,6 +276,19 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    // --judge <game> [--out verdict.json] [--replays dir]: headless recorder + judge; exit code 1 when any check fails.
+    if let Some(game) = std::env::args().skip_while(|a| a != "--judge").nth(1) {
+        if game != "platformer" { eprintln!("unknown game '{game}' (known: platformer)"); std::process::exit(2); }
+        let (verdict, replays) = judge::judge();
+        let text = serde_json::to_string_pretty(&verdict).unwrap_or_default();
+        match std::env::args().skip_while(|a| a != "--out").nth(1) { Some(f) => { let _ = std::fs::write(f, &text); } None => println!("{text}") }
+        if let Some(dir) = std::env::args().skip_while(|a| a != "--replays").nth(1) {
+            let _ = std::fs::create_dir_all(&dir);
+            for (name, rec) in replays { let _ = std::fs::write(format!("{dir}/{game}-{name}.json"), rec.to_json()); }
+        }
+        std::process::exit(if verdict["pass"] == true { 0 } else { 1 });
+    }
+
     if let Some(p) = std::env::args().skip_while(|a| a != "--look-dump").nth(1) { look::dump::run(&p); return; }
     if std::env::args().any(|a| a == "--look-render") { if let Err(e) = look::run_cli() { eprintln!("look render failed: {e}"); std::process::exit(2); } return; }
     if std::env::args().any(|arg| arg == "--build-character") {
