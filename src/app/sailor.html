@@ -588,6 +588,84 @@ body.view-play .swipe-edge{display:block}
 .mo-steps li{counter-increment:s;display:flex;gap:14px;align-items:center;padding:10px 0;border-bottom:1.5px dashed var(--wave)}
 .mo-steps li::before{content:counter(s);font-family:var(--display);font-size:1.7rem;width:24px;text-align:center}
 @media(prefers-reduced-motion:reduce){.mo-scene *,.mo-banner,.mo-sh,.mo-in{animation:none!important;opacity:1!important;transform:none!important}}
+/* ===== Project screen: build voyage, step scenes, preview while building, ready reveal ===== */
+.mo-chart{position:relative;border:2px solid var(--ink);border-radius:20px;background:var(--bg);padding:10px 12px 8px;margin:8px 0 6px;overflow:hidden}
+.mo-chart .mo-stage{position:relative;height:78px;display:grid;place-items:center}
+.mo-route{position:relative;height:46px;margin:2px 6px 0}
+.mo-route svg.mo-path{position:absolute;left:0;top:18px;width:100%;height:16px;overflow:visible}
+.mo-route svg.mo-path path{fill:none;stroke:var(--ink);stroke-width:2;stroke-dasharray:2 7;stroke-linecap:round}
+.mo-isle{position:absolute;top:22px;width:18px;height:10px;margin-left:-9px;border:2px solid var(--ink);border-bottom:0;border-radius:18px 18px 0 0;background:var(--bg);transition:background .4s}
+.mo-isle.done{background:var(--ink)}
+.mo-isle.done::after{content:"";position:absolute;left:7px;top:-14px;width:2px;height:13px;background:var(--ink)}
+.mo-isle.done::before{content:"";position:absolute;left:9px;top:-14px;border-left:8px solid var(--ink);border-top:3px solid transparent;border-bottom:3px solid transparent}
+.mo-isle.now{animation:mo-pulse 1.4s ease-in-out infinite}
+@keyframes mo-pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--ink) 15%,transparent)}}
+.mo-boatp{position:absolute;top:-2px;width:34px;height:30px;margin-left:-17px;transition:left 1.4s cubic-bezier(.4,0,.2,1)}
+.mo-boatp svg{width:100%;height:100%;animation:mo-bob 2.2s ease-in-out infinite}
+@keyframes mo-bob{50%{transform:translateY(2px) rotate(3deg)}}
+/* step scenes */
+.mo-sc{position:relative;width:180px;height:72px}
+.mo-sc .ink{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.mo-sc .fill{fill:var(--ink)}
+.mo-sc .paper{fill:var(--bg);stroke:var(--ink);stroke-width:2.2;stroke-linejoin:round}
+.mo-draw{stroke-dasharray:120;stroke-dashoffset:120;animation:mo-draw 1.6s ease forwards infinite alternate}
+@keyframes mo-draw{to{stroke-dashoffset:0}}
+.mo-spin{transform-origin:50% 50%;transform-box:fill-box;animation:mo-spin 6s linear infinite}
+@keyframes mo-spin{to{transform:rotate(360deg)}}
+.mo-type rect{transform-box:fill-box;transform-origin:0 50%;animation:mo-type 2.4s steps(6) infinite}
+@keyframes mo-type{0%{transform:scaleX(0)}60%,100%{transform:scaleX(1)}}
+.mo-piece{transform-box:fill-box;animation:mo-join 2.6s cubic-bezier(.3,1.4,.5,1) infinite}
+@keyframes mo-join{0%,10%{transform:translate(var(--dx),var(--dy))}45%,85%{transform:none}100%{transform:translate(var(--dx),var(--dy))}}
+.mo-tap{transform-box:fill-box;transform-origin:50% 50%;animation:mo-tap 3s ease-in-out infinite}
+@keyframes mo-tap{0%{transform:translate(0,0)}33%{transform:translate(58px,4px)}66%{transform:translate(118px,0)}100%{transform:translate(0,0)}}
+.mo-ring{transform-box:fill-box;transform-origin:50% 50%;animation:mo-ring 1s ease-out infinite}
+@keyframes mo-ring{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
+.mo-shine{animation:mo-shine 2.2s ease-in-out infinite}
+@keyframes mo-shine{0%{transform:translateX(-60px)}100%{transform:translateX(140px)}}
+.mo-twk{transform-box:fill-box;transform-origin:50% 50%;animation:mo-twk 1.6s ease-in-out infinite}
+@keyframes mo-twk{50%{transform:scale(.4) rotate(45deg);opacity:.3}}
+.mo-wait .mo-crate{transform-box:fill-box;animation:mo-load 2.4s ease-in-out infinite}
+@keyframes mo-load{0%{transform:translate(-40px,-30px);opacity:0}30%{opacity:1}60%,100%{transform:none;opacity:1}}
+/* paused / failed / edit tags */
+.mo-state{position:relative;height:96px;margin:6px 0 2px;border:2px solid var(--ink);border-radius:20px;overflow:hidden}
+.mo-state .mo-ship{position:absolute;left:calc(50% - 32px);bottom:18px;width:64px;height:56px}
+.mo-state .mo-ship svg{width:100%;height:100%}
+.mo-anchor{position:absolute;left:calc(50% + 6px);bottom:-6px;width:20px;height:34px;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round}
+.mo-anchored .mo-ship{animation:mo-moor 3s ease-in-out infinite}
+.mo-storm .mo-ship{animation:mo-rock 1.6s ease-in-out infinite}
+@keyframes mo-rock{25%{transform:rotate(-9deg)}75%{transform:rotate(7deg)}}
+.mo-cloud{position:absolute;left:calc(50% - 46px);top:6px;width:92px;height:40px}
+.mo-cloud .c{fill:var(--bg);stroke:var(--ink);stroke-width:2.2}
+.mo-bolt{fill:var(--ink);animation:mo-flash 2.4s steps(1) infinite}
+@keyframes mo-flash{0%,40%,60%,100%{opacity:0}45%,55%{opacity:1}}
+.mo-rain{stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;animation:mo-rain .8s linear infinite}
+@keyframes mo-rain{from{transform:translateY(-6px)}to{transform:translateY(8px)}}
+.mo-vtag{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;color:var(--muted);margin:2px 0 0}
+.mo-vtag b{font-family:var(--display);font-weight:400;color:var(--ink);font-size:.95rem}
+/* ready reveal */
+.mo-land{position:relative;height:104px;border-bottom:2px solid var(--ink);overflow:hidden;background:var(--bg)}
+.mo-land .mo-ship{position:absolute;left:18px;bottom:16px;width:64px;height:56px;animation:mo-arrive2 1.8s cubic-bezier(.3,0,.25,1) both}
+.mo-land .mo-ship svg{width:100%;height:100%}
+@keyframes mo-arrive2{from{transform:translateX(-110px)}to{transform:translateX(calc(var(--w,300px) - 210px))}}
+.mo-port{position:absolute;right:14px;bottom:16px;width:110px;height:70px}
+.mo-port .p{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
+.mo-port .fl{fill:var(--ink);transform-box:fill-box;transform-origin:0 100%;transform:scaleY(0);animation:mo-raise .5s cubic-bezier(.3,1.6,.5,1) 1.7s forwards}
+@keyframes mo-raise{to{transform:none}}
+.mo-landho{position:absolute;left:16px;top:10px;font-family:var(--display);font-size:1.5rem;opacity:0;animation:mo-rise .5s 1.6s forwards}
+.mo-fresh .gplay{animation:mo-glow 1.6s ease-in-out 2.2s 3}
+@keyframes mo-glow{50%{transform:scale(1.07);box-shadow:0 0 0 6px color-mix(in srgb,var(--ink) 18%,transparent)}}
+/* preview pane while building */
+.mo-build{display:grid;place-items:center;height:100%;padding:20px;text-align:center}
+.mo-build-in{width:min(420px,100%)}
+.mo-phone{position:relative;width:170px;height:300px;margin:0 auto 16px;border:3px solid var(--ink);border-radius:30px;padding:16px 12px;background:var(--bg);overflow:hidden}
+.mo-phone::before{content:"";position:absolute;left:50%;top:7px;width:44px;height:8px;margin-left:-22px;border-radius:8px;background:var(--ink)}
+.mo-grid{position:absolute;inset:0;background-image:linear-gradient(color-mix(in srgb,var(--ink) 8%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--ink) 8%,transparent) 1px,transparent 1px);background-size:14px 14px}
+.mo-blk{position:relative;border:2px solid var(--ink);border-radius:10px;margin:10px 0 0;opacity:0;transform:translateY(8px) scale(.96);transition:opacity .5s,transform .6s cubic-bezier(.3,1.4,.5,1)}
+.mo-blk.on{opacity:1;transform:none}
+.mo-blk.fill{background:var(--surface-2)}
+.mo-build h3{font-family:var(--display);font-weight:400;font-size:1.6rem;margin:8px 0 4px}
+.mo-build p{margin:0;color:var(--muted);font-size:.9rem}
+@media(prefers-reduced-motion:reduce){.mo-chart *,.mo-state *,.mo-land *,.mo-build *{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
@@ -1820,6 +1898,7 @@ function renderChat(){
   var lastBuild=list.filter(function(x){return x.kind==='build'}).pop();
   th.innerHTML='';
   list.forEach(function(m){th.appendChild(renderMsg(g,m,m===lastBuild))});
+  try{moRefreshPlay(g)}catch(e){}
   var connectorRequest=connectorRequests[g.id];if(connectorRequest)th.appendChild(renderConnectorRequest(g,connectorRequest));
   requestAnimationFrame(function(){window.scrollTo(0,document.body.scrollHeight)});
 }
@@ -1892,13 +1971,13 @@ function renderMsg(g,m,isLast){
   var paused=m.state==='paused'&&!quiet,failed=m.state==='failed',done=m.state==='done'||m.progress>=STEPS.length;
   var active=!paused&&!failed&&!done&&isLast;
   var html=who();
-  if(active){var sp=Math.min(Math.max(m.progress||0,0),5);html+='<p class="live-status shimmer" data-status-id="'+esc(m.id)+'"></p><div class="lbar"><i style="width:'+Math.round((sp+0.5)/6*100)+'%"></i></div><div class="lmeta"><span>Step '+(sp+1)+' of 6 · '+STEP_WORDS[sp]+'</span><span data-live-since="">Working…</span></div>'}
+  if(active){var sp=Math.min(Math.max(m.progress||0,0),5);html+=moChart(g,m,sp)+(moIsEdit(g)?'<div class="mo-vtag">Editing <b>version '+g.version+'</b> → '+(Number(g.version)+1)+'</div>':'')+'<p class="live-status shimmer" data-status-id="'+esc(m.id)+'"></p><div class="lbar"><i style="width:'+Math.round((sp+0.5)/6*100)+'%"></i></div><div class="lmeta"><span>Step '+(sp+1)+' of 6 · '+(moIsEdit(g)?MO_EDIT_WORDS:STEP_WORDS)[sp]+'</span><span data-live-since="">Working…</span></div>'}
 
-  if(failed)html+='<p class="stext err">'+esc(m.content||'Something went wrong while building.')+'</p>'+(isLast?'<button class="btn btn-primary retry" type="button">Try again</button>':'');
-  if(paused)html+='<p class="stext">'+esc(m.content)+'</p>'+(isLast?'<div class="prow2"><button class="btn btn-primary resume" type="button">Continue</button><a class="btn btn-ghost" href="#/credits">Top up</a></div>':'');
+  if(failed)html+=(isLast?moStateScene('failed'):'')+'<p class="stext err">'+esc(m.content||'Something went wrong while building.')+'</p>'+(isLast?'<button class="btn btn-primary retry" type="button">Try again</button>':'');
+  if(paused)html+=(isLast?moStateScene('paused'):'')+'<p class="stext">'+esc(m.content)+'</p>'+(isLast?'<div class="prow2"><button class="btn btn-primary resume" type="button">Continue</button><a class="btn btn-ghost" href="#/credits">Top up</a></div>':'');
   if(done&&m.content)html+='<p class="stext">'+esc(m.content)+'</p>';
   html+='<div class="message-actions">'+(active?'<button class="details-link" type="button">'+icon('doc')+'All details</button>':'')+'<button class="mmore" type="button" aria-label="Message details">'+icon('more')+'</button></div>';
-  el.innerHTML=html;
+  el.innerHTML=html;if(active)moChartGo(el);
   if(active){var status=el.querySelector('[data-status-id]');streamStatus(status,quiet?'Picking up right where it left off':m.content||'Your game is queued. Waiting for a builder.');
     getBuild(m).then(function(b){var since=el.querySelector('[data-live-since]');if(b&&since){since.setAttribute('data-live-since',String(Date.parse(b.started_at||b.created_at)));tickLive()}});
     if(quiet)autoResume(g,m);}
@@ -1911,6 +1990,7 @@ function renderMsg(g,m,isLast){
 }
 function renderCard(g){
   var c=document.createElement('div');c.className='pcard';
+  if(moFresh[g.id]&&Date.now()-moFresh[g.id]<30000){c.classList.add('mo-fresh');c.insertAdjacentHTML('afterbegin',moLand());requestAnimationFrame(function(){c.style.setProperty('--w',c.clientWidth+'px')})}
   if(modes[g.id]==='code'&&isCreator()){var frame=document.createElement('div');frame.className='pframe';frame.appendChild(codeView(g));c.appendChild(frame)}
   else c.appendChild(gameCapsule(g));
   var f=document.createElement('div');f.className='pfoot';
@@ -2314,7 +2394,7 @@ function setPane(i,silent){
     if(g.status==='ready'&&g.version){
       if(!stage.querySelector('iframe')){stage.innerHTML='';stage.appendChild(gameFrame(g))}
     }else{
-      stage.innerHTML='<div class="play-empty"><div><b>'+(g.status==='failed'?'This build needs a retry':'Sailor is still building this game')+'</b><br>'+(g.status==='failed'?'Tap Continue in the chat and Sailor picks up where it stopped.':'As soon as it passes its tests, the playable game appears here.')+'</div></div>';
+      stage.innerHTML=moPlayBuilding(g);moChartGo(stage);if(0)stage.innerHTML='<div class="play-empty"><div><b>'+(g.status==='failed'?'This build needs a retry':'Sailor is still building this game')+'</b><br>'+(g.status==='failed'?'Tap Continue in the chat and Sailor picks up where it stopped.':'As soon as it passes its tests, the playable game appears here.')+'</div></div>';
     }
   }
   if(!silent)track('preview_pane',{open:i===1});
@@ -2553,6 +2633,7 @@ moBanners();
 function moGameChanged(prev,g){
   if(!prev||!g||prev.status===g.status)return;
   if(prev.status==='building'&&g.status==='ready'){
+    moFresh[g.id]=Date.now();
     moNotify(g,'"'+(g.title||'Your game')+'" is ready','It passed its tests. Tap to play.');
     if(!MO.get('rated')&&MO.since('rateAsked',45))setTimeout(function(){if(MO.free()&&route&&route.name==='chat')rateSheet()},7000);
   }
@@ -2566,6 +2647,53 @@ function moBuildStarted(g){
 function moMessageChanged(prev,row){
   if(row&&row.state==='paused'&&/out of credits/i.test(String(row.content||''))&&(!prev||prev.state!=='paused')){var g=findGame(row.game_id);if(g)moNotify(g,'Sailor paused "'+(g.title||'your game')+'"','You’re out of credits. Everything is saved.');if(document.visibilityState==='visible')outOfCreditsSheet()}
 }
+
+/* ---------- Project screen: the build voyage ---------- */
+var MO_EDIT_WORDS=['Reading your change','Finding the right spot','Making the change','Putting it together','Test-playing','Polishing'];
+var moLastStep={},moFresh={};
+function moIsEdit(g){return !!(g&&g.version)}
+function moStepScene(i,wait){
+  if(wait)return '<svg class="mo-sc mo-wait" viewBox="0 0 180 72" aria-hidden="true"><path class="ink" d="M20 62H160"/><rect class="paper mo-crate" x="78" y="38" width="22" height="20" rx="2"/><path class="ink" d="M100 10V40M100 10H140M140 10V22"/><path class="ink" d="M136 22h8v6h-8z"/></svg>';
+  return [
+    // 0 reading the idea: a scroll writing itself
+    '<svg class="mo-sc" viewBox="0 0 180 72" aria-hidden="true"><path class="paper" d="M50 8H132Q140 8 140 16V64H58Q50 64 50 56Z"/><path class="paper" d="M44 14Q44 8 50 8Q56 8 56 14V20H44Z"/><path class="ink mo-draw" d="M68 24H126"/><path class="ink mo-draw" style="animation-delay:.3s" d="M68 36H120"/><path class="ink mo-draw" style="animation-delay:.6s" d="M68 48H104"/></svg>',
+    // 1 planning: compass and a route being drawn
+    '<svg class="mo-sc" viewBox="0 0 180 72" aria-hidden="true"><g class="mo-spin"><circle class="paper" cx="44" cy="36" r="24"/><path class="fill" d="M44 16L49 36H39Z"/><path class="ink" d="M44 56V36"/></g><path class="ink mo-draw" stroke-dasharray="4 6" d="M82 52C100 18 120 60 140 28S160 20 168 24"/><path class="ink" d="M162 18l8 6-8 6"/></svg>',
+    // 2 writing the game: code lines typing
+    '<svg class="mo-sc mo-type" viewBox="0 0 180 72" aria-hidden="true"><rect class="paper" x="30" y="6" width="120" height="60" rx="8" style="animation:none"/><rect class="fill" x="44" y="18" width="62" height="5" rx="2.5"/><rect class="fill" x="54" y="30" width="78" height="5" rx="2.5" style="animation-delay:.4s"/><rect class="fill" x="54" y="42" width="48" height="5" rx="2.5" style="animation-delay:.8s"/><rect class="fill" x="44" y="54" width="30" height="5" rx="2.5" style="animation-delay:1.2s"/></svg>',
+    // 3 putting it together: four pieces join
+    '<svg class="mo-sc" viewBox="0 0 180 72" aria-hidden="true"><rect class="paper mo-piece" style="--dx:-24px;--dy:-10px" x="62" y="8" width="27" height="27" rx="4"/><rect class="paper mo-piece" style="--dx:24px;--dy:-10px" x="91" y="8" width="27" height="27" rx="4"/><rect class="paper mo-piece" style="--dx:-24px;--dy:10px" x="62" y="37" width="27" height="27" rx="4"/><rect class="fill mo-piece" style="--dx:24px;--dy:10px" x="91" y="37" width="27" height="27" rx="4"/></svg>',
+    // 4 test-playing on phone, tablet and computer
+    '<svg class="mo-sc" viewBox="0 0 180 72" aria-hidden="true"><rect class="paper" x="14" y="14" width="24" height="46" rx="5"/><rect class="paper" x="62" y="10" width="44" height="54" rx="6"/><rect class="paper" x="124" y="14" width="46" height="34" rx="3"/><path class="ink" d="M118 54H176"/><g class="mo-tap"><circle class="ink mo-ring" cx="26" cy="38" r="7"/><circle class="fill" cx="26" cy="38" r="3"/></g></svg>',
+    // 5 polishing: a shine and sparkles
+    '<svg class="mo-sc" viewBox="0 0 180 72" aria-hidden="true"><defs><clipPath id="moCard"><rect x="50" y="10" width="80" height="52" rx="10"/></clipPath></defs><rect class="paper" x="50" y="10" width="80" height="52" rx="10"/><g clip-path="url(#moCard)"><rect class="mo-shine" x="40" y="0" width="14" height="80" transform="skewX(-20)" style="fill:color-mix(in srgb,var(--ink) 18%,transparent)"/></g><path class="fill mo-twk" d="M146 14l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path class="fill mo-twk" style="animation-delay:.6s" d="M34 42l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg>'
+  ][Math.max(0,Math.min(5,i))];
+}
+function moChart(g,m,sp,big){
+  var words=moIsEdit(g)?MO_EDIT_WORDS:STEP_WORDS,wait=!m.content||/queued|waiting for a builder/i.test(String(m.content||''));
+  var prev=moLastStep[m.id];var from=prev==null?sp:prev;
+  var isles=[0,1,2,3,4,5].map(function(i){var x=4+i*18.4;return '<span class="mo-isle'+(i<sp?' done':'')+(i===sp?' now':'')+'" style="left:'+x+'%" title="'+esc(words[i])+'"></span>'}).join('');
+  return '<div class="mo-chart'+(big?' big':'')+'" data-mo-chart="'+esc(m.id)+'" data-to="'+sp+'"><div class="mo-stage">'+moStepScene(sp,wait&&sp===0)+'</div>'+
+    '<div class="mo-route"><svg class="mo-path" viewBox="0 0 100 16" preserveAspectRatio="none" aria-hidden="true"><path d="M2 8C14 2 22 14 34 8S56 2 68 8S90 14 98 8"/></svg>'+isles+
+    '<span class="mo-boatp" style="left:'+(4+from*18.4)+'%">'+MO.logo()+'</span></div></div>';
+}
+function moChartGo(root){
+  $$('[data-mo-chart]',root).forEach(function(c){var to=+c.getAttribute('data-to'),b=c.querySelector('.mo-boatp');moLastStep[c.getAttribute('data-mo-chart')]=to;requestAnimationFrame(function(){requestAnimationFrame(function(){b.style.left=(4+to*18.4)+'%'})})});
+}
+function moStateScene(kind){
+  if(kind==='paused')return '<div class="mo-state mo-anchored" aria-hidden="true">'+MO.wave+MO.ship()+'<svg class="mo-anchor" viewBox="0 0 20 34"><path d="M10 2V30M4 22Q10 34 16 22M6 8H14"/><circle cx="10" cy="4" r="2.5"/></svg></div>';
+  return '<div class="mo-state mo-storm" aria-hidden="true"><svg class="mo-cloud" viewBox="0 0 92 56" style="height:56px"><g class="mo-rain"><path d="M24 34l-3 8M38 36l-3 8M62 34l-3 8M74 36l-3 8"/></g><path class="c" d="M20 30Q6 30 8 20Q10 10 22 13Q26 2 40 4Q54 2 58 12Q72 8 78 18Q90 20 86 30Z"/><path class="mo-bolt" d="M46 28L40 42H46L42 54L54 38H48L52 28Z"/></svg>'+MO.wave+MO.ship()+'</div>';
+}
+function moLand(){return '<div class="mo-land" aria-hidden="true">'+MO.wave+'<span class="mo-landho">Land ho!</span>'+MO.ship()+'<svg class="mo-port" viewBox="0 0 110 70"><path class="p" d="M4 50H110M18 50V70M50 50V70M84 50V70"/><path class="p" d="M70 50V8"/><path class="fl" d="M71 8H96L90 14L96 20H71Z"/></svg></div>'}
+/* Preview pane while the game is being built: a blueprint phone that fills in step by step */
+function moPlayBuilding(g){
+  var list=msgs[g.id]||[],m=list.filter(function(x){return x.kind==='build'}).pop()||{id:'none',progress:0,content:''};
+  var sp=Math.min(Math.max(m.progress||0,0),5),words=moIsEdit(g)?MO_EDIT_WORDS:STEP_WORDS,failed=g.status==='failed'||m.state==='failed',paused=m.state==='paused';
+  var blocks=[[34,'fill'],[120,''],[26,''],[26,'fill'],[40,'']].map(function(b,i){return '<div class="mo-blk '+b[1]+(i<=sp-1||sp>=5?' on':'')+'" style="height:'+b[0]+'px"></div>'}).join('');
+  return '<div class="mo-build"><div class="mo-build-in">'+(failed?moStateScene('failed'):paused?moStateScene('paused'):'<div class="mo-phone"><div class="mo-grid"></div>'+blocks+'</div>'+moChart(g,m,sp,true))+
+    '<h3>'+(failed?'Caught in a storm':paused?'Anchored, everything saved':moIsEdit(g)?'Changing your game':'Building your game')+'</h3><p>'+(failed?'Tap Try again in the chat. Sailor picks up from its last checkpoint.':paused?'Tap Continue in the chat to set sail again.':'Step '+(sp+1)+' of 6 · '+esc(words[sp])+'. The game appears here the moment it passes its tests.')+'</p></div></div>';
+}
+function moRefreshPlay(g){if(paneIndex!==1||!g||(g.status==='ready'&&g.version))return;var st=$('#playStage');if(!st||st.querySelector('iframe'))return;st.innerHTML=moPlayBuilding(g);moChartGo(st)}
 
 boot().catch(function(e){console.error('Boot failed',e);try{onRoute()}catch(_){}});
 })();
