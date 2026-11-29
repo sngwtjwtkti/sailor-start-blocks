@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TRELLIS.2 long-tail character worker (Sailor).  STATUS: UNTESTED SKELETON.
+"""TRELLIS.2 long-tail character worker (Sailor).  STATUS: UNTESTED (export filled from README; never run).
 
 Needs: Linux, NVIDIA GPU >= 24 GB, CUDA 12.4, TRELLIS.2 installed per its README
 (https://github.com/microsoft/TRELLIS.2). Cannot run in the Sailor dev sandbox (no GPU, no network).
@@ -23,9 +23,14 @@ def main():
     pipe = Trellis2ImageTo3DPipeline.from_pretrained("microsoft/TRELLIS.2-4B").cuda()
     mesh = pipe.run(Image.open(req["image"]))[0]
     mesh.simplify(16777216)  # nvdiffrast limit, per README
-    # TODO(pin): export with o_voxel.postprocess.to_glb exactly as in the pinned example
-    # (decimation_target ~1_000_000, texture_size 4096, remesh=True), writing req["out_glb"].
-    raise NotImplementedError("copy to_glb export from the pinned TRELLIS.2 example before first run")
+    import o_voxel  # export args follow the README example (still unverified against a pinned revision)
+    glb = o_voxel.postprocess.to_glb(
+        vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs, coords=mesh.coords,
+        attr_layout=mesh.layout, voxel_size=mesh.voxel_size,
+        aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
+        decimation_target=1_000_000, texture_size=4096, remesh=True, remesh_band=1, remesh_project=0,
+    )
+    glb.export(req["out_glb"], extension_webp=True)
     print(json.dumps({"ok": True, "glb": req["out_glb"], "model": "microsoft/TRELLIS.2-4B", "seconds": round(time.time() - t0, 1)}))
 
 if __name__ == "__main__":

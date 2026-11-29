@@ -1,0 +1,122 @@
+"""Sailor TRELLIS.2 on Modal.  STATUS: UNTESTED (never deployed; no GPU/network in the dev sandbox).
+
+Pay-per-use by construction: scales to zero, GPU billed per second only while a job runs,
+scaledown_window kept tiny so there is no idle tail. Weights live on a persistent Volume so they are
+downloaded once, not on every cold start.
+
+Run (on a machine with Python):
+    pip install modal
+    modal token set --token-id <id> --token-secret <secret>      # token comes from modal.com/settings
+    modal run modal_app.py --images ref1.png,ref2.png            # benchmark: prints seconds + est. $ per run
+    modal deploy modal_app.py                                    # only after the benchmark passes
+
+Set a Workspace budget at modal.com/settings/usage BEFORE the first run. Never commit tokens.
+Rates below are Modal's published per-second prices (verify at modal.com/pricing before trusting estimates).
+"""
+import io
+import json
+import os
+import time
+
+import modal
+
+GPU = os.environ.get("SAILOR_GPU", "A100-80GB")  # TRELLIS.2 is only verified on A100/H100 by its authors
+RATE_PER_SEC = {"A100-80GB": 0.000694, "H100": 0.001097}.get(GPU, 0.000694)
+MODEL = "microsoft/TRELLIS.2-4B"
+
+app = modal.App("sailor-trellis2")
+weights = modal.Volume.from_name("sailor-trellis2-weights", create_if_missing=True)
+
+image = (
+    modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.10")
+    .apt_install("git", "wget", "build-essential", "ninja-build", "libgl1", "libglib2.0-0")
+    .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
+    .run_commands("git clone -b main https://github.com/microsoft/TRELLIS.2.git --recursive /opt/TRELLIS.2")
+    # Flags are from the official README. Several extensions compile CUDA code, so build on a GPU.
+    # If setup.sh insists on conda, this step is where the first deploy will fail; fix here.
+    .run_commands(
+        "cd /opt/TRELLIS.2 && . ./setup.sh --basic --flash-attn --nvdiffrast --nvdiffrec --cumesh --o-voxel --flexgemm",
+        gpu=GPU,
+    )
+    .env({
+        "HF_HOME": "/weights/hf",
+        "OPENCV_IO_ENABLE_OPENEXR": "1",
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+        "PYTHONPATH": "/opt/TRELLIS.2",
+    })
+)
+
+
+@app.cls(
+    image=image,
+    gpu=GPU,
+    volumes={"/weights": weights},
+    scaledown_window=5,  # default is 60 s of billed idle; we keep 5 s
+    timeout=900,
+    max_containers=2,    # hard ceiling on parallel spend
+)
+class Trellis:
+    @modal.enter()
+    def load(self):
+        t0 = time.time()
+        from trellis2.pipelines import Trellis2ImageTo3DPipeline  # per README
+
+        self.pipe = Trellis2ImageTo3DPipeline.from_pretrained(MODEL).cuda()
+        weights.commit()  # persist downloaded weights for the next cold start
+        self.load_seconds = round(time.time() - t0, 1)
+
+    @modal.method()
+    def generate(self, image_bytes: bytes, resolution: int = 512) -> dict:
+        import o_voxel
+        from PIL import Image
+
+        t0 = time.time()
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGBA")
+        # Resolution selection: the README lists 512/1024/1536 pipelines; the exact selector is not
+        # confirmed here. Try the documented-style kwarg, else fall back to the default pipeline and say so.
+        note = ""
+        try:
+            mesh = self.pipe.run(img, pipeline_type=str(resolution))[0]
+        except TypeError:
+            mesh = self.pipe.run(img)[0]
+            note = "pipeline_type kwarg rejected; ran default pipeline (resolution NOT applied)"
+        t_gen = time.time() - t0
+        mesh.simplify(16777216)  # nvdiffrast limit, per README
+        glb = o_voxel.postprocess.to_glb(
+            vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs, coords=mesh.coords,
+            attr_layout=mesh.layout, voxel_size=mesh.voxel_size,
+            aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
+            decimation_target=1_000_000, texture_size=4096,
+            remesh=True, remesh_band=1, remesh_project=0, verbose=False,
+        )
+        out = "/tmp/out.glb"
+        glb.export(out, extension_webp=True)
+        t_total = time.time() - t0
+        with open(out, "rb") as f:
+            data = f.read()
+        return {
+            "glb": data, "resolution": resolution, "note": note,
+            "gen_seconds": round(t_gen, 1), "total_seconds": round(t_total, 1),
+            "load_seconds": self.load_seconds,
+        }
+
+
+@app.local_entrypoint()
+def main(images: str, out_dir: str = "bench_out"):
+    """Benchmark: for each reference image run a 512 draft and a 1024 final, report real seconds and est. cost."""
+    os.makedirs(out_dir, exist_ok=True)
+    t = Trellis()
+    rows = []
+    for path in images.split(","):
+        data = open(path, "rb").read()
+        for res in (512, 1024):
+            w0 = time.time()
+            r = t.generate.remote(data, res)  # wall time here includes any cold start
+            wall = round(time.time() - w0, 1)
+            name = os.path.join(out_dir, f"{os.path.basename(path)}.{res}.glb")
+            open(name, "wb").write(r.pop("glb"))
+            r.update(image=path, wall_seconds=wall, est_usd_compute_only=round(r["total_seconds"] * RATE_PER_SEC, 4))
+            rows.append(r)
+            print(json.dumps(r))
+    print("\nTARGETS: draft <= $0.02, final <= $0.05. est_usd_compute_only excludes cold-start load_seconds;")
+    print("add load_seconds * rate when a job hits a cold container:", RATE_PER_SEC, "USD/s on", GPU)
