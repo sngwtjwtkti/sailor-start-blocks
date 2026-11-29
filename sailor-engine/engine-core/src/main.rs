@@ -32,6 +32,13 @@ mod motion_qa;
 mod motion_fix;
 mod skin_qa;
 mod fit_humanoid;
+mod transport;
+mod relay;
+mod matchmaking;
+mod anticheat;
+mod update;
+mod jobs;
+mod moderation;
 mod hud;
 mod animation;
 mod rigging;
@@ -281,6 +288,13 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    // --relay <bind>: run the multiplayer UDP relay (e.g. 0.0.0.0:7777) until killed.
+    if let Some(bind) = std::env::args().skip_while(|a| a != "--relay").nth(1) {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Err(e) = relay::serve(&bind, stop, |a| println!("relay listening on {a}")) { eprintln!("relay failed: {e}"); std::process::exit(1); }
+        return;
+    }
+
     // --judge <game> [--out verdict.json] [--replays dir]: headless recorder + judge; exit code 1 when any check fails.
     if let Some(game) = std::env::args().skip_while(|a| a != "--judge").nth(1) {
         let (verdict, replays) = match game.as_str() {

@@ -30,7 +30,7 @@ jobs:
         run: >
           cargo test --manifest-path sailor-engine/engine-core/Cargo.toml --
           feel:: script:: telemetry:: bot_qa:: gas:: behavior:: nav:: nav_geo:: world:: content:: camrig:: save::
-          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge:: mocap:: motion_fix:: skin_qa:: fit_humanoid::
+          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge:: mocap:: motion_fix:: skin_qa:: fit_humanoid:: transport:: relay:: matchmaking:: anticheat:: update:: jobs:: moderation::
       - name: Run the judge
         run: |
           mkdir -p artifacts/judge
