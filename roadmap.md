@@ -135,3 +135,48 @@
 ## Sailor Engine Phase 6 (motion & performance)
 - Done: ActionSpec compiler (multi-phase intent + style/emotion tags), rig-conditioned synthesizer for any morphology (biped/quadruped/winged/mech/serpent), foot locking, reach-driven crouch, exact ballistic flight + momentum, static balance, obstacle steering, braking steps, follow-the-leader slithering, layer stack (breathing/fidget, contacts re-solved), state-machine crossfades, Hermite curve editor, SG-005 (227/227).
 - Open: JCA/ARDY/GenRA learned priors need real weights + inference runtime; no full-body dynamics (torques); crossfades don't re-plant feet; obstacle avoidance is steering, not a navmesh planner.
+
+## Native Sailor Engine migration — 27 November 2026
+
+- [x] Establish isolated migration branch `feat/native-character-build-pipeline`; leave `main`, Lovable app and production worker unchanged.
+- [x] Add a native character-build orchestration entry point composing Phase 2 forge → Phase 3 retopology → Phase 4 articulation → Phase 5 control rig → Phase 6 motion synthesis.
+- [x] Validate canonical graph, geometry bundle, rig and cross-artifact contracts before packaging.
+- [x] Emit a deterministic, SHA-256-verified character package containing canonical graph/geometry/rig, editable motion-channel clip, retopology/articulation reports and build report.
+- [x] Expose the character package builder via `--build-character`; classify it as a character package, not a game scene.
+- [x] Record seven frontier workstreams and fixed acceptance gates in `docs/sailor/NATIVE_ENGINE_MIGRATION.md`.
+- [x] Add root migration guardrails without deleting existing Lovable, Godot, Railway worker, billing, checkpoint or publishing instructions.
+- [ ] Run `cargo fmt --check`, `cargo test --release` and `cargo clippy --all-targets --all-features` in `sailor-engine/engine-core`; no Rust compiler/toolchain is available in this workspace, so these have not been run here.
+- [ ] Run sample character builds for a humanoid and a non-humanoid archetype; save the complete packages and reports with exact commit hashes.
+- [ ] Run SG-001–SG-005 against this exact branch head; preserve fixed thresholds and record all remaining failures.
+- [ ] Route all character and asset generators through the editable DCC kernel; close UV, exact-boolean and rounded-bevel gaps.
+- [ ] Fix SG-002 closed face/joint loop and pole-ratio failures without lowering gates.
+- [ ] Fix SG-003 humanoid fold-rate failures, mouth opening and anatomical joint limits.
+- [ ] Enforce DOF limits in IK; add toe controls and validate Blender/USD/glTF exports inside target applications.
+- [ ] Improve contact-preserving animation transitions and implement real collision-aware navigation; learned motion priors remain unavailable until actual weights and inference runtime exist.
+- [ ] Converge the high-fidelity real-time CharacterParams renderer with canonical graph/geometry/rig; do not maintain two independent character identities or asset formats.
+- [ ] Recover the actual deployed `start-build` function source and deployment configuration; it was not found in the checked main repository tree.
+- [ ] Define and deploy the Rust worker contract with signed claims, idempotency, heartbeats, checkpoints, cancellation, logs, artifact storage and existing billing/ownership protections.
+- [ ] Build and verify real web runtime/WASM, desktop and mobile artifacts; quality-profile metadata is not a platform binary.
+- [ ] Prove authenticated staging prompt → native build → private preview → resume → publish → supported-device play.
+- [ ] Complete Godot/legacy game inventory, compatibility and rollback proof before disabling new legacy generation or removing any legacy player/worker code.
+
+## Sprint 003 — F3 Universal Articulation & Deformation Intelligence (in progress)
+
+- [x] Add versioned SailorArticulationIR alongside legacy skin bindings: articulated bodies, kinematic forests, typed joints/limits, separate mechanical constraint graph, continuum systems, motion capabilities, geometry bindings, hypotheses, provenance and validation evidence.
+- [x] Integrate the IR into SailorCharacterGeometryBundle, bundle validation and graph/geometry cross-validation without breaking older bundles.
+- [x] Add deterministic structure analysis, AABB-based relationship candidates tied to articulated host structures, minimum-joint movement-intent mapping, articulation hypothesis generation, multi-root kinematic forest compilation, per-region deformer selection (including prompt-conditioned soft tentacle/XPBD route) and geometry binding generation.
+- [x] Add curve/ribbon deformation, XPBD distance/stretch/bend solvers, projected biharmonic skin-weight refinement, and generalized-coordinate evaluation for slider/free joints.
+- [x] Add Rapier rigid-body simulation, semantic collision proxies, supported joint/constraint compilation, contact reporting, tetrahedral continuum volumes, and a Rapier FEM insertion backend.
+- [x] Add canonical per-vertex skinning payloads with full semantic-part coverage and partition-of-unity validation.
+- [x] Add 20-category AT-001 stress tests, asymmetric morphology generation, and headless Blender/OpenUSD validation jobs.
+- [x] Add a rights-gated external model adapter contract and production-orchestrator candidate evaluation; unpinned/unreviewed model candidates remain disabled or not installed.
+- [x] Extend SG-003 with F3 coverage, movement-capability, continuum, hypothesis, model-rights and validation-report gates. Existing mechanical thresholds are not relaxed.
+- [x] Add Rust CI for cargo check --all-targets and cargo test; see .github/workflows/sailor-engine-rust.yml.
+- [x] Record scope, evidence and remaining blockers in docs/sailor/SPRINT_003_F3_IMPLEMENTATION.md.
+- [ ] Confirm remote CI compilation and test results; fix every compile/test failure before treating the implementation as validated.
+- [ ] Run expanded SG-003 on all six pilot morphologies; inspect the new F3 gate output and preserve all existing thresholds.
+- [ ] Improve raw-mesh functional inference beyond geometric hypotheses; execute TokenRig/UniRig/Puppeteer/Anymate only after checkpoint, runtime, dataset and commercial code rights are pinned and reviewed.
+- [ ] Complete dynamic gear/mimic/tendon actuators and validate closed-loop mechanism stability across animated motion sequences; benchmark FEM material calibration against representative deformable characters.
+- [ ] Complete per-morphology anatomical limit calibration and obtain technical-artist/animator visual approval after automated Blender/OpenUSD round-trips pass.
+
+**Status:** F3 has a new integrated deterministic IR and initial executable solvers, but remains in progress. No compiled/green CI result or learned-model inference result is claimed yet.

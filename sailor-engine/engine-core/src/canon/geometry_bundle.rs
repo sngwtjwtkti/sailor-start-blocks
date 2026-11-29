@@ -92,6 +92,9 @@ pub struct SailorCharacterGeometryBundle {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub detail: Option<DetailMaps>,
     /// Phase 4: skin binding, FACS shape targets and pose-space correctives for the production mesh.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub articulation: Option<Articulation>,
+    /// Sprint 003: universal articulation representation (skeletal + rigid + continuum).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub articulation_ir: Option<super::articulation::SailorArticulationIR>,
 }
 
 /// Skin binding of `mesh` to a skeleton. Joint heads are bind-pose pivots (bind rotation is
@@ -155,7 +158,7 @@ fn grid_len(d: [u32; 3]) -> Option<usize> {
 impl SailorCharacterGeometryBundle {
     pub fn new(asset_id: &str) -> Self {
         Self { schema_version: SCHEMA_VERSION, asset_id: asset_id.into(), coordinates: CoordinateSystem::SAILOR, graph_hash: None,
-            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None }
+            parts: vec![], implicit: None, voxels: None, point_clouds: vec![], cage: None, mesh: None, sockets: vec![], normalization: None, detail: None, articulation: None, articulation_ir: None }
     }
 
     pub fn content_hash(&self) -> ContentHash { content_hash(self) }
@@ -255,6 +258,12 @@ impl SailorCharacterGeometryBundle {
             match &self.cage { Some(c) if c.faces.len() == d.face_uvs.len() && c.faces.iter().all(|f| f.len() == 4) => {}, _ => r.push(Issue::new("/detail/face_uvs", "detail maps need an all-quad cage with one tile per face")) }
             if d.face_uvs.iter().flatten().any(|uv| !(0.0..=1.0).contains(&uv[0]) || !(0.0..=1.0).contains(&uv[1])) { r.push(Issue::new("/detail/face_uvs", "uv outside the atlas")); }
         }
+        if let Some(ir) = &self.articulation_ir {
+            if ir.asset_id != self.asset_id {
+                r.push(Issue::new("/articulation_ir/asset_id", "articulation IR belongs to a different asset"));
+            }
+            r.extend(ir.validate());
+        }
         if let Some(a) = &self.articulation {
             let nj = a.joints.len(); let nv = self.mesh.as_ref().map_or(0, |m| m.positions.len());
             if a.parents.len() != nj || a.heads.len() != nj { r.push(Issue::new("/articulation", "joint arrays differ in length")); }
@@ -278,7 +287,19 @@ impl SailorCharacterGeometryBundle {
         }
         if self.normalization.is_some() {
             let mut pts: Vec<[f32; 3]> = vec![];
-            if let Some(m) = &self.mesh { pts.extend(&m.positions); }
+            // The normalization frame belongs to the body shell. Eyes and oral parts are attached to it
+            // later (articulation) and may sit a few millimetres proud of a coarse skin, so they are not
+            // part of the registration frame; everything else must stay inside it.
+            if let Some(m) = &self.mesh {
+                let attached = |part: u32| self.parts.get(part as usize)
+                    .map_or(false, |p| p.tags.iter().any(|t| t == "eye" || t == "oral"));
+                let mut used = vec![false; m.positions.len()];
+                for (tri, &part) in m.triangle_parts.iter().enumerate() {
+                    if attached(part) { continue; }
+                    for &v in m.indices.get(tri * 3..tri * 3 + 3).unwrap_or(&[]) { if let Some(u) = used.get_mut(v as usize) { *u = true; } }
+                }
+                pts.extend(m.positions.iter().zip(&used).filter(|(_, &u)| u).map(|(p, _)| *p));
+            }
             if let Some(c) = &self.cage { pts.extend(&c.positions); }
             for pc in &self.point_clouds { pts.extend(&pc.positions); }
             r.extend(check_normalized(&pts, "/normalization", 1e-3));

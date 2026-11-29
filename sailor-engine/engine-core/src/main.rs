@@ -45,7 +45,11 @@ mod forge;
 mod retopo;
 mod articulate;
 mod motion;
+mod pipeline;
 mod rig;
+mod dynamics;
+mod appearance;
+mod look;
 
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
@@ -248,6 +252,27 @@ fn headless(path: &str) {
 }
 
 fn main() {
+    if let Some(p) = std::env::args().skip_while(|a| a != "--look-dump").nth(1) { look::dump::run(&p); return; }
+    if std::env::args().any(|a| a == "--look-render") { if let Err(e) = look::run_cli() { eprintln!("look render failed: {e}"); std::process::exit(2); } return; }
+    if std::env::args().any(|arg| arg == "--build-character") {
+        if let Err(error) = pipeline::run_cli() {
+            eprintln!("native character build failed: {error}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sa001").nth(1) {
+        let rep = appearance::sa001::run();
+        for g in &rep.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); }
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
+        println!("SA-001: {}/{} gates passed", rep.gates.iter().filter(|g| g.passed).count(), rep.gates.len()); std::process::exit(if rep.passed { 0 } else { 1 });
+    }
+    if let Some(out) = std::env::args().skip_while(|a| a != "--sg006").nth(1) {
+        let rep = dynamics::sg006::run();
+        for g in &rep.gates { println!("   {} {} — {}", if g.passed { "ok  " } else { "FAIL" }, g.name, g.detail); }
+        std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
+        println!("SG-006: {}/{} gates passed", rep.gates.iter().filter(|g| g.passed).count(), rep.gates.len()); std::process::exit(if rep.passed { 0 } else { 1 });
+    }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg005").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);
         let cq = forge::routes::Quality { cells, cage_cells: 20 }; let aq = articulate::ArticulationQuality::default();
@@ -285,6 +310,18 @@ fn main() {
         let rep = rig::sg004::report(cells, pilots);
         std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap()).expect("write report");
         println!("SG-004: {}/{} gates passed", rep.gates_passed, rep.gates_total); std::process::exit(if rep.all_passed { 0 } else { 1 });
+    }
+    if let Some(out) = std::env::args().skip_while(|a| a != "--f3").nth(1) {
+        let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|v| v.parse().ok()).unwrap_or(64u32);
+        match articulate::f3::run(forge::routes::Quality { cells, cage_cells: (cells / 4).max(4) }) {
+            Ok(rep) => {
+                for c in &rep.cases { let p = c.gates.iter().filter(|g| g.passed).count(); println!("{}: {}/{}", c.label, p, c.gates.len()); for g in c.gates.iter().filter(|g| !g.passed) { println!("   FAIL {} - {}", g.name, g.detail); } }
+                println!("F3: {}/{} gates passed", rep.gates_passed, rep.gates_total);
+                let _ = std::fs::write(&out, serde_json::to_string_pretty(&rep).unwrap());
+                std::process::exit(if rep.all_passed { 0 } else { 1 });
+            }
+            Err(e) => { eprintln!("F3 failed: {e}"); std::process::exit(2); }
+        }
     }
     if let Some(out) = std::env::args().skip_while(|a| a != "--sg003").nth(1) {
         let cells = std::env::args().skip_while(|a| a != "--cells").nth(1).and_then(|c| c.parse().ok()).unwrap_or(96);

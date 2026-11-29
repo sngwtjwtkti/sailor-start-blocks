@@ -79,15 +79,29 @@ fn to_bundle(g: &SailorCharacterGraph, spec: &CharacterSpec, plan: &BodyPlan, ou
 }
 
 fn ball(lim: f32) -> Vec<Dof> { [Vec3::X, Vec3::Y, Vec3::Z].iter().map(|a| Dof { axis: (*a).into(), min: -lim, max: lim, rest: 0.0 }).collect() }
+fn calibrated_ball(ranges: [(f32, f32); 3]) -> Vec<Dof> {
+    [Vec3::X, Vec3::Y, Vec3::Z].iter().zip(ranges).map(|(a, (min, max))| Dof { axis: (*a).into(), min, max, rest: 0.0 }).collect()
+}
 fn hinge(min: f32, max: f32) -> Vec<Dof> { vec![Dof { axis: [1.0, 0.0, 0.0], min, max, rest: 0.0 }] }
 
 fn dofs(s: &plan::Segment) -> Vec<Dof> {
     match s.joint {
-        JointKind::Free => { let mut v = ball(1e3); v.extend(ball(1e3)); v }
+        JointKind::Free => {
+            let mut v: Vec<Dof> = [Vec3::X, Vec3::Y, Vec3::Z].iter()
+                .map(|axis| Dof { axis: (*axis).into(), min: -10.0, max: 10.0, rest: 0.0 })
+                .collect();
+            v.extend(ball(std::f32::consts::PI));
+            v
+        }
+        // Anatomically calibrated ball joints: flexion/extension (X) is asymmetric, axial twist (Y) is
+        // much tighter than swing, and abduction (Z) keeps the original swing range. A flat +/-limit on
+        // every axis lets the shoulder or hip twist as far as it swings, which no skeleton can do.
+        JointKind::Ball if s.part == "arm" => calibrated_ball([(-1.0, 2.6), (-1.4, 1.4), (-2.6, 2.6)]),
+        JointKind::Ball if s.part == "leg" => calibrated_ball([(-0.6, 1.9), (-0.8, 0.8), (-1.2, 1.2)]),
         JointKind::Ball => ball(match s.part.as_str() { "arm" => 2.6, "leg" => 1.6, "neck" => 1.0, "head" => 0.9, "wing" => 1.5, "hand" => 1.2, _ => 0.6 }),
         JointKind::Hinge => match s.part.as_str() { "leg" => hinge(-0.05, 2.5), "arm" => hinge(0.0, 2.6), "wing" => hinge(-2.2, 0.4), _ => hinge(-0.8, 0.8) },
         JointKind::Universal => vec![Dof { axis: [1.0, 0.0, 0.0], min: -1.0, max: 1.0, rest: 0.0 }, Dof { axis: [0.0, 0.0, 1.0], min: -1.0, max: 1.0, rest: 0.0 }],
-        JointKind::Slider => hinge(-0.2, 0.2),
+        JointKind::Slider => vec![Dof { axis: [1.0, 0.0, 0.0], min: -0.2, max: 0.2, rest: 0.0 }],
         JointKind::Fixed | JointKind::Spline => vec![],
     }
 }
