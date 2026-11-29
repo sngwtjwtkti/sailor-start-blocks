@@ -18,3 +18,4 @@ sha2 = "0.10"
 rapier3d = { version = "0.36.1", features = ["fem"] }
 naga = { version = "24", features = ["wgsl-in"] }
 mlua = { version = "0.10", features = ["luau", "vendored"] }
+ron = "0.8"
