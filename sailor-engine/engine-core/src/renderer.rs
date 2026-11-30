@@ -59,6 +59,8 @@ pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
     let back = (eye - target).normalize_or(Vec3::Z); let left = back.cross(Vec3::Y).normalize_or(Vec3::X);
     (back * 0.55 - Vec3::Y * 0.8 - left * 0.5).normalize()
 }
+/// Streamed LOD terrain is on by default; SAILOR_TERRAIN_LOD=0 restores the fixed 180 m patch.
+pub fn terrain_lod_enabled() -> bool { std::env::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
 pub fn ao_settings() -> [f32; 4] {
     match std::env::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
 }
@@ -69,7 +71,7 @@ struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
-    meshes: Vec<Mesh>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
+    meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
     inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
     hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout, post: wgpu::Buffer,
@@ -359,7 +361,7 @@ impl Scene {
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
-        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -372,6 +374,23 @@ impl Scene {
         self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post, &self.ao, &self.depth);
         self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
         self.transport.resize(&self.device,w,h,&self.hdr,&self.depth,&self.post);
+    }
+    /// Streams LOD terrain tiles for this camera: builds meshes for newly needed tiles, recycles slots of evicted ones, returns draw items.
+    fn terrain_tiles(&mut self, cam: &Camera) -> Vec<DrawItem> {
+        let f = crate::lod::Frustum::from_view_proj(Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: 0.3, z_far: 9000.0 }.view_proj());
+        let wanted = crate::terrain_lod::select(cam.eye, Some(&f));
+        let (build, drop) = self.tiles.update(&wanted);
+        for k in drop { if let Some(slot) = self.tile_slots.remove(&k) { self.free_slots.push(slot); } }
+        for k in build {
+            let (v, i) = crate::terrain_lod::tile_mesh(k);
+            let mesh = Mesh {
+                vbuf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("tile verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
+                ibuf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("tile indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
+                subs: vec![(0..i.len() as u32, None)] };
+            let slot = if let Some(s) = self.free_slots.pop() { self.meshes[s] = mesh; s } else { self.meshes.push(mesh); self.meshes.len() - 1 };
+            self.tile_slots.insert(k, slot);
+        }
+        wanted.iter().filter_map(|k| self.tile_slots.get(k).map(|&s| DrawItem { mesh_id: s as u32, material_id: crate::terrain::TERRAIN_MATERIAL, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] })).collect()
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
         let controls=self.facial_clip.as_ref().map_or_else(||self.facial_controls.clone(),|clip|clip.sample(self.time));
@@ -386,6 +405,12 @@ impl Scene {
         optical_items.extend(items.iter().filter(|d| d.mesh_id == HUMANOID_MESH).map(|d| {
             let mut eye = copy_item(d); eye.mesh_id = crate::character::CORNEA_MESH; eye.color = [1.0, 1.0, 1.0, 0.16]; eye
         }));
+        let lod_cam; let mut cam = cam;
+        if terrain_lod_enabled() {
+            optical_items.retain(|d| d.mesh_id != crate::terrain::TERRAIN_MESH);
+            optical_items.extend(self.terrain_tiles(cam));
+            lod_cam = Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: cam.z_near.max(0.3), z_far: cam.z_far.max(9000.0) }; cam = &lod_cam;
+        }
         let items = optical_items.as_slice();
         let mood = crate::lighting::TimeOfDay::from_env().mood();
         // Portrait set: a sunlit forest backdrop, with the sun behind the subject from the upper left (hair and shoulder rim).

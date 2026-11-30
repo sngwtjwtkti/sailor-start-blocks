@@ -43,6 +43,7 @@ mod motion_match;
 mod server;
 mod analytics;
 mod atmosphere;
+mod terrain_lod;
 mod hud;
 mod animation;
 mod rigging;
@@ -170,6 +171,9 @@ fn headless(path: &str) {
         s.step(); mixer.consume(&s.events); mixer.render(sim::STEP);
         follow.update(s.player_pos(), sim::STEP as f32, &mut cam);
     }
+    // SAILOR_CAM="ex,ey,ez,tx,ty,tz" overrides the screenshot camera (used to inspect distant terrain).
+    if let Ok(v) = std::env::var("SAILOR_CAM") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        if n.len() == 6 { cam.eye = glam::Vec3::new(n[0], n[1], n[2]); cam.target = glam::Vec3::new(n[3], n[4], n[5]); } }
     if let Some(out) = std::env::args().skip_while(|a| a != "--save-scene").nth(1) {
         let mut spec = scene::SceneSpec::capture(&s);
         if let Some(f) = std::env::args().skip_while(|a| a != "--economy").nth(1) {
