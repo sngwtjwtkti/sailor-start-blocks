@@ -1,6 +1,7 @@
 //! Sailor Engine — window, input, fixed-step simulation and rendering.
 //! `cargo run` opens the playable demo; `cargo run -- --screenshot out.png` renders headless.
 mod ai;
+mod fluid;
 mod particles;
 mod cull;
 mod audio;
