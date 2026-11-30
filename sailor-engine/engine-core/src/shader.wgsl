@@ -60,6 +60,12 @@ fn skin(i: VIn) -> mat4x4<f32> {
     let sk = skin(i); var w = model * sk * vec4<f32>(i.pos, 1.0);
     // Water vertices physically swell with the same sim-time waves that drive the fragment normal.
     if (i32(round(i.params.w)) == 101) { w.y += water_height(w.xz, g.sky.w); }
+    // Grass: uv.y is height along the blade; the tip leans with layered wind (slow swell + faster flutter) so fields ripple.
+    if (i32(round(i.params.w)) == 102) {
+        let t = g.sky.w; let k = i.uv.y * i.uv.y;
+        let swell = sin(t * 1.3 + w.x * 0.11 + w.z * 0.07) * 0.5 + 0.5; let flutter = sin(t * 4.1 + w.x * 1.7 + w.z * 1.3);
+        w.x += (swell * 0.22 + flutter * 0.04) * k; w.z += (cos(t * 1.1 + w.z * 0.09) * 0.10 + flutter * 0.03) * k; w.y -= swell * 0.04 * k;
+    }
     var o: VOut;
     o.clip = g.view_proj * w; o.world = w.xyz; o.normal = nm * (sk * vec4<f32>(i.normal, 0.0)).xyz;
     // Painted character surfaces carry their colour map in tangent (xyz albedo, w roughness): pass it through untransformed.
@@ -212,7 +218,7 @@ struct SurfaceOutput { @location(0) color:vec4<f32>, @location(1) irradiance:vec
 const HUMANOID_FLAG: u32 = 1024u;
 fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let mode = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
-    let terrain = mode == 100; let water = mode == 101;
+    let terrain = mode == 100; let water = mode == 101; let grass_blade = mode == 102;
     // Derivatives must execute outside divergent material branches; world units are metres.
     let macro_n = normalize(i.normal);
     let distance_dx = length(dpdx(i.world)); let distance_dy = length(dpdy(i.world));
@@ -343,10 +349,15 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         base = mix(WATER_SHALLOW, WATER_DEEP, absorb); // deep emerald -> midnight navy (Beer-Lambert)
         roughness = 0.045; metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
     }
+    if (grass_blade) {
+        let tip = i.uv.y; let root = vec3<f32>(0.020, 0.055, 0.012); let top = vec3<f32>(0.20, 0.34, 0.07) * (0.8 + i.uv.x * 1.2);
+        base = mix(root, top, smoothstep(0.0, 1.0, tip)); roughness = 0.55; metallic = 0.0; orm = vec3<f32>(mix(0.35, 1.0, tip), 1.0, 0.0);
+        if (!front) { n = -n; }
+    }
     // Degenerate/missing tangents (zero length, NaN) would produce NaN normals -> speckle; fall back to the geometric normal.
     let t_raw = i.tangent.xyz - n * dot(n, i.tangent.xyz); let t_len = length(t_raw);
     let normal_sample = normalize(textureSample(normal_map, material_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0));
-    if (!water && !humanoid && !world_tri && t_len > 0.0001 && t_len == t_len) {
+    if (!water && !grass_blade && !humanoid && !world_tri && t_len > 0.0001 && t_len == t_len) {
         let tangent = t_raw / t_len; let bitangent = cross(n, tangent) * select(-1.0, 1.0, i.tangent.w >= 0.0);
         let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
         // A mapped normal that turns away from the surface (bad mesh tangents) would make Fresnel go white; keep the geometric one.

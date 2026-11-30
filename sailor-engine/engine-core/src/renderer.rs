@@ -39,7 +39,7 @@ fn dqs_enabled() -> bool { std::env::var("SAILOR_SKINNING").as_deref() != Ok("li
 pub const INSPECT_CREATURE_SEED: u32 = 3;
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
     let coat = match material_id { 2 => 20, 4 => 255, _ => 0 };
-    coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 } | if mesh_id == HUMANOID_MESH || mesh_id == crate::character::CORNEA_MESH { HUMANOID_FLAG } else { 0 }
+    coat | if mesh_id == crate::terrain::CANOPY_MESH || material_id == material::GRASS_MATERIAL { 256 } else { 0 } | if mesh_id == HUMANOID_MESH || mesh_id == crate::character::CORNEA_MESH { HUMANOID_FLAG } else { 0 }
 }
 fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
     let mut out = [GpuLight::default(); MAX_LIGHTS]; let n = lights.len().min(MAX_LIGHTS);
@@ -61,6 +61,7 @@ pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
 }
 /// Streamed LOD terrain is on by default; SAILOR_TERRAIN_LOD=0 restores the fixed 180 m patch.
 pub fn terrain_lod_enabled() -> bool { std::env::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
+pub fn grass_enabled() -> bool { std::env::var("SAILOR_GRASS").as_deref() != Ok("0") }
 pub fn ao_settings() -> [f32; 4] {
     match std::env::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
 }
@@ -71,7 +72,7 @@ struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
-    meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
+    meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
     inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
     hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout, post: wgpu::Buffer,
@@ -361,7 +362,7 @@ impl Scene {
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
-        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -380,7 +381,7 @@ impl Scene {
         let f = crate::lod::Frustum::from_view_proj(Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: 0.3, z_far: 9000.0 }.view_proj());
         let wanted = crate::terrain_lod::select(cam.eye, Some(&f));
         let (build, drop) = self.tiles.update(&wanted);
-        for k in drop { if let Some(slot) = self.tile_slots.remove(&k) { self.free_slots.push(slot); } }
+        for k in drop { for map in [&mut self.tile_slots, &mut self.grass_slots] { if let Some(slot) = map.remove(&k) { self.free_slots.push(slot); } } }
         for k in build {
             let (v, i) = crate::terrain_lod::tile_mesh(k);
             let mesh = Mesh {
@@ -389,8 +390,18 @@ impl Scene {
                 subs: vec![(0..i.len() as u32, None)] };
             let slot = if let Some(s) = self.free_slots.pop() { self.meshes[s] = mesh; s } else { self.meshes.push(mesh); self.meshes.len() - 1 };
             self.tile_slots.insert(k, slot);
+            if grass_enabled() { if let Some((gv, gi)) = crate::vegetation::grass_mesh(k) {
+                let gm = Mesh {
+                    vbuf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("grass verts"), contents: bytemuck::cast_slice(&gv), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
+                    ibuf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("grass indices"), contents: bytemuck::cast_slice(&gi), usage: wgpu::BufferUsages::INDEX }),
+                    subs: vec![(0..gi.len() as u32, None)] };
+                let gs = if let Some(s) = self.free_slots.pop() { self.meshes[s] = gm; s } else { self.meshes.push(gm); self.meshes.len() - 1 };
+                self.grass_slots.insert(k, gs);
+            } }
         }
-        wanted.iter().filter_map(|k| self.tile_slots.get(k).map(|&s| DrawItem { mesh_id: s as u32, material_id: crate::terrain::TERRAIN_MATERIAL, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] })).collect()
+        let mut out: Vec<DrawItem> = wanted.iter().filter_map(|k| self.tile_slots.get(k).map(|&s| DrawItem { mesh_id: s as u32, material_id: crate::terrain::TERRAIN_MATERIAL, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] })).collect();
+        out.extend(wanted.iter().filter_map(|k| self.grass_slots.get(k).map(|&s| DrawItem { mesh_id: s as u32, material_id: material::GRASS_MATERIAL, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] })));
+        out
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
         let controls=self.facial_clip.as_ref().map_or_else(||self.facial_controls.clone(),|clip|clip.sample(self.time));

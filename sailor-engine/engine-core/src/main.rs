@@ -44,6 +44,7 @@ mod server;
 mod analytics;
 mod atmosphere;
 mod terrain_lod;
+mod vegetation;
 mod hud;
 mod animation;
 mod rigging;

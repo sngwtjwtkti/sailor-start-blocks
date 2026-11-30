@@ -17,7 +17,7 @@ pub const TOTAL_LAYERS: u32 = SKIN_LUT_LAYER + 1;
 pub struct Material { pub roughness: f32, pub metallic: f32, pub tiling: f32, pub layer: u32 }
 /// Layers at or above this are surface modes the shader shades procedurally (terrain splat, water), not texture layers.
 pub const SURFACE_MODE: u32 = 100;
-pub const MATERIALS: [Material; 11] = [
+pub const MATERIALS: [Material; 12] = [
     Material { roughness: 0.95, metallic: 0.0, tiling: 40.0, layer: 0 },
     Material { roughness: 0.78, metallic: 0.0, tiling: 3.0, layer: 1 },
     Material { roughness: 0.27, metallic: 0.95, tiling: 2.0, layer: 2 },
@@ -32,7 +32,10 @@ pub const MATERIALS: [Material; 11] = [
     Material { roughness: 1.0, metallic: 1.0, tiling: 1.2, layer: METAL_LAYER },
     Material { roughness: 1.0, metallic: 0.0, tiling: 1.6, layer: ROCK_LAYER },
     Material { roughness: 1.0, metallic: 0.0, tiling: 2.5, layer: LEAF_LAYER },
+    // 11: grass blades (shader mode 102: wind sway, root-to-tip colour, no texture).
+    Material { roughness: 0.6, metallic: 0.0, tiling: 1.0, layer: SURFACE_MODE + 2 },
 ];
+pub const GRASS_MATERIAL: u32 = 11;
 pub const METAL_MATERIAL: u32 = 8; pub const BARK_MATERIAL: u32 = 9; pub const LEAF_MATERIAL: u32 = 10;
 impl Material {
     pub fn params(self) -> [f32; 4] { [self.roughness, self.metallic, self.tiling, self.layer as f32] }
