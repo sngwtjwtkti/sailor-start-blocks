@@ -94,11 +94,13 @@ fn forest(uv: vec2<f32>) -> vec3<f32> {
     }
     return c;
 }
+fn tier() -> i32 { return i32(post.ao.w / 10.0 + 0.01); }
+fn is_portrait() -> bool { return post.ao.w - f32(tier()) * 10.0 > 0.5; }
 fn scene(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let q = clamp(p, vec2<i32>(0), size - vec2<i32>(1));
     let s = textureLoad(hdr_scene, q, 0);
     if (s.a > 0.001) { return s.rgb; }
-    if (post.ao.w > 0.5) { return forest((vec2<f32>(q) + 0.5) / vec2<f32>(size)); }
+    if (is_portrait()) { return forest((vec2<f32>(q) + 0.5) / vec2<f32>(size)); }
     let ndc = vec2<f32>((f32(q.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(q.y) + 0.5) / f32(size.y) * 2.0);
     let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
     return sky(far.xyz / far.w - post.eye.xyz) * post.sun_dir.w;
@@ -123,14 +125,15 @@ fn hg(mu: f32, g: f32) -> f32 { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g *
 fn clouds(sky_c: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec3<f32> {
     if (dir.y < 0.03) { return sky_c; }
     let l = normalize(-post.sun_dir.xyz); let e = post.eye.xyz;
-    let t0 = (CLOUD_BASE - e.y) / dir.y; let t1 = (CLOUD_TOP - e.y) / dir.y; let ds = (t1 - t0) / 14.0;
+    let nsteps = select(select(6, 10, tier() == 1), 14, tier() >= 2); let lsteps = select(2, 3, tier() >= 1);
+    let t0 = (CLOUD_BASE - e.y) / dir.y; let t1 = (CLOUD_TOP - e.y) / dir.y; let ds = (t1 - t0) / f32(nsteps);
     let sun_col = sun_trans(l) * 3.2; let amb = sky(vec3<f32>(0.0, 1.0, 0.0)) * 0.9 + vec3<f32>(0.02);
     let mu = dot(dir, l); let phase = mix(hg(mu, 0.55), hg(mu, -0.25), 0.3);
     var T = 1.0; var acc = vec3<f32>(0.0);
-    for (var i = 0; i < 14; i++) {
+    for (var i = 0; i < nsteps; i++) {
         let pt = e + dir * (t0 + (f32(i) + jitter) * ds); let d = cloud_density(pt);
         if (d < 0.01) { continue; }
-        var od = 0.0; for (var k = 1; k <= 3; k++) { od += cloud_density(pt + l * f32(k) * 140.0) * 140.0; }
+        var od = 0.0; for (var k = 1; k <= lsteps; k++) { od += cloud_density(pt + l * f32(k) * 140.0) * 140.0; }
         let beer = exp(-od * 0.012); let powder = 1.0 - exp(-d * 6.0);
         let h = clamp((pt.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE), 0.0, 1.0);
         let light = sun_col * beer * (0.35 + 0.65 * powder) * phase * 12.0 + amb * mix(0.55, 1.0, h);
@@ -151,17 +154,18 @@ fn height_fog(c: vec3<f32>, dir: vec3<f32>, dist: f32, l: vec3<f32>) -> vec3<f32
 }
 // Radial light shafts: march toward the sun on screen, counting how much of the path is open sky.
 fn god_rays(p: vec2<i32>, size: vec2<i32>, dir: vec3<f32>, l: vec3<f32>, jitter: f32) -> vec3<f32> {
-    if (l.y < -0.05) { return vec3<f32>(0.0); }
+    if (l.y < -0.05 || tier() == 0) { return vec3<f32>(0.0); }
+    let nr = select(12, 24, tier() >= 2);
     let facing = dot(dir, l); if (facing < 0.0) { return vec3<f32>(0.0); }
     let sc = post.view_proj * vec4<f32>(post.eye.xyz + l * 1000.0, 1.0); if (sc.w <= 0.0) { return vec3<f32>(0.0); }
     let sun_px = (vec2<f32>(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5)) * vec2<f32>(size);
-    let start = vec2<f32>(p) + 0.5; let step_v = (sun_px - start) * 0.55 / 24.0;
+    let start = vec2<f32>(p) + 0.5; let step_v = (sun_px - start) * 0.55 / f32(nr);
     var acc = 0.0; var w = 1.0; var pos = start + step_v * jitter;
-    for (var i = 0; i < 24; i++) {
+    for (var i = 0; i < nr; i++) {
         let q = vec2<i32>(clamp(pos, vec2<f32>(0.0), vec2<f32>(size) - vec2<f32>(1.0)));
         acc += select(0.0, 1.0, textureLoad(hdr_scene, q, 0).a <= 0.001) * w; w *= 0.955; pos += step_v;
     }
-    return sun_trans(l) * (acc / 24.0) * pow(facing, 5.0) * 0.55 * select(1.0, 0.6, p.y > 0 && false);
+    return sun_trans(l) * (acc / f32(nr)) * pow(facing, 5.0) * 0.55 * select(1.0, 0.6, p.y > 0 && false);
 }
 // 4x4 depth-aware (bilateral) blur of the SSAO target: removes the kernel rotation pattern without bleeding across edges.
 fn blurred_ao(p: vec2<i32>, size: vec2<i32>) -> f32 {
@@ -177,11 +181,46 @@ fn bright(c: vec3<f32>) -> vec3<f32> {
     let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
     return c * clamp((lum - 1.2) / max(lum, 0.0001), 0.0, 1.0);
 }
+// Cheap indirect-light bleed: shadowed pixels pick up colour from brighter geometry nearby in screen space (depth-aware).
+fn gi_bleed(p: vec2<i32>, size: vec2<i32>, c: vec3<f32>) -> vec3<f32> {
+    let n = select(8, 12, tier() >= 2); let d0 = textureLoad(scene_depth, p, 0);
+    let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
+    let wp = post.inv_view_proj * vec4<f32>(ndc, d0, 1.0); let dist = max(length(wp.xyz / wp.w - post.eye.xyz), 0.5);
+    let radius = clamp(1.6 * post.view_proj[1][1] * 0.5 * f32(size.y) / dist, 4.0, 72.0);
+    var acc = vec3<f32>(0.0); var ws = 0.0;
+    for (var k = 0; k < n; k++) {
+        let a = f32(k) * 2.39996; let r = radius * sqrt((f32(k) + 0.5) / f32(n));
+        let q = clamp(p + vec2<i32>(vec2<f32>(cos(a), sin(a)) * r), vec2<i32>(0), size - vec2<i32>(1));
+        let s = textureLoad(hdr_scene, q, 0); if (s.a <= 0.001) { continue; }
+        let w = 1.0 / (1.0 + abs(textureLoad(scene_depth, q, 0) - d0) * 6000.0); acc += min(s.rgb, vec3<f32>(3.0)) * w; ws += w;
+    }
+    if (ws < 0.001) { return vec3<f32>(0.0); }
+    return max(acc / ws - c, vec3<f32>(0.0)) * 0.16;
+}
+fn tone(c: vec3<f32>) -> vec3<f32> { return clamp((c * (2.51 * c + vec3<f32>(0.03))) / (c * (2.43 * c + vec3<f32>(0.59)) + vec3<f32>(0.14)), vec3<f32>(0.0), vec3<f32>(1.0)); }
+fn luma(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.299, 0.587, 0.114)); }
+// FXAA-style edge smoothing on the tone-mapped image. Geometry/sky silhouettes use the true neighbour colour.
+fn nb_col(p: vec2<i32>, size: vec2<i32>, centre_geo: bool) -> vec3<f32> {
+    let q = clamp(p, vec2<i32>(0), size - vec2<i32>(1)); let s = textureLoad(hdr_scene, q, 0);
+    if ((s.a > 0.001) == centre_geo) { return tone(s.rgb); }
+    return tone(scene(q, size));
+}
+fn fxaa(p: vec2<i32>, size: vec2<i32>, m: vec3<f32>, centre_geo: bool) -> vec3<f32> {
+    let n = nb_col(p + vec2<i32>(0, -1), size, centre_geo); let s = nb_col(p + vec2<i32>(0, 1), size, centre_geo);
+    let e = nb_col(p + vec2<i32>(1, 0), size, centre_geo); let w = nb_col(p + vec2<i32>(-1, 0), size, centre_geo);
+    let lm = luma(m); let ln = luma(n); let ls = luma(s); let le = luma(e); let lw = luma(w);
+    let lo = min(lm, min(min(ln, ls), min(le, lw))); let hi = max(lm, max(max(ln, ls), max(le, lw)));
+    let range = hi - lo; if (range < max(0.04, hi * 0.125)) { return m; }
+    let horizontal = abs(ln + ls - 2.0 * lm) >= abs(le + lw - 2.0 * lm);
+    let across = select((e + w) * 0.5, (n + s) * 0.5, horizontal);
+    let all4 = (n + s + e + w) * 0.25; let contrast = smoothstep(0.04, 0.3, range);
+    return mix(m, mix(across, all4, 0.5) * 0.5 + m * 0.5, 0.75 * contrast);
+}
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(hdr_scene)); let p = vec2<i32>(pos.xy);
     var c = scene(p, size);
-    let s0 = textureLoad(hdr_scene, p, 0); let is_sky = s0.a <= 0.001 && post.ao.w < 0.5;
-    if (post.ao.w < 0.5) {
+    let s0 = textureLoad(hdr_scene, p, 0); let is_sky = s0.a <= 0.001 && !is_portrait();
+    if (!is_portrait()) {
         let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
         let jit = bh(vec2<f32>(p) * 0.73 + post.eye.w);
         let l = normalize(-post.sun_dir.xyz);
@@ -191,10 +230,11 @@ fn bright(c: vec3<f32>) -> vec3<f32> {
         c = height_fog(c, dir, dist, l);
         c += god_rays(p, size, dir, l, jit) * post.sun_dir.w;
     }
-    if (textureLoad(hdr_scene, p, 0).a > 0.001) { c *= blurred_ao(p, size); } // contact shading on geometry only
+    if (textureLoad(hdr_scene, p, 0).a > 0.001) { let ao_v = blurred_ao(p, size); c *= ao_v; if (tier() >= 1 && !is_portrait()) { c += gi_bleed(p, size, c) * ao_v; } } // contact shading on geometry only
     // Gaussian-weighted bloom gather of thresholded highlights over rings of growing radius.
     var bloom = vec3<f32>(0.0); var wsum = 0.0;
-    for (var r = 1; r <= 4; r++) { for (var k = 0; k < 8; k++) {
+    let rings = select(select(2, 3, tier() == 1), 4, tier() >= 2);
+    for (var r = 1; r <= rings; r++) { for (var k = 0; k < 8; k++) {
         let a = f32(k) * 0.785398 + f32(r) * 0.39;
         let o = vec2<i32>(vec2<f32>(cos(a), sin(a)) * f32(r * r) * 3.0);
         // Karis-weighted: a tiny, very bright point (a catchlight) adds a soft glow, never sharp copies of itself at the taps.
@@ -202,6 +242,7 @@ fn bright(c: vec3<f32>) -> vec3<f32> {
         let w = exp(-f32(r * r) / 8.0); bloom += b / (1.0 + dot(b, vec3<f32>(0.2126, 0.7152, 0.0722))) * w; wsum += w;
     } }
     c += bloom / max(wsum, 0.0001) * 0.6;
-    let mapped = clamp((c * (2.51 * c + vec3<f32>(0.03))) / (c * (2.43 * c + vec3<f32>(0.59)) + vec3<f32>(0.14)), vec3<f32>(0.0), vec3<f32>(1.0));
+    var mapped = tone(c);
+    if (tier() >= 1 && !is_portrait()) { mapped = fxaa(p, size, mapped, s0.a > 0.001); }
     return vec4<f32>(mapped, 1.0);
 }

@@ -72,6 +72,8 @@ fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>
         std::thread::spawn(move || loop { let k = match rx.lock().unwrap().recv() { Ok(k) => k, Err(_) => break }; if tx.send(build_tile(k)).is_err() { break; } }); }
     (req_tx, done_rx)
 }
+/// 0 = low (phones: no light shafts, 6-step clouds, no AA/bounce), 1 = medium, 2 = high (default). SAILOR_QUALITY=low|medium|high.
+pub fn quality_tier() -> u32 { match std::env::var("SAILOR_QUALITY").as_deref() { Ok("low") => 0, Ok("medium") => 1, _ => 2 } }
 pub fn terrain_lod_enabled() -> bool { std::env::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
 pub fn grass_enabled() -> bool { std::env::var("SAILOR_GRASS").as_deref() != Ok("0") }
 pub fn ao_settings() -> [f32; 4] {
@@ -469,7 +471,7 @@ impl Scene {
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = if portrait { 1.0 } else { 0.0 }; a }, transport:transport_settings };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32; a }, transport:transport_settings };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let mut raws = vec![]; let mut ranges = vec![]; let mut glass_ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
