@@ -93,11 +93,37 @@ pub fn ao_settings() -> [f32; 4] {
 /// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the physical atmosphere (crate::atmosphere) for a view direction.
 pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { crate::atmosphere::radiance(dir, -sun_dir) }
 /// `subs`: index ranges with an optional array-layer override (multi-material imported assets).
-struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)> }
+struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)>, bound: crate::cull::Bound, lods: Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> }
+/// Coarser index sets for static, dense meshes (vertex clustering over the original vertex buffer); two levels, none for small or skinned meshes.
+fn build_lods(device: &wgpu::Device, v: &[Vertex], i: &[u32], subs: &[(std::ops::Range<u32>, Option<u32>)], bound: &crate::cull::Bound) -> Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> {
+    if i.len() < 3000 || v.iter().any(|x| x.weights[0] < 0.999) || !bound.radius.is_finite() || bound.radius > 1000.0 { return vec![]; }
+    let pos: Vec<[f32; 3]> = v.iter().map(|x| x.pos).collect(); let mut out = vec![];
+    for div in [12.0f32, 6.0] {
+        let cell = (bound.radius / div).max(1e-4); let mut all = vec![]; let mut ranges = vec![]; let mut kept = 0usize;
+        for (r, _) in subs { let start = all.len() as u32; let part = crate::cull::cluster_lod(&pos, &i[r.start as usize..r.end as usize], cell); kept += part.len(); all.extend(part); ranges.push(start..all.len() as u32); }
+        if kept == 0 || kept * 10 > i.len() * 9 { break; } // no real saving: stop adding levels
+        out.push((device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("lod indices"), contents: bytemuck::cast_slice(&all), usage: wgpu::BufferUsages::INDEX }), ranges));
+    }
+    out
+}
+/// Draws every (mesh, lod, submesh) run built for a pass.
+fn draw_runs<'a>(pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Mesh], runs: &[Vec<Vec<std::ops::Range<u32>>>]) {
+    for (m, per_lod) in meshes.iter().zip(runs) {
+        if per_lod.iter().all(|l| l.iter().all(|x| x.is_empty())) { continue; }
+        pass.set_vertex_buffer(0, m.vbuf.slice(..));
+        for (lod, per_sub) in per_lod.iter().enumerate() {
+            if per_sub.iter().all(|x| x.is_empty()) { continue; }
+            if lod == 0 { pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32); for ((idx, _), inst) in m.subs.iter().zip(per_sub) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } } }
+            else { let (ib, subs) = &m.lods[lod - 1]; pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32); for (idx, inst) in subs.iter().zip(per_sub) { if !inst.is_empty() && !idx.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } } }
+        }
+    }
+}
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
     taa_pipeline: wgpu::RenderPipeline, taa_layout: wgpu::BindGroupLayout, taa_buf: wgpu::Buffer, taa_tex: [wgpu::TextureView; 2], taa_bg: [wgpu::BindGroup; 2], taa_tone_bg: [wgpu::BindGroup; 2],
+    /// (items submitted, items drawn after culling, items drawn at a coarser LOD) for the last frame.
+    pub stats: (usize, usize, usize),
     out_size: (u32, u32), format: wgpu::TextureFormat, low: wgpu::TextureView, up_pipeline: wgpu::RenderPipeline, up_layout: wgpu::BindGroupLayout, up_buf: wgpu::Buffer, up_bg: wgpu::BindGroup,
     vp_size: (u32, u32), post_prev_vp: Mat4, taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
     grass_pipeline: wgpu::RenderPipeline, grass_buf: wgpu::Buffer, grass_bg: wgpu::BindGroup, grass_tiles: Vec<[f32; 4]>,
@@ -440,11 +466,11 @@ impl Scene {
             crate::mesh_gen::creature(INSPECT_CREATURE_SEED), crate::mesh_gen::vehicle_body(), crate::mesh_gen::wheel(), crate::mesh_gen::arch(),
             crate::mesh_gen::vehicle_glass(), crate::mesh_gen::creature(crate::mesh_gen::mythic_seed()), crate::mesh_gen::vehicle_interior()] { sources.push((m, None)); }
         sources.push(((cornea.vertices, cornea.indices), None));
-        let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
-            vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
+        let meshes = sources.into_iter().map(|((v, i), subs)| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = build_lods(&device, &v, &i, &subs, &bound); Mesh {
+            bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
-            subs: subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]),
-        }).collect();
+            subs,
+        } }).collect();
         let (tile_req, tile_done) = spawn_tile_workers();
         let inst = inst_buffer(&device, 256);
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
@@ -474,7 +500,7 @@ impl Scene {
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let low = texture_view(&device, "internal-resolution colour", w, h, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let up_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("upscale"), layout: &up_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&low) }, wgpu::BindGroupEntry { binding: 1, resource: up_buf.as_entire_binding() }] });
-        Self { out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { stats: (0, 0, 0), out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, cascade_buf, shadow_globals, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -498,7 +524,7 @@ impl Scene {
             let mesh = Mesh {
                 vbuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
                 ibuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(i), usage: wgpu::BufferUsages::INDEX }),
-                subs: vec![(0..i.len() as u32, None)] };
+                subs: vec![(0..i.len() as u32, None)], bound: crate::cull::Bound::of(v.iter().map(|x| x.pos)), lods: vec![] };
             if let Some(s) = this.free_slots.pop() { this.meshes[s] = mesh; s } else { this.meshes.push(mesh); this.meshes.len() - 1 }
         };
         let slot = put(self, &b.tile.0, &b.tile.1, "tile"); self.tile_slots.insert(b.key, slot);
@@ -597,26 +623,40 @@ impl Scene {
         self.queue.write_buffer(&self.cascade_buf, 0, bytemuck::cast_slice(&cu));
         for i in 0..CASCADES { let mut gi = g; gi.light_proj = cascade_mats[i].to_cols_array_2d(); self.queue.write_buffer(&self.shadow_globals[i], 0, bytemuck::bytes_of(&gi)); }
         let mut raws = vec![]; let mut ranges = vec![]; let mut glass_ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
-        // One instance run per (mesh, submesh) so each imported material slot samples its own layer; translucent items get their own runs.
+        // Visibility: an item is kept when its sphere touches the camera frustum or any shadow cascade (shadow casters can lie off screen); static items pick a LOD by size on screen.
+        let main_fr = crate::cull::Frustum::from_view_proj(&cam.view_proj()); let cascade_fr: Vec<_> = cascade_mats.iter().map(crate::cull::Frustum::from_view_proj).collect();
+        let state: Vec<Option<usize>> = items.iter().map(|d| {
+            let Some(m) = self.meshes.get(d.mesh_id as usize) else { return None };
+            if !d.skin.is_empty() { return Some(0); } // skinned bodies animate outside their bind-pose bound
+            let wb = m.bound.transformed(&d.model);
+            if !(main_fr.sphere_visible(&wb) || cascade_fr.iter().any(|f| f.sphere_visible(&wb))) { return None; }
+            Some(crate::cull::lod_for(wb.radius, wb.centre.distance(cam.eye), m.lods.len()))
+        }).collect();
+        self.stats = (items.len(), state.iter().filter(|s| s.is_some()).count(), state.iter().filter(|s| matches!(s, Some(l) if *l > 0)).count());
+        // One instance run per (mesh, lod, submesh) so each imported material slot samples its own layer; translucent items get their own runs.
         for pass_glass in [false, true] { for (mi, mesh) in self.meshes.iter().enumerate() {
-            let mut per_sub = vec![];
-            for (_, layer) in &mesh.subs {
-                let start = raws.len() as u32;
-                for d in items.iter().filter(|d| d.mesh_id == mi as u32 && is_translucent(d) == pass_glass) {
-                    let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
-                    let dqs = !d.skin.is_empty() && dqs_enabled();
-                    let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32;
-                        if dqs { palette.extend(d.skin.iter().map(|m| crate::rigging::DualQuat::from_mat4(*m).encode())); }
-                        else { palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); }
-                        offset };
-                    let mut params = MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params();
-                    // Imported glTF layers carry baked factors and atlas UVs: no tiling, no extra roughness/metal scaling.
-                    if let Some(l) = layer { params = [1.0, 1.0, 1.0, *l as f32]; }
-                    raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, surface_flags(d.mesh_id, d.material_id) | if dqs { DQS_FLAG } else { 0 }] });
+            let mut per_lod = vec![];
+            for lod in 0..=mesh.lods.len() {
+                let mut per_sub = vec![];
+                for (_, layer) in &mesh.subs {
+                    let start = raws.len() as u32;
+                    for (_, d) in items.iter().enumerate().filter(|(k, d)| d.mesh_id == mi as u32 && is_translucent(d) == pass_glass && state[*k] == Some(lod)) {
+                        let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
+                        let dqs = !d.skin.is_empty() && dqs_enabled();
+                        let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32;
+                            if dqs { palette.extend(d.skin.iter().map(|m| crate::rigging::DualQuat::from_mat4(*m).encode())); }
+                            else { palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); }
+                            offset };
+                        let mut params = MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params();
+                        // Imported glTF layers carry baked factors and atlas UVs: no tiling, no extra roughness/metal scaling.
+                        if let Some(l) = layer { params = [1.0, 1.0, 1.0, *l as f32]; }
+                        raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, surface_flags(d.mesh_id, d.material_id) | if dqs { DQS_FLAG } else { 0 }] });
+                    }
+                    per_sub.push(start..raws.len() as u32);
                 }
-                per_sub.push(start..raws.len() as u32);
+                per_lod.push(per_sub);
             }
-            if pass_glass { glass_ranges.push(per_sub); } else { ranges.push(per_sub); }
+            if pass_glass { glass_ranges.push(per_lod); } else { ranges.push(per_lod); }
         } }
         if palette.len() > self.skin_cap {
             self.skin_cap = palette.len().next_power_of_two(); self.skin = skin_buffer(&self.device, self.skin_cap);
@@ -634,10 +674,7 @@ impl Scene {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow[ci],
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &shadow_bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
-            for (m, r) in self.meshes.iter().zip(&ranges) {
-                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
-            }
+            draw_runs(&mut pass, &self.meshes, &ranges);
         }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("HDR main"),
@@ -648,10 +685,7 @@ impl Scene {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
-            for (m, r) in self.meshes.iter().zip(&ranges) {
-                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
-            }
+            draw_runs(&mut pass, &self.meshes, &ranges);
             if !self.grass_tiles.is_empty() {
                 pass.set_pipeline(&self.grass_pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_bind_group(2, &self.grass_bg, &[]);
                 pass.draw(0..3, 0..self.grass_tiles.len() as u32 * GRASS_STRIDE);
@@ -664,10 +698,7 @@ impl Scene {
                 depth_stencil_attachment:Some(wgpu::RenderPassDepthStencilAttachment {view:&self.depth,depth_ops:None,stencil_ops:None}),..Default::default()});
             pass.set_bind_group(0,&self.bg,&[]);pass.set_bind_group(1,&self.resources,&[]);pass.set_bind_group(2,&self.transport.optical_bg,&[]);pass.set_vertex_buffer(1,self.inst.slice(..));
             pass.set_pipeline(&self.glass_pipeline);
-            for (m, r) in self.meshes.iter().zip(&glass_ranges) {
-                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
-            }
+            draw_runs(&mut pass, &self.meshes, &glass_ranges);
         }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("SSAO"),
@@ -770,6 +801,7 @@ pub fn screenshot(path: &str, ow: u32, oh: u32, cam: &Camera, items: &[DrawItem]
     scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
     // SAILOR_TAA_FRAMES=N renders N frames of the same view so temporal anti-aliasing can converge before the capture.
     for _ in 1..std::env::var("SAILOR_TAA_FRAMES").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).min(32) { scene.draw(&tex.create_view(&Default::default()), cam, items, hud); }
+    if std::env::var_os("SAILOR_STATS").is_some() { eprintln!("STATS items submitted {} drawn {} coarser-LOD {}", scene.stats.0, scene.stats.1, scene.stats.2); }
     let row = (w * 4).div_ceil(256) * 256;
     let buf = scene.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let mut enc = scene.device.create_command_encoder(&Default::default());
