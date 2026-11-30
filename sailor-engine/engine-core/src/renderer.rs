@@ -73,6 +73,9 @@ fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>
     (req_tx, done_rx)
 }
 /// 0 = low (phones: no light shafts, 6-step clouds, no AA/bounce), 1 = medium, 2 = high (default). SAILOR_QUALITY=low|medium|high.
+/// Internal render resolution as a fraction of the output (SAILOR_RENDER_SCALE 0.4..1; the low tier defaults to 0.67 for phones).
+pub fn render_scale() -> f32 { std::env::var("SAILOR_RENDER_SCALE").ok().and_then(|s| s.parse::<f32>().ok()).map(|v| v.clamp(0.4, 1.0)).unwrap_or(if quality_tier() == 0 { 0.67 } else { 1.0 }) }
+pub fn scaled_size(w: u32, h: u32) -> (u32, u32) { let s = render_scale(); (((w as f32 * s).round() as u32).max(1), ((h as f32 * s).round() as u32).max(1)) }
 pub fn quality_tier() -> u32 { match std::env::var("SAILOR_QUALITY").as_deref() { Ok("low") => 0, Ok("medium") => 1, _ => 2 } }
 pub const GRASS_MAX_TILES: usize = 128; const GRASS_STRIDE: u32 = 49152;
 /// GPU-generated grass (millions of blades, no vertex data) is the default; SAILOR_GRASS_GPU=0 falls back to baked per-tile meshes.
@@ -95,6 +98,7 @@ pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
     taa_pipeline: wgpu::RenderPipeline, taa_layout: wgpu::BindGroupLayout, taa_buf: wgpu::Buffer, taa_tex: [wgpu::TextureView; 2], taa_bg: [wgpu::BindGroup; 2], taa_tone_bg: [wgpu::BindGroup; 2],
+    out_size: (u32, u32), format: wgpu::TextureFormat, low: wgpu::TextureView, up_pipeline: wgpu::RenderPipeline, up_layout: wgpu::BindGroupLayout, up_buf: wgpu::Buffer, up_bg: wgpu::BindGroup,
     vp_size: (u32, u32), post_prev_vp: Mat4, taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
     grass_pipeline: wgpu::RenderPipeline, grass_buf: wgpu::Buffer, grass_bg: wgpu::BindGroup, grass_tiles: Vec<[f32; 4]>,
     meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, tile_plants: std::collections::HashMap<crate::terrain_lod::TileKey, Vec<crate::terrain::Plant>>,
@@ -281,6 +285,7 @@ fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 impl Scene {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Self {
+        let out_size = (w, h); let (w, h) = scaled_size(w, h);
         device.set_device_lost_callback(|reason,message|eprintln!("Sailor graphics device lost ({reason:?}): {message}"));
         let globals = device.create_buffer(&wgpu::BufferDescriptor { label: Some("globals"), size: std::mem::size_of::<Globals>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -457,12 +462,27 @@ impl Scene {
             fragment: Some(wgpu::FragmentState { module: &taa_shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let (taa_tex, taa_bg, taa_tone_bg) = taa_targets(&device, &taa_layout, &tone_layout, &hdr, &depth, &taa_buf, &post, &ao, w, h);
-        Self { taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        let up_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("upscale"), entries: &[
+            texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
+        let up_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("upscale uniforms"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let up_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("upscale"), source: wgpu::ShaderSource::Wgsl(include_str!("upscale.wgsl").into()) });
+        let up_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&up_layout], push_constant_ranges: &[] });
+        let up_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("upscale"), layout: Some(&up_pl),
+            vertex: wgpu::VertexState { module: &up_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &up_shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
+        let low = texture_view(&device, "internal-resolution colour", w, h, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let up_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("upscale"), layout: &up_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&low) }, wgpu::BindGroupEntry { binding: 1, resource: up_buf.as_entire_binding() }] });
+        Self { out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, cascade_buf, shadow_globals, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
+        self.out_size = (w, h); let (w, h) = scaled_size(w, h);
+        self.low = texture_view(&self.device, "internal-resolution colour", w, h, self.format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        self.up_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("upscale"), layout: &self.up_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.low) }, wgpu::BindGroupEntry { binding: 1, resource: self.up_buf.as_entire_binding() }] });
         let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         self.depth = texture_view(&self.device, "depth", w, h, DEPTH, sampled);
         self.hdr = texture_view(&self.device, "HDR scene", w, h, HDR, sampled);
@@ -663,11 +683,19 @@ impl Scene {
             self.taa_flip = out; self.taa_reset = false; self.taa_prev_vp = cam.view_proj(); &self.taa_tone_bg[out]
         } else { self.taa_reset = true; &self.tone_bg };
         self.taa_frame = self.taa_frame.wrapping_add(1);
+        let scaled = self.out_size != self.vp_size;
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("tone mapping"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: if scaled { &self.low } else { target }, resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })], ..Default::default() });
             pass.set_pipeline(&self.tone_pipeline); pass.set_bind_group(0, tone_source, &[]); pass.draw(0..3, 0..1);
+            if !scaled && !hud.is_empty() { pass.set_pipeline(&self.hud_pipeline); pass.set_vertex_buffer(0, self.hud_buf.slice(..)); pass.draw(0..hud.len() as u32, 0..1); }
+        }
+        if scaled {
+            self.queue.write_buffer(&self.up_buf, 0, bytemuck::cast_slice(&[self.out_size.0 as f32, self.out_size.1 as f32, 0.35f32, 0.0]));
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("upscale"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })], ..Default::default() });
+            pass.set_pipeline(&self.up_pipeline); pass.set_bind_group(0, &self.up_bg, &[]); pass.draw(0..3, 0..1);
             if !hud.is_empty() { pass.set_pipeline(&self.hud_pipeline); pass.set_vertex_buffer(0, self.hud_buf.slice(..)); pass.draw(0..hud.len() as u32, 0..1); }
         }
         self.queue.submit(Some(enc.finish()));
@@ -778,7 +806,7 @@ mod tests {
     }
     #[test]
     fn shader_modules_parse_and_validate() {
-        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl"), include_str!("ssao.wgsl"), include_str!("subsurface.wgsl"), include_str!("taa.wgsl")] {
+        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl"), include_str!("ssao.wgsl"), include_str!("subsurface.wgsl"), include_str!("taa.wgsl"), include_str!("upscale.wgsl")] {
             let module = naga::front::wgsl::parse_str(source).expect("WGSL parses");
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                 .validate(&module).expect("WGSL is valid");
@@ -850,6 +878,10 @@ mod post_tests {
                 assert!(q.x.abs() <= 1.001 && q.y.abs() <= 1.001 && (0.0..=1.0).contains(&q.z), "cascade {i} d {d} corner {sx},{sy} -> {q}");
             } }
         }
+    }
+    #[test] fn render_scale_shrinks_the_internal_target_but_never_to_zero() {
+        let (w, h) = scaled_size(1280, 720); let s = render_scale(); assert!((0.4..=1.0).contains(&s));
+        assert!(w <= 1280 && h <= 720 && w >= 1 && h >= 1); assert_eq!(scaled_size(1, 1).0, 1);
     }
     #[test] fn taa_jitter_is_a_centred_subpixel_pattern_that_repeats_every_eight_frames() {
         let (w, h) = (1280u32, 720u32); let pts: Vec<_> = (0..8).map(|n| taa_jitter(n, w, h)).collect();
