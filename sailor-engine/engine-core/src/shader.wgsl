@@ -135,7 +135,7 @@ fn moisture(p: vec2<f32>) -> f32 { return t_noise(p.x * 0.07, p.y * 0.07, 7u) * 
 const WATER_LEVEL: f32 = -0.8;
 fn splat_weights(h: f32, slope: f32, m: f32) -> vec4<f32> {
     let rock = smoothstep(0.22, 0.45, slope);
-    let snow = smoothstep(5.5, 7.5, h) * (1.0 - rock);
+    let snow = smoothstep(11.0, 14.0, h) * (1.0 - rock);
     let shore = 1.0 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 0.7, h);
     let dirt = max(smoothstep(0.58, 0.72, m), shore) * (1.0 - rock) * (1.0 - snow);
     let w = vec4<f32>(max(1.0 - rock - snow - dirt, 0.0), dirt, rock, snow);

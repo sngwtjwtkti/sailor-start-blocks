@@ -40,6 +40,27 @@ pub fn grass_mesh(k: TileKey) -> Option<(Vec<Vertex>, Vec<u32>)> {
     if vs.is_empty() { None } else { Some((vs, is)) }
 }
 
+/// Trees, bushes and rocks for one tile. Placement is a jittered grid in WORLD cells, so a plant never depends on which tile asks for it
+/// and tiles of different levels agree. The old arena (inside |x|,|z| < 78) keeps its hand-scattered set from `terrain::scatter`.
+pub fn plants(k: TileKey) -> Vec<terrain::Plant> {
+    if k.level > MAX_GRASS_LEVEL { return vec![]; }
+    let cell = [6.0f32, 9.0, 14.0][k.level as usize]; let grow = 1.0 + 0.25 * k.level as f32;
+    let (x0, z0) = k.origin(); let size = k.size(); let mut out = vec![];
+    let (ci0, ci1) = ((x0 / cell).floor() as i32, ((x0 + size) / cell).ceil() as i32); let (cj0, cj1) = ((z0 / cell).floor() as i32, ((z0 + size) / cell).ceil() as i32);
+    for j in cj0..cj1 { for i in ci0..ci1 {
+        let seed = hash((i as u32).wrapping_mul(2246822519) ^ (j as u32).wrapping_mul(3266489917) ^ 0x51ed270b);
+        let (x, z) = ((i as f32 + rnd(seed, 1)) * cell, (j as f32 + rnd(seed, 2)) * cell);
+        if x < x0 || x >= x0 + size || z < z0 || z >= z0 + size || x.abs().max(z.abs()) < 78.0 { continue; }
+        let h = terrain::height(x, z); if h < terrain::WATER_LEVEL + 0.35 { continue; }
+        let w = terrain::splat_weights(h, 1.0 - terrain::normal(x, z).y, terrain::moisture(x, z)); let roll = rnd(seed, 3);
+        let kind = if w[2] > 0.5 { if roll < 0.35 { 2 } else { continue } }
+            else if w[0] > 0.45 && w[3] < 0.2 { if roll < 0.55 { 0 } else if roll < 0.8 { 1 } else { continue } }
+            else if roll < 0.15 { 2 } else { continue };
+        out.push(terrain::Plant { pos: Vec3::new(x, h, z), scale: (0.75 + rnd(seed, 4) * 0.6) * grow, kind, tint: rnd(seed, 5) });
+    } }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,12 +82,23 @@ mod tests {
     }
     #[test] fn grass_avoids_water_steep_rock_snow_and_far_tiles() {
         assert_eq!(grass_weight(terrain::LAKE.0, terrain::LAKE.1), 0.0, "no grass underwater");
-        let high = (0..400).map(|i| (i as f32 * 7.3 - 1500.0, i as f32 * 3.1)).filter(|&(x, z)| terrain::height(x, z) > 7.0).all(|(x, z)| grass_weight(x, z) < 0.2); assert!(high, "no grass on snow");
+        let high = (0..4000).map(|i| (i as f32 * 7.3 - 15000.0, i as f32 * 3.1)).filter(|&(x, z)| terrain::height(x, z) > 14.0).all(|(x, z)| grass_weight(x, z) < 0.2); assert!(high, "no grass on snow");
         assert!(grass_mesh(TileKey { x: 0, z: 0, level: 3 }).is_none());
         let k = find_grassy(0); let (v, _) = grass_mesh(k).unwrap(); let wet = v.iter().filter(|p| p.pos[1] < terrain::WATER_LEVEL).count(); assert_eq!(wet, 0);
     }
     #[test] fn coarser_tiles_get_bigger_blades() {
         let (a, _) = grass_mesh(find_grassy(0)).unwrap(); let (b, _) = grass_mesh(find_grassy(2)).unwrap();
         let h = |v: &[Vertex]| v.chunks(3).map(|t| t[2].pos[1] - t[0].pos[1]).sum::<f32>() / (v.len() / 3) as f32; assert!(h(&b) > h(&a) * 1.8, "{} vs {}", h(&b), h(&a));
+    }
+    #[test] fn plants_are_deterministic_inside_their_tile_outside_the_arena_and_dry() {
+        let k = find_grassy(0); let a = plants(k); let b = plants(k); assert_eq!(a.len(), b.len()); assert!(a.iter().zip(&b).all(|(p, q)| p.pos == q.pos));
+        let (x0, z0) = k.origin(); for p in &a { assert!(p.pos.x >= x0 && p.pos.x < x0 + k.size() && p.pos.z >= z0 && p.pos.z < z0 + k.size()); assert!(p.pos.y > terrain::WATER_LEVEL); assert!(p.pos.x.abs().max(p.pos.z.abs()) >= 78.0); }
+        assert!(plants(TileKey { x: 0, z: 0, level: 0 }).is_empty(), "the arena keeps its own scatter"); assert!(plants(TileKey { x: 9, z: 9, level: 4 }).is_empty());
+    }
+    #[test] fn every_visible_neighbourhood_has_a_forest() {
+        let total: usize = crate::terrain_lod::select(Vec3::new(300.0, 2.0, 300.0), None).iter().map(|k| plants(*k).len()).sum();
+        assert!(total > 400, "{total} plants around a camera in open country");
+        let kinds = |ps: Vec<terrain::Plant>| ps.iter().fold([0usize; 3], |mut a, p| { a[p.kind as usize] += 1; a });
+        let all: Vec<_> = crate::terrain_lod::select(Vec3::new(300.0, 2.0, 300.0), None).iter().flat_map(|k| plants(*k)).collect(); let c = kinds(all); assert!(c[0] > c[1] && c[1] > 0 && c[2] > 0, "{c:?}");
     }
 }

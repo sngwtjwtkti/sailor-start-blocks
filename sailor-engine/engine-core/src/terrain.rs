@@ -52,7 +52,7 @@ pub fn normal(x: f32, z: f32) -> Vec3 {
 /// Splat weights [grass, dirt, rock, snow] from height, slope (1 - n.y) and moisture; always sums to 1.
 pub fn splat_weights(h: f32, slope: f32, m: f32) -> [f32; 4] {
     let rock = smoothstep(0.22, 0.45, slope);
-    let snow = smoothstep(5.5, 7.5, h) * (1.0 - rock);
+    let snow = smoothstep(11.0, 14.0, h) * (1.0 - rock);
     let shore = 1.0 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 0.7, h);
     let dirt = smoothstep(0.58, 0.72, m).max(shore) * (1.0 - rock) * (1.0 - snow);
     let grass = (1.0 - rock - snow - dirt).max(0.0);
@@ -181,7 +181,7 @@ mod tests {
         assert!(splat_weights(1.0, 0.02, 0.2)[0] > 0.9, "flat dry lowland is grass");
         assert!(splat_weights(1.0, 0.02, 0.9)[1] > 0.9, "wet patches become dirt paths");
         assert!(splat_weights(1.0, 0.7, 0.2)[2] > 0.9, "steep slopes are rock");
-        assert!(splat_weights(9.0, 0.02, 0.2)[3] > 0.9, "high flats are snow");
+        assert!(splat_weights(15.0, 0.02, 0.2)[3] > 0.9, "high flats are snow");
         assert!(splat_weights(WATER_LEVEL, 0.02, 0.2)[1] > 0.9, "shoreline is dirt/sand");
     }
     #[test] fn play_floor_is_flat_and_lake_is_below_water() {

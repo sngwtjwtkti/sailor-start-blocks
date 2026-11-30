@@ -60,6 +60,18 @@ pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
     (back * 0.55 - Vec3::Y * 0.8 - left * 0.5).normalize()
 }
 /// Streamed LOD terrain is on by default; SAILOR_TERRAIN_LOD=0 restores the fixed 180 m patch.
+/// Everything the CPU builds for one terrain tile; produced on worker threads.
+pub struct BuiltTile { key: crate::terrain_lod::TileKey, tile: (Vec<Vertex>, Vec<u32>), grass: Option<(Vec<Vertex>, Vec<u32>)>, plants: Vec<crate::terrain::Plant> }
+fn build_tile(key: crate::terrain_lod::TileKey) -> BuiltTile {
+    BuiltTile { key, tile: crate::terrain_lod::tile_mesh(key), grass: crate::vegetation::grass_mesh(key), plants: crate::vegetation::plants(key) }
+}
+fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, std::sync::mpsc::Receiver<BuiltTile>) {
+    let (req_tx, req_rx) = std::sync::mpsc::channel(); let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let req_rx = std::sync::Arc::new(std::sync::Mutex::new(req_rx));
+    for _ in 0..2 { let (rx, tx) = (req_rx.clone(), done_tx.clone());
+        std::thread::spawn(move || loop { let k = match rx.lock().unwrap().recv() { Ok(k) => k, Err(_) => break }; if tx.send(build_tile(k)).is_err() { break; } }); }
+    (req_tx, done_rx)
+}
 pub fn terrain_lod_enabled() -> bool { std::env::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
 pub fn grass_enabled() -> bool { std::env::var("SAILOR_GRASS").as_deref() != Ok("0") }
 pub fn ao_settings() -> [f32; 4] {
@@ -72,7 +84,8 @@ struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
-    meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
+    meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, tile_plants: std::collections::HashMap<crate::terrain_lod::TileKey, Vec<crate::terrain::Plant>>,
+    pending: std::collections::HashSet<crate::terrain_lod::TileKey>, tile_req: std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, tile_done: std::sync::mpsc::Receiver<BuiltTile>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
     inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
     hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout, post: wgpu::Buffer,
@@ -358,11 +371,12 @@ impl Scene {
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
             subs: subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]),
         }).collect();
+        let (tile_req, tile_done) = spawn_tile_workers();
         let inst = inst_buffer(&device, 256);
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
-        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -376,31 +390,48 @@ impl Scene {
         self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
         self.transport.resize(&self.device,w,h,&self.hdr,&self.depth,&self.post);
     }
-    /// Streams LOD terrain tiles for this camera: builds meshes for newly needed tiles, recycles slots of evicted ones, returns draw items.
+    /// Uploads one finished tile (terrain, grass, plants) into GPU meshes, reusing freed slots.
+    fn upload_tile(&mut self, b: BuiltTile) {
+        let mut put = |this: &mut Self, v: &[Vertex], i: &[u32], label: &'static str| -> usize {
+            let mesh = Mesh {
+                vbuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
+                ibuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(i), usage: wgpu::BufferUsages::INDEX }),
+                subs: vec![(0..i.len() as u32, None)] };
+            if let Some(s) = this.free_slots.pop() { this.meshes[s] = mesh; s } else { this.meshes.push(mesh); this.meshes.len() - 1 }
+        };
+        let slot = put(self, &b.tile.0, &b.tile.1, "tile"); self.tile_slots.insert(b.key, slot);
+        if let Some((gv, gi)) = &b.grass { let gs = put(self, gv, gi, "grass"); self.grass_slots.insert(b.key, gs); }
+        self.tile_plants.insert(b.key, b.plants);
+    }
+    /// Streams LOD terrain for this camera. New tiles are built on worker threads and uploaded a few per frame; until a tile is ready
+    /// its coarser parent (or finer children) stays on screen, so the ground never has holes. The very first call builds everything inline.
     fn terrain_tiles(&mut self, cam: &Camera) -> Vec<DrawItem> {
+        use crate::terrain_lod::TileKey;
         let f = crate::lod::Frustum::from_view_proj(Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: 0.3, z_far: 9000.0 }.view_proj());
         let wanted = crate::terrain_lod::select(cam.eye, Some(&f));
         let (build, drop) = self.tiles.update(&wanted);
-        for k in drop { for map in [&mut self.tile_slots, &mut self.grass_slots] { if let Some(slot) = map.remove(&k) { self.free_slots.push(slot); } } }
+        for k in drop { for map in [&mut self.tile_slots, &mut self.grass_slots] { if let Some(slot) = map.remove(&k) { self.free_slots.push(slot); } } self.tile_plants.remove(&k); }
+        let inline = self.tile_slots.is_empty() || std::env::var("SAILOR_SYNC_TILES").is_ok();
         for k in build {
-            let (v, i) = crate::terrain_lod::tile_mesh(k);
-            let mesh = Mesh {
-                vbuf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("tile verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
-                ibuf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("tile indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
-                subs: vec![(0..i.len() as u32, None)] };
-            let slot = if let Some(s) = self.free_slots.pop() { self.meshes[s] = mesh; s } else { self.meshes.push(mesh); self.meshes.len() - 1 };
-            self.tile_slots.insert(k, slot);
-            if grass_enabled() { if let Some((gv, gi)) = crate::vegetation::grass_mesh(k) {
-                let gm = Mesh {
-                    vbuf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("grass verts"), contents: bytemuck::cast_slice(&gv), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
-                    ibuf: self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("grass indices"), contents: bytemuck::cast_slice(&gi), usage: wgpu::BufferUsages::INDEX }),
-                    subs: vec![(0..gi.len() as u32, None)] };
-                let gs = if let Some(s) = self.free_slots.pop() { self.meshes[s] = gm; s } else { self.meshes.push(gm); self.meshes.len() - 1 };
-                self.grass_slots.insert(k, gs);
-            } }
+            if inline { let b = build_tile(k); self.upload_tile(b); }
+            else if self.pending.insert(k) { let _ = self.tile_req.send(k); }
         }
-        let mut out: Vec<DrawItem> = wanted.iter().filter_map(|k| self.tile_slots.get(k).map(|&s| DrawItem { mesh_id: s as u32, material_id: crate::terrain::TERRAIN_MATERIAL, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] })).collect();
-        out.extend(wanted.iter().filter_map(|k| self.grass_slots.get(k).map(|&s| DrawItem { mesh_id: s as u32, material_id: material::GRASS_MATERIAL, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] })));
+        for _ in 0..4 { match self.tile_done.try_recv() { Ok(b) => { self.pending.remove(&b.key);
+            if self.tiles.resident.contains_key(&b.key) && !self.tile_slots.contains_key(&b.key) { self.upload_tile(b); } } Err(_) => break } }
+        // Fallback for tiles still loading: the nearest ready ancestor, else ready descendants.
+        let mut show: Vec<TileKey> = vec![]; let mut seen = std::collections::HashSet::new();
+        for k in &wanted {
+            if self.tile_slots.contains_key(k) { if seen.insert(*k) { show.push(*k); } continue; }
+            let mut a = *k; let mut found = false;
+            while a.level < crate::terrain_lod::MAX_LEVEL { a = TileKey { x: a.x.div_euclid(2), z: a.z.div_euclid(2), level: a.level + 1 }; if self.tile_slots.contains_key(&a) { if seen.insert(a) { show.push(a); } found = true; break; } }
+            if !found { for d in self.tile_slots.keys() { if d.level < k.level { let s = 1i32 << (k.level - d.level); if d.x.div_euclid(s) == k.x && d.z.div_euclid(s) == k.z && seen.insert(*d) { show.push(*d); } } } }
+        }
+        let item = |mesh_id: usize, material_id: u32| DrawItem { mesh_id: mesh_id as u32, material_id, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] };
+        let mut out: Vec<DrawItem> = show.iter().filter_map(|k| self.tile_slots.get(k).map(|&s| item(s, crate::terrain::TERRAIN_MATERIAL))).collect();
+        if grass_enabled() { out.extend(show.iter().filter_map(|k| self.grass_slots.get(k).map(|&s| item(s, material::GRASS_MATERIAL)))); }
+        let plants: Vec<crate::terrain::Plant> = show.iter().filter_map(|k| self.tile_plants.get(k)).flat_map(|p| p.iter().cloned()).collect();
+        let mut scenery = crate::terrain::scenery(&plants, self.time); scenery.drain(..2); // drop the fixed terrain + lake items
+        out.extend(scenery);
         out
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
