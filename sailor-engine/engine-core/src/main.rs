@@ -5,6 +5,8 @@ mod fluid;
 mod animlayers;
 mod ik;
 mod ragdoll_phys;
+mod fracture;
+mod vehicle;
 mod particles;
 mod cull;
 mod audio;
