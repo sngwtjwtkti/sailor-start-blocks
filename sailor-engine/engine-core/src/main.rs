@@ -2,6 +2,8 @@
 //! `cargo run` opens the playable demo; `cargo run -- --screenshot out.png` renders headless.
 mod ai;
 mod fluid;
+mod animlayers;
+mod ik;
 mod particles;
 mod cull;
 mod audio;
