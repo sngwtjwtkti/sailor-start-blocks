@@ -49,7 +49,7 @@ fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
     ([n as f32, 0.0, 0.0, 0.0], out)
 }
 #[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4], pub ao: [f32; 4], pub transport: [f32; 4] }
+pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4], pub ao: [f32; 4], pub transport: [f32; 4], pub prev_view_proj: [[f32; 4]; 4], pub lens: [f32; 4] }
 /// SSAO settings: [radius m, strength, samples, 0]. SAILOR_SSAO=0 turns it off, =low uses 6 samples (fast software renders).
 /// SAILOR_BACKDROP selects the cinematic portrait set (forest backdrop, back-lit sun) used by character close-ups.
 pub fn portrait_set() -> bool { std::env::var("SAILOR_BACKDROP").is_ok() }
@@ -95,7 +95,7 @@ pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
     taa_pipeline: wgpu::RenderPipeline, taa_layout: wgpu::BindGroupLayout, taa_buf: wgpu::Buffer, taa_tex: [wgpu::TextureView; 2], taa_bg: [wgpu::BindGroup; 2], taa_tone_bg: [wgpu::BindGroup; 2],
-    vp_size: (u32, u32), taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
+    vp_size: (u32, u32), post_prev_vp: Mat4, taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
     grass_pipeline: wgpu::RenderPipeline, grass_buf: wgpu::Buffer, grass_bg: wgpu::BindGroup, grass_tiles: Vec<[f32; 4]>,
     meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, tile_plants: std::collections::HashMap<crate::terrain_lod::TileKey, Vec<crate::terrain::Plant>>,
     pending: std::collections::HashSet<crate::terrain_lod::TileKey>, tile_req: std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, tile_done: std::sync::mpsc::Receiver<BuiltTile>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
@@ -430,7 +430,7 @@ impl Scene {
             fragment: Some(wgpu::FragmentState { module: &taa_shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let (taa_tex, taa_bg, taa_tone_bg) = taa_targets(&device, &taa_layout, &tone_layout, &hdr, &depth, &taa_buf, &post, &ao, w, h);
-        Self { taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -533,7 +533,8 @@ impl Scene {
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 }; a }, transport:transport_settings };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), if std::env::var("SAILOR_DOF").as_deref() == Ok("0") { 0.0 } else { 1.0 }, if std::env::var("SAILOR_MOTION_BLUR").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 1.0] };
+        self.post_prev_vp = cam.view_proj();
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         if taa_on { let mut u = [0f32; 36]; u[..16].copy_from_slice(&self.taa_prev_vp.to_cols_array()); u[16..32].copy_from_slice(&cam.view_proj().inverse().to_cols_array());
             u[32] = if self.taa_reset { 1.0 } else { 0.0 }; u[33] = 0.1; self.queue.write_buffer(&self.taa_buf, 0, bytemuck::cast_slice(&u)); }

@@ -1,4 +1,4 @@
-struct Post { inv_view_proj: mat4x4<f32>, view_proj: mat4x4<f32>, sun_dir: vec4<f32>, eye: vec4<f32>, ao: vec4<f32>, transport: vec4<f32> };
+struct Post { inv_view_proj: mat4x4<f32>, view_proj: mat4x4<f32>, sun_dir: vec4<f32>, eye: vec4<f32>, ao: vec4<f32>, transport: vec4<f32>, prev_vp: mat4x4<f32>, lens: vec4<f32> };
 @group(0) @binding(0) var hdr_scene: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> post: Post;
 @group(0) @binding(2) var ao_map: texture_2d<f32>;
@@ -217,9 +217,72 @@ fn fxaa(p: vec2<i32>, size: vec2<i32>, m: vec3<f32>, centre_geo: bool) -> vec3<f
     let all4 = (n + s + e + w) * 0.25; let contrast = smoothstep(0.04, 0.3, range);
     return mix(m, mix(across, all4, 0.5) * 0.5 + m * 0.5, 0.75 * contrast);
 }
+
+// ---- Camera: depth of field + camera motion blur gathered from the HDR scene, then lens ghosts and grading ----
+fn pix_ndc(p: vec2<i32>, size: vec2<i32>, z: f32) -> vec4<f32> {
+    let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
+    let wp = post.inv_view_proj * vec4<f32>(ndc, z, 1.0); return vec4<f32>(wp.xyz / wp.w, 1.0);
+}
+fn focus_dist(size: vec2<i32>) -> f32 { // autofocus: nearest geometry in a small patch at the screen centre
+    var d = 200.0; let c = size / 2;
+    for (var i = 0; i < 5; i++) { let o = vec2<i32>(select(0, (i - 2) * 6, i != 2), select(0, (i - 2) * 6, i % 2 == 1));
+        let q = clamp(c + o, vec2<i32>(0), size - vec2<i32>(1)); let z = textureLoad(scene_depth, q, 0);
+        if (z < 0.99999) { d = min(d, length(pix_ndc(q, size, z).xyz - post.eye.xyz)); } }
+    return max(d, 0.5);
+}
+fn coc_px(dist: f32, focus: f32) -> f32 { // circle of confusion radius in pixels; 0 inside a generous focus band, soft toward near and far
+    let k = abs(1.0 - focus / max(dist, 0.1)); return clamp((k - 0.35) * 5.0, 0.0, 4.0) * post.lens.y;
+}
+fn camera_gather(p: vec2<i32>, size: vec2<i32>, jit: f32) -> vec3<f32> {
+    let s0 = textureLoad(hdr_scene, p, 0); let geo = s0.a > 0.001;
+    let z0 = textureLoad(scene_depth, p, 0); let w0 = pix_ndc(p, size, z0);
+    // Camera-motion velocity in pixels (sky uses the far plane, so it blurs with rotation only).
+    let pc = post.prev_vp * w0; var vel = vec2<f32>(0.0);
+    if (pc.w > 0.0 && post.lens.z > 0.5 && tier() >= 2) {
+        let uv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
+        vel = (uv * vec2<f32>(size) - (vec2<f32>(p) + 0.5)) * 0.5; // half a frame of travel (180 degree shutter)
+        let l = length(vel); if (l > 24.0) { vel *= 24.0 / l; }
+    }
+    let dist = select(9000.0, length(w0.xyz - post.eye.xyz), geo);
+    let focus = focus_dist(size); let coc = coc_px(dist, focus);
+    let moving = length(vel) > 0.75; let blurry = coc > 0.75;
+    if (!moving && !blurry) { return scene(p, size); }
+    var acc = scene(p, size); var ws = 1.0;
+    let n = select(8, 14, tier() >= 2);
+    for (var i = 0; i < n; i++) {
+        let t = (f32(i) + jit) / f32(n) - 0.5;
+        var o = vel * t * 2.0;
+        let a = (f32(i) + jit) * 2.39996; let rr = sqrt((f32(i) + 0.5) / f32(n)); o += vec2<f32>(cos(a), sin(a)) * rr * coc;
+        let q = clamp(p + vec2<i32>(o), vec2<i32>(0), size - vec2<i32>(1));
+        let sq = textureLoad(hdr_scene, q, 0); let dq = select(9000.0, length(pix_ndc(q, size, textureLoad(scene_depth, q, 0)).xyz - post.eye.xyz), sq.a > 0.001);
+        // A sample only contributes when its own blur reaches this pixel (no sharp foreground bleeding into the background).
+        let reach = select(1.0, smoothstep(0.0, 1.0, coc_px(dq, focus) / max(length(o), 0.5)), dq < dist - 0.3);
+        acc += scene(q, size) * reach; ws += reach;
+    }
+    return acc / ws;
+}
+fn grade(c: vec3<f32>, uv: vec2<f32>, p: vec2<f32>) -> vec3<f32> {
+    var g = c;
+    let l = luma(g); g = mix(vec3<f32>(l), g, 1.08);                                   // gentle vibrance
+    g = mix(g, g * vec3<f32>(1.04, 1.0, 0.95), smoothstep(0.35, 0.9, l));              // warm highlights
+    g = mix(g, g * vec3<f32>(0.96, 1.0, 1.05), 1.0 - smoothstep(0.0, 0.35, l));        // cool shadows
+    g = clamp((g - 0.5) * 1.04 + 0.5, vec3<f32>(0.0), vec3<f32>(1.0));
+    let v = distance(uv, vec2<f32>(0.5)); g *= 1.0 - 0.28 * smoothstep(0.35, 0.85, v);  // vignette
+    g += (bh(p + post.eye.w * 7.0) - 0.5) * 0.012;                                       // film grain
+    return g;
+}
+// Auto-exposure: log-average of a sparse screen grid, eased toward neutral so the look stays stable.
+fn exposure(size: vec2<i32>) -> f32 {
+    var s = 0.0;
+    for (var y = 0; y < 4; y++) { for (var x = 0; x < 4; x++) {
+        let q = vec2<i32>((vec2<f32>(f32(x), f32(y)) + 0.5) / 4.0 * vec2<f32>(size)); s += log(max(luma(min(scene(q, size), vec3<f32>(8.0))), 0.02));
+    } }
+    let avg = exp(s / 16.0); return clamp(pow(0.28 / avg, 0.35), 0.75, 1.45);
+}
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(hdr_scene)); let p = vec2<i32>(pos.xy);
-    var c = scene(p, size);
+    let jit0 = bh(vec2<f32>(p) * 0.37 + post.eye.w * 3.0);
+    var c = select(scene(p, size), camera_gather(p, size, jit0), tier() >= 2 && !is_portrait());
     let s0 = textureLoad(hdr_scene, p, 0); let is_sky = s0.a <= 0.001 && !is_portrait();
     if (!is_portrait()) {
         let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
@@ -243,7 +306,9 @@ fn fxaa(p: vec2<i32>, size: vec2<i32>, m: vec3<f32>, centre_geo: bool) -> vec3<f
         let w = exp(-f32(r * r) / 8.0); bloom += b / (1.0 + dot(b, vec3<f32>(0.2126, 0.7152, 0.0722))) * w; wsum += w;
     } }
     c += bloom / max(wsum, 0.0001) * 0.6;
+    if (tier() >= 1 && !is_portrait()) { c *= select(1.0, exposure(size), tier() >= 2); }
     var mapped = tone(c);
     if (tier() >= 1 && !taa_on() && !is_portrait()) { mapped = fxaa(p, size, mapped, s0.a > 0.001); }
+    if (tier() >= 1 && !is_portrait()) { mapped = grade(mapped, (vec2<f32>(p) + 0.5) / vec2<f32>(size), vec2<f32>(p)); }
     return vec4<f32>(mapped, 1.0);
 }
