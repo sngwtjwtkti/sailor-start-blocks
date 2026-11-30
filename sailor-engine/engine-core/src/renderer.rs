@@ -397,8 +397,10 @@ impl Scene {
         if portrait { light_count[1] = 1.0; }
         let transport_settings=crate::subsurface::settings();light_count[2]=transport_settings[2];light_count[3]=transport_settings[3];
         let ep = crate::character::eye_parameters_for(&crate::character::CharacterParams::selected());
+        let fog_rgb = { let f = cam.target - cam.eye; let h = Vec3::new(f.x, 0.0, f.z); let h = if h.length() > 1e-3 { h.normalize() } else { Vec3::Z };
+            let (_, add) = crate::atmosphere::aerial(2500.0, h, -sun, 1.0); let c = add.max(Vec3::splat(0.002)) * mood.sky; [c.x.powf(1.0 / 2.2).min(1.2), c.y.powf(1.0 / 2.2).min(1.2), c.z.powf(1.0 / 2.2).min(1.2)] };
         let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [SKY[0] * mood.sky, SKY[1] * mood.sky, SKY[2] * mood.sky, self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(1.0).into(), ao: { let mut a = ao_settings(); a[3] = if portrait { 1.0 } else { 0.0 }; a }, transport:transport_settings };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
