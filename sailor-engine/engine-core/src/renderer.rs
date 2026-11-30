@@ -100,7 +100,7 @@ pub struct Scene {
     meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, tile_plants: std::collections::HashMap<crate::terrain_lod::TileKey, Vec<crate::terrain::Plant>>,
     pending: std::collections::HashSet<crate::terrain_lod::TileKey>, tile_req: std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, tile_done: std::sync::mpsc::Receiver<BuiltTile>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
-    inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
+    inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: Vec<wgpu::TextureView>, cascade_buf: wgpu::Buffer, shadow_globals: Vec<wgpu::Buffer>,
     hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout, post: wgpu::Buffer,
     hud_pipeline: wgpu::RenderPipeline, hud_buf: wgpu::Buffer, hud_cap: usize,
     ssao_pipeline: wgpu::RenderPipeline, ssao_layout: wgpu::BindGroupLayout, ssao_bg: wgpu::BindGroup, ao: wgpu::TextureView,
@@ -127,6 +127,26 @@ pub fn shadow_frustum(focus: Vec3, sun: Vec3) -> Mat4 {
     let c = view.transform_point3(if focus.is_finite() { focus } else { Vec3::ZERO });
     let (x, y) = ((c.x / texel).round() * texel, (c.y / texel).round() * texel);
     Mat4::orthographic_rh(x - SHADOW_HALF, x + SHADOW_HALF, y - SHADOW_HALF, y + SHADOW_HALF, -c.z - 120.0, -c.z + 120.0) * view
+}
+
+pub const CASCADES: usize = 3;
+/// Far edge (metres from the eye) of each shadow cascade; the last one fades out.
+pub fn cascade_splits(z_far: f32) -> [f32; 3] { [12.0f32.min(z_far), 40.0f32.min(z_far), 140.0f32.min(z_far)] }
+/// Tight, texel-snapped sun projection around the camera-frustum slice [near, far]. Returns (matrix, world size of one texel, depth range in metres).
+pub fn cascade_frustum(cam: &Camera, sun: Vec3, near: f32, far: f32) -> (Mat4, f32, f32) {
+    let fwd = (cam.target - cam.eye).normalize_or_zero(); let fwd = if fwd == Vec3::ZERO { Vec3::NEG_Z } else { fwd };
+    let right = fwd.cross(cam.up).normalize_or_zero(); let right = if right == Vec3::ZERO { Vec3::X } else { right }; let upv = right.cross(fwd);
+    let th = (cam.fov_y * 0.5).tan(); let tw = th * cam.aspect;
+    let mut corners = [Vec3::ZERO; 8]; let mut k = 0;
+    for d in [near, far] { for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] { corners[k] = cam.eye + fwd * d + right * (sx * tw * d) + upv * (sy * th * d); k += 1; } }
+    let centre = corners.iter().fold(Vec3::ZERO, |a, c| a + *c) / 8.0;
+    let radius = (corners.iter().map(|c| c.distance(centre)).fold(0.0f32, f32::max) * 16.0).ceil() / 16.0;
+    let view = Mat4::look_at_rh(-sun * 90.0, Vec3::ZERO, Vec3::Y);
+    let texel = 2.0 * radius / SHADOW_SIZE as f32;
+    let c = view.transform_point3(centre);
+    let (x, y) = ((c.x / texel).round() * texel, (c.y / texel).round() * texel);
+    let (zn, zf) = (-c.z - radius - 250.0, -c.z + radius);
+    (Mat4::orthographic_rh(x - radius, x + radius, y - radius, y + radius, zn, zf) * view, texel, zf - zn)
 }
 
 fn texture_view(device: &wgpu::Device, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
@@ -275,8 +295,9 @@ impl Scene {
         let resource_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("PBR + shadows + sky"), entries: &[
             texture_entry(0, wgpu::TextureViewDimension::D2Array, float), texture_entry(1, wgpu::TextureViewDimension::D2Array, float),
             texture_entry(2, wgpu::TextureViewDimension::D2Array, float), sampler_entry(3, wgpu::SamplerBindingType::Filtering),
-            texture_entry(4, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth), sampler_entry(5, wgpu::SamplerBindingType::Comparison),
+            texture_entry(4, wgpu::TextureViewDimension::D2Array, wgpu::TextureSampleType::Depth), sampler_entry(5, wgpu::SamplerBindingType::Comparison),
             texture_entry(6, wgpu::TextureViewDimension::Cube, float), sampler_entry(7, wgpu::SamplerBindingType::Filtering),
+            wgpu::BindGroupLayoutEntry { binding: 8, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
         ] });
         let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
         let loaded = crate::asset_loader::load_asset(glb.as_deref(), material::SIZE);
@@ -293,7 +314,12 @@ impl Scene {
         let orm = array_texture(&device, &queue, &t.orm, wgpu::TextureFormat::Rgba8Unorm);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("repeat trilinear"), address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
-        let shadow = texture_view(&device, "sun shadow", SHADOW_SIZE, SHADOW_SIZE, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let shadow_tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("sun shadow cascades"), size: wgpu::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: CASCADES as u32 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: DEPTH, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] });
+        let shadow_array = shadow_tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        let shadow: Vec<wgpu::TextureView> = (0..CASCADES as u32).map(|i| shadow_tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() })).collect();
+        let cascade_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("cascades"), size: 256, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let shadow_globals: Vec<wgpu::Buffer> = (0..CASCADES).map(|_| device.create_buffer(&wgpu::BufferDescriptor { label: Some("cascade globals"), size: std::mem::size_of::<Globals>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })).collect();
         let comparison = device.create_sampler(&wgpu::SamplerDescriptor { compare: Some(wgpu::CompareFunction::LessEqual),
             mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let env = environment(&device, &queue);
@@ -304,10 +330,11 @@ impl Scene {
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&normal) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&orm) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&shadow) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&shadow_array) },
             wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&comparison) },
             wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&env) },
             wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&env_sampler) },
+            wgpu::BindGroupEntry { binding: 8, resource: cascade_buf.as_entire_binding() },
         ] });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("PBR skinning"), source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()) });
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
@@ -431,7 +458,7 @@ impl Scene {
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let (taa_tex, taa_bg, taa_tone_bg) = taa_targets(&device, &taa_layout, &tone_layout, &hdr, &depth, &taa_buf, &post, &ao, w, h);
         Self { taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
-            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
+            inst, inst_cap: 256, depth, shadow, cascade_buf, shadow_globals, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
     }
@@ -540,6 +567,15 @@ impl Scene {
             u[32] = if self.taa_reset { 1.0 } else { 0.0 }; u[33] = 0.1; self.queue.write_buffer(&self.taa_buf, 0, bytemuck::cast_slice(&u)); }
         if !self.grass_tiles.is_empty() { self.queue.write_buffer(&self.grass_buf, 0, bytemuck::cast_slice(&self.grass_tiles)); }
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
+        let splits = cascade_splits(cam.z_far); let mut cu = [0f32; 64]; let mut cascade_mats = [Mat4::IDENTITY; CASCADES];
+        for i in 0..CASCADES {
+            let n = if i == 0 { cam.z_near } else { splits[i - 1] * 0.85 };
+            let (m, texel, range) = cascade_frustum(cam, sun, n.min(splits[i] * 0.5), splits[i]); cascade_mats[i] = m;
+            cu[i * 16..i * 16 + 16].copy_from_slice(&m.to_cols_array()); cu[48 + i * 4] = texel; cu[48 + i * 4 + 1] = range;
+        }
+        cu[60] = splits[0]; cu[61] = splits[1]; cu[62] = splits[2];
+        self.queue.write_buffer(&self.cascade_buf, 0, bytemuck::cast_slice(&cu));
+        for i in 0..CASCADES { let mut gi = g; gi.light_proj = cascade_mats[i].to_cols_array_2d(); self.queue.write_buffer(&self.shadow_globals[i], 0, bytemuck::bytes_of(&gi)); }
         let mut raws = vec![]; let mut ranges = vec![]; let mut glass_ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
         // One instance run per (mesh, submesh) so each imported material slot samples its own layer; translucent items get their own runs.
         for pass_glass in [false, true] { for (mi, mesh) in self.meshes.iter().enumerate() {
@@ -572,11 +608,12 @@ impl Scene {
         if hud.len() > self.hud_cap { self.hud_cap = hud.len().next_power_of_two(); self.hud_buf = hud_buffer(&self.device, self.hud_cap); }
         if !hud.is_empty() { self.queue.write_buffer(&self.hud_buf, 0, bytemuck::cast_slice(hud)); }
         let mut enc = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("shadow"), color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow,
+        for ci in 0..CASCADES {
+            let shadow_bg = global_bg(&self.device, &self.global_layout, &self.shadow_globals[ci], &self.skin);
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("shadow cascade"), color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow[ci],
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
-            pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
+            pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &shadow_bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
             for (m, r) in self.meshes.iter().zip(&ranges) {
                 if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                 for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
@@ -799,13 +836,28 @@ mod tests {
 #[cfg(test)]
 mod post_tests {
     use super::*;
+    #[test] fn cascades_contain_their_camera_frustum_slice_and_get_coarser() {
+        let cam = Camera { eye: Vec3::new(3.0, 2.0, -4.0), target: Vec3::new(30.0, 0.0, 20.0), up: Vec3::Y, fov_y: 60f32.to_radians(), aspect: 16.0 / 9.0, z_near: 0.1, z_far: 400.0 };
+        let sun = SUN_DIR.normalize(); let splits = cascade_splits(cam.z_far); let mut last = 0.0;
+        for i in 0..CASCADES {
+            let n = if i == 0 { cam.z_near } else { splits[i - 1] * 0.85 };
+            let (m, texel, _) = cascade_frustum(&cam, sun, n.min(splits[i] * 0.5), splits[i]);
+            assert!(texel > last, "cascade {i} must cover more world per texel"); last = texel;
+            let fwd = (cam.target - cam.eye).normalize(); let right = fwd.cross(Vec3::Y).normalize(); let up = right.cross(fwd);
+            let (th, tw) = ((cam.fov_y * 0.5).tan(), (cam.fov_y * 0.5).tan() * cam.aspect);
+            for d in [n.min(splits[i] * 0.5) + 0.01, splits[i] - 0.01] { for (sx, sy) in [(-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (0.0, 0.0)] {
+                let q = m.project_point3(cam.eye + fwd * d + right * (sx * tw * d) + up * (sy * th * d));
+                assert!(q.x.abs() <= 1.001 && q.y.abs() <= 1.001 && (0.0..=1.0).contains(&q.z), "cascade {i} d {d} corner {sx},{sy} -> {q}");
+            } }
+        }
+    }
     #[test] fn taa_jitter_is_a_centred_subpixel_pattern_that_repeats_every_eight_frames() {
         let (w, h) = (1280u32, 720u32); let pts: Vec<_> = (0..8).map(|n| taa_jitter(n, w, h)).collect();
         for (x, y) in &pts { assert!(x.abs() <= 1.0 / w as f32 + 1e-6 && y.abs() <= 1.0 / h as f32 + 1e-6, "within half a pixel: {x} {y}"); }
         let (mx, my) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1)); assert!((mx / 8.0).abs() < 2e-4 && (my / 8.0).abs() < 2e-4, "unbiased: {mx} {my}");
         for i in 0..8 { for j in i + 1..8 { assert!(pts[i] != pts[j], "samples {i} and {j} differ"); } } assert_eq!(taa_jitter(3, w, h), taa_jitter(11, w, h));
     }
-    #[test] fn post_globals_match_wgsl_layout() { assert_eq!(std::mem::size_of::<PostGlobals>(), 192); assert_eq!(std::mem::offset_of!(PostGlobals, ao), 160); }
+    #[test] fn post_globals_match_wgsl_layout() { assert_eq!(std::mem::size_of::<PostGlobals>(), 272); assert_eq!(std::mem::offset_of!(PostGlobals, ao), 160); assert_eq!(std::mem::offset_of!(PostGlobals, prev_view_proj), 192); assert_eq!(std::mem::offset_of!(PostGlobals, lens), 256); }
     #[test] fn surfaces_get_clearcoat_and_foliage_flags() {
         assert_eq!(surface_flags(4, 4) & 255, 255); assert!(surface_flags(2, 2) & 255 > 0);
         assert_eq!(surface_flags(0, 0), 0); assert_eq!(surface_flags(crate::terrain::CANOPY_MESH, 0), 256);

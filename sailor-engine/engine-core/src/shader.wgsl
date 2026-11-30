@@ -10,7 +10,9 @@ struct Globals {
 @group(1) @binding(1) var normal_map: texture_2d_array<f32>;
 @group(1) @binding(2) var orm_map: texture_2d_array<f32>;
 @group(1) @binding(3) var material_sampler: sampler;
-@group(1) @binding(4) var sun_depth: texture_depth_2d;
+@group(1) @binding(4) var sun_depth: texture_depth_2d_array;
+struct Cascades { m: array<mat4x4<f32>, 3>, info: array<vec4<f32>, 3>, splits: vec4<f32> };
+@group(1) @binding(8) var<uniform> cascades: Cascades;
 @group(1) @binding(5) var shadow_sampler: sampler_comparison;
 @group(1) @binding(6) var sky_map: texture_cube<f32>;
 @group(1) @binding(7) var sky_sampler: sampler;
@@ -139,14 +141,30 @@ fn shade(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, roughness: f
     let cc = ggx_d(ndh, 0.0016) * fc * 0.25 / max(vh * vh, 0.001);
     return ((diffuse + specular) * (1.0 - fc) + vec3<f32>(cc)) * ndl;
 }
-fn visibility(light_clip: vec4<f32>, ndl: f32) -> f32 {
-    let p = light_clip.xyz / light_clip.w; let uv = p.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+const SHADOW_DISC: array<vec2<f32>, 12> = array<vec2<f32>, 12>(vec2<f32>(-0.326, -0.406), vec2<f32>(-0.840, -0.074), vec2<f32>(-0.696, 0.457), vec2<f32>(-0.203, 0.621),
+    vec2<f32>(0.962, -0.195), vec2<f32>(0.473, -0.480), vec2<f32>(0.519, 0.767), vec2<f32>(0.185, -0.893), vec2<f32>(0.507, 0.064), vec2<f32>(0.896, 0.412), vec2<f32>(-0.322, -0.933), vec2<f32>(-0.792, -0.598));
+fn sample_cascade(ci: i32, world: vec3<f32>, ndl: f32) -> f32 {
+    let clip = cascades.m[ci] * vec4<f32>(world, 1.0); let p = clip.xyz / clip.w; let uv = p.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
     if (p.z <= 0.0 || p.z >= 1.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return 1.0; }
-    let bias = max(0.005 * (1.0 - ndl), 0.001) * 0.25; var result = 0.0;
-    for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-        result += textureSampleCompareLevel(sun_depth, shadow_sampler, uv + vec2<f32>(f32(x), f32(y)) / 2048.0, p.z - bias);
-    } }
-    return result / 9.0;
+    let texel = cascades.info[ci].x; let range = cascades.info[ci].y;
+    let bias = texel * (0.7 + 1.6 * (1.0 - ndl)) / range;
+    let ang = 6.2831853 * fract(sin(dot(world.xz * 37.1 + world.y * 11.3, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+    let cs = cos(ang); let sn = sin(ang); let radius = 1.8 / 2048.0; var result = 0.0;
+    for (var k = 0; k < 12; k++) {
+        let d = SHADOW_DISC[k]; let o = vec2<f32>(d.x * cs - d.y * sn, d.x * sn + d.y * cs) * radius;
+        result += textureSampleCompareLevel(sun_depth, shadow_sampler, uv + o, ci, p.z - bias);
+    }
+    return result / 12.0;
+}
+// Cascaded sun shadow: pick by distance from the eye, blend into the next cascade near each split, fade out past the last.
+fn visibility(world: vec3<f32>, ndl: f32) -> f32 {
+    let d = length(world - g.eye.xyz); var ci = 0;
+    if (d > cascades.splits.x) { ci = 1; } if (d > cascades.splits.y) { ci = 2; }
+    if (d > cascades.splits.z) { return 1.0; }
+    var v = sample_cascade(ci, world, ndl);
+    let t = smoothstep(0.82, 1.0, d / cascades.splits[ci]);
+    if (t > 0.0) { if (ci < 2) { v = mix(v, sample_cascade(ci + 1, world, ndl), t); } else { v = mix(v, 1.0, t); } }
+    return v;
 }
 // --- Mirrors of terrain.rs (noise, moisture, splat_weights, water_wave); keep in sync. ---
 fn t_hash(xi: i32, zi: i32, seed: u32) -> f32 {
@@ -414,7 +432,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001);
     let dielectric=select(0.04,pow((1.376-1.0)/(1.376+1.0),2.0),cornea);
     let f0 = mix(vec3<f32>(dielectric), base, metallic);
-    let sun_vis = visibility(g.light_proj * vec4<f32>(i.world + normalize(i.normal) * 0.04, 1.0), ndl);
+    let sun_vis = visibility(i.world + normalize(i.normal) * 0.04, ndl);
     var direct = shade(n, v, l, base, roughness, metallic, f0, coat);
     if (skin) { direct = skin_light(n,v,l,base,roughness,curvature); }
     if (hair) { direct = base * sqrt(max(1.0-pow(dot(normalize(i.tangent.xyz),l),2.0),0.0)) * 0.12 / 3.14159265; }
