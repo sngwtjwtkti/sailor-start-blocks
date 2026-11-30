@@ -7,6 +7,7 @@ mod ik;
 mod ragdoll_phys;
 mod fracture;
 mod vehicle;
+mod water;
 mod particles;
 mod cull;
 mod audio;
@@ -331,7 +332,8 @@ fn main() {
         let (verdict, replays) = match game.as_str() {
             "platformer" => judge::judge(),
             "animation" => (judge::judge_animation(), vec![]),
-            _ => { eprintln!("unknown game '{game}' (known: platformer, animation)"); std::process::exit(2); }
+            "water" => (water::judge_all(), vec![]),
+            _ => { eprintln!("unknown game '{game}' (known: platformer, animation, water)"); std::process::exit(2); }
         };
         let text = serde_json::to_string_pretty(&verdict).unwrap_or_default();
         match std::env::args().skip_while(|a| a != "--out").nth(1) { Some(f) => { let _ = std::fs::write(f, &text); } None => println!("{text}") }
