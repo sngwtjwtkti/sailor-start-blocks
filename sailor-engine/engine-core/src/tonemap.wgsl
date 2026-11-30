@@ -103,6 +103,66 @@ fn scene(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
     return sky(far.xyz / far.w - post.eye.xyz) * post.sun_dir.w;
 }
+// ---- Volumetrics: raymarched cloud layer, analytic height fog, screen-space god-rays. ----
+fn h31(p: vec3<f32>) -> f32 { return fract(sin(dot(p, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453); }
+fn vn3(p: vec3<f32>) -> f32 {
+    let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(mix(h31(i), h31(i + vec3<f32>(1.0, 0.0, 0.0)), u.x), mix(h31(i + vec3<f32>(0.0, 1.0, 0.0)), h31(i + vec3<f32>(1.0, 1.0, 0.0)), u.x), u.y);
+    let b = mix(mix(h31(i + vec3<f32>(0.0, 0.0, 1.0)), h31(i + vec3<f32>(1.0, 0.0, 1.0)), u.x), mix(h31(i + vec3<f32>(0.0, 1.0, 1.0)), h31(i + vec3<f32>(1.0, 1.0, 1.0)), u.x), u.y);
+    return mix(a, b, u.z);
+}
+const CLOUD_BASE: f32 = 1800.0; const CLOUD_TOP: f32 = 3600.0; const COVERAGE: f32 = 0.50;
+fn cloud_density(p: vec3<f32>) -> f32 {
+    let t = post.eye.w; let q = p * 0.00055 + vec3<f32>(t * 0.004, 0.0, t * 0.0015);
+    let h = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
+    let shape = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.55, 1.0, h));
+    let n = vn3(q) * 0.55 + vn3(q * 2.3 + 5.0) * 0.28 + vn3(q * 5.1 + 11.0) * 0.17;
+    return clamp((n - COVERAGE) * 3.2, 0.0, 1.0) * shape;
+}
+fn hg(mu: f32, g: f32) -> f32 { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
+fn clouds(sky_c: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec3<f32> {
+    if (dir.y < 0.03) { return sky_c; }
+    let l = normalize(-post.sun_dir.xyz); let e = post.eye.xyz;
+    let t0 = (CLOUD_BASE - e.y) / dir.y; let t1 = (CLOUD_TOP - e.y) / dir.y; let ds = (t1 - t0) / 14.0;
+    let sun_col = sun_trans(l) * 3.2; let amb = sky(vec3<f32>(0.0, 1.0, 0.0)) * 0.9 + vec3<f32>(0.02);
+    let mu = dot(dir, l); let phase = mix(hg(mu, 0.55), hg(mu, -0.25), 0.3);
+    var T = 1.0; var acc = vec3<f32>(0.0);
+    for (var i = 0; i < 14; i++) {
+        let pt = e + dir * (t0 + (f32(i) + jitter) * ds); let d = cloud_density(pt);
+        if (d < 0.01) { continue; }
+        var od = 0.0; for (var k = 1; k <= 3; k++) { od += cloud_density(pt + l * f32(k) * 140.0) * 140.0; }
+        let beer = exp(-od * 0.012); let powder = 1.0 - exp(-d * 6.0);
+        let h = clamp((pt.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE), 0.0, 1.0);
+        let light = sun_col * beer * (0.35 + 0.65 * powder) * phase * 12.0 + amb * mix(0.55, 1.0, h);
+        let a = 1.0 - exp(-d * ds * 0.010); acc += T * light * a; T *= 1.0 - a;
+        if (T < 0.02) { break; }
+    }
+    let fade = exp(-t0 * 0.00018); // clouds melt into the horizon haze
+    return mix(sky_c, sky_c * T + acc, fade);
+}
+// Exponential height fog (analytic line integral) tinted by the sky toward the viewer; returns the foggy colour.
+fn height_fog(c: vec3<f32>, dir: vec3<f32>, dist: f32, l: vec3<f32>) -> vec3<f32> {
+    let d0 = 0.0016; let k = 0.012; let e = post.eye.y;
+    let dy = dir.y; var od = 0.0;
+    if (abs(dy * dist * k) < 1e-3) { od = d0 * exp(-k * e) * dist; } else { od = d0 * exp(-k * e) * (1.0 - exp(-k * dy * dist)) / (k * dy); }
+    let T = exp(-max(od, 0.0));
+    let hz = scatter(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) * 0.5 + 0.04, dir.z)), l) * post.sun_dir.w;
+    return c * T + hz * (1.0 - T);
+}
+// Radial light shafts: march toward the sun on screen, counting how much of the path is open sky.
+fn god_rays(p: vec2<i32>, size: vec2<i32>, dir: vec3<f32>, l: vec3<f32>, jitter: f32) -> vec3<f32> {
+    if (l.y < -0.05) { return vec3<f32>(0.0); }
+    let facing = dot(dir, l); if (facing < 0.0) { return vec3<f32>(0.0); }
+    let sc = post.view_proj * vec4<f32>(post.eye.xyz + l * 1000.0, 1.0); if (sc.w <= 0.0) { return vec3<f32>(0.0); }
+    let sun_px = (vec2<f32>(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5)) * vec2<f32>(size);
+    let start = vec2<f32>(p) + 0.5; let step_v = (sun_px - start) * 0.55 / 24.0;
+    var acc = 0.0; var w = 1.0; var pos = start + step_v * jitter;
+    for (var i = 0; i < 24; i++) {
+        let q = vec2<i32>(clamp(pos, vec2<f32>(0.0), vec2<f32>(size) - vec2<f32>(1.0)));
+        acc += select(0.0, 1.0, textureLoad(hdr_scene, q, 0).a <= 0.001) * w; w *= 0.955; pos += step_v;
+    }
+    return sun_trans(l) * (acc / 24.0) * pow(facing, 5.0) * 0.55 * select(1.0, 0.6, p.y > 0 && false);
+}
 // 4x4 depth-aware (bilateral) blur of the SSAO target: removes the kernel rotation pattern without bleeding across edges.
 fn blurred_ao(p: vec2<i32>, size: vec2<i32>) -> f32 {
     let d0 = textureLoad(scene_depth, clamp(p, vec2<i32>(0), size - vec2<i32>(1)), 0); var sum = 0.0; var wsum = 0.0;
@@ -120,6 +180,17 @@ fn bright(c: vec3<f32>) -> vec3<f32> {
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(hdr_scene)); let p = vec2<i32>(pos.xy);
     var c = scene(p, size);
+    let s0 = textureLoad(hdr_scene, p, 0); let is_sky = s0.a <= 0.001 && post.ao.w < 0.5;
+    if (post.ao.w < 0.5) {
+        let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
+        let jit = bh(vec2<f32>(p) * 0.73 + post.eye.w);
+        let l = normalize(-post.sun_dir.xyz);
+        var dist = 9000.0; var dir: vec3<f32>;
+        if (is_sky) { let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0); dir = normalize(far.xyz / far.w - post.eye.xyz); c = clouds(c, dir, jit); }
+        else { let z = textureLoad(scene_depth, p, 0); let wp = post.inv_view_proj * vec4<f32>(ndc, z, 1.0); let wv = wp.xyz / wp.w - post.eye.xyz; dist = length(wv); dir = wv / max(dist, 1e-4); }
+        c = height_fog(c, dir, dist, l);
+        c += god_rays(p, size, dir, l, jit) * post.sun_dir.w;
+    }
     if (textureLoad(hdr_scene, p, 0).a > 0.001) { c *= blurred_ao(p, size); } // contact shading on geometry only
     // Gaussian-weighted bloom gather of thresholded highlights over rings of growing radius.
     var bloom = vec3<f32>(0.0); var wsum = 0.0;
