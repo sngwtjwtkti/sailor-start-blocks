@@ -4,6 +4,7 @@ mod ai;
 mod fluid;
 mod animlayers;
 mod ik;
+mod ragdoll_phys;
 mod particles;
 mod cull;
 mod audio;
