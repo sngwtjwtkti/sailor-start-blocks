@@ -13,6 +13,23 @@ struct Globals {
 @group(1) @binding(4) var sun_depth: texture_depth_2d_array;
 struct Cascades { m: array<mat4x4<f32>, 3>, info: array<vec4<f32>, 3>, splits: vec4<f32> };
 @group(1) @binding(8) var<uniform> cascades: Cascades;
+@group(1) @binding(9) var gi_r: texture_3d<f32>;
+@group(1) @binding(10) var gi_g: texture_3d<f32>;
+@group(1) @binding(11) var gi_b: texture_3d<f32>;
+@group(1) @binding(12) var<uniform> gi_grid: vec4<f32>; // xyz = origin of probe (0,0,0), w = spacing (0 = GI off)
+// World-space irradiance (cosine-convolved L1 SH, expressed as average radiance like the old sky sample) and how much of it applies here (1 inside the grid, 0 outside).
+fn gi_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    if (gi_grid.w <= 0.0) { return vec4<f32>(0.0); }
+    let gp = (world - gi_grid.xyz) / gi_grid.w; let uvw = (gp + vec3<f32>(0.5)) / vec3<f32>(32.0, 8.0, 32.0);
+    let inside = smoothstep(0.0, 0.08, uvw.x) * smoothstep(1.0, 0.92, uvw.x) * smoothstep(0.0, 0.08, uvw.z) * smoothstep(1.0, 0.92, uvw.z) * smoothstep(-0.05, 0.05, uvw.y) * smoothstep(1.05, 0.95, uvw.y);
+    if (inside <= 0.0) { return vec4<f32>(0.0); }
+    let q = clamp(uvw, vec3<f32>(0.02), vec3<f32>(0.98));
+    let r = textureSampleLevel(gi_r, sky_sampler, q, 0.0); let g = textureSampleLevel(gi_g, sky_sampler, q, 0.0); let b = textureSampleLevel(gi_b, sky_sampler, q, 0.0);
+    let dir = vec4<f32>(n, 0.0);
+    let e = vec3<f32>(0.282095 * r.x + 0.666667 * dot(r.yzw, n), 0.282095 * g.x + 0.666667 * dot(g.yzw, n), 0.282095 * b.x + 0.666667 * dot(b.yzw, n));
+    return vec4<f32>(max(e, vec3<f32>(0.0)), inside);
+}
+
 @group(1) @binding(5) var shadow_sampler: sampler_comparison;
 @group(1) @binding(6) var sky_map: texture_cube<f32>;
 @group(1) @binding(7) var sky_sampler: sampler;
@@ -396,13 +413,18 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         orm = vec3<f32>(to.r, 1.0, 0.0); n = detail_n;
     }
     if (terrain) {
-        let w = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz));
+        let w_lin = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz));
         let detail = dot(base, vec3<f32>(0.33)) * 1.6; // layer-0 luminance as micro detail
         let rock_n = t_noise(i.world.x * 1.3, i.world.z * 1.3 + i.world.y, 23u);
         let grass = vec3<f32>(0.11, 0.25, 0.05) * (0.8 + detail * 0.4);
         let dirt = vec3<f32>(0.24, 0.15, 0.08) * (0.75 + t_noise(i.world.x * 2.0, i.world.z * 2.0, 29u) * 0.5);
         let rock = vec3<f32>(0.20, 0.19, 0.18) * (0.6 + rock_n * 0.8) * (0.45 + dot(ta, vec3<f32>(0.33)) * 1.3);
         let snow = vec3<f32>(0.85, 0.88, 0.93);
+        // Height-based layer blending: each layer has a micro-height, so transitions break up (dirt pokes through grass, rock through snow) instead of cross-fading.
+        let lh = vec4<f32>(0.30 + detail * 0.25, 0.45 + t_noise(i.world.x * 3.1, i.world.z * 3.1, 31u) * 0.35, 0.55 + dot(ta, vec3<f32>(0.33)) * 0.9, 0.40 + rock_n * 0.2);
+        let top = max(max(w_lin.x + lh.x, w_lin.y + lh.y), max(w_lin.z + lh.z, w_lin.w + lh.w));
+        let wb = max(w_lin + lh - vec4<f32>(top - 0.22), vec4<f32>(0.0)) * select(vec4<f32>(0.0), vec4<f32>(1.0), w_lin > vec4<f32>(0.002));
+        let w = select(w_lin, wb / max(wb.x + wb.y + wb.z + wb.w, 0.0001), wb.x + wb.y + wb.z + wb.w > 0.0001);
         base = grass * w.x + dirt * w.y + rock * w.z + snow * w.w;
         roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0; orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
         n = normalize(mix(n, detail_n, w.z)); // rock grain and cracks on steep faces and boulders
@@ -470,6 +492,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     var reflected = textureSampleLevel(sky_map, sky_sampler, rdir, roughness * 5.0).rgb;
     // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
     var irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
+    { let gix = gi_irradiance(i.world, n); irradiance = mix(irradiance, gix.rgb, gix.w * select(1.0, 0.0, water)); }
     if (portrait) {
         // Forest set: green bounce from the foliage below, soft sunlit canopy above (mirrors the tonemap backdrop palette).
         irradiance = mix(vec3<f32>(0.20, 0.24, 0.12), vec3<f32>(0.46, 0.56, 0.44), smoothstep(-0.4, 0.9, n.y));

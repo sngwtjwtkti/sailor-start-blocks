@@ -124,6 +124,7 @@ pub struct Scene {
     taa_pipeline: wgpu::RenderPipeline, taa_layout: wgpu::BindGroupLayout, taa_buf: wgpu::Buffer, taa_tex: [wgpu::TextureView; 2], taa_bg: [wgpu::BindGroup; 2], taa_tone_bg: [wgpu::BindGroup; 2],
     /// (items submitted, items drawn after culling, items drawn at a coarser LOD) for the last frame.
     pub stats: (usize, usize, usize),
+    gi_pipeline: wgpu::ComputePipeline, gi_bg: wgpu::BindGroup, gi_u: wgpu::Buffer, gi_grid: wgpu::Buffer, gi_origin: Option<(i32, i32)>,
     out_size: (u32, u32), format: wgpu::TextureFormat, low: wgpu::TextureView, up_pipeline: wgpu::RenderPipeline, up_layout: wgpu::BindGroupLayout, up_buf: wgpu::Buffer, up_bg: wgpu::BindGroup,
     vp_size: (u32, u32), post_prev_vp: Mat4, taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
     grass_pipeline: wgpu::RenderPipeline, grass_buf: wgpu::Buffer, grass_bg: wgpu::BindGroup, grass_tiles: Vec<[f32; 4]>,
@@ -160,6 +161,9 @@ pub fn shadow_frustum(focus: Vec3, sun: Vec3) -> Mat4 {
 }
 
 pub const CASCADES: usize = 3;
+/// World-space GI probe grid: dimensions and spacing in metres (centred on the camera, y from GI_Y0).
+pub const GI_DIMS: (u32, u32, u32) = (32, 8, 32); pub const GI_SPACING: f32 = 6.0; pub const GI_Y0: f32 = -4.0;
+pub fn gi_enabled() -> bool { std::env::var("SAILOR_GI").as_deref() != Ok("0") }
 /// Far edge (metres from the eye) of each shadow cascade; the last one fades out.
 pub fn cascade_splits(z_far: f32) -> [f32; 3] { [12.0f32.min(z_far), 40.0f32.min(z_far), 140.0f32.min(z_far)] }
 /// Tight, texel-snapped sun projection around the camera-frustum slice [near, far]. Returns (matrix, world size of one texel, depth range in metres).
@@ -329,6 +333,8 @@ impl Scene {
             texture_entry(4, wgpu::TextureViewDimension::D2Array, wgpu::TextureSampleType::Depth), sampler_entry(5, wgpu::SamplerBindingType::Comparison),
             texture_entry(6, wgpu::TextureViewDimension::Cube, float), sampler_entry(7, wgpu::SamplerBindingType::Filtering),
             wgpu::BindGroupLayoutEntry { binding: 8, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
+            texture_entry(9, wgpu::TextureViewDimension::D3, float), texture_entry(10, wgpu::TextureViewDimension::D3, float), texture_entry(11, wgpu::TextureViewDimension::D3, float),
+            wgpu::BindGroupLayoutEntry { binding: 12, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
         ] });
         let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
         let loaded = crate::asset_loader::load_asset(glb.as_deref(), material::SIZE);
@@ -356,6 +362,24 @@ impl Scene {
         let env = environment(&device, &queue);
         let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        let gi_tex: Vec<wgpu::TextureView> = (0..3).map(|_| device.create_texture(&wgpu::TextureDescriptor { label: Some("GI probes (L1 SH)"), size: wgpu::Extent3d { width: GI_DIMS.0, height: GI_DIMS.1, depth_or_array_layers: GI_DIMS.2 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D3, format: wgpu::TextureFormat::Rgba16Float, usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] })
+            .create_view(&Default::default())).collect();
+        let gi_grid = device.create_buffer(&wgpu::BufferDescriptor { label: Some("GI grid"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let gi_u = device.create_buffer(&wgpu::BufferDescriptor { label: Some("GI update"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let gi_src = { let sh = include_str!("shader.wgsl"); let a = sh.find("// --- Mirrors of terrain.rs").unwrap(); let b = sh.find("fn wave_grad").unwrap(); format!("{}\n{}", &sh[a..b], include_str!("gi.wgsl")) };
+        let gi_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GI probes"), source: wgpu::ShaderSource::Wgsl(gi_src.into()) });
+        let wo = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba16Float, view_dimension: wgpu::TextureViewDimension::D3 } };
+        let gi_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("GI probes"), entries: &[
+            wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::Texture { sample_type: float, view_dimension: wgpu::TextureViewDimension::Cube, multisampled: false } },
+            wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering) }, wo(3), wo(4), wo(5)] });
+        let gi_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&gi_layout], push_constant_ranges: &[] });
+        let gi_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("GI probes"), layout: Some(&gi_pl), module: &gi_module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
+        let gi_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("GI probes"), layout: &gi_layout, entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: gi_u.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&env) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&env_sampler) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&gi_tex[0]) }, wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&gi_tex[1]) }, wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&gi_tex[2]) }] });
         let resources = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("materials"), layout: &resource_layout, entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&albedo) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&normal) },
@@ -366,6 +390,8 @@ impl Scene {
             wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&env) },
             wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&env_sampler) },
             wgpu::BindGroupEntry { binding: 8, resource: cascade_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&gi_tex[0]) }, wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&gi_tex[1]) }, wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&gi_tex[2]) },
+            wgpu::BindGroupEntry { binding: 12, resource: gi_grid.as_entire_binding() },
         ] });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("PBR skinning"), source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()) });
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
@@ -500,7 +526,7 @@ impl Scene {
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let low = texture_view(&device, "internal-resolution colour", w, h, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let up_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("upscale"), layout: &up_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&low) }, wgpu::BindGroupEntry { binding: 1, resource: up_buf.as_entire_binding() }] });
-        Self { stats: (0, 0, 0), out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { stats: (0, 0, 0), gi_pipeline, gi_bg, gi_u, gi_grid, gi_origin: None, out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, cascade_buf, shadow_globals, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -606,7 +632,7 @@ impl Scene {
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), if std::env::var("SAILOR_DOF").as_deref() == Ok("0") { 0.0 } else { 1.0 }, if std::env::var("SAILOR_MOTION_BLUR").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 1.0] };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), if std::env::var("SAILOR_DOF").as_deref() == Ok("0") { 0.0 } else { 1.0 }, if std::env::var("SAILOR_MOTION_BLUR").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 1.0] };
         self.post_prev_vp = cam.view_proj();
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         if taa_on { let mut u = [0f32; 36]; u[..16].copy_from_slice(&self.taa_prev_vp.to_cols_array()); u[16..32].copy_from_slice(&cam.view_proj().inverse().to_cols_array());
@@ -668,6 +694,16 @@ impl Scene {
         if hud.len() > self.hud_cap { self.hud_cap = hud.len().next_power_of_two(); self.hud_buf = hud_buffer(&self.device, self.hud_cap); }
         if !hud.is_empty() { self.queue.write_buffer(&self.hud_buf, 0, bytemuck::cast_slice(hud)); }
         let mut enc = self.device.create_command_encoder(&Default::default());
+        if gi_enabled() && !portrait {
+            let cell = ((cam.eye.x - GI_DIMS.0 as f32 * 0.5 * GI_SPACING) / GI_SPACING).floor() as i32; let cellz = ((cam.eye.z - GI_DIMS.2 as f32 * 0.5 * GI_SPACING) / GI_SPACING).floor() as i32;
+            let moved = self.gi_origin != Some((cell, cellz)); self.gi_origin = Some((cell, cellz));
+            let origin = [cell as f32 * GI_SPACING, GI_Y0, cellz as f32 * GI_SPACING, GI_SPACING];
+            let to_sun = -sun; let mut u = [0f32; 16]; u[..4].copy_from_slice(&origin); u[4..7].copy_from_slice(&[to_sun.x, to_sun.y, to_sun.z]); u[7] = mood.ambient;
+            u[8..11].copy_from_slice(&sun_color); u[12] = if moved || self.taa_frame < 4 { 99.0 } else { (self.taa_frame % 4) as f32 };
+            self.queue.write_buffer(&self.gi_u, 0, bytemuck::cast_slice(&u)); self.queue.write_buffer(&self.gi_grid, 0, bytemuck::cast_slice(&origin));
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("GI probes"), timestamp_writes: None });
+            pass.set_pipeline(&self.gi_pipeline); pass.set_bind_group(0, &self.gi_bg, &[]); pass.dispatch_workgroups(GI_DIMS.0 / 4, GI_DIMS.1 / 4, GI_DIMS.2 / 4);
+        } else { self.queue.write_buffer(&self.gi_grid, 0, bytemuck::cast_slice(&[0f32, 0.0, 0.0, 0.0])); }
         for ci in 0..CASCADES {
             let shadow_bg = global_bg(&self.device, &self.global_layout, &self.shadow_globals[ci], &self.skin);
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("shadow cascade"), color_attachments: &[],
@@ -914,6 +950,17 @@ mod post_tests {
     #[test] fn render_scale_shrinks_the_internal_target_but_never_to_zero() {
         let (w, h) = scaled_size(1280, 720); let s = render_scale(); assert!((0.4..=1.0).contains(&s));
         assert!(w <= 1280 && h <= 720 && w >= 1 && h >= 1); assert_eq!(scaled_size(1, 1).0, 1);
+    }
+    #[test] fn gi_sh_convention_gives_unit_irradiance_for_a_uniform_sky() {
+        // Mirrors gi.wgsl (projection) and shader.wgsl gi_irradiance (evaluation): constant radiance 1 must come back as 1 for any normal.
+        let n_rays = 32; let w = 4.0 * std::f32::consts::PI / n_rays as f32; let (y0, y1) = (0.282095 * w, 0.488603 * w);
+        let (mut c0, mut c) = (0.0f32, Vec3::ZERO);
+        for k in 0..n_rays { let z = 1.0 - (k as f32 * 2.0 + 1.0) / n_rays as f32; let r = (1.0 - z * z).sqrt(); let ph = k as f32 * 2.399963; let d = Vec3::new(r * ph.cos(), z, r * ph.sin()); c0 += y0; c += d * y1; }
+        for n in [Vec3::Y, Vec3::X, Vec3::new(0.3, -0.5, 0.8).normalize()] { let e = 0.282095 * c0 + 0.666667 * c.dot(n); assert!((e - 1.0).abs() < 0.03, "{n}: {e}"); }
+        // A sky-only-from-above radiance field lights up-facing normals more than down-facing ones.
+        let (mut c0, mut c) = (0.0f32, Vec3::ZERO);
+        for k in 0..n_rays { let z = 1.0 - (k as f32 * 2.0 + 1.0) / n_rays as f32; let r = (1.0 - z * z).sqrt(); let ph = k as f32 * 2.399963; let d = Vec3::new(r * ph.cos(), z, r * ph.sin()); let l = if d.y > 0.0 { 1.0 } else { 0.0 }; c0 += y0 * l; c += d * y1 * l; }
+        assert!(0.282095 * c0 + 0.666667 * c.y > 0.282095 * c0 - 0.666667 * c.y + 0.5);
     }
     #[test] fn taa_jitter_is_a_centred_subpixel_pattern_that_repeats_every_eight_frames() {
         let (w, h) = (1280u32, 720u32); let pts: Vec<_> = (0..8).map(|n| taa_jitter(n, w, h)).collect();

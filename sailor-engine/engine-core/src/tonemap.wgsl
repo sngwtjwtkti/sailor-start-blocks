@@ -95,7 +95,8 @@ fn forest(uv: vec2<f32>) -> vec3<f32> {
     return c;
 }
 fn tier() -> i32 { return i32(post.ao.w / 10.0 + 0.01) % 10; }
-fn taa_on() -> bool { return post.ao.w >= 100.0; }
+fn taa_on() -> bool { return i32(post.ao.w / 100.0 + 0.01) % 10 == 1; }
+fn gi_on() -> bool { return post.ao.w >= 1000.0; }
 fn is_portrait() -> bool { return fract(post.ao.w / 10.0 + 0.001) * 10.0 > 0.5; }
 fn scene(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let q = clamp(p, vec2<i32>(0), size - vec2<i32>(1));
@@ -339,7 +340,7 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
         c = height_fog(c, dir, dist, l);
         c += god_rays(p, size, dir, l, jit) * post.sun_dir.w;
     }
-    if (textureLoad(hdr_scene, p, 0).a > 0.001) { let ao_v = blurred_ao(p, size); c *= ao_v; if (tier() >= 1 && !is_portrait()) { c += gi_bleed(p, size, c) * ao_v; } } // contact shading on geometry only
+    if (textureLoad(hdr_scene, p, 0).a > 0.001) { let ao_v = blurred_ao(p, size); c *= ao_v; if (tier() >= 1 && !is_portrait() && !gi_on()) { c += gi_bleed(p, size, c) * ao_v; } } // contact shading on geometry only
     // Gaussian-weighted bloom gather of thresholded highlights over rings of growing radius.
     var bloom = vec3<f32>(0.0); var wsum = 0.0;
     let rings = select(select(2, 3, tier() == 1), 4, tier() >= 2);
