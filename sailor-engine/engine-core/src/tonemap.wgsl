@@ -279,6 +279,50 @@ fn exposure(size: vec2<i32>) -> f32 {
     } }
     let avg = exp(s / 16.0); return clamp(pow(0.28 / avg, 0.35), 0.75, 1.45);
 }
+// ---- Screen-space reflections: geometric normal from depth, hierarchical-ish exponential march with binary refinement; misses fall back to the sky. ----
+const WATER_Y: f32 = -0.8;
+fn geo_normal(p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>) -> vec3<f32> {
+    let zx0 = textureLoad(scene_depth, clamp(p + vec2<i32>(-1, 0), vec2<i32>(0), size - vec2<i32>(1)), 0); let zx1 = textureLoad(scene_depth, clamp(p + vec2<i32>(1, 0), vec2<i32>(0), size - vec2<i32>(1)), 0);
+    let zy0 = textureLoad(scene_depth, clamp(p + vec2<i32>(0, -1), vec2<i32>(0), size - vec2<i32>(1)), 0); let zy1 = textureLoad(scene_depth, clamp(p + vec2<i32>(0, 1), vec2<i32>(0), size - vec2<i32>(1)), 0);
+    let a0 = pix_ndc(p + vec2<i32>(-1, 0), size, zx0).xyz - pw; let a1 = pix_ndc(p + vec2<i32>(1, 0), size, zx1).xyz - pw;
+    let b0 = pix_ndc(p + vec2<i32>(0, -1), size, zy0).xyz - pw; let b1 = pix_ndc(p + vec2<i32>(0, 1), size, zy1).xyz - pw;
+    let dx = select(a1, -a0, dot(a0, a0) < dot(a1, a1)); let dy = select(b1, -b0, dot(b0, b0) < dot(b1, b1));
+    var n = normalize(cross(dx, dy)); if (dot(n, post.eye.xyz - pw) < 0.0) { n = -n; } return n;
+}
+fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f32>, jit: f32) -> vec3<f32> {
+    var n = geo_normal(p, size, pw);
+    let water = abs(pw.y - WATER_Y) < 0.05 && n.y > 0.9;
+    if (water) { let q = vec3<f32>(pw.xz * 0.9, post.eye.w * 0.5); n = normalize(vec3<f32>((vn3(q) - 0.5) * 0.06, 1.0, (vn3(q + vec3<f32>(7.3, 1.7, 3.1)) - 0.5) * 0.06)); }
+    let ndv = clamp(dot(n, -view), 0.0, 1.0); let fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+    let refl = select(fres * 0.35 * smoothstep(0.75, 0.15, ndv), min(0.04 + fres, 0.85), water);
+    if (refl < 0.015) { return c; }
+    let r = reflect(view, n); let d0 = length(pw - post.eye.xyz);
+    var t = 0.2 * (0.6 + jit * 0.8); var prev_t = 0.0; var hit = false; var hit_uv = vec2<f32>(0.0); var conf = 0.0;
+    for (var i = 0; i < 28; i++) {
+        let sp = pw + r * t; let cl = post.view_proj * vec4<f32>(sp, 1.0); if (cl.w <= 0.0) { break; }
+        let uv = vec2<f32>(cl.x / cl.w * 0.5 + 0.5, 0.5 - cl.y / cl.w * 0.5); if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { break; }
+        let q = vec2<i32>(uv * vec2<f32>(size)); let z = textureLoad(scene_depth, q, 0);
+        if (z < 0.99999) {
+            let dw = length(pix_ndc(q, size, z).xyz - post.eye.xyz); let ds = length(sp - post.eye.xyz);
+            if (ds >= dw && ds - dw < 0.6 + t * 0.08) { hit = true; hit_uv = uv; conf = 1.0 - smoothstep(0.7, 1.0, max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0); break; }
+        }
+        prev_t = t; t *= 1.28;
+    }
+    var rc: vec3<f32>;
+    if (hit) {
+        var lo = prev_t; var hi = t; var uvh = hit_uv;
+        for (var k = 0; k < 5; k++) {
+            let m = 0.5 * (lo + hi); let sp = pw + r * m; let cl = post.view_proj * vec4<f32>(sp, 1.0); let uv = vec2<f32>(cl.x / cl.w * 0.5 + 0.5, 0.5 - cl.y / cl.w * 0.5);
+            let q = vec2<i32>(clamp(uv, vec2<f32>(0.0), vec2<f32>(0.999)) * vec2<f32>(size)); let z = textureLoad(scene_depth, q, 0);
+            let dw = length(pix_ndc(q, size, z).xyz - post.eye.xyz);
+            if (length(sp - post.eye.xyz) >= dw) { hi = m; uvh = uv; } else { lo = m; }
+        }
+        let hq = vec2<i32>(clamp(uvh, vec2<f32>(0.0), vec2<f32>(0.999)) * vec2<f32>(size));
+        rc = min(scene(hq, size), vec3<f32>(6.0)); rc = mix(rc, sky(r) * post.sun_dir.w, 1.0 - conf);
+    } else if (water) { return c; }                    // the water shader already carries the sky reflection
+    else { rc = sky(r) * post.sun_dir.w * smoothstep(-0.05, 0.25, r.y); }
+    return mix(c, rc, select(refl * 0.6, refl * select(conf, 1.0, hit), water || hit));
+}
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(hdr_scene)); let p = vec2<i32>(pos.xy);
     let jit0 = bh(vec2<f32>(p) * 0.37 + post.eye.w * 3.0);
@@ -291,6 +335,7 @@ fn exposure(size: vec2<i32>) -> f32 {
         var dist = 9000.0; var dir: vec3<f32>;
         if (is_sky) { let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0); dir = normalize(far.xyz / far.w - post.eye.xyz); c = clouds(c, dir, jit); }
         else { let z = textureLoad(scene_depth, p, 0); let wp = post.inv_view_proj * vec4<f32>(ndc, z, 1.0); let wv = wp.xyz / wp.w - post.eye.xyz; dist = length(wv); dir = wv / max(dist, 1e-4); }
+        if (!is_sky && tier() >= 1) { c = ssr(c, p, size, post.eye.xyz + dir * dist, dir, jit); }
         c = height_fog(c, dir, dist, l);
         c += god_rays(p, size, dir, l, jit) * post.sun_dir.w;
     }
