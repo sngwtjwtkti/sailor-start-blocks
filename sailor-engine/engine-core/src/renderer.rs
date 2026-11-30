@@ -124,6 +124,9 @@ pub struct Scene {
     taa_pipeline: wgpu::RenderPipeline, taa_layout: wgpu::BindGroupLayout, taa_buf: wgpu::Buffer, taa_tex: [wgpu::TextureView; 2], taa_bg: [wgpu::BindGroup; 2], taa_tone_bg: [wgpu::BindGroup; 2],
     /// (items submitted, items drawn after culling, items drawn at a coarser LOD) for the last frame.
     pub stats: (usize, usize, usize),
+    /// GPU particles: spawn with `scene.vfx.campfire(..)` / `explosion(..)`; the scene simulates and draws them.
+    pub vfx: crate::particles::ParticleSystem, vfx_time: f32, vfx_clock: f32, pt_buf: wgpu::Buffer, pt_sim: wgpu::ComputePipeline, pt_sim_bg: wgpu::BindGroup, pt_sim_u: wgpu::Buffer,
+    pt_draw: wgpu::RenderPipeline, pt_layout: wgpu::BindGroupLayout, pt_bg: wgpu::BindGroup, pt_u: wgpu::Buffer, cov: wgpu::TextureView,
     gi_pipeline: wgpu::ComputePipeline, gi_bg: wgpu::BindGroup, gi_u: wgpu::Buffer, gi_grid: wgpu::Buffer, gi_origin: Option<(i32, i32)>,
     out_size: (u32, u32), format: wgpu::TextureFormat, low: wgpu::TextureView, up_pipeline: wgpu::RenderPipeline, up_layout: wgpu::BindGroupLayout, up_buf: wgpu::Buffer, up_bg: wgpu::BindGroup,
     vp_size: (u32, u32), post_prev_vp: Mat4, taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
@@ -200,6 +203,11 @@ fn skin_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
 fn global_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, globals: &wgpu::Buffer, skin: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("camera + palettes"), layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: skin.as_entire_binding() }] })
+}
+fn particle_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buf: &wgpu::Buffer, u: &wgpu::Buffer, depth: &wgpu::TextureView) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("particles"), layout, entries: &[
+        wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: u.as_entire_binding() },
+        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) }] })
 }
 fn texture_entry(binding: u32, dimension: wgpu::TextureViewDimension, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT,
@@ -284,23 +292,24 @@ fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView 
     }
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
 }
-fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, post: &wgpu::Buffer, ao: &wgpu::TextureView, depth: &wgpu::TextureView) -> wgpu::BindGroup {
+fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, post: &wgpu::Buffer, ao: &wgpu::TextureView, depth: &wgpu::TextureView, cov: &wgpu::TextureView) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("HDR frame"), layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr) },
             wgpu::BindGroupEntry { binding: 1, resource: post.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(ao) },
-            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) }] })
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(cov) }] })
 }
 /// Two HDR history textures (ping-pong) with the bind groups that read each of them as history / as the tone-mapper source.
 fn taa_targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tone_layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, depth: &wgpu::TextureView,
-    buf: &wgpu::Buffer, post: &wgpu::Buffer, ao: &wgpu::TextureView, w: u32, h: u32) -> ([wgpu::TextureView; 2], [wgpu::BindGroup; 2], [wgpu::BindGroup; 2]) {
+    buf: &wgpu::Buffer, post: &wgpu::Buffer, ao: &wgpu::TextureView, cov: &wgpu::TextureView, w: u32, h: u32) -> ([wgpu::TextureView; 2], [wgpu::BindGroup; 2], [wgpu::BindGroup; 2]) {
     let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
     let tex = [texture_view(device, "TAA A", w, h, HDR, usage), texture_view(device, "TAA B", w, h, HDR, usage)];
     let bg = |hist: &wgpu::TextureView| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("TAA"), layout, entries: &[
         wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(hist) },
         wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) }, wgpu::BindGroupEntry { binding: 3, resource: buf.as_entire_binding() }] });
     let bgs = [bg(&tex[0]), bg(&tex[1])];
-    let tone = [tone_bg(device, tone_layout, &tex[0], post, ao, depth), tone_bg(device, tone_layout, &tex[1], post, ao, depth)];
+    let tone = [tone_bg(device, tone_layout, &tex[0], post, ao, depth, cov), tone_bg(device, tone_layout, &tex[1], post, ao, depth, cov)];
     (tex, bgs, tone)
 }
 fn halton(mut i: u32, base: u32) -> f32 { let (mut f, mut r) = (1.0, 0.0); while i > 0 { f /= base as f32; r += f * (i % base) as f32; i /= base; } r }
@@ -447,7 +456,8 @@ impl Scene {
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
                 ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
             texture_entry(2, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
-            texture_entry(3, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
+            texture_entry(3, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth),
+            texture_entry(4, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false })] });
         let ssao_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("SSAO"), entries: &[
             texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth),
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
@@ -500,7 +510,8 @@ impl Scene {
         let (tile_req, tile_done) = spawn_tile_workers();
         let inst = inst_buffer(&device, 256);
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
+        let cov = texture_view(&device, "particle coverage", w, h, wgpu::TextureFormat::R16Float, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth, &cov);
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
         let taa_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("TAA"), entries: &[
             texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }), texture_entry(1, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
@@ -513,7 +524,33 @@ impl Scene {
             vertex: wgpu::VertexState { module: &taa_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
             fragment: Some(wgpu::FragmentState { module: &taa_shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
-        let (taa_tex, taa_bg, taa_tone_bg) = taa_targets(&device, &taa_layout, &tone_layout, &hdr, &depth, &taa_buf, &post, &ao, w, h);
+        let (taa_tex, taa_bg, taa_tone_bg) = taa_targets(&device, &taa_layout, &tone_layout, &hdr, &depth, &taa_buf, &post, &ao, &cov, w, h);
+        let pt_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("particles"), size: (crate::particles::MAX_PARTICLES * std::mem::size_of::<crate::particles::GpuP>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        { let zero = vec![0u8; crate::particles::MAX_PARTICLES * std::mem::size_of::<crate::particles::GpuP>()]; queue.write_buffer(&pt_buf, 0, &zero); }
+        let pt_sim_u = device.create_buffer(&wgpu::BufferDescriptor { label: Some("particle sim"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let pt_u = device.create_buffer(&wgpu::BufferDescriptor { label: Some("particle draw"), size: 48, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let pt_sim_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("particle sim"), source: wgpu::ShaderSource::Wgsl(crate::particles::sim_source().into()) });
+        let pt_sim = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("particle sim"), layout: None, module: &pt_sim_module, entry_point: Some("update"), compilation_options: Default::default(), cache: None });
+        let pt_sim_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("particle sim"), layout: &pt_sim.get_bind_group_layout(0), entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: pt_buf.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: pt_sim_u.as_entire_binding() }] });
+        let pt_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("particles"), entries: &[
+            wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None } },
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
+            texture_entry(2, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
+        let pt_bg = particle_bg(&device, &pt_layout, &pt_buf, &pt_u, &depth);
+        let pt_draw_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("particle draw"), source: wgpu::ShaderSource::Wgsl(crate::particles::draw_source().into()) });
+        let pt_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&global_layout, &pt_layout], push_constant_ranges: &[] });
+        let premult = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add } };
+        let pt_draw = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("particle draw"), layout: Some(&pt_pl),
+            vertex: wgpu::VertexState { module: &pt_draw_module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &pt_draw_module, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[
+                // RGB only: HDR alpha keeps meaning "geometry here"; coverage over the sky goes to the second target.
+                Some(wgpu::ColorTargetState { format: HDR, blend: Some(premult), write_mask: wgpu::ColorWrites::COLOR }),
+                Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R16Float, blend: Some(premult), write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: Default::default(), depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: false, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
+            multisample: Default::default(), multiview: None, cache: None });
         let up_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("upscale"), entries: &[
             texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
@@ -526,7 +563,7 @@ impl Scene {
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let low = texture_view(&device, "internal-resolution colour", w, h, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let up_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("upscale"), layout: &up_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&low) }, wgpu::BindGroupEntry { binding: 1, resource: up_buf.as_entire_binding() }] });
-        Self { stats: (0, 0, 0), gi_pipeline, gi_bg, gi_u, gi_grid, gi_origin: None, out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { stats: (0, 0, 0), vfx: crate::particles::ParticleSystem::new(0x5a11), vfx_time: 0.0, vfx_clock: 0.0, pt_buf, pt_sim, pt_sim_bg, pt_sim_u, pt_draw, pt_layout, pt_bg, pt_u, cov, gi_pipeline, gi_bg, gi_u, gi_grid, gi_origin: None, out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, cascade_buf, shadow_globals, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -539,10 +576,23 @@ impl Scene {
         self.depth = texture_view(&self.device, "depth", w, h, DEPTH, sampled);
         self.hdr = texture_view(&self.device, "HDR scene", w, h, HDR, sampled);
         self.ao = texture_view(&self.device, "SSAO", w, h, AO_FORMAT, sampled);
-        self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post, &self.ao, &self.depth);
+        self.cov = texture_view(&self.device, "particle coverage", w, h, wgpu::TextureFormat::R16Float, sampled);
+        self.pt_bg = particle_bg(&self.device, &self.pt_layout, &self.pt_buf, &self.pt_u, &self.depth);
+        self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post, &self.ao, &self.depth, &self.cov);
         self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
-        let (t, b, tb) = taa_targets(&self.device, &self.taa_layout, &self.tone_layout, &self.hdr, &self.depth, &self.taa_buf, &self.post, &self.ao, w, h); self.vp_size = (w, h); self.taa_tex = t; self.taa_bg = b; self.taa_tone_bg = tb; self.taa_reset = true;
+        let (t, b, tb) = taa_targets(&self.device, &self.taa_layout, &self.tone_layout, &self.hdr, &self.depth, &self.taa_buf, &self.post, &self.ao, &self.cov, w, h); self.vp_size = (w, h); self.taa_tex = t; self.taa_bg = b; self.taa_tone_bg = tb; self.taa_reset = true;
         self.transport.resize(&self.device,w,h,&self.hdr,&self.depth,&self.post);
+    }
+    /// Advances the GPU particle simulation by `dt` seconds (uploads spawned particles, then one compute step over the whole pool).
+    pub fn simulate_vfx(&mut self, dt: f32) {
+        if self.vfx.spawned == 0 || dt <= 0.0 { return; }
+        self.vfx.flush(&self.queue, &self.pt_buf);
+        let w = self.vfx.wind; self.vfx_time += dt;
+        self.queue.write_buffer(&self.pt_sim_u, 0, bytemuck::cast_slice(&[dt, self.vfx_time, crate::particles::MAX_PARTICLES as f32, 0.0, w.x, w.y, w.z, 0.0]));
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        { let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particles"), timestamp_writes: None });
+          pass.set_pipeline(&self.pt_sim); pass.set_bind_group(0, &self.pt_sim_bg, &[]); pass.dispatch_workgroups((crate::particles::MAX_PARTICLES / 64) as u32, 1, 1); }
+        self.queue.submit(Some(enc.finish()));
     }
     /// Uploads one finished tile (terrain, grass, plants) into GPU meshes, reusing freed slots.
     fn upload_tile(&mut self, b: BuiltTile) {
@@ -615,6 +665,7 @@ impl Scene {
             lod_cam = Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: cam.z_near.max(0.3), z_far: cam.z_far.max(9000.0) }; cam = &lod_cam;
         }
         let items = optical_items.as_slice();
+        { let dt = (self.time - self.vfx_clock).clamp(0.0, 0.1); self.vfx_clock = self.time; if dt > 0.0 { self.simulate_vfx(dt); } else { self.vfx.flush(&self.queue, &self.pt_buf); } }
         let mood = crate::lighting::TimeOfDay::from_env().mood();
         // Portrait set: a sunlit forest backdrop, with the sun behind the subject from the upper left (hair and shoulder rim).
         let portrait = portrait_set();
@@ -736,6 +787,15 @@ impl Scene {
             pass.set_pipeline(&self.glass_pipeline);
             draw_runs(&mut pass, &self.meshes, &glass_ranges);
         }
+        if self.vfx.spawned > 0 {
+            let fwd = (cam.target - cam.eye).normalize_or_zero(); let right = fwd.cross(cam.up).normalize_or_zero(); let upv = right.cross(fwd);
+            self.queue.write_buffer(&self.pt_u, 0, bytemuck::cast_slice(&[right.x, right.y, right.z, 0.0, upv.x, upv.y, upv.z, 0.0, cam.z_near, cam.z_far, 0.6, self.time]));
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("particles"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.hdr, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } }),
+                    Some(wgpu::RenderPassColorAttachment { view: &self.cov, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.depth, depth_ops: None, stencil_ops: None }), ..Default::default() });
+            pass.set_pipeline(&self.pt_draw); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.pt_bg, &[]); pass.draw(0..6, 0..crate::particles::MAX_PARTICLES as u32);
+        }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("SSAO"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.ao, resolve_target: None,
@@ -834,6 +894,10 @@ pub fn screenshot(path: &str, ow: u32, oh: u32, cam: &Camera, items: &[DrawItem]
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
     });
     let mut scene = Scene::new(device, queue, format, w, h); scene.time = time; scene.lights = lights.to_vec();
+    // SAILOR_VFX_DEMO="x,z[,scale]" lights a campfire on the terrain and runs the particle simulation for a few seconds before the first frame.
+    if let Ok(v) = std::env::var("SAILOR_VFX_DEMO") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        if n.len() >= 2 { let pos = Vec3::new(n[0], crate::terrain::height(n[0], n[1]), n[1]); let sc = n.get(2).copied().unwrap_or(1.0);
+            for _ in 0..150 { scene.vfx.campfire(pos, sc, 1.0 / 30.0); scene.simulate_vfx(1.0 / 30.0); } } }
     scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
     // SAILOR_TAA_FRAMES=N renders N frames of the same view so temporal anti-aliasing can converge before the capture.
     for _ in 1..std::env::var("SAILOR_TAA_FRAMES").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).min(32) { scene.draw(&tex.create_view(&Default::default()), cam, items, hud); }

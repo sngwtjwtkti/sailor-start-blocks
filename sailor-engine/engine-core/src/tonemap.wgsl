@@ -3,6 +3,7 @@ struct Post { inv_view_proj: mat4x4<f32>, view_proj: mat4x4<f32>, sun_dir: vec4<
 @group(0) @binding(1) var<uniform> post: Post;
 @group(0) @binding(2) var ao_map: texture_2d<f32>;
 @group(0) @binding(3) var scene_depth: texture_depth_2d;
+@group(0) @binding(4) var particle_cov: texture_2d<f32>; // particle coverage; over the sky the particle colour in hdr_scene is added to the sky it covers
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let x = f32((index << 1u) & 2u); let y = f32(index & 2u);
     return vec4<f32>(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
@@ -102,10 +103,11 @@ fn scene(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let q = clamp(p, vec2<i32>(0), size - vec2<i32>(1));
     let s = textureLoad(hdr_scene, q, 0);
     if (s.a > 0.001) { return s.rgb; }
-    if (is_portrait()) { return forest((vec2<f32>(q) + 0.5) / vec2<f32>(size)); }
+    let cov = clamp(textureLoad(particle_cov, q, 0).r, 0.0, 1.0);
+    if (is_portrait()) { return forest((vec2<f32>(q) + 0.5) / vec2<f32>(size)) * (1.0 - cov) + s.rgb; }
     let ndc = vec2<f32>((f32(q.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(q.y) + 0.5) / f32(size.y) * 2.0);
     let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
-    return sky(far.xyz / far.w - post.eye.xyz) * post.sun_dir.w;
+    return sky(far.xyz / far.w - post.eye.xyz) * post.sun_dir.w * (1.0 - cov) + s.rgb;
 }
 // ---- Volumetrics: raymarched cloud layer, analytic height fog, screen-space god-rays. ----
 fn h31(p: vec3<f32>) -> f32 { return fract(sin(dot(p, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453); }
