@@ -94,8 +94,9 @@ fn forest(uv: vec2<f32>) -> vec3<f32> {
     }
     return c;
 }
-fn tier() -> i32 { return i32(post.ao.w / 10.0 + 0.01); }
-fn is_portrait() -> bool { return post.ao.w - f32(tier()) * 10.0 > 0.5; }
+fn tier() -> i32 { return i32(post.ao.w / 10.0 + 0.01) % 10; }
+fn taa_on() -> bool { return post.ao.w >= 100.0; }
+fn is_portrait() -> bool { return fract(post.ao.w / 10.0 + 0.001) * 10.0 > 0.5; }
 fn scene(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let q = clamp(p, vec2<i32>(0), size - vec2<i32>(1));
     let s = textureLoad(hdr_scene, q, 0);
@@ -243,6 +244,6 @@ fn fxaa(p: vec2<i32>, size: vec2<i32>, m: vec3<f32>, centre_geo: bool) -> vec3<f
     } }
     c += bloom / max(wsum, 0.0001) * 0.6;
     var mapped = tone(c);
-    if (tier() >= 1 && !is_portrait()) { mapped = fxaa(p, size, mapped, s0.a > 0.001); }
+    if (tier() >= 1 && !taa_on() && !is_portrait()) { mapped = fxaa(p, size, mapped, s0.a > 0.001); }
     return vec4<f32>(mapped, 1.0);
 }

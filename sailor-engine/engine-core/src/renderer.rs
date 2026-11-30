@@ -94,6 +94,8 @@ struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
+    taa_pipeline: wgpu::RenderPipeline, taa_layout: wgpu::BindGroupLayout, taa_buf: wgpu::Buffer, taa_tex: [wgpu::TextureView; 2], taa_bg: [wgpu::BindGroup; 2], taa_tone_bg: [wgpu::BindGroup; 2],
+    vp_size: (u32, u32), taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
     grass_pipeline: wgpu::RenderPipeline, grass_buf: wgpu::Buffer, grass_bg: wgpu::BindGroup, grass_tiles: Vec<[f32; 4]>,
     meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, tile_plants: std::collections::HashMap<crate::terrain_lod::TileKey, Vec<crate::terrain::Plant>>,
     pending: std::collections::HashSet<crate::terrain_lod::TileKey>, tile_req: std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, tile_done: std::sync::mpsc::Receiver<BuiltTile>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
@@ -235,6 +237,22 @@ fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::Te
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(ao) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) }] })
 }
+/// Two HDR history textures (ping-pong) with the bind groups that read each of them as history / as the tone-mapper source.
+fn taa_targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tone_layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, depth: &wgpu::TextureView,
+    buf: &wgpu::Buffer, post: &wgpu::Buffer, ao: &wgpu::TextureView, w: u32, h: u32) -> ([wgpu::TextureView; 2], [wgpu::BindGroup; 2], [wgpu::BindGroup; 2]) {
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let tex = [texture_view(device, "TAA A", w, h, HDR, usage), texture_view(device, "TAA B", w, h, HDR, usage)];
+    let bg = |hist: &wgpu::TextureView| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("TAA"), layout, entries: &[
+        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(hist) },
+        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) }, wgpu::BindGroupEntry { binding: 3, resource: buf.as_entire_binding() }] });
+    let bgs = [bg(&tex[0]), bg(&tex[1])];
+    let tone = [tone_bg(device, tone_layout, &tex[0], post, ao, depth), tone_bg(device, tone_layout, &tex[1], post, ao, depth)];
+    (tex, bgs, tone)
+}
+fn halton(mut i: u32, base: u32) -> f32 { let (mut f, mut r) = (1.0, 0.0); while i > 0 { f /= base as f32; r += f * (i % base) as f32; i /= base; } r }
+/// Sub-pixel camera jitter in NDC for frame `n` (8-sample Halton(2,3) pattern, centred on the pixel).
+pub fn taa_jitter(n: u32, w: u32, h: u32) -> (f32, f32) { let i = n % 8 + 1; ((halton(i, 2) - 0.5) * 2.0 / w.max(1) as f32, (halton(i, 3) - 0.5) * 2.0 / h.max(1) as f32) }
+pub fn taa_enabled() -> bool { quality_tier() >= 2 && std::env::var("SAILOR_TAA").as_deref() != Ok("0") }
 fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("SSAO inputs"), layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) },
@@ -400,7 +418,19 @@ impl Scene {
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
-        Self { device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        let taa_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("TAA"), entries: &[
+            texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }), texture_entry(1, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
+            texture_entry(2, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth),
+            wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
+        let taa_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("TAA uniforms"), size: 144, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let taa_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("TAA"), source: wgpu::ShaderSource::Wgsl(include_str!("taa.wgsl").into()) });
+        let taa_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&taa_layout], push_constant_ranges: &[] });
+        let taa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("TAA resolve"), layout: Some(&taa_pl),
+            vertex: wgpu::VertexState { module: &taa_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &taa_shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
+        let (taa_tex, taa_bg, taa_tone_bg) = taa_targets(&device, &taa_layout, &tone_layout, &hdr, &depth, &taa_buf, &post, &ao, w, h);
+        Self { taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -412,6 +442,7 @@ impl Scene {
         self.ao = texture_view(&self.device, "SSAO", w, h, AO_FORMAT, sampled);
         self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post, &self.ao, &self.depth);
         self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
+        let (t, b, tb) = taa_targets(&self.device, &self.taa_layout, &self.tone_layout, &self.hdr, &self.depth, &self.taa_buf, &self.post, &self.ao, w, h); self.vp_size = (w, h); self.taa_tex = t; self.taa_bg = b; self.taa_tone_bg = tb; self.taa_reset = true;
         self.transport.resize(&self.device,w,h,&self.hdr,&self.depth,&self.post);
     }
     /// Uploads one finished tile (terrain, grass, plants) into GPU meshes, reusing freed slots.
@@ -497,11 +528,15 @@ impl Scene {
         let ep = crate::character::eye_parameters_for(&crate::character::CharacterParams::selected());
         let fog_rgb = { let f = cam.target - cam.eye; let h = Vec3::new(f.x, 0.0, f.z); let h = if h.length() > 1e-3 { h.normalize() } else { Vec3::Z };
             let (_, add) = crate::atmosphere::aerial(2500.0, h, -sun, 1.0); let c = add.max(Vec3::splat(0.002)) * mood.sky; [c.x.powf(1.0 / 2.2).min(1.2), c.y.powf(1.0 / 2.2).min(1.2), c.z.powf(1.0 / 2.2).min(1.2)] };
-        let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
+        let (tw, th) = self.vp_size;
+        let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
+        let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32; a }, transport:transport_settings };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 }; a }, transport:transport_settings };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
+        if taa_on { let mut u = [0f32; 36]; u[..16].copy_from_slice(&self.taa_prev_vp.to_cols_array()); u[16..32].copy_from_slice(&cam.view_proj().inverse().to_cols_array());
+            u[32] = if self.taa_reset { 1.0 } else { 0.0 }; u[33] = 0.1; self.queue.write_buffer(&self.taa_buf, 0, bytemuck::cast_slice(&u)); }
         if !self.grass_tiles.is_empty() { self.queue.write_buffer(&self.grass_buf, 0, bytemuck::cast_slice(&self.grass_tiles)); }
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let mut raws = vec![]; let mut ranges = vec![]; let mut glass_ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
@@ -582,11 +617,19 @@ impl Scene {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store } })], ..Default::default() });
             pass.set_pipeline(&self.ssao_pipeline); pass.set_bind_group(0, &self.ssao_bg, &[]); pass.draw(0..3, 0..1);
         }
+        let tone_source = if taa_on {
+            let f = self.taa_flip; let out = 1 - f;
+            { let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("TAA resolve"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.taa_tex[out], resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], ..Default::default() });
+              pass.set_pipeline(&self.taa_pipeline); pass.set_bind_group(0, &self.taa_bg[f], &[]); pass.draw(0..3, 0..1); }
+            self.taa_flip = out; self.taa_reset = false; self.taa_prev_vp = cam.view_proj(); &self.taa_tone_bg[out]
+        } else { self.taa_reset = true; &self.tone_bg };
+        self.taa_frame = self.taa_frame.wrapping_add(1);
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("tone mapping"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })], ..Default::default() });
-            pass.set_pipeline(&self.tone_pipeline); pass.set_bind_group(0, &self.tone_bg, &[]); pass.draw(0..3, 0..1);
+            pass.set_pipeline(&self.tone_pipeline); pass.set_bind_group(0, tone_source, &[]); pass.draw(0..3, 0..1);
             if !hud.is_empty() { pass.set_pipeline(&self.hud_pipeline); pass.set_vertex_buffer(0, self.hud_buf.slice(..)); pass.draw(0..hud.len() as u32, 0..1); }
         }
         self.queue.submit(Some(enc.finish()));
@@ -659,6 +702,8 @@ pub fn screenshot(path: &str, ow: u32, oh: u32, cam: &Camera, items: &[DrawItem]
     });
     let mut scene = Scene::new(device, queue, format, w, h); scene.time = time; scene.lights = lights.to_vec();
     scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
+    // SAILOR_TAA_FRAMES=N renders N frames of the same view so temporal anti-aliasing can converge before the capture.
+    for _ in 1..std::env::var("SAILOR_TAA_FRAMES").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).min(32) { scene.draw(&tex.create_view(&Default::default()), cam, items, hud); }
     let row = (w * 4).div_ceil(256) * 256;
     let buf = scene.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let mut enc = scene.device.create_command_encoder(&Default::default());
@@ -695,7 +740,7 @@ mod tests {
     }
     #[test]
     fn shader_modules_parse_and_validate() {
-        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl"), include_str!("ssao.wgsl"), include_str!("subsurface.wgsl")] {
+        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl"), include_str!("ssao.wgsl"), include_str!("subsurface.wgsl"), include_str!("taa.wgsl")] {
             let module = naga::front::wgsl::parse_str(source).expect("WGSL parses");
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                 .validate(&module).expect("WGSL is valid");
@@ -753,6 +798,12 @@ mod tests {
 #[cfg(test)]
 mod post_tests {
     use super::*;
+    #[test] fn taa_jitter_is_a_centred_subpixel_pattern_that_repeats_every_eight_frames() {
+        let (w, h) = (1280u32, 720u32); let pts: Vec<_> = (0..8).map(|n| taa_jitter(n, w, h)).collect();
+        for (x, y) in &pts { assert!(x.abs() <= 1.0 / w as f32 + 1e-6 && y.abs() <= 1.0 / h as f32 + 1e-6, "within half a pixel: {x} {y}"); }
+        let (mx, my) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1)); assert!((mx / 8.0).abs() < 2e-4 && (my / 8.0).abs() < 2e-4, "unbiased: {mx} {my}");
+        for i in 0..8 { for j in i + 1..8 { assert!(pts[i] != pts[j], "samples {i} and {j} differ"); } } assert_eq!(taa_jitter(3, w, h), taa_jitter(11, w, h));
+    }
     #[test] fn post_globals_match_wgsl_layout() { assert_eq!(std::mem::size_of::<PostGlobals>(), 192); assert_eq!(std::mem::offset_of!(PostGlobals, ao), 160); }
     #[test] fn surfaces_get_clearcoat_and_foliage_flags() {
         assert_eq!(surface_flags(4, 4) & 255, 255); assert!(surface_flags(2, 2) & 255 > 0);
