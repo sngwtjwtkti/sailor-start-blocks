@@ -101,4 +101,37 @@ mod tests {
         let kinds = |ps: Vec<terrain::Plant>| ps.iter().fold([0usize; 3], |mut a, p| { a[p.kind as usize] += 1; a });
         let all: Vec<_> = crate::terrain_lod::select(Vec3::new(300.0, 2.0, 300.0), None).iter().flat_map(|k| plants(*k)).collect(); let c = kinds(all); assert!(c[0] > c[1] && c[1] > 0 && c[2] > 0, "{c:?}");
     }
+
+    /// The GPU grass generator re-implements terrain::height / moisture / grass_weight in WGSL; this runs the REAL shader text on a compute
+    /// adapter and compares against the CPU, so the two can never silently drift apart. Skips (with a message) when no adapter exists.
+    #[test] fn gpu_terrain_functions_match_the_cpu() {
+        let src = include_str!("shader.wgsl"); let a = src.find("// --- Mirrors of terrain.rs").unwrap(); let b = src.find("fn wave_grad").unwrap();
+        let wgsl = format!("{}\n@group(0) @binding(0) var<storage, read> pts: array<vec2<f32>>;\n@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;\n\
+            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {{ let i = id.x; if (i >= arrayLength(&pts)) {{ return; }} let p = pts[i]; out[i] = vec4<f32>(t_height(p.x, p.y), moisture(p), t_grass_weight(p.x, p.y), 0.0); }}", &src[a..b]);
+        let instance = wgpu::Instance::default();
+        let Some(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else { eprintln!("no GPU adapter: parity test skipped"); return };
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default(), None)).unwrap();
+        let mut pts: Vec<[f32; 2]> = vec![]; for i in 0..4096u32 { let t = i as f32; pts.push([((t * 37.7).sin() * 600.0) + 3.0, ((t * 91.3).cos() * 600.0) - 2.0]); }
+        pts.extend([[0.0, 0.0], [34.0, 6.0], [-90.0, 90.0], [80.0, -80.0]]);
+        use wgpu::util::DeviceExt;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("parity"), source: wgpu::ShaderSource::Wgsl(wgsl.into()) });
+        let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&pts), usage: wgpu::BufferUsages::STORAGE });
+        let size = (pts.len() * 16) as u64;
+        let out = device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+        let read = device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pipe.get_bind_group_layout(0), entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: input.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() }] });
+        let mut enc = device.create_command_encoder(&Default::default());
+        { let mut pass = enc.begin_compute_pass(&Default::default()); pass.set_pipeline(&pipe); pass.set_bind_group(0, &bg, &[]); pass.dispatch_workgroups((pts.len() as u32 + 63) / 64, 1, 1); }
+        enc.copy_buffer_to_buffer(&out, 0, &read, 0, size); queue.submit([enc.finish()]);
+        let slice = read.slice(..); slice.map_async(wgpu::MapMode::Read, |r| r.unwrap()); device.poll(wgpu::Maintain::Wait);
+        let data: Vec<[f32; 4]> = bytemuck::cast_slice(&slice.get_mapped_range()).to_vec();
+        let (mut worst_h, mut worst_m, mut bad_w) = (0.0f32, 0.0f32, 0);
+        for (p, g) in pts.iter().zip(&data) {
+            worst_h = worst_h.max((g[0] - terrain::height(p[0], p[1])).abs()); worst_m = worst_m.max((g[1] - terrain::moisture(p[0], p[1])).abs());
+            if (g[2] - grass_weight(p[0], p[1])).abs() > 0.02 { bad_w += 1; }
+        }
+        assert!(worst_h < 2e-3, "height differs by {worst_h}"); assert!(worst_m < 1e-3, "moisture differs by {worst_m}"); assert!(bad_w < pts.len() / 100, "{bad_w} grass weights disagree");
+    }
 }

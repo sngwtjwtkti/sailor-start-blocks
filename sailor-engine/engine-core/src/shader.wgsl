@@ -54,18 +54,48 @@ fn skin(i: VIn) -> mat4x4<f32> {
     }
     return bones[j.x] * i.weights.x + bones[j.y] * i.weights.y + bones[j.z] * i.weights.z + bones[j.w] * i.weights.w;
 }
+fn grass_sway(p: vec3<f32>, tv: f32) -> vec3<f32> {
+    let t = g.sky.w; let k = tv * tv; var w = p;
+    let swell = sin(t * 1.3 + w.x * 0.11 + w.z * 0.07) * 0.5 + 0.5; let flutter = sin(t * 4.1 + w.x * 1.7 + w.z * 1.3);
+    w.x += (swell * 0.22 + flutter * 0.04) * k; w.z += (cos(t * 1.1 + w.z * 0.09) * 0.10 + flutter * 0.03) * k; w.y -= swell * 0.04 * k;
+    return w;
+}
+// ---- GPU-generated grass: no vertex data, every blade is derived from (tile, blade index) in the vertex stage. ----
+struct GrassTiles { t: array<vec4<f32>, 128> }; // x0, z0, size, blade count
+@group(2) @binding(0) var<uniform> grass_tiles: GrassTiles;
+const GRASS_STRIDE: u32 = 49152u;
+fn gh(a: u32) -> u32 { var h = a * 747796405u + 2891336453u; h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u; return (h >> 22u) ^ h; }
+fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xffffffu) / 16777216.0; }
+@vertex fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+    var o: VOut; o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); o.normal = vec3<f32>(0.0, 1.0, 0.0); o.color = vec4<f32>(1.0); o.world = vec3<f32>(0.0); o.uv = vec2<f32>(0.0);
+    o.tangent = vec4<f32>(1.0, 0.0, 0.0, 1.0); o.params = vec4<f32>(0.0, 0.0, 1.0, 102.0); o.light_clip = vec4<f32>(0.0); o.surface = 256u; o.obj = vec3<f32>(0.0); o.region = 0;
+    let tile = ii / GRASS_STRIDE; let b = ii % GRASS_STRIDE; let td = grass_tiles.t[tile];
+    if (f32(b) >= td.w) { return o; }
+    let level = u32(round(log2(td.z / 32.0)));
+    let seed = gh(b ^ gh(bitcast<u32>(i32(td.x)) * 73856093u ^ bitcast<u32>(i32(td.y)) * 19349663u ^ level));
+    let x = td.x + gr(seed, 0u) * td.z; let z = td.y + gr(seed, 1u) * td.z;
+    if (distance(vec2<f32>(x, z), g.eye.xz) > 110.0 * f32(1u << level)) { return o; }
+    let y = t_height(x, z);
+    let clip0 = g.view_proj * vec4<f32>(x, y, z, 1.0);
+    if (abs(clip0.x) > clip0.w * 1.35 || abs(clip0.y) > clip0.w * 1.35 || clip0.w < 0.0) { return o; }
+    if (gr(seed, 2u) > t_grass_weight(x, z)) { return o; }
+    let grow = 1.0 + 0.9 * f32(level); let ang = gr(seed, 3u) * 6.2831853; let sa = sin(ang); let ca = cos(ang);
+    let side = vec3<f32>(ca, 0.0, sa); let front = vec3<f32>(-sa, 0.0, ca);
+    let height = (0.22 + 0.45 * gr(seed, 4u)) * grow; let width = 0.035 * grow * (0.7 + 0.6 * gr(seed, 5u)); let bend = (0.25 + 0.5 * gr(seed, 6u)) * height;
+    let base = vec3<f32>(x, y - 0.03, z); var pos = base; var tv = 0.0;
+    if (vi == 0u) { pos = base - side * width; } else if (vi == 1u) { pos = base + side * width; } else { pos = base + vec3<f32>(0.0, height, 0.0) + front * bend; tv = 1.0; }
+    pos = grass_sway(pos, tv);
+    o.clip = g.view_proj * vec4<f32>(pos, 1.0); o.world = pos; o.normal = normalize(vec3<f32>(0.0, 0.8, 0.0) + front * 0.2); o.uv = vec2<f32>(gr(seed, 7u) * 0.4, tv);
+    o.tangent = vec4<f32>(side, 1.0); o.light_clip = g.light_proj * vec4<f32>(pos, 1.0); o.obj = pos;
+    return o;
+}
 @vertex fn vs(i: VIn) -> VOut {
     let model = mat4x4<f32>(i.m0, i.m1, i.m2, i.m3);
     let nm = mat3x3<f32>(i.n0.xyz, i.n1.xyz, i.n2.xyz);
     let sk = skin(i); var w = model * sk * vec4<f32>(i.pos, 1.0);
     // Water vertices physically swell with the same sim-time waves that drive the fragment normal.
     if (i32(round(i.params.w)) == 101) { w.y += water_height(w.xz, g.sky.w); }
-    // Grass: uv.y is height along the blade; the tip leans with layered wind (slow swell + faster flutter) so fields ripple.
-    if (i32(round(i.params.w)) == 102) {
-        let t = g.sky.w; let k = i.uv.y * i.uv.y;
-        let swell = sin(t * 1.3 + w.x * 0.11 + w.z * 0.07) * 0.5 + 0.5; let flutter = sin(t * 4.1 + w.x * 1.7 + w.z * 1.3);
-        w.x += (swell * 0.22 + flutter * 0.04) * k; w.z += (cos(t * 1.1 + w.z * 0.09) * 0.10 + flutter * 0.03) * k; w.y -= swell * 0.04 * k;
-    }
+    if (i32(round(i.params.w)) == 102) { w = vec4<f32>(grass_sway(w.xyz, i.uv.y), 1.0); }
     var o: VOut;
     o.clip = g.view_proj * w; o.world = w.xyz; o.normal = nm * (sk * vec4<f32>(i.normal, 0.0)).xyz;
     // Painted character surfaces carry their colour map in tangent (xyz albedo, w roughness): pass it through untransformed.
@@ -140,6 +170,22 @@ fn splat_weights(h: f32, slope: f32, m: f32) -> vec4<f32> {
     let dirt = max(smoothstep(0.58, 0.72, m), shore) * (1.0 - rock) * (1.0 - snow);
     let w = vec4<f32>(max(1.0 - rock - snow - dirt, 0.0), dirt, rock, snow);
     return w / (w.x + w.y + w.z + w.w);
+}
+/// Mirror of terrain::height (parity-tested on a real compute adapter).
+fn t_height(x: f32, z: f32) -> f32 {
+    var fbm = 0.0; var amp = 1.0; var f = 0.035;
+    for (var o = 0u; o < 5u; o++) { fbm += (t_noise(x * f, z * f, 3u + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
+    let edge = max(abs(x), abs(z)); let ramp = smoothstep(22.0, 40.0, edge);
+    let mountains = smoothstep(55.0, 85.0, edge) * 9.0 * t_noise(x * 0.02, z * 0.02, 19u);
+    let ld = length(vec2<f32>(x - 34.0, z - 6.0)) / 15.0; let basin = 3.2 * (1.0 - smoothstep(0.0, 1.0, ld));
+    let hills = (fbm * 7.0 + 1.6) * ramp + mountains;
+    return -0.15 + hills * smoothstep(0.7, 1.3, ld) - basin;
+}
+/// Mirror of vegetation::grass_weight.
+fn t_grass_weight(x: f32, z: f32) -> f32 {
+    let h = t_height(x, z); if (h < WATER_LEVEL + 0.35) { return 0.0; }
+    let e = 0.25; let n = normalize(vec3<f32>(t_height(x - e, z) - t_height(x + e, z), 2.0 * e, t_height(x, z - e) - t_height(x, z + e)));
+    return splat_weights(h, 1.0 - n.y, moisture(vec2<f32>(x, z))).x;
 }
 fn wave_grad(p: vec2<f32>, t: f32, d: vec2<f32>, k: f32, a: f32, w: f32) -> vec2<f32> { return a * k * d * cos(k * dot(d, p) + w * t); }
 fn wave_h(p: vec2<f32>, t: f32, d: vec2<f32>, k: f32, a: f32, w: f32) -> f32 { return a * sin(k * dot(d, p) + w * t); }

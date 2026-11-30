@@ -63,7 +63,7 @@ pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
 /// Everything the CPU builds for one terrain tile; produced on worker threads.
 pub struct BuiltTile { key: crate::terrain_lod::TileKey, tile: (Vec<Vertex>, Vec<u32>), grass: Option<(Vec<Vertex>, Vec<u32>)>, plants: Vec<crate::terrain::Plant> }
 fn build_tile(key: crate::terrain_lod::TileKey) -> BuiltTile {
-    BuiltTile { key, tile: crate::terrain_lod::tile_mesh(key), grass: crate::vegetation::grass_mesh(key), plants: crate::vegetation::plants(key) }
+    BuiltTile { key, tile: crate::terrain_lod::tile_mesh(key), grass: if grass_gpu_enabled() { None } else { crate::vegetation::grass_mesh(key) }, plants: crate::vegetation::plants(key) }
 }
 fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, std::sync::mpsc::Receiver<BuiltTile>) {
     let (req_tx, req_rx) = std::sync::mpsc::channel(); let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -74,6 +74,14 @@ fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>
 }
 /// 0 = low (phones: no light shafts, 6-step clouds, no AA/bounce), 1 = medium, 2 = high (default). SAILOR_QUALITY=low|medium|high.
 pub fn quality_tier() -> u32 { match std::env::var("SAILOR_QUALITY").as_deref() { Ok("low") => 0, Ok("medium") => 1, _ => 2 } }
+pub const GRASS_MAX_TILES: usize = 128; const GRASS_STRIDE: u32 = 49152;
+/// GPU-generated grass (millions of blades, no vertex data) is the default; SAILOR_GRASS_GPU=0 falls back to baked per-tile meshes.
+pub fn grass_gpu_enabled() -> bool { std::env::var("SAILOR_GRASS_GPU").as_deref() != Ok("0") }
+/// Blades per tile on the GPU path: dense under the player, thinner and larger with distance; the quality tier scales it.
+pub fn gpu_blades(level: u8, tier: u32) -> f32 {
+    let per_m2 = match level { 0 => 40.0, 1 => 12.0, 2 => 3.0, _ => 0.0 }; let size = crate::terrain_lod::BASE_SIZE * (1u32 << level) as f32;
+    (per_m2 * size * size * [0.2, 0.5, 1.0][tier.min(2) as usize]).min(GRASS_STRIDE as f32)
+}
 pub fn terrain_lod_enabled() -> bool { std::env::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
 pub fn grass_enabled() -> bool { std::env::var("SAILOR_GRASS").as_deref() != Ok("0") }
 pub fn ao_settings() -> [f32; 4] {
@@ -86,6 +94,7 @@ struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
+    grass_pipeline: wgpu::RenderPipeline, grass_buf: wgpu::Buffer, grass_bg: wgpu::BindGroup, grass_tiles: Vec<[f32; 4]>,
     meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, tile_plants: std::collections::HashMap<crate::terrain_lod::TileKey, Vec<crate::terrain::Plant>>,
     pending: std::collections::HashSet<crate::terrain_lod::TileKey>, tile_req: std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, tile_done: std::sync::mpsc::Receiver<BuiltTile>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
@@ -313,6 +322,19 @@ impl Scene {
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH, depth_write_enabled: false, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
             multisample: Default::default(), multiview: None, cache: None });
+        let grass_layout_bg = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("grass tiles"), entries: &[
+            wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX, count: None,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
+        let grass_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("grass tile table"), size: (GRASS_MAX_TILES * 16) as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let grass_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass tiles"), layout: &grass_layout_bg, entries: &[wgpu::BindGroupEntry { binding: 0, resource: grass_buf.as_entire_binding() }] });
+        let grass_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("grass"), bind_group_layouts: &[&global_layout, &resource_layout, &grass_layout_bg], push_constant_ranges: &[] });
+        let grass_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("GPU grass"), layout: Some(&grass_pl),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_grass"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"), compilation_options: Default::default(),
+                targets: &[const { Some(wgpu::ColorTargetState { format: HDR, blend: None, write_mask: wgpu::ColorWrites::ALL }) };3] }),
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
+            multisample: Default::default(), multiview: None, cache: None });
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("skinned sun shadows"), layout: Some(&shadow_layout),
             vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_shadow"), compilation_options: Default::default(), buffers: &buffers },
             fragment: None, primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
@@ -378,7 +400,7 @@ impl Scene {
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
-        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -431,6 +453,13 @@ impl Scene {
         let item = |mesh_id: usize, material_id: u32| DrawItem { mesh_id: mesh_id as u32, material_id, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] };
         let mut out: Vec<DrawItem> = show.iter().filter_map(|k| self.tile_slots.get(k).map(|&s| item(s, crate::terrain::TERRAIN_MATERIAL))).collect();
         if grass_enabled() { out.extend(show.iter().filter_map(|k| self.grass_slots.get(k).map(|&s| item(s, material::GRASS_MATERIAL)))); }
+        self.grass_tiles.clear();
+        if grass_enabled() && grass_gpu_enabled() {
+            let cap = std::env::var("SAILOR_GRASS_MAX_TILES").ok().and_then(|s| s.parse().ok()).unwrap_or(GRASS_MAX_TILES).min(GRASS_MAX_TILES);
+            let mut near: Vec<(f32, &crate::terrain_lod::TileKey)> = show.iter().filter(|k| k.level <= crate::vegetation::MAX_GRASS_LEVEL).map(|k| (k.dist(cam.eye), k)).collect();
+            near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap()); near.truncate(cap);
+            for (_, k) in near { let (x0, z0) = k.origin(); self.grass_tiles.push([x0, z0, k.size(), gpu_blades(k.level, quality_tier())]); }
+        }
         let plants: Vec<crate::terrain::Plant> = show.iter().filter_map(|k| self.tile_plants.get(k)).flat_map(|p| p.iter().cloned()).collect();
         let mut scenery = crate::terrain::scenery(&plants, self.time); scenery.drain(..2); // drop the fixed terrain + lake items
         out.extend(scenery);
@@ -473,6 +502,7 @@ impl Scene {
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32; a }, transport:transport_settings };
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
+        if !self.grass_tiles.is_empty() { self.queue.write_buffer(&self.grass_buf, 0, bytemuck::cast_slice(&self.grass_tiles)); }
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
         let mut raws = vec![]; let mut ranges = vec![]; let mut glass_ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
         // One instance run per (mesh, submesh) so each imported material slot samples its own layer; translucent items get their own runs.
@@ -528,6 +558,10 @@ impl Scene {
             for (m, r) in self.meshes.iter().zip(&ranges) {
                 if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                 for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
+            }
+            if !self.grass_tiles.is_empty() {
+                pass.set_pipeline(&self.grass_pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_bind_group(2, &self.grass_bg, &[]);
+                pass.draw(0..3, 0..self.grass_tiles.len() as u32 * GRASS_STRIDE);
             }
         }
         self.transport.encode(&mut enc,&self.hdr);
