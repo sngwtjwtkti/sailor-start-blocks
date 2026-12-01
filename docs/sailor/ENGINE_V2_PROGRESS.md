@@ -37,3 +37,6 @@ Phases 3 to 7 are not started: web/phone/desktop shells, real audio output, touc
 - `engine/src/native/` (`toolhost.js`, `tools.js`, `agent.js`, `index.js`): spawns `engine-core --tools <dir>`, lets Claude (`claude.converse`, so metering/checkpoints still apply) use the tools until a playtest passes. Enabled only with `SAILOR_NATIVE_ENGINE=1` and `SAILOR_NATIVE_BIN`. Nothing in `pipeline.js` calls it; defaults are unchanged.
 - Tested (`test/native-bridge.test.js`) against the real binary with a scripted Claude. NOT tested: real Claude calls, credit metering/checkpoint resume around it, staging end to end.
 - Still blocking cutover: no browser/phone player, so a native build cannot be published or previewed; the worker image has no Rust binary; the pipeline integration (versions, preview, resume) is not written.
+
+## Kit: character movement and camera
+Added `air_jumps`, `dash` and five camera modes (project fields, event `dash`, X key, tests for reach/cooldown/validation/camera framing, example `ledge_hopper.json` judged 91/100). Off by default, so existing games are unchanged. Not done: crouch/slide/climb/swim/glide, gamepad/touch dash binding, bot support for abilities, a visible player model (still looks translucent). Combat (weapons/ammo), vehicles-from-data and world kits are NOT started.

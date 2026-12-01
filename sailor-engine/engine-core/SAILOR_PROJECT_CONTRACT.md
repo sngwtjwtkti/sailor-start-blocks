@@ -114,3 +114,6 @@ revision checks: one side changed -> copy it; both changed -> the longer run sta
 random play, can be finished, deterministic, needs the player (standing still must not win), saves resume correctly. Warnings: pacing,
 things keep happening, dead rules, something at stake, feedback to the player, luck vs skill. "Fun" is measured by proxies only; it
 finds broken, trivial and dead games, not a human's taste.
+
+## Movement and camera (additive, all optional)
+`player.air_jumps` (0..3 extra mid-air jumps), `player.dash` `{speed 8..40, secs 0.05..0.6, cooldown 0..5}` (key X; emits event `dash` for rules), `player.camera` `{mode: follow|top_down|side|isometric|first_person, distance 3..30}`. Fixed camera modes lock the view so controls are world-aligned. The built-in test bot does not use air jumps or dashes, so make the game winnable without them and use them for bonuses/shortcuts, or add a rule path the bot can take. Example: `breadth/visible/ledge_hopper.json`.

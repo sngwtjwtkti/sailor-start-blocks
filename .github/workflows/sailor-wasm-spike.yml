@@ -1,0 +1,17 @@
+name: sailor-wasm-spike
+# Manual spike: does the engine library even compile for the browser? Result decides the browser/phone player plan.
+on: workflow_dispatch
+jobs:
+  wasm-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - name: cargo check (library only) for wasm32
+        working-directory: sailor-engine/engine-core
+        run: cargo check --lib --target wasm32-unknown-unknown 2>&1 | tail -60
+        continue-on-error: true
+      - name: native sanity
+        working-directory: sailor-engine/engine-core
+        run: cargo check --lib

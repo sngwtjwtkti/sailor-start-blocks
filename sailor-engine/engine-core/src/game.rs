@@ -74,7 +74,24 @@ pub struct PlayerSpec {
     #[serde(default = "d_health")] pub health: f32,
     /// Show the health and stamina bars.
     #[serde(default = "d_true")] pub show_vitals: bool,
+    /// Extra jumps in mid-air (0 = none, at most 3).
+    #[serde(default)] pub air_jumps: u32,
+    /// Dash burst (press X). Off when absent.
+    #[serde(default)] pub dash: Option<DashSpec>,
+    /// How the camera follows the player.
+    #[serde(default)] pub camera: CameraSpec,
 }
+/// speed 8..40 m/s, secs 0.05..0.6, cooldown 0..5 s.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DashSpec { pub speed: f32, pub secs: f32, #[serde(default)] pub cooldown: f32 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraMode { #[default] Follow, TopDown, Side, Isometric, FirstPerson }
+/// `distance` in metres (3..30, default per mode); the player can still turn Follow and FirstPerson with the arrow keys.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct CameraSpec { #[serde(default)] pub mode: CameraMode, #[serde(default)] pub distance: Option<f32> }
 fn d_speed() -> f32 { 6.0 }
 fn d_jump() -> f32 { 8.5 }
 fn d_health() -> f32 { 100.0 }
@@ -352,6 +369,9 @@ impl Project {
         let inside = |p: [f32; 3]| p[0].abs() <= hx && p[2].abs() <= hz && fin(p[1]);
         if !inside(self.player.start) { v.push(Issue::err("player.start", "player must start inside the arena")); }
         if !(1.0..=100.0).contains(&self.player.health) { v.push(Issue::err("player.health", "health must be between 1 and 100")); }
+        if self.player.air_jumps > 3 { v.push(Issue::err("player.air_jumps", "air_jumps must be 0 to 3")); }
+        if let Some(d) = self.player.dash { if !(8.0..=40.0).contains(&d.speed) || !(0.05..=0.6).contains(&d.secs) || !(0.0..=5.0).contains(&d.cooldown) { v.push(Issue::err("player.dash", "dash needs speed 8..40, secs 0.05..0.6, cooldown 0..5")); } }
+        if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
         if !(1.0..=20.0).contains(&self.player.speed) { v.push(Issue::err("player.speed", "speed must be between 1 and 20")); }
         let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).collect();
         let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
@@ -390,7 +410,7 @@ impl Project {
         if self.rules.len() > MAX_RULES { v.push(Issue::err("rules", format!("{} rules; the limit is {MAX_RULES}", self.rules.len()))); }
         let mut win_path = self.win_when.is_some();
         let mut timers: BTreeSet<&str> = BTreeSet::new();
-        let mut events: BTreeSet<String> = ["jump", "action", "action2"].iter().map(|s| s.to_string()).collect();
+        let mut events: BTreeSet<String> = ["jump", "action", "action2", "dash"].iter().map(|s| s.to_string()).collect();
         let mut ends = false;
         for (i, r) in self.rules.iter().enumerate() {
             let p = format!("rules[{i}]");
@@ -427,7 +447,7 @@ impl Project {
         for (i, r) in self.rules.iter().enumerate() {
             match &r.when {
                 Trigger::Timer { name } if !timers.contains(name.as_str()) => v.push(Issue::err(format!("rules[{i}].when.name"), format!("no action ever starts a timer named '{name}'"))),
-                Trigger::Event { name } if !events.contains(name) => v.push(Issue::err(format!("rules[{i}].when.name"), format!("no action ever emits an event named '{name}' (built-ins: jump, action, action2)"))),
+                Trigger::Event { name } if !events.contains(name) => v.push(Issue::err(format!("rules[{i}].when.name"), format!("no action ever emits an event named '{name}' (built-ins: jump, dash, action, action2)"))),
                 _ => {}
             }
         }

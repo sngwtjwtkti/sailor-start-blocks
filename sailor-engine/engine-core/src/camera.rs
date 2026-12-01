@@ -12,9 +12,20 @@ impl Camera {
     }
 }
 
-pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32 }
+/// How the camera frames the player. Fixed modes lock the yaw so controls stay world-aligned.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub enum Mode { #[default] Follow, TopDown, Side, Isometric, FirstPerson }
+pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, pub mode: Mode }
 impl FollowCamera {
-    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0 } }
+    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, mode: Mode::Follow } }
+    /// Switch mode; `distance` overrides the mode's default (metres).
+    pub fn set_mode(&mut self, mode: Mode, distance: Option<f32>) {
+        self.mode = mode;
+        let (yaw, pitch, d) = match mode { Mode::Follow => (self.yaw, 0.42, 9.0), Mode::TopDown => (0.0, 1.3, 16.0), Mode::Side => (0.0, 0.12, 14.0), Mode::Isometric => (std::f32::consts::FRAC_PI_4, 0.61, 18.0), Mode::FirstPerson => (self.yaw, 0.0, 0.0) };
+        self.yaw = yaw; self.pitch = pitch; self.distance = distance.unwrap_or(d);
+    }
+    /// Whether the player may turn the camera (Q/E).
+    pub fn turnable(&self) -> bool { matches!(self.mode, Mode::Follow | Mode::FirstPerson) }
     /// Follow with feel: the camera leads the motion a little, pulls back and widens the lens with speed (a sense of velocity).
     pub fn update_moving(&mut self, target: Vec3, velocity: Vec3, dt: f32, cam: &mut Camera) {
         let flat = Vec3::new(velocity.x, 0.0, velocity.z); let want = (flat * 0.22).clamp_length_max(2.2);
@@ -26,6 +37,11 @@ impl FollowCamera {
     }
     /// Smoothly follow `target` (frame-rate independent) and write eye/target into `cam`.
     pub fn update(&mut self, target: Vec3, dt: f32, cam: &mut Camera) {
+        if self.mode == Mode::FirstPerson {
+            let head = target + Vec3::Y * 1.6; self.focus = head;
+            let look = Vec3::new(-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos());
+            cam.eye = head; cam.target = head + look; return;
+        }
         self.pitch = self.pitch.clamp(0.05, 1.3);
         self.focus = self.focus.lerp(target + Vec3::Y, 1.0 - (-8.0 * dt).exp());
         let off = Vec3::new(self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), self.yaw.cos() * self.pitch.cos());
@@ -44,6 +60,21 @@ mod tests {
         assert!(c.target.z < -1.0, "looks ahead of the player: {}", c.target.z); assert!(c.fov_y > 55f32.to_radians() + 0.08, "lens widens");
         for _ in 0..600 { f.update_moving(Vec3::ZERO, Vec3::ZERO, 1.0 / 60.0, &mut c); }
         assert!(c.target.z.abs() < 0.02 && (c.fov_y - 55f32.to_radians()).abs() < 0.005, "settles when still");
+    }
+    #[test]
+    fn camera_modes_frame_the_player_and_lock_the_yaw() {
+        let p = Vec3::new(3.0, 0.0, -2.0);
+        for (m, d) in [(Mode::TopDown, 16.0), (Mode::Side, 14.0), (Mode::Isometric, 18.0)] {
+            let mut c = Camera::new(1.0); let mut f = FollowCamera::new(p); f.set_mode(m, None);
+            for _ in 0..240 { f.update(p, 1.0 / 60.0, &mut c); }
+            assert!(!f.turnable()); assert!(((c.eye - c.target).length() - d).abs() < 0.01, "{m:?} distance");
+            assert!((c.target - (p + Vec3::Y)).length() < 0.01, "{m:?} looks at the player");
+        }
+        let mut c = Camera::new(1.0); let mut f = FollowCamera::new(p); f.set_mode(Mode::TopDown, None); f.update(p, 1.0, &mut c);
+        assert!(c.eye.y > c.target.y + 10.0, "top-down looks down");
+        f.set_mode(Mode::FirstPerson, None); f.update(p, 1.0 / 60.0, &mut c);
+        assert!((c.eye - (p + Vec3::Y * 1.6)).length() < 1e-4 && f.turnable(), "first person sits at head height");
+        f.set_mode(Mode::Follow, Some(5.0)); for _ in 0..300 { f.update(p, 1.0 / 60.0, &mut c); } assert!(((c.eye - c.target).length() - 5.0).abs() < 0.01);
     }
     #[test]
     fn matrix_is_finite_for_any_aspect() {

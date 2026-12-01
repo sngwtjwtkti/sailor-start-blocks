@@ -71,7 +71,7 @@ impl Trigger {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub enum GameEvent { PickedUp { value: u32 }, ZoneEntered, Caught, GuardAlert, Jumped, Footstep }
+pub enum GameEvent { PickedUp { value: u32 }, ZoneEntered, Caught, GuardAlert, Jumped, Footstep, Dashed }
 
 #[cfg(test)]
 mod tests {

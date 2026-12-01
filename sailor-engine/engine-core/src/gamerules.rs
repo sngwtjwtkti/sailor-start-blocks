@@ -308,6 +308,7 @@ impl GameRuntime {
             for i in 0..p.rules.len() { if matches!(p.rules[i].when, Trigger::Start) && self.rule_ok(sim, i) { self.fire(sim, i, &Cx::default()); } }
         }
         if sim.events.get(from..).is_some_and(|e| e.iter().any(|e| matches!(e, GameEvent::Jumped))) { self.queue.push_back(Ev::Named("jump".into())); }
+        if sim.events.get(from..).is_some_and(|e| e.iter().any(|e| matches!(e, GameEvent::Dashed))) { self.queue.push_back(Ev::Named("dash".into())); }
         for a in std::mem::take(&mut sim.pending_actions) { self.queue.push_back(Ev::Named(a)); }
 
         self.move_ents(sim, dt);
@@ -516,6 +517,7 @@ pub fn instantiate(p: Project) -> Sim {
     let st = p.player.start;
     let pl = s.spawn_box(Vec3::new(st[0], st[1].max(0.0) + 0.95, st[2]), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
     s.ecs.players.insert(pl, PlayerController { move_speed: p.player.speed, jump_speed: p.player.jump });
+    s.moves = crate::sim::Moves { air_jumps: p.player.air_jumps, dash_speed: p.player.dash.map_or(0.0, |d| d.speed), dash_secs: p.player.dash.map_or(0.0, |d| d.secs), dash_cooldown: p.player.dash.map_or(0.0, |d| d.cooldown), ..Default::default() };
     s.ecs.renderables.insert(pl, Renderable { mesh_id: 3, material_id: 3, color: [0.23, 0.55, 0.96, 1.0] });
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
     s.player = Some(pl);
@@ -768,5 +770,48 @@ mod tests {
             for i in 0..600 { s.input = Input { move_input: Vec2::new((i as f32 * 0.05).sin(), 0.6), ..Input::default() }; s.step(); }
             (s.player_pos().to_array(), s.score, s.game.as_ref().unwrap().count("coin")) };
         assert_eq!(go(), go());
+    }
+
+    fn moves_game(player: Value, ledge_top: f32) -> Sim {
+        let mut v = base(json!([]), json!({ "player": player }));
+        v["world"] = json!({ "half": [20, 20], "obstacles": [ { "at": [0, ledge_top / 2.0, -4], "half": [3, ledge_top / 2.0, 1.0] } ] });
+        v["player"]["start"] = json!([0, 0, 0]);
+        let (p, _) = Project::from_json(&v.to_string()).unwrap_or_else(|e| panic!("{e:?}")); instantiate(p)
+    }
+    /// Walk to the ledge and press jump repeatedly; report the best height reached.
+    fn climb(s: &mut Sim, jumps: &[u32]) -> f32 {
+        let mut best = 0.0f32;
+        for i in 0..400u32 { s.input = Input { move_input: Vec2::new(0.0, if i < 120 { 1.0 } else { 0.3 }), jump_queued: jumps.contains(&i), jump_released: false, ..Input::default() }; s.step(); best = best.max(s.player_pos().y); }
+        best
+    }
+    #[test] fn double_jump_reaches_what_a_single_jump_cannot() {
+        let one = climb(&mut moves_game(json!({ "start": [0, 0, 0] }), 2.6), &[100, 106, 112]);
+        let two = climb(&mut moves_game(json!({ "start": [0, 0, 0], "air_jumps": 1 }), 2.6), &[100, 112]);
+        assert!(one < 2.6 + 0.9, "a single jump stays below the ledge top: {one}");
+        assert!(two > one + 0.8, "an air jump adds height: {one} vs {two}");
+        // air jumps are limited
+        let capped = climb(&mut moves_game(json!({ "start": [0, 0, 0], "air_jumps": 1 }), 20.0), &[100, 108, 116, 124, 132]);
+        let three = climb(&mut moves_game(json!({ "start": [0, 0, 0], "air_jumps": 3 }), 20.0), &[100, 108, 116, 124, 132]);
+        assert!(three > capped, "more air jumps, more height: {capped} vs {three}");
+    }
+    #[test] fn dash_bursts_then_cools_down() {
+        let mut s = moves_game(json!({ "start": [0, 0, 0], "dash": { "speed": 24, "secs": 0.2, "cooldown": 1.0 } }), 0.1);
+        for _ in 0..60 { s.step(); }
+        let x0 = s.player_pos(); let mut dashes = 0;
+        for i in 0..180u32 { s.input = Input { dash_queued: i % 10 == 0, ..Input::default() }; let from = s.events.len(); s.step(); dashes += s.events[from..].iter().filter(|e| matches!(e, GameEvent::Dashed)).count(); }
+        let moved = (s.player_pos() - x0).length();
+        assert!(dashes >= 2 && dashes <= 3, "cooldown limits dashes in 3 s: {dashes}");
+        assert!(moved > 8.0, "each dash covers real distance: {moved}");
+        let mut off = moves_game(json!({ "start": [0, 0, 0] }), 0.1); for _ in 0..60 { off.step(); }
+        let p0 = off.player_pos(); for _ in 0..30 { off.input = Input { dash_queued: true, ..Input::default() }; off.step(); } assert!((off.player_pos() - p0).length() < 0.1, "no dash ability, no dash");
+    }
+    #[test] fn dash_event_triggers_rules_and_bad_values_are_rejected() {
+        let v = base(json!([ { "when": { "on": "event", "name": "dash" }, "do": [ { "act": "add", "var": "n", "value": 1 } ] } ]), json!({ "player": { "start": [0, 0, 0], "dash": { "speed": 20, "secs": 0.2 } } }));
+        assert!(Project::from_json(&v.to_string()).is_ok());
+        for bad in [json!({ "start": [0,0,0], "air_jumps": 9 }), json!({ "start": [0,0,0], "dash": { "speed": 500, "secs": 0.2 } }), json!({ "start": [0,0,0], "dash": { "speed": 20, "secs": 5 } }), json!({ "start": [0,0,0], "camera": { "distance": 400 } })] {
+            assert!(Project::from_json(&base(json!([]), json!({ "player": bad })).to_string()).is_err());
+        }
+        let cam = base(json!([]), json!({ "player": { "start": [0, 0, 0], "camera": { "mode": "isometric", "distance": 20 } } }));
+        assert!(Project::from_json(&cam.to_string()).is_ok());
     }
 }

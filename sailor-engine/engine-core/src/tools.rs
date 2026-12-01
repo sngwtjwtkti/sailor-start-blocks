@@ -16,7 +16,7 @@ pub fn kits() -> Value {
         { "kit": "2d", "status": "works", "doc": "2d", "what": "runner, match-3 and quiz games" },
         { "kit": "ui", "status": "works", "what": "real text (incl. Hebrew), menus, shop, scoreboard, dialogue as engine widgets; HUD for rules games" },
         { "kit": "saves", "status": "works", "what": "slots, autosave, cloud sync with conflict handling (engine side; no server)" },
-        { "kit": "character-movement", "status": "partial", "what": "one player: walk, sprint, jump, third-person camera. No climbing/swimming/gliding/dash, no first person" },
+        { "kit": "character-movement", "status": "partial", "what": "one player: walk, sprint, jump, air_jumps (0-3), dash (X), camera modes follow/top_down/side/isometric/first_person (player.camera). No climbing/swimming/gliding/crouch/slide" },
         { "kit": "animation", "status": "partial", "what": "humanoid rig, IK, ragdoll on hits; no authoring of custom state machines from data" },
         { "kit": "vehicles", "status": "not-in-game-format", "what": "vehicle physics exist in the engine but cannot be declared from a project yet" },
         { "kit": "combat", "status": "partial", "what": "melee 'hit' and projectiles inside the rules kit; no weapons/ammo/abilities/status effects" },

@@ -18,13 +18,17 @@ impl Clock {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-pub struct Input { pub move_input: Vec2, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32, /// True when the jump button was let go: cuts a rising jump short (variable jump height).
+pub struct Input { pub move_input: Vec2, pub dash_queued: bool, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32, /// True when the jump button was let go: cuts a rising jump short (variable jump height).
     pub jump_released: bool }
 
 pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::Mat4, pub color: [f32; 4], pub skin: Vec<glam::Mat4> }
 
+/// Optional movement abilities (all off by default, so older games behave exactly as before).
+#[derive(Copy, Clone, Debug, Default)]
+pub struct Moves { pub air_jumps: u32, pub dash_speed: f32, pub dash_secs: f32, pub dash_cooldown: f32, pub air_left: u32, pub dash_t: f32, pub dash_cd: f32, pub dash_dir: Vec2 }
+
 pub struct Sim {
-    pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
+    pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
     pub brains: Storage<Brain>, pub pickups: Storage<Pickup>, pub triggers: Storage<Trigger>, pub chunks: Storage<ChunkCoord>,
     pub streamer: Streamer, pub score: u32, pub events: Vec<GameEvent>,
     /// Player vitals for the HUD: health drops when a guard catches you, stamina drains while sprinting.
@@ -72,7 +76,7 @@ fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)
 
 impl Sim {
     pub fn empty() -> Self {
-        Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
+        Self { moves: Moves::default(), ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
             brains: Storage::default(), pickups: Storage::default(), triggers: Storage::default(), chunks: Storage::default(),
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
@@ -211,6 +215,7 @@ impl Sim {
         for ev in &new {
             match ev {
                 GameEvent::Jumped => { self.telemetry.emit(t, Channel::Motion, "jump", "squash_stretch"); self.telemetry.emit(t, Channel::Sound, "jump", "jump_sfx"); }
+                GameEvent::Dashed => { self.telemetry.emit(t, Channel::Motion, "dash", "stretch"); self.telemetry.emit(t, Channel::Sound, "dash", "dash_sfx"); }
                 GameEvent::Footstep => { let i = self.footsteps.pick(4, t); self.telemetry.emit(t, Channel::Sound, "footstep", &format!("footstep_{i}")); }
                 GameEvent::Caught => {
                     self.trauma.add(self.tuning.caught_trauma, &self.tuning); self.hitstop.trigger(self.tuning.hitstop_frames);
@@ -285,14 +290,24 @@ impl Sim {
             v.linear.z += (want.z - v.linear.z) * k;
             if let Some(d) = self.knock.take() { v.linear.x = d.x * 7.5; v.linear.z = d.z * 7.5; v.linear.y = 4.0; } // hit response: a shove away from the guard
             if inp.jump_released && v.linear.y > 0.0 { v.linear.y -= 30.0 * dt; } // let go early, jump short
+            let mv = &mut self.moves;
+            if b.grounded() { mv.air_left = mv.air_jumps; }
             if self.jump.update(b.grounded(), v.linear.y, inp.jump_queued, &self.tuning) { v.linear.y = pc.jump_speed; self.events.push(GameEvent::Jumped); }
+            else if inp.jump_queued && !b.grounded() && mv.air_left > 0 { mv.air_left -= 1; v.linear.y = pc.jump_speed * 0.92; self.events.push(GameEvent::Jumped); }
+            // Dash: a short burst in the move direction (or straight ahead) that ignores gravity while it lasts.
+            mv.dash_cd = (mv.dash_cd - dt).max(0.0);
+            if mv.dash_speed > 0.0 && inp.dash_queued && mv.dash_cd <= 0.0 && mv.dash_t <= 0.0 {
+                let d = if moving { Vec2::new(want.x, want.z).normalize_or_zero() } else { Vec2::new(fwd.x, fwd.z) };
+                mv.dash_dir = d; mv.dash_t = mv.dash_secs; mv.dash_cd = mv.dash_cooldown + mv.dash_secs; self.events.push(GameEvent::Dashed);
+            }
+            if mv.dash_t > 0.0 { mv.dash_t -= dt; v.linear.x = mv.dash_dir.x * mv.dash_speed; v.linear.z = mv.dash_dir.y * mv.dash_speed; v.linear.y = v.linear.y.max(0.0); }
             let ground_speed = Vec2::new(v.linear.x, v.linear.z).length();
             if b.grounded() && ground_speed > 1.0 {
                 self.stride += ground_speed * dt;
                 if self.stride >= 1.4 { self.stride -= 1.4; self.events.push(GameEvent::Footstep); }
             }
         }
-        self.input.jump_queued = false;
+        self.input.jump_queued = false; self.input.dash_queued = false;
         // Integrate.
         for &e in &ids {
             let body = self.ecs.bodies.get(e).copied();

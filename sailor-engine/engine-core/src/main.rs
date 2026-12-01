@@ -7,7 +7,7 @@ use std::{collections::HashSet, sync::Arc, time::Instant};
 use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode, PhysicalKey}, window::{Window, WindowId}};
 
-struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, project: Option<game::Project>, plants: Vec<terrain::Plant>,
+struct App { dash_held: bool, window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, project: Option<game::Project>, plants: Vec<terrain::Plant>,
     fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
 
 impl App {
@@ -16,11 +16,11 @@ impl App {
         let x = k(&[KeyCode::KeyD, KeyCode::ArrowRight]) as i32 - k(&[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32;
         let y = k(&[KeyCode::KeyW, KeyCode::ArrowUp]) as i32 - k(&[KeyCode::KeyS, KeyCode::ArrowDown]) as i32;
         let yaw = k(&[KeyCode::KeyE]) as i32 - k(&[KeyCode::KeyQ]) as i32;
-        self.follow.yaw += yaw as f32 * 2.2 * dt;
+        if self.follow.turnable() { self.follow.yaw += yaw as f32 * 2.2 * dt; }
         let i = &mut self.sim.input;
         i.move_input = Vec2::new(x as f32, y as f32);
         i.sprint = k(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-        i.jump_released = !k(&[KeyCode::Space]);
+        i.jump_released = !k(&[KeyCode::Space]); if k(&[KeyCode::KeyX]) && !self.dash_held { i.dash_queued = true; } self.dash_held = k(&[KeyCode::KeyX]);
         i.cam_yaw = self.follow.yaw;
     }
 }
@@ -77,15 +77,21 @@ impl ApplicationHandler for App {
     }
 }
 
+fn camera_mode(m: game::CameraMode) -> camera::Mode {
+    match m { game::CameraMode::Follow => camera::Mode::Follow, game::CameraMode::TopDown => camera::Mode::TopDown, game::CameraMode::Side => camera::Mode::Side, game::CameraMode::Isometric => camera::Mode::Isometric, game::CameraMode::FirstPerson => camera::Mode::FirstPerson }
+}
+
 fn headless(path: &str) {
+    let mut cam_spec: Option<game::CameraSpec> = None;
     let mut s = match std::env::args().skip_while(|a| a != "--load-scene").nth(1) {
         Some(f) => scene::SceneSpec::from_json(&std::fs::read_to_string(&f).expect("read scene")).and_then(|x| x.instantiate())
             .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) }),
-        None => game_from_args().map(|g| g.0).unwrap_or_else(sim::Sim::demo),
+        None => game_from_args().map(|g| { cam_spec = Some(g.1.player.camera); g.0 }).unwrap_or_else(sim::Sim::demo),
     };
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
     follow.yaw = 0.6;
+    if let Some(c) = cam_spec { follow.set_mode(camera_mode(c.mode), c.distance); }
     let mut mixer = audio::Mixer::new(audio::CaptureSink::default());
     let ticks = std::env::args().skip_while(|s| s != "--ticks").nth(1).and_then(|s| s.parse().ok()).unwrap_or(85);
     for i in 0..ticks {
@@ -503,7 +509,9 @@ fn main() {
     }
     let el = EventLoop::new().expect("event loop");
     let (first, project) = match game_from_args() { Some((s, p)) => (s, Some(p)), None => (sim::Sim::demo(), None) };
-    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants: terrain::scatter(),
-        fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
+    let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
+    if let Some(p) = &project { follow.set_mode(camera_mode(p.player.camera.mode), p.player.camera.distance); }
+    let mut app = App { dash_held: false, window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants: terrain::scatter(),
+        fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");
 }
