@@ -1,0 +1,2 @@
+{ "sailor2d": 1, "name": "Sunset Sprint", "kind": "runner",
+  "runner": { "speed": 380, "speedup": 0.01, "goal_metres": 150, "lives": 3, "gap": [0.9, 1.7], "coin_chance": 0.6, "seed": 7 } }

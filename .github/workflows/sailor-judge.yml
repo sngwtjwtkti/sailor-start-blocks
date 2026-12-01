@@ -30,7 +30,7 @@ jobs:
         run: >
           cargo test --manifest-path sailor-engine/engine-core/Cargo.toml --
           feel:: script:: telemetry:: bot_qa:: gas:: behavior:: nav:: nav_geo:: world:: content:: camrig:: save::
-          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge:: mocap:: motion_fix:: skin_qa:: fit_humanoid:: transport:: relay:: matchmaking:: anticheat:: update:: jobs:: moderation:: motion_match:: server:: analytics:: atmosphere:: terrain_lod:: vegetation:: cull:: lighting:: particles:: fluid:: animlayers:: ik:: ragdoll_phys:: fracture:: vehicle:: water:: terrain:: gamefx:: feel_tests camera:: gamerules::
+          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge:: mocap:: motion_fix:: skin_qa:: fit_humanoid:: transport:: relay:: matchmaking:: anticheat:: update:: jobs:: moderation:: motion_match:: server:: analytics:: atmosphere:: terrain_lod:: vegetation:: cull:: lighting:: particles:: fluid:: animlayers:: ik:: ragdoll_phys:: fracture:: vehicle:: water:: terrain:: gamefx:: feel_tests camera:: gamerules:: hotreload:: safety:: progress:: gamejudge:: text:: widgets:: game2d:: save::
       - name: Run the judge
         run: |
           mkdir -p artifacts/judge
@@ -44,6 +44,11 @@ jobs:
           for g in sailor-engine/engine-core/games/*.json; do
             cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --validate-game "$g"
             cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --playtest-game "$g" > /dev/null
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --vet-game "$g" > /dev/null
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --judge-game "$g"
+          done
+          for g in sailor-engine/engine-core/games2d/*.json; do
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --judge-game "$g"
           done
       - name: Upload verdict and replays
         if: always()

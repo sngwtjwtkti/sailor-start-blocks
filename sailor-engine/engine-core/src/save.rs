@@ -45,6 +45,13 @@ mod tests {
         assert!(f.decode("{not json").unwrap_err().contains("corrupt"));
     }
     #[test]
+    fn awkward_floats_survive_the_checksum() {
+        let f = SaveFormat::new(vec![]);
+        let vals: Vec<f64> = (1..400).map(|i| (i as f32 * 0.1234567_f32).sin() as f64 * 37.0 + 1.0 / 3.0 * i as f64).chain([0.1, 1e-7, 123456.789012345, f32::MAX as f64]).collect();
+        let d = json!({ "p": vals });
+        assert_eq!(f.decode(&f.encode(&d)).unwrap(), d, "a position written by the game must read back as the same save");
+    }
+    #[test]
     fn old_saves_migrate_forward_and_future_saves_are_refused() {
         let old = SaveFormat::new(vec![]); let new = SaveFormat::new(vec![v1_to_v2, v2_to_v3]);
         let t = old.encode(&json!({"hp": 55, "coins": 9}));

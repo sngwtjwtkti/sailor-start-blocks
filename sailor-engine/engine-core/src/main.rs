@@ -39,6 +39,9 @@ mod gamefx;
 mod game;
 mod game2d;
 mod hotreload;
+mod safety;
+mod progress;
+mod gamejudge;
 mod text;
 mod widgets;
 mod gamerules;
@@ -376,6 +379,23 @@ fn main() {
             Ok((p, _)) => { let r = gamerules::playtest(&p, secs); println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default()); std::process::exit(if r.outcome == "won" { 0 } else { 1 }); }
             Err(e) => { println!("{}", serde_json::to_string_pretty(&e).unwrap_or_default()); std::process::exit(2); }
         }
+    }
+
+    // --judge-game <file> [--prompt "text"]: whole-game quality gate (3D or 2D). Exit 0 only on PASS. --json prints the full verdict.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--judge-game").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let prompt = std::env::args().skip_while(|a| a != "--prompt").nth(1).unwrap_or_default();
+        let j = gamejudge::judge_any(&text, &prompt);
+        if std::env::args().any(|a| a == "--json") { println!("{}", serde_json::to_string_pretty(&j).unwrap_or_default()); } else { print!("{}", gamejudge::render(&j)); }
+        std::process::exit(if j.pass { 0 } else { 1 });
+    }
+    // --vet-game <file> [--prompt "text"]: the publish gate (prompt moderation + content audit + logic limits). Exit 1 on Block, 3 on Review.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--vet-game").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let prompt = std::env::args().skip_while(|a| a != "--prompt").nth(1).unwrap_or_default();
+        let v = safety::vet(&prompt, &text);
+        println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+        std::process::exit(match v.level { safety::Level::Allow => 0, safety::Level::Block => 1, safety::Level::Review => 3 });
     }
 
     // --relay <bind>: run the multiplayer UDP relay (e.g. 0.0.0.0:7777) until killed.

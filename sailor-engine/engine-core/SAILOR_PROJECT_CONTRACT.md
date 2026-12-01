@@ -93,3 +93,24 @@ events cascade at most 96 per step. Arena 4..60 m.
 
 Single-player, one arena, no custom models or imported art, no UI beyond text lines, no networking rules, no saving
 progress between runs, no 2D camera modes. The engine renders every game with the same third-person camera.
+
+## Safety, saves and the quality gate (added)
+
+**Sandboxing.** Game logic is data, never code, so it cannot touch files, network or memory. Three walls stop a hostile or
+careless game from hurting the player's device: (1) `validate` limits depth, repeats, entities and rules; (2) `safety::audit`
+refuses a trigger whose worst case is over 5,000 actions (nested repeats multiply) and any text/number that is oversized; (3) at
+run time every tick has an action budget of 20,000 — a runaway chain is cut off and a banner says so. `--vet-game file [--prompt "..."]`
+runs the gate: prompt moderation + content audit (links, personal data, hateful or sexual text, text aimed at an AI, invisible/
+direction-override characters). Exit 0 allow, 3 needs human review, 1 block. It is a rule-based first layer; a model-based
+classifier must sit behind it before public release.
+
+**Saves.** `progress.rs`: named slots + 3 rotating autosaves, `.bak` of the previous good file, checksum + version (`save.rs`),
+atomic writes, "Continue" skips damaged files. A save made for an older version of a game still loads (what no longer exists is
+dropped). Account ids are hashed before they become folder names; saves hold game state only. Cloud sync (`sync`) is two-way with
+revision checks: one side changed -> copy it; both changed -> the longer run stays and the other is kept as `<slot>.conflict`.
+`CloudStore` is the interface a server implements; a folder-backed one is included and tested.
+
+**Quality gate.** `--judge-game file [--prompt "..."] [--json]` (3D or 2D). Hard checks: valid, safe, does not crash or overrun under
+random play, can be finished, deterministic, needs the player (standing still must not win), saves resume correctly. Warnings: pacing,
+things keep happening, dead rules, something at stake, feedback to the player, luck vs skill. "Fun" is measured by proxies only; it
+finds broken, trivial and dead games, not a human's taste.

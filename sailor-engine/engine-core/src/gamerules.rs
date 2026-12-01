@@ -31,7 +31,11 @@ pub struct GameRuntime {
     vars: BTreeMap<String, f64>, ents: Vec<Ent>, timers: BTreeMap<String, f32>, machines: BTreeMap<String, (String, f32)>,
     rule_cd: Vec<f32>, rule_done: Vec<bool>, every_acc: Vec<f32>, spawn_acc: Vec<f32>, spawn_total: Vec<u32>, becomes_prev: Vec<bool>,
     touching: BTreeSet<(usize, Who, Who)>, queue: VecDeque<Ev>, started: bool, rng: Cell<u64>, banner: Option<(String, f32)>,
+    budget: u32, pub trips: u32, restoring: bool,
 }
+
+/// Most actions one tick may execute. A runaway rule chain (nested repeats, event storms) is cut off here instead of freezing the game.
+pub const ACTION_BUDGET: u32 = 20_000;
 
 fn v3(a: [f32; 3]) -> Vec3 { Vec3::from_array(a) }
 fn flat(v: Vec3) -> Vec3 { Vec3::new(v.x, 0.0, v.z) }
@@ -42,7 +46,7 @@ impl GameRuntime {
         Self { locale: "en".into(), vars: p.vars.clone(), rng: Cell::new((p.seed ^ 0x9E37_79B9_7F4A_7C15) | 1), p: Rc::new(p), status: Status::Playing, end_message: String::new(), elapsed: 0.0,
             rules_fired: vec![0; nr], peak: 0, ents: vec![], timers: BTreeMap::new(), machines: BTreeMap::new(), rule_cd: vec![0.0; nr], rule_done: vec![false; nr],
             every_acc: vec![0.0; nr], spawn_acc: vec![0.0; ns], spawn_total: vec![0; ns], becomes_prev: vec![false; nr], touching: BTreeSet::new(),
-            queue: VecDeque::new(), started: false, banner: None }
+            queue: VecDeque::new(), started: false, banner: None, budget: ACTION_BUDGET * 4, trips: 0, restoring: false }
     }
     fn rnd(&self) -> f32 { let mut x = self.rng.get(); x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng.set(x); ((x >> 40) as f32) / 16_777_216.0 }
     fn between(&self, a: f32, b: f32) -> f32 { a + (b - a) * self.rnd() }
@@ -188,8 +192,10 @@ impl GameRuntime {
         if dead { self.remove(sim, id, Why::Death); }
     }
     fn run(&mut self, sim: &mut Sim, acts: &[Action], cx: &Cx, depth: u32) {
-        if depth > 8 { return; }
+        if depth > 8 || self.restoring { return; }
         for a in acts {
+            if self.budget == 0 { if self.trips == 0 || self.banner.is_none() { self.trips += 1; self.banner = Some(("LOGIC TOO HEAVY - STOPPED THIS FRAME".into(), 3.0)); } return; }
+            self.budget -= 1;
             if self.status != Status::Playing && !matches!(a, Action::Message { .. }) { break; }
             match a {
                 Action::Set { var, value } => { let v = self.val(sim, value); self.set_var(sim, var, v); }
@@ -292,7 +298,7 @@ impl GameRuntime {
         let expired = self.banner.as_mut().map(|b| { b.1 -= dt; b.1 <= 0.0 }).unwrap_or(false);
         if expired { self.banner = None; }
         if self.status != Status::Playing { sim.input.move_input = Vec2::ZERO; sim.pending_actions.clear(); return; }
-        self.elapsed += dt;
+        self.elapsed += dt; self.budget = ACTION_BUDGET;
         let p = self.p.clone();
         for c in &mut self.rule_cd { *c = (*c - dt).max(0.0); }
         if !self.started {
@@ -529,7 +535,7 @@ pub fn load(text: &str) -> Result<(Sim, Project, Vec<Issue>), Vec<Issue>> {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Report { pub outcome: &'static str, pub seconds: f32, pub score: u32, pub health: f32, pub vars: BTreeMap<String, f64>, pub peak_entities: usize,
-    pub rules_never_fired: Vec<String>, pub message: String }
+    pub rules_never_fired: Vec<String>, pub rules_fired: u32, pub message: String }
 
 /// Let the built-in bot play the game headlessly. A game that `bot` can win is provably winnable.
 pub fn playtest(p: &Project, max_seconds: f32) -> Report {
@@ -557,7 +563,78 @@ pub fn playtest(p: &Project, max_seconds: f32) -> Report {
     let never = g.rules_fired.iter().enumerate().filter(|(_, c)| **c == 0).map(|(i, _)| p.rules[i].id.clone().unwrap_or_else(|| format!("rules[{i}]"))).collect();
     let mut vars = g.vars.clone(); vars.insert("score".into(), s.score as f64);
     Report { outcome: match g.status { Status::Won => "won", Status::Lost => "lost", Status::Playing => "timeout" }, seconds: g.elapsed, score: s.score, health: s.health,
-        vars, peak_entities: g.peak, rules_never_fired: never, message: g.end_message.clone() }
+        vars, peak_entities: g.peak, rules_never_fired: never, rules_fired: g.rules_fired.iter().sum(), message: g.end_message.clone() }
+}
+
+
+// ---------- player progress: snapshot and restore ----------
+impl GameRuntime {
+    /// Everything that makes this moment of play unique, as plain JSON (see progress.rs for files, slots and cloud sync).
+    pub fn snapshot(&self, sim: &Sim) -> serde_json::Value {
+        use serde_json::json;
+        let pp = sim.player_pos();
+        let ents: Vec<_> = self.ents.iter().map(|e| { let t = sim.ecs.transforms.get(e.id).map(|t| t.position).unwrap_or(e.home);
+            json!({ "template": e.template, "at": t.to_array(), "home": e.home.to_array(), "age": e.age, "health": e.health, "life": e.life, "wp": e.wp, "phase": e.phase, "vel": e.vel.to_array() }) }).collect();
+        json!({
+            "status": match self.status { Status::Playing => "playing", Status::Won => "won", Status::Lost => "lost" }, "end_message": self.end_message,
+            "elapsed": self.elapsed, "score": sim.score, "health": sim.health, "player": pp.to_array(), "vars": self.vars,
+            "timers": self.timers, "machines": self.machines.iter().map(|(k, (s, t))| (k.clone(), json!([s, t]))).collect::<BTreeMap<_, _>>(),
+            "rule_cd": self.rule_cd, "rule_done": self.rule_done, "every_acc": self.every_acc, "rules_fired": self.rules_fired, "becomes_prev": self.becomes_prev,
+            "spawn_acc": self.spawn_acc, "spawn_total": self.spawn_total, "rng": self.rng.get(), "ents": ents,
+        })
+    }
+
+    /// Put a snapshot back onto a freshly instantiated sim of the same project. Anything that no longer fits (a deleted template,
+    /// a removed variable, a different number of rules) is dropped rather than trusted: saves written by an older version of the game load.
+    pub fn restore(&mut self, sim: &mut Sim, v: &serde_json::Value) -> Result<(), String> {
+        let num = |k: &str| v.get(k).and_then(|x| x.as_f64());
+        let arr3 = |x: &serde_json::Value| -> Option<Vec3> { let a = x.as_array()?; if a.len() != 3 { return None; } let v = Vec3::new(a[0].as_f64()? as f32, a[1].as_f64()? as f32, a[2].as_f64()? as f32); if v.is_finite() { Some(v) } else { None } };
+        if !v.is_object() { return Err("progress is not an object".into()); }
+        let p = self.p.clone();
+        self.restoring = true;
+        let ids: Vec<EntityId> = self.ents.iter().map(|e| e.id).collect();
+        for id in ids { self.remove(sim, id, Why::Despawn); }
+        for e in v.get("ents").and_then(|e| e.as_array()).into_iter().flatten() {
+            let Some(name) = e["template"].as_str() else { continue };
+            let Some(at) = arr3(&e["at"]) else { continue };
+            if !p.templates.contains_key(name) { continue; }
+            if let Some(id) = self.spawn_template(sim, name, at, None) {
+                if let Some(ent) = self.ents.iter_mut().find(|x| x.id == id) {
+                    if let Some(h) = arr3(&e["home"]) { ent.home = h; ent.goal = h; }
+                    ent.age = e["age"].as_f64().unwrap_or(0.0) as f32; ent.wp = e["wp"].as_u64().unwrap_or(0) as usize; ent.phase = e["phase"].as_f64().unwrap_or(0.0) as f32;
+                    if p.templates[name].health.is_some() { ent.health = e["health"].as_f64().map(|h| h as f32).or(ent.health); }
+                    ent.life = if p.templates[name].lifetime.is_some() { e["life"].as_f64().map(|h| h as f32).or(ent.life) } else { None };
+                    if let Some(vel) = arr3(&e["vel"]) { ent.vel = vel; }
+                }
+            }
+        }
+        self.queue.clear(); self.touching.clear();
+        self.vars = p.vars.iter().map(|(k, d)| (k.clone(), v["vars"].get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite()).unwrap_or(*d))).collect();
+        self.elapsed = num("elapsed").unwrap_or(0.0).max(0.0) as f32;
+        sim.score = num("score").unwrap_or(0.0).max(0.0) as u32; sim.health = (num("health").unwrap_or(p.player.health as f64) as f32).clamp(0.0, MAX_HEALTH);
+        if let Some(pl) = sim.player { if let (Some(at), Some(t)) = (arr3(&v["player"]), sim.ecs.transforms.get_mut(pl)) { t.position = at; } }
+        self.timers = v["timers"].as_object().into_iter().flatten().filter_map(|(k, x)| Some((k.clone(), x.as_f64()? as f32))).collect();
+        self.machines.clear();
+        for (mn, m) in &p.machines {
+            let (st, t) = v["machines"].get(mn).and_then(|x| Some((x[0].as_str()?.to_string(), x[1].as_f64()? as f32))).filter(|(s, _)| m.states.contains_key(s)).unwrap_or((m.initial.clone(), 0.0));
+            self.machines.insert(mn.clone(), (st, t));
+        }
+        let fit = |k: &str, n: usize| -> Option<Vec<serde_json::Value>> { v.get(k).and_then(|x| x.as_array()).filter(|a| a.len() == n).cloned() };
+        let n = p.rules.len();
+        self.rule_cd = fit("rule_cd", n).map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect()).unwrap_or_else(|| vec![0.0; n]);
+        self.every_acc = fit("every_acc", n).map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect()).unwrap_or_else(|| vec![0.0; n]);
+        self.rule_done = fit("rule_done", n).map(|a| a.iter().map(|x| x.as_bool().unwrap_or(false)).collect()).unwrap_or_else(|| vec![false; n]);
+        self.becomes_prev = fit("becomes_prev", n).map(|a| a.iter().map(|x| x.as_bool().unwrap_or(false)).collect()).unwrap_or_else(|| vec![false; n]);
+        self.rules_fired = fit("rules_fired", n).map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0) as u32).collect()).unwrap_or_else(|| vec![0; n]);
+        let ns = p.spawners.len();
+        self.spawn_acc = fit("spawn_acc", ns).map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect()).unwrap_or_else(|| vec![0.0; ns]);
+        self.spawn_total = fit("spawn_total", ns).map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0) as u32).collect()).unwrap_or_else(|| vec![0; ns]);
+        if let Some(r) = v["rng"].as_u64() { self.rng.set(r | 1); }
+        self.status = match v["status"].as_str() { Some("won") => Status::Won, Some("lost") => Status::Lost, _ => Status::Playing };
+        self.end_message = v["end_message"].as_str().unwrap_or("").to_string();
+        self.started = true; self.restoring = false; self.budget = ACTION_BUDGET;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

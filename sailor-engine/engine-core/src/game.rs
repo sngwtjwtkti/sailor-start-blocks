@@ -87,6 +87,11 @@ pub enum Shape { Box, Sphere }
 #[serde(rename_all = "lowercase")]
 pub enum Physics { Static, Dynamic }
 
+impl Template {
+    /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
+    pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Template {

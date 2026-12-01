@@ -1,0 +1,2 @@
+{ "sailor2d": 1, "name": "Gem Rush", "kind": "match3",
+  "match3": { "rows": 8, "cols": 8, "kinds": 5, "moves": 20, "target": 600, "seed": 3 } }
