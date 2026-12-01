@@ -38,7 +38,7 @@ jobs:
         run: python3 sailor-engine/web/build_player.py sailor-engine/engine-core/pkg sailor-engine/engine-core/breadth/visible/monkey_road_rage.json player.html
       - name: publish build to branch web-player-build
         run: |
-          git config user.name "sailor-ci"; git config user.email "ci@users.noreply.github.com"
+          git config --global user.name "sailor-ci"; git config --global user.email "ci@users.noreply.github.com"
           mkdir /tmp/out && cp player.html /tmp/out/ && cp -r sailor-engine/engine-core/pkg /tmp/out/pkg
           cd /tmp/out && git init -q && git checkout -q -b web-player-build && git add -A && git commit -qm "player build ${{ github.sha }}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" web-player-build
