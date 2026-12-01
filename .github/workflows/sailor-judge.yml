@@ -30,7 +30,7 @@ jobs:
         run: >
           cargo test --manifest-path sailor-engine/engine-core/Cargo.toml --
           feel:: script:: telemetry:: bot_qa:: gas:: behavior:: nav:: nav_geo:: world:: content:: camrig:: save::
-          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge:: mocap:: motion_fix:: skin_qa:: fit_humanoid:: transport:: relay:: matchmaking:: anticheat:: update:: jobs:: moderation:: motion_match:: server:: analytics:: atmosphere:: terrain_lod:: vegetation:: cull:: lighting:: particles:: fluid:: animlayers:: ik:: ragdoll_phys:: fracture:: vehicle:: water:: terrain:: gamefx:: feel_tests camera:: gamerules:: hotreload:: safety:: progress:: gamejudge:: text:: widgets:: game2d:: save::
+          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge:: mocap:: motion_fix:: skin_qa:: fit_humanoid:: transport:: relay:: matchmaking:: anticheat:: update:: jobs:: moderation:: motion_match:: server:: analytics:: atmosphere:: terrain_lod:: vegetation:: cull:: lighting:: particles:: fluid:: animlayers:: ik:: ragdoll_phys:: fracture:: vehicle:: water:: terrain:: gamefx:: feel_tests camera:: gamerules:: hotreload:: statehash:: registry:: project2:: safety:: progress:: gamejudge:: text:: widgets:: game2d:: save::
       - name: Run the judge
         run: |
           mkdir -p artifacts/judge
@@ -49,6 +49,17 @@ jobs:
           done
           for g in sailor-engine/engine-core/games2d/*.json; do
             cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --judge-game "$g"
+          done
+      - name: Convert samples to Sailor Project v2, check, and prove replay determinism
+        run: |
+          for g in sailor-engine/engine-core/games/*.json; do
+            d="artifacts/v2/$(basename "$g" .json)"
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --convert-game "$g" --out "$d"
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --check-project "$d" > /dev/null
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --hash-project "$d" --ticks 3000 > "$d.a.json"
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --hash-project "$d" --ticks 3000 > "$d.b.json"
+            cmp "$d.a.json" "$d.b.json"
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --judge-project "$d" > /dev/null
           done
       - name: Upload verdict and replays
         if: always()

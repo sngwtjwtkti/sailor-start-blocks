@@ -325,8 +325,8 @@ pub struct BotSpec {
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Issue { pub severity: &'static str, pub path: String, pub message: String }
-impl Issue { fn err(path: impl Into<String>, m: impl Into<String>) -> Self { Self { severity: "error", path: path.into(), message: m.into() } }
-             fn warn(path: impl Into<String>, m: impl Into<String>) -> Self { Self { severity: "warning", path: path.into(), message: m.into() } } }
+impl Issue { pub fn err(path: impl Into<String>, m: impl Into<String>) -> Self { Self { severity: "error", path: path.into(), message: m.into() } }
+             pub fn warn(path: impl Into<String>, m: impl Into<String>) -> Self { Self { severity: "warning", path: path.into(), message: m.into() } } }
 
 pub const BUILTIN_VARS: [&str; 3] = ["score", "health", "time"];
 

@@ -1,116 +1,7 @@
 //! Sailor Engine — window, input, fixed-step simulation and rendering.
 //! `cargo run` opens the playable demo; `cargo run -- --screenshot out.png` renders headless.
-mod ai;
-mod fluid;
-mod animlayers;
-mod ik;
-mod ragdoll_phys;
-mod fracture;
-mod vehicle;
-mod water;
-mod particles;
-mod cull;
-mod audio;
-#[cfg_attr(not(test), allow(dead_code))]
-mod bot_qa;
-mod feel;
-mod telemetry;
-mod script;
-mod replay;
-mod gas;
-mod behavior;
-mod nav;
-mod world;
-mod content;
-mod camrig;
-mod save;
-mod animctl;
-mod ui_kit;
-mod mixer;
-mod fx;
-mod lod;
-mod input;
-mod netcode;
-mod ragdoll;
-mod nav_geo;
-mod fx_gpu;
-mod platformer;
-mod gamefx;
-mod game;
-mod game2d;
-mod hotreload;
-mod safety;
-mod progress;
-mod gamejudge;
-mod text;
-mod widgets;
-mod gamerules;
-mod judge;
-mod mocap;
-mod motion_qa;
-mod motion_fix;
-mod skin_qa;
-mod fit_humanoid;
-mod transport;
-mod relay;
-mod matchmaking;
-mod anticheat;
-mod update;
-mod jobs;
-mod moderation;
-mod motion_match;
-mod server;
-mod analytics;
-mod atmosphere;
-mod terrain_lod;
-mod vegetation;
-mod hud;
-mod animation;
-mod rigging;
-#[allow(dead_code)]
-mod asset_loader;
-mod export;
-#[allow(dead_code)]
-mod monetization;
-mod scene;
-mod streaming;
-mod material;
-mod mesh;
-mod mesh_gen;
-mod character;
-mod character_shading;
-mod character_topology;
-mod character_groom;
-mod subsurface;
-mod face_cage;
-mod face_loops;
-mod facs;
-mod facial_channels;
-mod character_anatomy;
-mod character_face_rig;
-mod skin_micro;
-mod cloth;
-mod body_plan;
-mod wardrobe;
-mod camera;
-#[allow(dead_code)] // public ECS API, partly unused by the demo yet
-mod ecs;
-mod renderer;
-mod sim;
-mod terrain;
-mod lighting;
-mod dcc;
-mod canon;
-mod forge;
-mod retopo;
-mod articulate;
-mod motion;
-mod pipeline;
-mod rig;
-mod dynamics;
-mod appearance;
-mod look;
 
+use engine_core::*;
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
 use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop},
@@ -396,6 +287,27 @@ fn main() {
         let v = safety::vet(&prompt, &text);
         println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
         std::process::exit(match v.level { safety::Level::Allow => 0, safety::Level::Block => 1, safety::Level::Review => 3 });
+    }
+
+    // ---- Sailor Project v2 command-line contract (JSON on stdout; exit 0 ok, 1 the project/patch is wrong, 2 usage or I/O) ----
+    {
+        let args: Vec<String> = std::env::args().collect();
+        let arg = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+        let fail = |m: String| -> ! { eprintln!("{m}"); std::process::exit(2) };
+        let load = |d: &str| project2::read_dir(std::path::Path::new(d)).unwrap_or_else(|e| fail(e));
+        let out = |v: serde_json::Value, ok: bool| -> ! { println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()); std::process::exit(if ok { 0 } else { 1 }) };
+        if args.iter().any(|a| a == "--component-schema") { out(registry::components_schema(), true); }
+        if let Some(d) = arg("--check-project") { let f = load(&d); let issues = project2::check(&f); let ok = issues.iter().all(|i| i.severity != "error"); out(serde_json::json!({ "ok": ok, "hash": project2::project_hash(&f), "issues": issues }), ok); }
+        if let Some(d) = arg("--index-project") { out(serde_json::json!({ "files": project2::index(&load(&d)) }), true); }
+        if let Some(d) = arg("--convert-game") { let o = arg("--out").unwrap_or_else(|| fail("--out <dir> is required".into())); let text = std::fs::read_to_string(&d).unwrap_or_else(|e| fail(format!("{d}: {e}")));
+            match game::Project::from_json(&text) { Ok((p, _)) => { let f = project2::disassemble(&p); project2::write_dir(std::path::Path::new(&o), &f).unwrap_or_else(|e| fail(e)); out(serde_json::json!({ "ok": true, "files": f.len(), "hash": project2::project_hash(&f) }), true); } Err(e) => out(serde_json::json!({ "ok": false, "issues": e }), false) } }
+        if let Some(d) = arg("--patch-project") { let ops_file = arg("--ops").unwrap_or_else(|| fail("--ops <file.json> is required".into())); let f = load(&d);
+            let ops: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(&ops_file).unwrap_or_else(|e| fail(format!("{ops_file}: {e}")))).unwrap_or_else(|e| fail(format!("ops must be a JSON array: {e}")));
+            match project2::patch(&f, &ops) { Ok((g, a)) => { let dry = args.iter().any(|x| x == "--dry-run"); if !dry { for k in f.keys().filter(|k| !g.contains_key(*k)) { let _ = std::fs::remove_file(std::path::Path::new(&d).join(k)); } project2::write_dir(std::path::Path::new(&d), &g).unwrap_or_else(|e| fail(e)); } out(serde_json::json!({ "ok": true, "applied": !dry, "hash": a.hash, "diff": a.diff }), true) }
+                Err(r) => out(serde_json::json!({ "ok": false, "failed_op": r.op, "issues": r.issues }), false) } }
+        if let Some(d) = arg("--hash-project") { let f = load(&d); match project2::assemble(&f) { Ok(p) => { let ticks: usize = arg("--ticks").and_then(|t| t.parse().ok()).unwrap_or(1000); let seed: u64 = arg("--seed").and_then(|t| t.parse().ok()).unwrap_or(1);
+                let t = statehash::run(&p, &statehash::scripted(seed, ticks), (ticks as u64 / 10).max(1)); out(serde_json::json!({ "ok": true, "project_hash": project2::project_hash(&f), "seed": seed, "trace": t }), true) } Err(e) => out(serde_json::json!({ "ok": false, "issues": e }), false) } }
+        if let Some(d) = arg("--judge-project") { let f = load(&d); match project2::assemble(&f) { Ok(p) => { let j = gamejudge::judge_game(&serde_json::to_string(&p).unwrap_or_default(), &arg("--prompt").unwrap_or_default()); let pass = j.pass; out(serde_json::to_value(&j).unwrap_or_default(), pass) } Err(e) => out(serde_json::json!({ "ok": false, "issues": e }), false) } }
     }
 
     // --relay <bind>: run the multiplayer UDP relay (e.g. 0.0.0.0:7777) until killed.
