@@ -297,7 +297,7 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
     let water = abs(pw.y - WATER_Y) < 0.05 && n.y > 0.9;
     if (water) { let q = vec3<f32>(pw.xz * 0.9, post.eye.w * 0.5); n = normalize(vec3<f32>((vn3(q) - 0.5) * 0.06, 1.0, (vn3(q + vec3<f32>(7.3, 1.7, 3.1)) - 0.5) * 0.06)); }
     let ndv = clamp(dot(n, -view), 0.0, 1.0); let fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-    let refl = select(fres * 0.35 * smoothstep(0.75, 0.15, ndv), min(0.04 + fres, 0.85), water);
+    let refl = select(fres * 0.35 * smoothstep(0.75, 0.15, ndv) * select(1.0, 0.22, n.y > 0.92), min(0.04 + fres, 0.85), water); // flat non-water ground is matte: no wet-plastic sheen
     if (refl < 0.015) { return c; }
     let r = reflect(view, n); let d0 = length(pw - post.eye.xyz);
     var t = 0.2 * (0.6 + jit * 0.8); var prev_t = 0.0; var hit = false; var hit_uv = vec2<f32>(0.0); var conf = 0.0;

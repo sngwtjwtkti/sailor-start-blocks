@@ -492,7 +492,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     var reflected = textureSampleLevel(sky_map, sky_sampler, rdir, roughness * 5.0).rgb;
     // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
     var irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
-    { let gix = gi_irradiance(i.world, n); irradiance = mix(irradiance, gix.rgb, gix.w * select(1.0, 0.0, water)); }
+    { let gix = gi_irradiance(i.world, n); irradiance = mix(irradiance, max(gix.rgb, irradiance * 0.6), gix.w * select(1.0, 0.0, water)); } // probes may only add occlusion down to 60% of sky/ground ambient: shaded faces never go black
     if (portrait) {
         // Forest set: green bounce from the foliage below, soft sunlit canopy above (mirrors the tonemap backdrop palette).
         irradiance = mix(vec3<f32>(0.20, 0.24, 0.12), vec3<f32>(0.46, 0.56, 0.44), smoothstep(-0.4, 0.9, n.y));
