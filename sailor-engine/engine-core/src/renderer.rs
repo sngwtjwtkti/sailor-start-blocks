@@ -844,6 +844,21 @@ impl Renderer {
         let scene = Scene::new(device, queue, config.format, w, h);
         Self { surface, config, scene, camera: Camera::new(w as f32 / h as f32) }
     }
+    /// Browser constructor: draws into a canvas; async because the web has no blocking GPU setup.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn from_canvas(canvas: web_sys::HtmlCanvasElement) -> Result<Self, String> {
+        let (w, h) = (canvas.width().max(1), canvas.height().max(1));
+        let instance = wgpu::Instance::default();
+        let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| format!("surface: {e}"))?;
+        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() }).await
+            .ok_or("This browser has no WebGPU. Try Chrome or Safari 26 or newer.")?;
+        let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_limits: adapter.limits(), ..Default::default() }, None).await.map_err(|e| format!("device: {e}"))?;
+        let mut config = surface.get_default_config(&adapter, w, h).ok_or("no surface config")?;
+        config.present_mode = wgpu::PresentMode::AutoVsync;
+        surface.configure(&device, &config);
+        let scene = Scene::new(device, queue, config.format, w, h);
+        Ok(Self { surface, config, scene, camera: Camera::new(w as f32 / h as f32) })
+    }
     pub fn resize(&mut self, w: u32, h: u32) {
         if w == 0 || h == 0 { return; }
         self.config.width = w; self.config.height = h;

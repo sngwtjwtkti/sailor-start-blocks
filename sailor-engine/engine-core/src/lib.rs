@@ -18,6 +18,8 @@ pub mod bot_qa;
 pub mod feel;
 pub mod telemetry;
 pub mod script;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 pub mod replay;
 pub mod gas;
 pub mod behavior;

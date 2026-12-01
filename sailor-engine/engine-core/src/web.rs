@@ -1,0 +1,77 @@
+//! Browser player. JavaScript owns the frame loop and input; Rust owns the sim and the renderer.
+//! `start(canvas, gameJson)` -> Player; call `frame(dtSeconds)` from requestAnimationFrame.
+use crate::*;
+use glam::Vec2;
+use std::collections::HashSet;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct Player {
+    renderer: renderer::Renderer, clock: sim::Clock, sim: sim::Sim, project: game::Project, plants: Vec<terrain::Plant>,
+    fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<String>, dash_held: bool, stick: Option<(f32, f32)>,
+}
+
+fn camera_mode(m: game::CameraMode) -> camera::Mode {
+    match m { game::CameraMode::Follow => camera::Mode::Follow, game::CameraMode::TopDown => camera::Mode::TopDown, game::CameraMode::Side => camera::Mode::Side, game::CameraMode::Isometric => camera::Mode::Isometric, game::CameraMode::FirstPerson => camera::Mode::FirstPerson }
+}
+
+/// Load a Sailor game and attach it to a canvas. Rejects with a JSON list of problems if the game is invalid.
+#[wasm_bindgen]
+pub async fn start(canvas: web_sys::HtmlCanvasElement, game_json: String) -> Result<Player, JsValue> {
+    console_error_panic_hook::set_once();
+    let (s, project, _) = gamerules::load(&game_json).map_err(|issues| JsValue::from_str(&serde_json::to_string(&issues).unwrap_or_default()))?;
+    let renderer = renderer::Renderer::from_canvas(canvas).await.map_err(|e| JsValue::from_str(&e))?;
+    let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
+    follow.set_mode(camera_mode(project.player.camera.mode), project.player.camera.distance);
+    Ok(Player { renderer, clock: sim::Clock::new(), sim: s, project, plants: terrain::scatter(), fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), dash_held: false, stick: None })
+}
+
+#[wasm_bindgen]
+impl Player {
+    /// `code` is KeyboardEvent.code ("KeyW", "ArrowUp", "Space", "KeyF"...).
+    pub fn key(&mut self, code: &str, down: bool) {
+        if down {
+            let fresh = self.keys.insert(code.to_string());
+            if fresh {
+                match code { "Space" => self.sim.input.jump_queued = true,
+                    "KeyF" => self.sim.pending_actions.push("action".into()), "KeyG" => self.sim.pending_actions.push("action2".into()),
+                    "KeyR" => self.restart(), _ => {} }
+            }
+        } else { self.keys.remove(code); }
+    }
+    /// Touch stick: x right, y forward, both -1..1. Pass NaN to release.
+    pub fn set_stick(&mut self, x: f32, y: f32) { self.stick = if x.is_finite() && y.is_finite() { Some((x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0))) } else { None }; }
+    pub fn action(&mut self) { self.sim.pending_actions.push("action".into()); }
+    pub fn jump(&mut self) { self.sim.input.jump_queued = true; }
+    pub fn restart(&mut self) { self.sim = gamerules::instantiate(self.project.clone()); self.clock = sim::Clock::new(); }
+    pub fn resize(&mut self, w: u32, h: u32) { self.renderer.resize(w, h); }
+    /// "playing", "won" or "lost".
+    pub fn outcome(&self) -> String {
+        match self.sim.game.as_ref().map(|g| g.status) { Some(gamerules::Status::Won) => "won", Some(gamerules::Status::Lost) => "lost", _ => "playing" }.into()
+    }
+    /// Advance by `dt` seconds of real time and draw one frame.
+    pub fn frame(&mut self, dt: f64) {
+        let k = |s: &Self, c: &[&str]| c.iter().any(|c| s.keys.contains(*c));
+        let mut x = k(self, &["KeyD", "ArrowRight"]) as i32 as f32 - k(self, &["KeyA", "ArrowLeft"]) as i32 as f32;
+        let mut y = k(self, &["KeyW", "ArrowUp"]) as i32 as f32 - k(self, &["KeyS", "ArrowDown"]) as i32 as f32;
+        if let Some((sx, sy)) = self.stick { x = sx; y = sy; }
+        let yaw = k(self, &["KeyE"]) as i32 as f32 - k(self, &["KeyQ"]) as i32 as f32;
+        if self.follow.turnable() { self.follow.yaw += yaw * 2.2 * dt as f32; }
+        let (sprint, space, dash) = (k(self, &["ShiftLeft", "ShiftRight"]), k(self, &["Space"]), k(self, &["KeyX"]));
+        { let i = &mut self.sim.input; i.move_input = Vec2::new(x, y); i.sprint = sprint; i.jump_released = !space;
+          if dash && !self.dash_held { i.dash_queued = true; } i.cam_yaw = self.follow.yaw; }
+        self.dash_held = dash;
+        for _ in 0..self.clock.advance(dt) {
+            self.sim.step();
+            let fi = std::mem::take(&mut self.fx_edge);
+            self.fx.step(&mut self.sim, &mut self.renderer.scene.vfx, fi);
+        }
+        let focus = self.sim.player_pos(); let vel = self.sim.player_velocity();
+        self.follow.update_moving(focus, vel, dt as f32, &mut self.renderer.camera);
+        self.renderer.camera.eye += self.sim.shake_offset();
+        let t = self.clock.ticks as f32 * sim::STEP as f32;
+        self.renderer.scene.time = t; self.renderer.scene.lights = self.sim.lights(t);
+        let mut items = self.sim.draw_list(); items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
+        self.renderer.render(&items, &hud::HudState::from_sim(&self.sim));
+    }
+}
