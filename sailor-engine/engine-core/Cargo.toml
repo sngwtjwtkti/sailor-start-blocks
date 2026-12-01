@@ -18,5 +18,7 @@ png = "0.17"
 sha2 = "0.10"
 rapier3d = { version = "0.36.1", features = ["fem"] }
 naga = { version = "24", features = ["wgsl-in"] }
-mlua = { version = "0.10", features = ["luau", "vendored"] }
 ron = "0.8"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+mlua = { version = "0.10", features = ["luau", "vendored"] }
