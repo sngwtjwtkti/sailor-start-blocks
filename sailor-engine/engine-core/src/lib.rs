@@ -47,6 +47,7 @@ pub mod gamejudge;
 pub mod statehash;
 pub mod registry;
 pub mod project2;
+pub mod tools;
 pub mod text;
 pub mod widgets;
 pub mod gamerules;

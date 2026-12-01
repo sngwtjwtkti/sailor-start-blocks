@@ -151,6 +151,11 @@ mod tests {
         let good = judge_game(&sample("coin").to_string(), "x");
         if let Ok((_, _)) = Project::from_json(&v.to_string()) { let j = judge_game(&v.to_string(), "x"); assert!(j.score <= good.score, "{} vs {}", j.score, good.score); assert!(j.checks.iter().any(|k| k.name == "has something at stake" && !k.ok), "{}", render(&j)); }
     }
+    /// Five games authored from one-sentence descriptions (by Claude in a session, not by the production loop) must pass the gate.
+    #[test] fn the_visible_breadth_games_pass() {
+        for (n, t) in [("shield_run", include_str!("../breadth/visible/shield_run.json")), ("drone_defense", include_str!("../breadth/visible/drone_defense.json")), ("gem_hunt", include_str!("../breadth/visible/gem_hunt.json")),
+                       ("boss_fight", include_str!("../breadth/visible/boss_fight.json")), ("switch_room", include_str!("../breadth/visible/switch_room.json"))] { let j = judge_game(t, "a fun game"); assert!(j.pass, "{n}\n{}", render(&j)); }
+    }
     #[test] fn two_d_games_are_judged_too() {
         for (n, t) in [("runner", include_str!("../games2d/runner.json")), ("match3", include_str!("../games2d/match3.json")), ("quiz", include_str!("../games2d/quiz.json"))] { let j = judge_any(t, "a casual game"); assert!(j.pass, "{n}\n{}", render(&j)); }
         let j = judge_game2d(r#"{"sailor2d":1,"name":"x","kind":"quiz","quiz":{"questions":[{"q":"2+2?","choices":["3","4"],"answer":1}],"pass_fraction":0.0}}"#, "x");

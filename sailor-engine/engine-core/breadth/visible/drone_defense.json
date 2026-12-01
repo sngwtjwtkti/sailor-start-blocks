@@ -1,0 +1,16 @@
+{ "sailor": 1, "name": "Drone Defense", "description": "Shoot drones with F before they reach you.", "seed": 8,
+  "world": { "half": [14, 14] }, "player": { "start": [0, 0, 10], "speed": 6, "health": 100 },
+  "vars": { "downed": 0 },
+  "templates": {
+    "drone": { "shape": "sphere", "size": [0.5, 0.5, 0.5], "color": [0.9, 0.7, 0.1, 1], "tags": ["drone", "enemy"], "health": 10, "behavior": { "kind": "chase", "speed": 3.0, "sight": 80 },
+      "on_death": [ { "act": "add", "var": "score", "value": 10 }, { "act": "add", "var": "downed", "value": 1 }, { "act": "cue", "channel": "sound", "name": "pop" } ] },
+    "shot": { "shape": "sphere", "size": [0.15, 0.15, 0.15], "color": [1, 1, 0.5, 1], "tags": ["shot"], "behavior": { "kind": "projectile", "velocity": [0, 0, -1] }, "lifetime": 2 } },
+  "spawners": [ { "template": "drone", "every": 2, "min": [-12, 0.6, -12], "max": [12, 0.6, -8], "max_alive": 4, "total": 12 } ],
+  "rules": [
+    { "id": "fire", "when": { "on": "event", "name": "action" }, "cooldown": 0.25, "do": [ { "act": "spawn", "template": "shot", "pos": { "ahead": 1.0 }, "aim": 14 }, { "act": "cue", "channel": "sound", "name": "shoot" } ] },
+    { "id": "shot_hits", "when": { "on": "touch", "a": "tag:shot", "b": "tag:drone" }, "do": [ { "act": "damage", "target": "other", "amount": 10 }, { "act": "despawn", "target": "self" } ] },
+    { "id": "drone_bite", "when": { "on": "every", "seconds": 0.7 }, "if": { "test": "near", "tag": "drone", "within": 1.4 }, "do": [ { "act": "damage_player", "amount": 12 } ] }
+  ],
+  "win_when": { "test": "var", "name": "downed", "op": ">=", "value": 12 },
+  "hud": [ { "text": "DRONES DOWN {downed}/12" }, { "text": "SCORE {score}" } ], "objective": [ { "text": "PRESS F TO SHOOT" } ],
+  "bot": { "fight": ["drone"], "give_up": 120 } }

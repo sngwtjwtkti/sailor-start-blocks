@@ -1,0 +1,17 @@
+{ "sailor": 1, "name": "Shield Run", "description": "Survive 40 seconds while red hunters chase you; blue shields absorb a bite.", "seed": 5,
+  "world": { "half": [16, 16] }, "player": { "start": [0, 0, 0], "speed": 7, "health": 100 },
+  "vars": { "shields": 0 },
+  "templates": {
+    "hunter": { "shape": "box", "size": [0.5, 0.8, 0.5], "color": [0.9, 0.15, 0.15, 1], "tags": ["hunter"], "behavior": { "kind": "chase", "speed": 3.2, "sight": 80 } },
+    "shield": { "shape": "sphere", "size": [0.35, 0.35, 0.35], "color": [0.2, 0.5, 1, 1], "tags": ["shield"], "spin": 3, "bob": 0.12, "lifetime": 12,
+      "on_touch": [ { "act": "add", "var": "shields", "value": 1 }, { "act": "cue", "channel": "sound", "name": "coin" }, { "act": "despawn", "target": "self" } ] } },
+  "objects": [ { "template": "hunter", "at": [-12, 0.8, -12] }, { "template": "hunter", "at": [12, 0.8, -12] } ],
+  "spawners": [ { "template": "hunter", "every": 9, "min": [-14, 0.8, -14], "max": [14, 0.8, -8], "max_alive": 4, "total": 2, "avoid_player": 8 },
+                { "template": "shield", "every": 5, "min": [-13, 0.4, -13], "max": [13, 0.4, 13], "max_alive": 2, "avoid_player": 3 } ],
+  "rules": [
+    { "id": "bite_shielded", "when": { "on": "every", "seconds": 0.8 }, "if": { "test": "near", "tag": "hunter", "within": 1.4 }, "cooldown": 0.8,
+      "do": [ { "act": "if", "cond": { "test": "var", "name": "shields", "op": ">=", "value": 1 }, "then": [ { "act": "add", "var": "shields", "value": -1 }, { "act": "message", "text": "SHIELD BROKE", "seconds": 1 } ], "else": [ { "act": "damage_player", "amount": 18 }, { "act": "shake", "amount": 0.3 } ] } ] }
+  ],
+  "win_when": { "test": "var", "name": "time", "op": ">=", "value": 40 },
+  "hud": [ { "text": "TIME {time}" }, { "text": "SHIELDS {shields}" } ], "objective": [ { "text": "SURVIVE 40 SECONDS" } ],
+  "bot": { "seek": ["shield"], "avoid": ["hunter"], "give_up": 60 } }

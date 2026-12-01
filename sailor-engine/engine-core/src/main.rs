@@ -297,6 +297,7 @@ fn main() {
         let load = |d: &str| project2::read_dir(std::path::Path::new(d)).unwrap_or_else(|e| fail(e));
         let out = |v: serde_json::Value, ok: bool| -> ! { println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()); std::process::exit(if ok { 0 } else { 1 }) };
         if args.iter().any(|a| a == "--component-schema") { out(registry::components_schema(), true); }
+        if let Some(d) = arg("--tools") { tools::serve(std::path::Path::new(&d)).unwrap_or_else(|e| fail(e.to_string())); std::process::exit(0); }
         if let Some(d) = arg("--check-project") { let f = load(&d); let issues = project2::check(&f); let ok = issues.iter().all(|i| i.severity != "error"); out(serde_json::json!({ "ok": ok, "hash": project2::project_hash(&f), "issues": issues }), ok); }
         if let Some(d) = arg("--index-project") { out(serde_json::json!({ "files": project2::index(&load(&d)) }), true); }
         if let Some(d) = arg("--convert-game") { let o = arg("--out").unwrap_or_else(|| fail("--out <dir> is required".into())); let text = std::fs::read_to_string(&d).unwrap_or_else(|e| fail(format!("{d}: {e}")));

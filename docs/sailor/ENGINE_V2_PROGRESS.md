@@ -26,3 +26,8 @@ Rules engine, hot reload, safety audit and action budget, progress saves and clo
 
 ## Everything else in the spec
 Phases 3 to 7 are not started: web/phone/desktop shells, real audio output, touch/gamepad wiring, render graph, GPU scene, cascaded shadows, kits (vehicles, combat, AI/nav, world streaming, ball sports, building, quests, online ...), the Claude build-loop tools, breadth test, and the Godot migration stages. The owner-only items in the spec are unchanged.
+
+## Claude build tools and breadth check (Dec 1, later)
+- `tools.rs` + `--tools <project dir>`: one JSON request per stdin line, one answer per stdout line. Tools: `list_kits` (honest status per capability), `read_kit_docs`, `read_index`, `read_files`, `check`, `patch_project`, `write_file`, `edit_file`, `playtest` (judge verdict + replay hash), `screenshot` (renders the real engine; software Vulkan here), `profile` (simulation ms per tick), and `search_assets`/`request_asset` which truthfully report that no asset library is connected. Verified by test and by running the server on a converted game.
+- Breadth (visible half only): five games authored from one-sentence descriptions in `breadth/visible/` all pass the whole-game judge. They were written by Claude in a session, not by the production build loop, and there is no hidden set yet, so this is not the spec's breadth test. All five are arena games inside the one rules kit: that is the engine's real range today. Judge warnings that remain are real (e.g. boss fight is still beaten by random play).
+- Seen in a screenshot, not fixed: the player model looks translucent against the grass in the default view.
