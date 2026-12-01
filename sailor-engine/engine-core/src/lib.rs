@@ -27,6 +27,8 @@ pub mod content;
 pub mod camrig;
 pub mod save;
 pub mod animctl;
+pub mod gltfanim;
+pub mod animdata;
 pub mod ui_kit;
 pub mod mixer;
 pub mod fx;

@@ -40,3 +40,10 @@ Phases 3 to 7 are not started: web/phone/desktop shells, real audio output, touc
 
 ## Kit: character movement and camera
 Added `air_jumps`, `dash` and five camera modes (project fields, event `dash`, X key, tests for reach/cooldown/validation/camera framing, example `ledge_hopper.json` judged 91/100). Off by default, so existing games are unchanged. Not done: crouch/slide/climb/swim/glide, gamepad/touch dash binding, bot support for abilities, a visible player model (still looks translucent). Combat (weapons/ammo), vehicles-from-data and world kits are NOT started.
+
+## Animation: data-driven clips, state machines, glTF mocap retarget
+- `src/gltfanim.rs`: reads .glb / embedded .gltf skeleton + clips, samples at 30 fps, retargets by model-space rotation deltas onto the 15 body bones (hips, chest, head, arms, legs), scales hip travel to our 0.94 m hips. Bone names from Mixamo, Unreal, VRM/Unity, Blender are recognised. Ignored: scale/morph channels, cubic-spline tangents, finger/twist/clavicle bones. Tested on a synthetic Mixamo-style file (cm units, scaled Armature); NOT tested on real studio files.
+- `src/animdata.rs`: project `animation` block (clips: procedural / keyframes as data / glTF; blend trees; state machine; vars; triggers; rule action `animate`). Every mistake is reported with the exact field. Drives the player's rig through `Rig::driven`; face, look-at, hair, overlay layers still run on top. Replay hashes are unchanged for games without the block.
+- Folder format: `data/animation.json` + `data/animsrc/<key>.b64` (binary glTF as base64, up to 9 MB). Safety screens embedded files as binary (must be real glTF; bone/clip names text-screened).
+- Kit list `animation` is now "works" with limits stated in `kitdocs/animation.md`.
+- Not done: root motion, foot-slide correction (playback not synced to movement speed), additive/masked layers from data, NPC/enemy animation (only the player rig), facial clips, retargeting to non-humanoids, real GPU / real mocap validation, a visible fix for the translucent-looking player (still present in captures).

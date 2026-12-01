@@ -238,6 +238,7 @@ impl GameRuntime {
                 }
                 Action::PushPlayer { velocity } => { if let Some(p) = sim.player { if let Some(v) = sim.ecs.velocities.get_mut(p) { v.linear = v3(*velocity); } } }
                 Action::Shake { amount } => sim.trauma.add(*amount, &sim.tuning),
+                Action::Animate { trigger } => sim.anim_pending.push(trigger.clone()),
                 Action::Cue { channel, name } => if channel == "haptic" { sim.haptic_cues.push(name.clone()); } else if let Some(c) = Channel::parse(channel) { sim.telemetry.emit(sim.tick, c, name, name); },
                 Action::SetColor { target, color } => for id in self.targets(target, cx) { if let Some(r) = sim.ecs.renderables.get_mut(id) { r.color = *color; } },
                 Action::If { cond, then, otherwise } => { if self.cond(sim, cond) { self.run(sim, then, cx, depth + 1) } else { self.run(sim, otherwise, cx, depth + 1) } }
@@ -517,6 +518,7 @@ pub fn instantiate(p: Project) -> Sim {
     let st = p.player.start;
     let pl = s.spawn_box(Vec3::new(st[0], st[1].max(0.0) + 0.95, st[2]), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
     s.ecs.players.insert(pl, PlayerController { move_speed: p.player.speed, jump_speed: p.player.jump });
+    s.anim = p.animation.as_ref().and_then(|a| crate::animdata::build(a).ok());
     s.moves = crate::sim::Moves { air_jumps: p.player.air_jumps, dash_speed: p.player.dash.map_or(0.0, |d| d.speed), dash_secs: p.player.dash.map_or(0.0, |d| d.secs), dash_cooldown: p.player.dash.map_or(0.0, |d| d.cooldown), ..Default::default() };
     s.ecs.renderables.insert(pl, Renderable { mesh_id: 3, material_id: 3, color: [0.23, 0.55, 0.96, 1.0] });
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
@@ -813,5 +815,26 @@ mod tests {
         }
         let cam = base(json!([]), json!({ "player": { "start": [0, 0, 0], "camera": { "mode": "isometric", "distance": 20 } } }));
         assert!(Project::from_json(&cam.to_string()).is_ok());
+    }
+
+    #[test] fn data_driven_animation_drives_the_player_rig() {
+        let (p, _) = Project::from_json(include_str!("../breadth/visible/ledge_hopper_animated.json")).unwrap_or_else(|e| panic!("{e:?}")); let mut s = instantiate(p);
+        for _ in 0..120 { s.step(); }
+        assert_eq!(s.anim.as_ref().unwrap().state(), "ground");
+        let pl = s.player.unwrap(); assert!(s.rigs.get(pl).unwrap().driven.is_some(), "the rig is driven by the animation block");
+        s.input.jump_queued = true; s.step(); for _ in 0..6 { s.step(); }
+        assert_eq!(s.anim.as_ref().unwrap().state(), "air", "a jump moves the state machine to the air state");
+        for _ in 0..180 { s.step(); } assert_eq!(s.anim.as_ref().unwrap().state(), "ground", "landing returns to ground");
+        s.anim_pending.push("cheer".into()); for _ in 0..8 { s.step(); } assert_eq!(s.anim.as_ref().unwrap().state(), "cheer", "the animate action's trigger plays the cheer");
+        // no animation block: built-in locomotion, rig untouched
+        let (p, _) = Project::from_json(include_str!("../breadth/visible/ledge_hopper.json")).unwrap(); let mut s = instantiate(p); for _ in 0..30 { s.step(); }
+        assert!(s.anim.is_none() && s.rigs.get(s.player.unwrap()).unwrap().driven.is_none());
+    }
+    #[test] fn animate_without_an_animation_block_or_with_an_unknown_trigger_is_rejected() {
+        let e = Project::from_json(&base(json!([ { "when": { "on": "event", "name": "jump" }, "do": [ { "act": "animate", "trigger": "slash" } ] } ]), json!({})).to_string()).unwrap_err();
+        assert!(e.iter().any(|i| i.message.contains("no `animation` block")), "{e:?}");
+        let anim = json!({ "clips": { "i": { "procedural": "idle" } }, "states": [ { "name": "s", "motion": { "clip": "i" } } ] });
+        let e = Project::from_json(&base(json!([ { "when": { "on": "event", "name": "jump" }, "do": [ { "act": "animate", "trigger": "slash" } ] } ]), json!({ "animation": anim })).to_string()).unwrap_err();
+        assert!(e.iter().any(|i| i.message.contains("no animation transition waits for 'slash'")), "{e:?}");
     }
 }

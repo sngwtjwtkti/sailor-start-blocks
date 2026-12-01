@@ -28,7 +28,7 @@ pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::M
 pub struct Moves { pub air_jumps: u32, pub dash_speed: f32, pub dash_secs: f32, pub dash_cooldown: f32, pub air_left: u32, pub dash_t: f32, pub dash_cd: f32, pub dash_dir: Vec2 }
 
 pub struct Sim {
-    pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
+    pub anim: Option<crate::animdata::Driver>, pub anim_pending: Vec<String>, pub tick_from: usize, pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
     pub brains: Storage<Brain>, pub pickups: Storage<Pickup>, pub triggers: Storage<Trigger>, pub chunks: Storage<ChunkCoord>,
     pub streamer: Streamer, pub score: u32, pub events: Vec<GameEvent>,
     /// Player vitals for the HUD: health drops when a guard catches you, stamina drains while sprinting.
@@ -76,7 +76,7 @@ fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)
 
 impl Sim {
     pub fn empty() -> Self {
-        Self { moves: Moves::default(), ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
+        Self { anim: None, anim_pending: Vec::new(), tick_from: 0, moves: Moves::default(), ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
             brains: Storage::default(), pickups: Storage::default(), triggers: Storage::default(), chunks: Storage::default(),
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
@@ -243,7 +243,7 @@ impl Sim {
         self.tick += 1;
         self.trauma.tick(dt, &self.tuning);
         if self.hitstop.freeze() { return; }
-        let from = self.events.len();
+        let from = self.events.len(); self.tick_from = from;
         self.step_core();
         self.react(from, dt);
         if let Some(mut g) = self.game.take() { g.step(self, dt, from); self.game = Some(g); }
@@ -360,6 +360,7 @@ impl Sim {
             }
         }
         let ids: Vec<EntityId> = ids.into_iter().filter(|&e| self.ecs.is_alive(e)).collect();
+        let anim_vals: std::collections::BTreeMap<String, f64> = match (&self.anim, &self.game) { (Some(d), Some(g)) => d.var_names().into_iter().map(|n| { let x = g.var_now(self, &n); (n, x) }).collect(), _ => Default::default() };
         // Animation belongs to simulation time, so pause/slow motion affect physics and pose together.
         for &e in &ids {
             let Some(v) = self.ecs.velocities.get(e).copied() else { continue };
@@ -370,7 +371,13 @@ impl Sim {
                     let h = |p: Vec3| crate::terrain::height(p.x, p.z) - crate::terrain::height(c.x, c.z);
                     rig.set_ground(h(c - side), h(c + side));
                 }
-                rig.step(dt, speed, self.ecs.bodies.get(e).is_some_and(|b| b.grounded()), v.linear.y);
+                let grounded = self.ecs.bodies.get(e).is_some_and(|b| b.grounded());
+                if self.player == Some(e) { if let Some(d) = self.anim.as_mut() {
+                    let mut fired: Vec<String> = std::mem::take(&mut self.anim_pending);
+                    for ev in self.events.get(self.tick_from..).unwrap_or(&[]) { match ev { GameEvent::Jumped => fired.push("jump".into()), GameEvent::Dashed => fired.push("dash".into()), GameEvent::Caught => fired.push("hit".into()), _ => {} } }
+                    rig.driven = Some(d.step(dt, speed, grounded, v.linear.y, &fired, &|n| anim_vals.get(n).copied().unwrap_or(0.0)));
+                } }
+                rig.step(dt, speed, grounded, v.linear.y);
                 if speed > 0.1 {
                     if let Some(t) = self.ecs.transforms.get_mut(e) {
                         t.rotation = Quat::from_rotation_y((-v.linear.x).atan2(-v.linear.z));

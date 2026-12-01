@@ -58,7 +58,8 @@ pub fn check(f: &Files) -> Vec<Issue> {
     let mut v: Vec<Issue> = vec![];
     for (p, t) in f {
         if !safe_path(p) { v.push(Issue::err(p, "unsafe file path")); continue; }
-        if t.len() > MAX_FILE_BYTES { v.push(Issue::err(p, format!("{} bytes; one file must stay under {MAX_FILE_BYTES}: split it", t.len()))); }
+        let cap = if p.starts_with("data/animsrc/") { crate::animdata::MAX_SOURCE_B64 } else { MAX_FILE_BYTES };
+        if t.len() > cap { v.push(Issue::err(p, format!("{} bytes; one file must stay under {cap}: split it", t.len()))); }
         let top = p.split('/').next().unwrap_or("");
         if p != MANIFEST && p != "assets.json" && !TOP_DIRS.contains(&top) { v.push(Issue::err(p, format!("files live in {} (or are {MANIFEST} / assets.json)", TOP_DIRS.join(", ")))); }
         if p.ends_with(".json") { if let Err(e) = serde_json::from_str::<Value>(t) { v.push(Issue::err(p, format!("not valid JSON: {e}"))); } }
@@ -117,6 +118,12 @@ pub fn assemble(f: &Files) -> Result<Project, Vec<Issue>> {
     o.insert("objects".into(), Value::Array(objects));
     for (file, key) in [("data/vars.json", "vars"), ("data/rules.json", "rules"), ("data/machines.json", "machines"), ("data/spawners.json", "spawners"), ("data/strings.json", "strings")] { if let Some(v) = j(f, file, &mut iss) { o.insert(key.into(), v); } }
     if let Some(Value::Object(g)) = j(f, "data/game.json", &mut iss) { for (k, v) in g { o.insert(k, v); } }
+    if let Some(mut a) = j(f, "data/animation.json", &mut iss) {
+        let mut src = Map::new();
+        for (path, text) in f { if let Some(k) = path.strip_prefix("data/animsrc/").and_then(|x| x.strip_suffix(".b64")) { src.insert(k.to_string(), Value::String(text.trim().to_string())); } }
+        if !src.is_empty() { a["sources"] = Value::Object(src); }
+        o.insert("animation".into(), a);
+    }
     if let Some(Value::Object(u)) = j(f, "ui/hud.json", &mut iss) { for (k, v) in u { o.insert(k, v); } }
     if !iss.is_empty() { return Err(iss); }
     Project::from_json(&Value::Object(o).to_string()).map(|x| x.0)
@@ -137,6 +144,11 @@ pub fn disassemble(p: &Project) -> Files {
     f.insert("data/vars.json".into(), pretty(&v["vars"])); f.insert("data/rules.json".into(), pretty(&v["rules"])); f.insert("data/machines.json".into(), pretty(&v["machines"]));
     f.insert("data/spawners.json".into(), pretty(&v["spawners"])); f.insert("data/strings.json".into(), pretty(&v["strings"]));
     f.insert("data/game.json".into(), pretty(&json!({ "win_when": v["win_when"], "lose_when": v["lose_when"], "time_limit": v["time_limit"], "bot": v["bot"] })));
+    if let Some(a) = v.get("animation").filter(|a| a.is_object()) {
+        let mut a = a.clone(); let src = a.as_object_mut().and_then(|o| o.remove("sources"));
+        f.insert("data/animation.json".into(), pretty(&a));
+        if let Some(Value::Object(s)) = src { for (k, b) in s { f.insert(format!("data/animsrc/{k}.b64"), b.as_str().unwrap_or("").to_string() + "\n"); } }
+    }
     f.insert("ui/hud.json".into(), pretty(&json!({ "hud": v["hud"], "objective": v["objective"] })));
     f.insert("assets.json".into(), pretty(&json!({ "assets": [] })));
     f
@@ -274,5 +286,20 @@ mod tests {
     #[test] fn folders_round_trip_through_disk() {
         let d = std::env::temp_dir().join(format!("sailor-p2-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d);
         let f = disassemble(&proj("key")); write_dir(&d, &f).unwrap(); assert_eq!(read_dir(&d).unwrap(), f); let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test] fn animation_and_mocap_sources_survive_the_folder_round_trip() {
+        let mut v: Value = serde_json::from_str(include_str!("../breadth/visible/ledge_hopper_animated.json")).unwrap();
+        v["animation"]["sources"] = json!({ "hero": crate::gltfanim::b64_encode(&crate::gltfanim::tests::mixamo_like()) });
+        v["animation"]["clips"]["kick"] = json!({ "gltf": "hero", "clip": "Kick" });
+        let (p, _) = Project::from_json(&v.to_string()).unwrap_or_else(|e| panic!("{e:?}"));
+        let f = disassemble(&p);
+        assert!(f.contains_key("data/animation.json") && f.contains_key("data/animsrc/hero.b64"));
+        assert!(!f["data/animation.json"].contains("sources"), "binary data lives in its own file");
+        assert!(check(&f).iter().all(|i| i.severity != "error"), "{:?}", check(&f));
+        let back = assemble(&f).unwrap(); assert_eq!(serde_json::to_value(&back).unwrap(), serde_json::to_value(&p).unwrap());
+        // a corrupt source is a clear error, not a crash
+        let mut bad = f.clone(); bad.insert("data/animsrc/hero.b64".into(), "AAAA".into());
+        assert!(check(&bad).iter().any(|i| i.message.contains("animation.sources.hero") || i.path.contains("animation")), "{:?}", check(&bad));
     }
 }

@@ -7,7 +7,8 @@ use std::path::Path;
 
 pub const KIT_RULES: &str = include_str!("../SAILOR_PROJECT_CONTRACT.md");
 pub const KIT_2D: &str = include_str!("../kitdocs/2d.md");
-pub const KIT_V2: &str = include_str!("../kitdocs/project-v2.md");
+pub const KIT_ANIM: &str = include_str!("../kitdocs/animation.md");
+const KIT_V2: &str = include_str!("../kitdocs/project-v2.md");
 
 /// What the engine can really do today, per capability: the honest answer to "can I build X?".
 pub fn kits() -> Value {
@@ -17,7 +18,7 @@ pub fn kits() -> Value {
         { "kit": "ui", "status": "works", "what": "real text (incl. Hebrew), menus, shop, scoreboard, dialogue as engine widgets; HUD for rules games" },
         { "kit": "saves", "status": "works", "what": "slots, autosave, cloud sync with conflict handling (engine side; no server)" },
         { "kit": "character-movement", "status": "partial", "what": "one player: walk, sprint, jump, air_jumps (0-3), dash (X), camera modes follow/top_down/side/isometric/first_person (player.camera). No climbing/swimming/gliding/crouch/slide" },
-        { "kit": "animation", "status": "partial", "what": "humanoid rig, IK, ragdoll on hits; no authoring of custom state machines from data" },
+        { "kit": "animation", "status": "works", "doc": "animation", "what": "project `animation` block: built-in, keyframed or glTF-mocap clips (Mixamo/Unreal/VRM names retarget to the humanoid), blend trees, state machine, rule-fired triggers. One humanoid body only; no per-NPC rigs, root motion, additive layers or facial clips from data" },
         { "kit": "vehicles", "status": "not-in-game-format", "what": "vehicle physics exist in the engine but cannot be declared from a project yet" },
         { "kit": "combat", "status": "partial", "what": "melee 'hit' and projectiles inside the rules kit; no weapons/ammo/abilities/status effects" },
         { "kit": "ai-nav", "status": "partial", "what": "static, patrol, chase, wander behaviours; no navmesh pathfinding from projects, no crowds/squads" },
@@ -64,8 +65,8 @@ pub fn call(files: &mut Files, dir: Option<&Path>, req: &Value) -> Value {
     let a = &req["args"];
     match req["tool"].as_str().unwrap_or("") {
         "list_kits" => json!({ "ok": true, "kits": kits(), "components": registry::COMPONENTS.iter().map(|c| json!({ "name": c.name, "group": c.group, "implemented": c.implemented })).collect::<Vec<_>>() }),
-        "read_kit_docs" => match arg_s(a, "kit") { Ok("rules") => json!({ "ok": true, "doc": KIT_RULES }), Ok("2d") => json!({ "ok": true, "doc": KIT_2D }), Ok("project-v2") => json!({ "ok": true, "doc": KIT_V2 }),
-            Ok(k) => err(format!("no docs for kit '{k}'. Documented: rules, 2d, project-v2")), Err(e) => err(e) },
+        "read_kit_docs" => match arg_s(a, "kit") { Ok("rules") => json!({ "ok": true, "doc": KIT_RULES }), Ok("2d") => json!({ "ok": true, "doc": KIT_2D }), Ok("project-v2") => json!({ "ok": true, "doc": KIT_V2 }), Ok("animation") => json!({ "ok": true, "doc": KIT_ANIM }),
+            Ok(k) => err(format!("no docs for kit '{k}'. Documented: rules, 2d, project-v2, animation")), Err(e) => err(e) },
         "read_index" => json!({ "ok": true, "hash": project2::project_hash(files), "files": project2::index(files) }),
         "read_files" => match a["paths"].as_array() { Some(ps) => { let mut out = serde_json::Map::new(); let mut missing = vec![];
             for p in ps.iter().filter_map(|x| x.as_str()) { match files.get(p) { Some(t) => { out.insert(p.into(), json!(t)); } None => missing.push(p.to_string()) } } json!({ "ok": missing.is_empty(), "files": out, "missing": missing }) } None => err("'paths' (list) is required") },

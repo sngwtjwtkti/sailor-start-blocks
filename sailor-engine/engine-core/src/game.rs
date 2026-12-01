@@ -45,6 +45,8 @@ pub struct Project {
     #[serde(default)] pub bot: Option<BotSpec>,
     /// Translations: key -> locale -> text. Use `@key` inside any HUD/message text; every key needs an "en" entry.
     #[serde(default)] pub strings: BTreeMap<String, BTreeMap<String, String>>,
+    /// Data-driven character animation (clips, blend trees, state machine). Absent = built-in locomotion.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub animation: Option<crate::animdata::AnimSpec>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -295,6 +297,8 @@ pub enum Action {
     Shake { amount: f32 },
     /// Feedback cue for audio/visual/ui channels: channel is "sound", "visual", "ui" or "motion".
     Cue { channel: String, name: String },
+    /// Fire an animation trigger (declared in `animation.transitions`), for example an attack or emote.
+    Animate { trigger: String },
     SetColor { target: String, color: [f32; 4] },
     If { cond: Cond, then: Vec<Action>, #[serde(default, rename = "else")] otherwise: Vec<Action> },
     Repeat { times: u32, actions: Vec<Action> },
@@ -369,13 +373,14 @@ impl Project {
         let inside = |p: [f32; 3]| p[0].abs() <= hx && p[2].abs() <= hz && fin(p[1]);
         if !inside(self.player.start) { v.push(Issue::err("player.start", "player must start inside the arena")); }
         if !(1.0..=100.0).contains(&self.player.health) { v.push(Issue::err("player.health", "health must be between 1 and 100")); }
+        if let Some(a) = &self.animation { if let Err(es) = crate::animdata::build(a) { for e in es { let (path, msg) = e.split_once(": ").map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or(("animation".into(), e.clone())); v.push(Issue::err(path, msg)); } } }
         if self.player.air_jumps > 3 { v.push(Issue::err("player.air_jumps", "air_jumps must be 0 to 3")); }
         if let Some(d) = self.player.dash { if !(8.0..=40.0).contains(&d.speed) || !(0.05..=0.6).contains(&d.secs) || !(0.0..=5.0).contains(&d.cooldown) { v.push(Issue::err("player.dash", "dash needs speed 8..40, secs 0.05..0.6, cooldown 0..5")); } }
         if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
         if !(1.0..=20.0).contains(&self.player.speed) { v.push(Issue::err("player.speed", "speed must be between 1 and 20")); }
         let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).collect();
         let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
-        let ctx = Ctx { strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines };
+        let ctx = Ctx { strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }
@@ -485,7 +490,7 @@ pub fn placeholders(text: &str) -> Vec<String> {
     out
 }
 
-struct Ctx<'a> { strings: &'a BTreeMap<String, BTreeMap<String, String>>, vars: &'a BTreeSet<&'a str>, tags: &'a BTreeSet<&'a str>, templates: &'a BTreeMap<String, Template>, machines: &'a BTreeMap<String, Machine> }
+struct Ctx<'a> { strings: &'a BTreeMap<String, BTreeMap<String, String>>, vars: &'a BTreeSet<&'a str>, tags: &'a BTreeSet<&'a str>, templates: &'a BTreeMap<String, Template>, machines: &'a BTreeMap<String, Machine>, animation: &'a Option<crate::animdata::AnimSpec> }
 fn check_selector(s: &str, c: &Ctx, allow_player: bool) -> Result<(), String> {
     match s {
         "player" if allow_player => Ok(()),
@@ -532,6 +537,8 @@ impl Ctx<'_> {
                 Action::Goto { machine, state } => self.state_ref(v, &p, &format!("{machine}.{state}")),
                 Action::Timer { seconds, .. } => if !(seconds.is_finite() && *seconds > 0.0) { v.push(Issue::err(format!("{p}.seconds"), "must be positive")); },
                 Action::Message { text, .. } => for key in string_keys(text) { if !self.strings.contains_key(&key) { v.push(Issue::err(format!("{p}.text"), format!("@{key} is not in `strings`"))); } },
+                Action::Animate { trigger } => match self.animation { None => v.push(Issue::err(format!("{p}.trigger"), "this game has no `animation` block, so there is nothing to animate")),
+                    Some(a) => if !crate::animdata::trigger_names(a).contains(trigger.as_str()) { v.push(Issue::err(format!("{p}.trigger"), format!("no animation transition waits for '{trigger}'. Triggers: {}", crate::animdata::trigger_names(a).into_iter().collect::<Vec<_>>().join(", ")))); } },
                 Action::Cue { channel, .. } if channel == "haptic" => {}
                 Action::Message { text, .. } => for name in placeholders(text) { if !(self.vars.contains(name.as_str()) || name.strip_prefix('#').is_some_and(|t| self.tags.contains(t))) { v.push(Issue::err(format!("{p}.text"), format!("{{{name}}} is not a declared var or tag count"))); } },
                 Action::Cue { channel, .. } => if channel != "haptic" && crate::telemetry::Channel::parse(channel).is_none() { v.push(Issue::err(format!("{p}.channel"), "channel must be sound, visual, ui, motion or haptic")); },

@@ -31,6 +31,8 @@ pub struct Rig {
     /// Facial rig controls (jaw, gaze, lids, brows, mouth corners), applied to the face joints every step.
     pub face: crate::character::FacePose,
     pub overlay: Animator,
+    /// Data-driven body pose (rotations for the leading joints and a hips height offset). Replaces the built-in locomotion; face, look, hair and overlay layers still apply.
+    pub driven: Option<(Vec<Quat>, f32)>,
     /// Joint world matrices of the last evaluated pose (for debug skeleton inspection).
     pub world: Vec<Mat4>,
 }
@@ -50,7 +52,7 @@ impl Rig {
             bind_world.push(world);
         }
         Ok(Self { skin_matrices: vec![Mat4::IDENTITY; joints.len()], world: bind_world.clone(), joints, bind_world, time: 0.0, phase: 0.0, stride: 0.0, ground: (0.0, 0.0), pelvis_drop: 0.0,
-            look_target: None, look: (0.0, 0.0), hand_target: None, strap: None, hair: vec![], face: Default::default(), overlay: Animator::default() })
+            look_target: None, look: (0.0, 0.0), hand_target: None, strap: None, hair: vec![], face: Default::default(), overlay: Animator::default(), driven: None })
     }
 
     /// The character skeleton for the selected character: the 17-joint body plus its face and hair joints.
@@ -134,6 +136,7 @@ impl Rig {
                 rotations[6] = Quat::from_rotation_z(0.45);
             }
         }
+        if let Some((pose, _)) = &self.driven { for (j, q) in pose.iter().enumerate().take(rotations.len()) { rotations[j] = *q; } }
         let n = self.joints.len();
         // Layer: look-at. Spine takes 30 %, neck/head 70 % of a smoothed, clamped yaw/pitch toward the target.
         let (ty, tp) = match self.look_target.filter(|t| t.is_finite() && n >= 3) {
@@ -196,7 +199,7 @@ impl Rig {
     fn eval_joint(&self, i: usize, rotations: &[Quat], world: &mut [Mat4]) {
         let joint = &self.joints[i];
         let mut local = joint.local_bind * Mat4::from_quat(rotations[i]);
-        if i == 0 { local.w_axis.y += self.pelvis_drop; local.w_axis.y += (self.time * 2.5).sin() * 0.008 + self.phase.cos().abs() * self.stride * 0.018; }
+        if i == 0 { if let Some((_, dy)) = &self.driven { local.w_axis.y += *dy; } local.w_axis.y += self.pelvis_drop; local.w_axis.y += (self.time * 2.5).sin() * 0.008 + self.phase.cos().abs() * self.stride * 0.018; }
         world[i] = joint.parent.map_or(local, |p| world[p] * local);
     }
 

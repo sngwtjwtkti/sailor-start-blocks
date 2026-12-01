@@ -86,7 +86,17 @@ pub fn worst_case(acts: &[Action]) -> u64 {
 
 pub fn audit(p: &Project) -> Audit {
     let mut f: Vec<Finding> = vec![];
-    let json = serde_json::to_value(p).unwrap_or(Value::Null);
+    let mut json = serde_json::to_value(p).unwrap_or(Value::Null);
+    // 0. mocap files are binary, not text: they must be well-formed base64 of a real glTF, and the names inside it are screened as text.
+    if let Some(src) = json.get_mut("animation").and_then(|a| a.as_object_mut()).and_then(|a| a.remove("sources")) {
+        for (k, v) in src.as_object().into_iter().flatten() {
+            let path = format!("animation.sources.{k}"); let s = v.as_str().unwrap_or("");
+            if s.len() > crate::animdata::MAX_SOURCE_B64 { f.push(Finding { level: Level::Block, category: "size", path, why: "an animation file is larger than 9 MB".into() }); continue; }
+            match crate::gltfanim::b64_decode(s).ok_or("not base64").and_then(|b| crate::gltfanim::import(&b).map_err(|_| "not a readable glTF/GLB file")) {
+                Err(why) => f.push(Finding { level: Level::Block, category: "content", path, why: format!("animation file is {why}") }),
+                Ok(src) => for name in src.names.iter().chain(src.clips.iter().map(|c| &c.name)) { for (lv, cat, why) in screen_text(name) { f.push(Finding { level: lv, category: cat, path: path.clone(), why }); } } }
+        }
+    }
     // 1. text
     let mut texts = vec![]; walk_text(&json, "", &mut texts);
     let total: usize = texts.iter().map(|(_, s)| s.chars().count()).sum();
@@ -206,6 +216,15 @@ mod tests {
         let r = sandbox_run(&proj(&v), 5.0, 9); assert!(r.panicked.is_none(), "{r:?}"); assert!(r.peak_entities <= crate::game::MAX_ENTITIES, "{r:?}"); assert!(r.max_step_micros < 1_500_000, "{r:?}");
     }
     #[test] fn absurd_numbers_are_found_even_where_the_validator_has_no_opinion() { let mut bad = vec![]; walk_numbers(&json!({ "a": { "b": [1, 2.5e12] } }), "", &mut bad); assert_eq!(bad, vec![".a.b[1]".to_string()]); let mut ok = vec![]; walk_numbers(&sample("coin"), "", &mut ok); assert!(ok.is_empty()); }
+    #[test] fn mocap_files_are_checked_as_binary_not_as_text() {
+        let mut v: Value = serde_json::from_str(include_str!("../breadth/visible/ledge_hopper_animated.json")).unwrap();
+        v["animation"]["sources"] = json!({ "hero": crate::gltfanim::b64_encode(&crate::gltfanim::tests::mixamo_like()) });
+        let a = audit(&proj(&v)); assert!(a.findings.iter().all(|f| f.level != Level::Block), "{:?}", a.findings.iter().map(|f| &f.why).collect::<Vec<_>>());
+        v["animation"]["sources"] = json!({ "hero": "SGVsbG8gd29ybGQ=" });
+        assert!(audit(&proj(&v)).findings.iter().any(|f| f.level == Level::Block && f.path == "animation.sources.hero"), "junk is blocked");
+        v["animation"]["sources"] = json!({ "hero": "not base64 !!" });
+        assert!(audit(&proj(&v)).findings.iter().any(|f| f.level == Level::Block));
+    }
     #[test] fn vet_combines_prompt_and_game() {
         let g = sample("coin").to_string();
         assert_eq!(vet("a game about collecting coins", &g).level, Level::Allow);
