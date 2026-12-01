@@ -1,0 +1,7 @@
+{ "sailor2d": 1, "name": "Trivia Night", "kind": "quiz",
+  "quiz": { "seconds_per_question": 15, "pass_fraction": 0.6, "questions": [
+    { "q": "2 + 2 = ?", "choices": ["3", "4", "5"], "answer": 1 },
+    { "q": "מה בירת ישראל?", "choices": ["חיפה", "ירושלים", "אילת"], "answer": 1 },
+    { "q": "Largest planet?", "choices": ["Mars", "Jupiter", "Venus"], "answer": 1 },
+    { "q": "H2O is?", "choices": ["Water", "Salt", "Air"], "answer": 0 },
+    { "q": "Days in a week?", "choices": ["5", "7", "9"], "answer": 1 } ] } }

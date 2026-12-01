@@ -20,7 +20,7 @@ fn fixture()->Vec<[f32;4]> {
         usage:wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::RENDER_ATTACHMENT,view_formats:&[]}).create_view(&Default::default());
     let projection=glam::Mat4::perspective_rh(0.8,1.0,0.01,10.0);
     let pg=PostGlobals {inv_view_proj:projection.inverse().to_cols_array_2d(),view_proj:projection.to_cols_array_2d(),
-        sun_dir:[0.0;4],eye:[0.0,0.0,0.0,1.0],ao:[0.0;4],transport:[3.0,1.0,1.0,1.0]};
+        sun_dir:[0.0;4],eye:[0.0,0.0,0.0,1.0],ao:[0.0;4],transport:[3.0,1.0,1.0,1.0],prev_view_proj:projection.to_cols_array_2d(),lens:[1.0,0.0,0.0,0.0]};
     let post=device.create_buffer_init(&wgpu::util::BufferInitDescriptor {label:None,contents:bytemuck::bytes_of(&pg),usage:wgpu::BufferUsages::UNIFORM});
     let transport=Transport::new(&device,64,64,&frame,&depth,&post);
     let source=r#"

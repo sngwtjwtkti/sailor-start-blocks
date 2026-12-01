@@ -10,7 +10,7 @@ pub enum Cue { Coin, Zone, Alert, Caught, Jump, Footstep }
 pub fn cue_for(e: &GameEvent) -> Cue {
     match e {
         GameEvent::PickedUp { .. } => Cue::Coin, GameEvent::ZoneEntered => Cue::Zone, GameEvent::GuardAlert => Cue::Alert,
-        GameEvent::Caught => Cue::Caught, GameEvent::Jumped => Cue::Jump, GameEvent::Footstep => Cue::Footstep,
+        GameEvent::Caught => Cue::Caught, GameEvent::Jumped => Cue::Jump, GameEvent::Footstep => Cue::Footstep, GameEvent::Dashed => Cue::Jump,
     }
 }
 

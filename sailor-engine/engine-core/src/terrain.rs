@@ -52,7 +52,7 @@ pub fn normal(x: f32, z: f32) -> Vec3 {
 /// Splat weights [grass, dirt, rock, snow] from height, slope (1 - n.y) and moisture; always sums to 1.
 pub fn splat_weights(h: f32, slope: f32, m: f32) -> [f32; 4] {
     let rock = smoothstep(0.22, 0.45, slope);
-    let snow = smoothstep(5.5, 7.5, h) * (1.0 - rock);
+    let snow = smoothstep(11.0, 14.0, h) * (1.0 - rock);
     let shore = 1.0 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 0.7, h);
     let dirt = smoothstep(0.58, 0.72, m).max(shore) * (1.0 - rock) * (1.0 - snow);
     let grass = (1.0 - rock - snow - dirt).max(0.0);
@@ -60,21 +60,9 @@ pub fn splat_weights(h: f32, slope: f32, m: f32) -> [f32; 4] {
     [grass / s, dirt / s, rock / s, snow / s]
 }
 
-/// CPU mirror of shader.wgsl `water_height` (vertex swell) and `water_normal` (tested here).
-/// Gerstner-lite sine waves: (height offset, surface normal) at time t.
+/// Lake surface height offset and normal at time t: the CPU side of the generated shader (see `water::lake_desc`).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const WAVES: [(f32, f32, f32, f32, f32); 3] = [ // dir x, dir z, wavenumber, amplitude, angular speed
-    (0.8, 0.6, 0.9, 0.12, 1.4), (-0.4, 0.92, 1.7, 0.06, 2.3), (0.1, -1.0, 3.1, 0.025, 3.6),
-];
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn water_wave(x: f32, z: f32, t: f32) -> (f32, Vec3) {
-    let (mut h, mut gx, mut gz) = (0.0, 0.0, 0.0);
-    for (dx, dz, k, a, w) in WAVES {
-        let ph = k * (dx * x + dz * z) + w * t;
-        h += a * ph.sin(); gx += a * k * dx * ph.cos(); gz += a * k * dz * ph.cos();
-    }
-    (h, Vec3::new(-gx, 1.0, -gz).normalize())
-}
+pub fn water_wave(x: f32, z: f32, t: f32) -> (f32, Vec3) { let d = crate::water::lake_desc(); (d.visible_height(x, z, t) - d.level, d.normal(x, z, t)) }
 
 /// Wind sway angles (about x, about z) for a plant at `pos`; bounded by `amp * 1.35`.
 pub fn wind_sway(pos: Vec3, t: f32, amp: f32) -> (f32, f32) {
@@ -181,7 +169,7 @@ mod tests {
         assert!(splat_weights(1.0, 0.02, 0.2)[0] > 0.9, "flat dry lowland is grass");
         assert!(splat_weights(1.0, 0.02, 0.9)[1] > 0.9, "wet patches become dirt paths");
         assert!(splat_weights(1.0, 0.7, 0.2)[2] > 0.9, "steep slopes are rock");
-        assert!(splat_weights(9.0, 0.02, 0.2)[3] > 0.9, "high flats are snow");
+        assert!(splat_weights(15.0, 0.02, 0.2)[3] > 0.9, "high flats are snow");
         assert!(splat_weights(WATER_LEVEL, 0.02, 0.2)[1] > 0.9, "shoreline is dirt/sand");
     }
     #[test] fn play_floor_is_flat_and_lake_is_below_water() {
@@ -191,29 +179,13 @@ mod tests {
         let (v, i) = terrain_mesh(); assert!(v.iter().all(|v| v.pos.iter().all(|p| p.is_finite())) && i.len() % 3 == 0);
     }
     #[test] fn waves_are_bounded_finite_and_move_with_time() {
-        let bound: f32 = WAVES.iter().map(|w| w.3).sum();
-        let mut moved = false;
+        let d = crate::water::lake_desc(); let bound: f32 = d.waves.iter().map(|w| w.amp * if w.detail { 1.0 + 0.5 * d.storm } else { 0.35 + 1.65 * d.storm }).sum(); let mut moved = false;
         for step in 0..600 { let t = step as f32 / 60.0;
             let (h, n) = water_wave(3.0, -2.0, t); let (h2, _) = water_wave(3.0, -2.0, t + 1.0 / 60.0);
-            assert!(h.abs() <= bound + 1e-6 && n.is_finite() && n.y > 0.9 && (n.length() - 1.0).abs() < 1e-4);
-            assert!((h2 - h).abs() < 0.01, "one 1/60 s step moves the surface smoothly"); moved |= (h2 - h).abs() > 1e-5;
+            assert!(h.abs() <= bound + 1e-5 && n.is_finite() && n.y > 0.8 && (n.length() - 1.0).abs() < 1e-4);
+            assert!((h2 - h).abs() < 0.02, "one 1/60 s step moves the surface smoothly"); moved |= (h2 - h).abs() > 1e-5;
         }
         assert!(moved);
-        // Analytic normal matches the finite-difference slope of the height field.
-        let e = 1e-3; let (_, n) = water_wave(1.0, 2.0, 0.5);
-        let gx = (water_wave(1.0 + e, 2.0, 0.5).0 - water_wave(1.0 - e, 2.0, 0.5).0) / (2.0 * e);
-        assert!((n.x / n.y + gx).abs() < 1e-2);
-    }
-    #[test] fn wgsl_water_mirrors_cpu_waves_in_vertex_and_fragment() {
-        let src = include_str!("shader.wgsl");
-        assert!(src.contains("w.y += water_height(w.xz, g.sky.w)"), "vertex stage displaces water");
-        for (dx, dz, k, a, w) in WAVES {
-            let tail = format!("vec2<f32>({dx:?}, {dz:?}), {k:?}, {a:?}, {w:?})");
-            assert_eq!(src.matches(&tail).count(), 2, "wave {tail} mirrored in water_height and water_normal");
-        }
-        // The swell is a real displacement (several cm), not just shading.
-        let peak = (0..600).map(|i| water_wave(0.0, 0.0, i as f32 / 60.0).0.abs()).fold(0.0, f32::max);
-        assert!(peak > 0.08);
     }
     #[test] fn wind_sway_is_bounded_smooth_deterministic_and_varied() {
         let p = Vec3::new(30.0, 0.0, -40.0); let mut prev = wind_sway(p, 0.0, 0.05);

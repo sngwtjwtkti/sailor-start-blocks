@@ -53,15 +53,25 @@ pub fn ao_range(radius: f32, depth_gap: f32) -> f32 {
 
 /// Lighting mood: sun direction/colour, ambient and sky scale. SAILOR_TIME_OF_DAY or --time-of-day picks it.
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub enum TimeOfDay { Day, Dusk, Night }
+pub enum TimeOfDay { Day, Dusk, Night, /// Local solar hour 0-24 (summer, 35 degrees north): sun and sky come from the atmosphere model.
+    Hour(f32) }
+#[derive(Copy, Clone, Debug)]
 pub struct Mood { pub sun_dir: Vec3, pub sun_color: [f32; 3], pub ambient: f32, pub sky: f32 }
 impl TimeOfDay {
-    pub fn parse(s: &str) -> Option<Self> { match s { "day" => Some(Self::Day), "dusk" => Some(Self::Dusk), "night" => Some(Self::Night), _ => None } }
+    pub fn parse(s: &str) -> Option<Self> { match s { "day" => Some(Self::Day), "dusk" => Some(Self::Dusk), "night" => Some(Self::Night), h => h.parse::<f32>().ok().filter(|v| (0.0..24.0).contains(v)).map(Self::Hour) } }
     pub fn from_env() -> Self { std::env::var("SAILOR_TIME_OF_DAY").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Day) }
     pub fn mood(self) -> Mood {
         match self {
             Self::Day => Mood { sun_dir: Vec3::new(-0.4, -1.0, -0.3), sun_color: [3.8, 3.5, 3.0], ambient: 1.0, sky: 1.0 },
             Self::Dusk => Mood { sun_dir: Vec3::new(-0.8, -0.22, -0.5), sun_color: [2.6, 1.2, 0.45], ambient: 0.45, sky: 0.45 },
+            Self::Hour(h) => {
+                use crate::atmosphere as atmo; let to_sun = atmo::sun_direction(h, 172.0, 35.0); let t = atmo::sun_transmittance(to_sun);
+                let lum = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+                let noon_sky = lum(atmo::radiance(Vec3::Y, atmo::sun_direction(12.0, 172.0, 35.0))).max(1e-4);
+                let s = (lum(atmo::radiance(Vec3::Y, to_sun)) / noon_sky).clamp(0.0, 1.0).powf(0.35); // eyes adapt: dusk is dimmer, not black
+                let boost = 1.0 / (0.45 + 0.55 * to_sun.y.max(0.0));
+                Mood { sun_dir: -to_sun, sun_color: [t.x * 4.2 * boost, t.y * 4.2 * boost, t.z * 4.2 * boost], ambient: s.max(0.06), sky: 1.0 }
+            }
             Self::Night => Mood { sun_dir: Vec3::new(0.3, -1.0, 0.4), sun_color: [0.05, 0.08, 0.15], ambient: 0.06, sky: 0.05 },
         }
     }
@@ -113,6 +123,12 @@ mod tests {
         for k in ["fn light_falloff", "pow(dist / radius, 4.0)", "fn spot_factor", "/ 0.1", "fn clearcoat_fresnel", "0.04 + 0.96", "fn foliage_rim", "* 0.55", "* 0.25"] { assert!(s.contains(k), "{k}"); }
         let a = include_str!("ssao.wgsl");
         for k in ["fn ao_kernel", "2.399963", "0.1 + 0.9 * s * s", "fn ao_range"] { assert!(a.contains(k), "{k}"); }
+    }
+    #[test] fn numeric_hours_follow_the_atmosphere() {
+        assert_eq!(TimeOfDay::parse("17.5"), Some(TimeOfDay::Hour(17.5))); assert_eq!(TimeOfDay::parse("25"), None);
+        let (noon, eve, night) = (TimeOfDay::Hour(12.0).mood(), TimeOfDay::Hour(18.9).mood(), TimeOfDay::Hour(1.0).mood());
+        assert!(noon.sun_dir.y < -0.8 && noon.sun_color[0] > 2.5, "{noon:?}"); assert!(eve.sun_color[0] > eve.sun_color[2] * 2.0, "sunset sun is orange");
+        assert!(noon.ambient > eve.ambient && eve.ambient >= night.ambient); assert!(night.sun_color[0] < 0.01);
     }
     #[test] fn time_of_day_moods_dim_toward_night() {
         let (d, k, n) = (TimeOfDay::Day.mood(), TimeOfDay::Dusk.mood(), TimeOfDay::Night.mood());

@@ -1,0 +1,12 @@
+{ "sailor": 1, "name": "Gem Hunt", "description": "Find three gems before time runs out while a guard patrols.", "seed": 2,
+  "world": { "half": [16, 16], "obstacles": [ { "at": [0, 1.5, 0], "half": [0.5, 1.5, 7], "color": [0.5, 0.45, 0.4, 1] } ] }, "player": { "start": [-12, 0, 12], "speed": 6.5 },
+  "vars": { "gems": 0 },
+  "templates": {
+    "gem": { "shape": "sphere", "size": [0.35, 0.35, 0.35], "color": [0.7, 0.2, 1, 1], "tags": ["gem"], "spin": 3, "bob": 0.15,
+      "on_touch": [ { "act": "add", "var": "gems", "value": 1 }, { "act": "add", "var": "score", "value": 50 }, { "act": "cue", "channel": "sound", "name": "coin" }, { "act": "despawn", "target": "self" } ] },
+    "guard": { "shape": "box", "size": [0.5, 0.9, 0.5], "color": [0.85, 0.2, 0.2, 1], "tags": ["guard"], "behavior": { "kind": "patrol", "speed": 2.6, "points": [[-12, 0.9, -12], [12, 0.9, -12], [12, 0.9, 4], [-12, 0.9, 4]] } } },
+  "objects": [ { "template": "gem", "at": [-12, 0.7, -10] }, { "template": "gem", "at": [12, 0.7, 10] }, { "template": "gem", "at": [10, 0.7, -10] }, { "template": "guard", "at": [-12, 0.9, -12] } ],
+  "rules": [ { "id": "guard_bite", "when": { "on": "every", "seconds": 1 }, "if": { "test": "near", "tag": "guard", "within": 1.5 }, "do": [ { "act": "damage_player", "amount": 20 }, { "act": "shake", "amount": 0.3 } ] } ],
+  "win_when": { "test": "var", "name": "gems", "op": ">=", "value": 3 }, "time_limit": 75,
+  "hud": [ { "text": "GEMS {gems}/3" }, { "text": "TIME {time}" } ], "objective": [ { "text": "COLLECT ALL THREE PURPLE GEMS" } ],
+  "bot": { "seek": ["gem"], "avoid": ["guard"], "give_up": 90 } }

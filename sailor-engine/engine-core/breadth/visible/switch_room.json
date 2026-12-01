@@ -1,0 +1,13 @@
+{ "sailor": 1, "name": "Switch Room", "description": "Step on both switches to open the gate, then reach the exit.", "seed": 4,
+  "world": { "half": [14, 14], "obstacles": [ { "at": [-8, 1.5, 0], "half": [6, 1.5, 0.5], "color": [0.5, 0.5, 0.55, 1] }, { "at": [8, 1.5, 0], "half": [6, 1.5, 0.5], "color": [0.5, 0.5, 0.55, 1] } ] },
+  "player": { "start": [0, 0, 10], "speed": 6.5 }, "vars": { "switches": 0 },
+  "templates": {
+    "switch": { "shape": "box", "size": [0.8, 0.1, 0.8], "color": [0.9, 0.8, 0.2, 1], "tags": ["switch"],
+      "on_touch": [ { "act": "add", "var": "switches", "value": 1 }, { "act": "cue", "channel": "sound", "name": "coin" }, { "act": "despawn", "target": "self" } ] },
+    "gate": { "shape": "box", "size": [2, 1.5, 0.4], "color": [0.35, 0.35, 0.4, 1], "tags": ["gate"], "physics": "static" },
+    "exit": { "shape": "box", "size": [1.5, 0.1, 1.5], "color": [0.2, 0.9, 0.5, 1], "tags": ["exit"] } },
+  "objects": [ { "template": "switch", "at": [-10, 0.1, 10] }, { "template": "switch", "at": [10, 0.1, 10] }, { "template": "gate", "at": [0, 1.5, 0] }, { "template": "exit", "at": [0, 0.1, -10] } ],
+  "rules": [ { "id": "open", "when": { "on": "becomes", "cond": { "test": "var", "name": "switches", "op": ">=", "value": 2 } }, "do": [ { "act": "despawn", "target": "tag:gate" }, { "act": "message", "text": "GATE OPEN", "seconds": 2 } ] },
+             { "id": "exit", "when": { "on": "touch", "a": "player", "b": "tag:exit" }, "do": [ { "act": "win", "message": "ESCAPED" } ] } ],
+  "time_limit": 60, "hud": [ { "text": "SWITCHES {switches}/2" } ], "objective": [ { "text": "STEP ON BOTH YELLOW SWITCHES" } ],
+  "bot": { "seek": ["switch", "exit"], "give_up": 60 } }

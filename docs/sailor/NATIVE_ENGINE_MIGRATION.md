@@ -140,7 +140,7 @@ The seven workstreams below consolidate the research and source gaps into engine
 
 Do not delete Godot or the old worker until all of these are true:
 
-- [ ] The Rust runtime can load and execute the supported Sailor project contract.
+- [ ] The Rust runtime can load and execute the supported Sailor project contract. (Contract v1 defined in `sailor-engine/engine-core/SAILOR_PROJECT_CONTRACT.md`, runtime in `game.rs`/`gamerules.rs`, validate+bot-playtest CLI done; remaining: worker integration, web/mobile export, device evidence.)
 - [ ] Web export and browser playtest pass; desktop and mobile outputs are proven separately.
 - [ ] The native build worker is deployed and integrated with existing queue, leases, checkpoints, billing and artifact storage.
 - [ ] Authenticated private preview and public publishing work end to end.

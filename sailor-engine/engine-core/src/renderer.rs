@@ -39,7 +39,7 @@ fn dqs_enabled() -> bool { std::env::var("SAILOR_SKINNING").as_deref() != Ok("li
 pub const INSPECT_CREATURE_SEED: u32 = 3;
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
     let coat = match material_id { 2 => 20, 4 => 255, _ => 0 };
-    coat | if mesh_id == crate::terrain::CANOPY_MESH { 256 } else { 0 } | if mesh_id == HUMANOID_MESH || mesh_id == crate::character::CORNEA_MESH { HUMANOID_FLAG } else { 0 }
+    coat | if mesh_id == crate::terrain::CANOPY_MESH || material_id == material::GRASS_MATERIAL { 256 } else { 0 } | if mesh_id == HUMANOID_MESH || mesh_id == crate::character::CORNEA_MESH { HUMANOID_FLAG } else { 0 }
 }
 fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
     let mut out = [GpuLight::default(); MAX_LIGHTS]; let n = lights.len().min(MAX_LIGHTS);
@@ -49,7 +49,7 @@ fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
     ([n as f32, 0.0, 0.0, 0.0], out)
 }
 #[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4], pub ao: [f32; 4], pub transport: [f32; 4] }
+pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4], pub ao: [f32; 4], pub transport: [f32; 4], pub prev_view_proj: [[f32; 4]; 4], pub lens: [f32; 4] }
 /// SSAO settings: [radius m, strength, samples, 0]. SAILOR_SSAO=0 turns it off, =low uses 6 samples (fast software renders).
 /// SAILOR_BACKDROP selects the cinematic portrait set (forest backdrop, back-lit sun) used by character close-ups.
 pub fn portrait_set() -> bool { std::env::var("SAILOR_BACKDROP").is_ok() }
@@ -59,29 +59,82 @@ pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
     let back = (eye - target).normalize_or(Vec3::Z); let left = back.cross(Vec3::Y).normalize_or(Vec3::X);
     (back * 0.55 - Vec3::Y * 0.8 - left * 0.5).normalize()
 }
+/// Streamed LOD terrain is on by default; SAILOR_TERRAIN_LOD=0 restores the fixed 180 m patch.
+/// Everything the CPU builds for one terrain tile; produced on worker threads.
+pub struct BuiltTile { key: crate::terrain_lod::TileKey, tile: (Vec<Vertex>, Vec<u32>), grass: Option<(Vec<Vertex>, Vec<u32>)>, plants: Vec<crate::terrain::Plant> }
+fn build_tile(key: crate::terrain_lod::TileKey) -> BuiltTile {
+    BuiltTile { key, tile: crate::terrain_lod::tile_mesh(key), grass: if grass_gpu_enabled() { None } else { crate::vegetation::grass_mesh(key) }, plants: crate::vegetation::plants(key) }
+}
+fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, std::sync::mpsc::Receiver<BuiltTile>) {
+    let (req_tx, req_rx) = std::sync::mpsc::channel(); let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let req_rx = std::sync::Arc::new(std::sync::Mutex::new(req_rx));
+    for _ in 0..2 { let (rx, tx) = (req_rx.clone(), done_tx.clone());
+        std::thread::spawn(move || loop { let k = match rx.lock().unwrap().recv() { Ok(k) => k, Err(_) => break }; if tx.send(build_tile(k)).is_err() { break; } }); }
+    (req_tx, done_rx)
+}
+/// 0 = low (phones: no light shafts, 6-step clouds, no AA/bounce), 1 = medium, 2 = high (default). SAILOR_QUALITY=low|medium|high.
+/// Internal render resolution as a fraction of the output (SAILOR_RENDER_SCALE 0.4..1; the low tier defaults to 0.67 for phones).
+pub fn render_scale() -> f32 { std::env::var("SAILOR_RENDER_SCALE").ok().and_then(|s| s.parse::<f32>().ok()).map(|v| v.clamp(0.4, 1.0)).unwrap_or(if quality_tier() == 0 { 0.67 } else { 1.0 }) }
+pub fn scaled_size(w: u32, h: u32) -> (u32, u32) { let s = render_scale(); (((w as f32 * s).round() as u32).max(1), ((h as f32 * s).round() as u32).max(1)) }
+pub fn quality_tier() -> u32 { match std::env::var("SAILOR_QUALITY").as_deref() { Ok("low") => 0, Ok("medium") => 1, _ => 2 } }
+pub const GRASS_MAX_TILES: usize = 128; const GRASS_STRIDE: u32 = 49152;
+/// GPU-generated grass (millions of blades, no vertex data) is the default; SAILOR_GRASS_GPU=0 falls back to baked per-tile meshes.
+pub fn grass_gpu_enabled() -> bool { std::env::var("SAILOR_GRASS_GPU").as_deref() != Ok("0") }
+/// Blades per tile on the GPU path: dense under the player, thinner and larger with distance; the quality tier scales it.
+pub fn gpu_blades(level: u8, tier: u32) -> f32 {
+    let per_m2 = match level { 0 => 40.0, 1 => 12.0, 2 => 3.0, _ => 0.0 }; let size = crate::terrain_lod::BASE_SIZE * (1u32 << level) as f32;
+    (per_m2 * size * size * [0.2, 0.5, 1.0][tier.min(2) as usize]).min(GRASS_STRIDE as f32)
+}
+pub fn terrain_lod_enabled() -> bool { std::env::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
+pub fn grass_enabled() -> bool { std::env::var("SAILOR_GRASS").as_deref() != Ok("0") }
 pub fn ao_settings() -> [f32; 4] {
     match std::env::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
 }
-/// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the procedural sky for a view direction.
-pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 {
-    let d = dir.normalize(); let l = (-sun_dir).normalize();
-    let up = d.y.max(0.0);
-    let zenith = Vec3::new(0.10, 0.25, 0.62); let horizon = Vec3::new(0.62, 0.74, 0.88);
-    let mut c = horizon.lerp(zenith, up.powf(0.45));
-    let haze = (1.0 - d.y.abs()).powf(8.0); c += Vec3::new(0.9, 0.82, 0.7) * haze * 0.35;
-    if d.y < 0.0 { c = c.lerp(Vec3::new(0.22, 0.24, 0.22), (-d.y * 4.0).min(1.0)); }
-    let mu = d.dot(l).max(0.0);
-    c += Vec3::new(1.0, 0.9, 0.7) * (mu.powf(64.0) * 0.8 + if mu > 0.9995 { 40.0 } else { 0.0 });
-    c
-}
+/// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the physical atmosphere (crate::atmosphere) for a view direction.
+pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { crate::atmosphere::radiance(dir, -sun_dir) }
 /// `subs`: index ranges with an optional array-layer override (multi-material imported assets).
-struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)> }
+struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)>, bound: crate::cull::Bound, lods: Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> }
+/// Coarser index sets for static, dense meshes (vertex clustering over the original vertex buffer); two levels, none for small or skinned meshes.
+fn build_lods(device: &wgpu::Device, v: &[Vertex], i: &[u32], subs: &[(std::ops::Range<u32>, Option<u32>)], bound: &crate::cull::Bound) -> Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> {
+    if i.len() < 3000 || v.iter().any(|x| x.weights[0] < 0.999) || !bound.radius.is_finite() || bound.radius > 1000.0 { return vec![]; }
+    let pos: Vec<[f32; 3]> = v.iter().map(|x| x.pos).collect(); let mut out = vec![];
+    for div in [12.0f32, 6.0] {
+        let cell = (bound.radius / div).max(1e-4); let mut all = vec![]; let mut ranges = vec![]; let mut kept = 0usize;
+        for (r, _) in subs { let start = all.len() as u32; let part = crate::cull::cluster_lod(&pos, &i[r.start as usize..r.end as usize], cell); kept += part.len(); all.extend(part); ranges.push(start..all.len() as u32); }
+        if kept == 0 || kept * 10 > i.len() * 9 { break; } // no real saving: stop adding levels
+        out.push((device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("lod indices"), contents: bytemuck::cast_slice(&all), usage: wgpu::BufferUsages::INDEX }), ranges));
+    }
+    out
+}
+/// Draws every (mesh, lod, submesh) run built for a pass.
+fn draw_runs<'a>(pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Mesh], runs: &[Vec<Vec<std::ops::Range<u32>>>]) {
+    for (m, per_lod) in meshes.iter().zip(runs) {
+        if per_lod.iter().all(|l| l.iter().all(|x| x.is_empty())) { continue; }
+        pass.set_vertex_buffer(0, m.vbuf.slice(..));
+        for (lod, per_sub) in per_lod.iter().enumerate() {
+            if per_sub.iter().all(|x| x.is_empty()) { continue; }
+            if lod == 0 { pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32); for ((idx, _), inst) in m.subs.iter().zip(per_sub) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } } }
+            else { let (ib, subs) = &m.lods[lod - 1]; pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32); for (idx, inst) in subs.iter().zip(per_sub) { if !inst.is_empty() && !idx.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } } }
+        }
+    }
+}
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
-    meshes: Vec<Mesh>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
+    taa_pipeline: wgpu::RenderPipeline, taa_layout: wgpu::BindGroupLayout, taa_buf: wgpu::Buffer, taa_tex: [wgpu::TextureView; 2], taa_bg: [wgpu::BindGroup; 2], taa_tone_bg: [wgpu::BindGroup; 2],
+    /// (items submitted, items drawn after culling, items drawn at a coarser LOD) for the last frame.
+    pub stats: (usize, usize, usize),
+    /// GPU particles: spawn with `scene.vfx.campfire(..)` / `explosion(..)`; the scene simulates and draws them.
+    pub vfx: crate::particles::ParticleSystem, vfx_time: f32, vfx_clock: f32, pt_buf: wgpu::Buffer, pt_sim: wgpu::ComputePipeline, pt_sim_bg: wgpu::BindGroup, pt_sim_u: wgpu::Buffer,
+    pt_draw: wgpu::RenderPipeline, pt_layout: wgpu::BindGroupLayout, pt_bg: wgpu::BindGroup, pt_u: wgpu::Buffer, cov: wgpu::TextureView,
+    gi_pipeline: wgpu::ComputePipeline, gi_bg: wgpu::BindGroup, gi_u: wgpu::Buffer, gi_grid: wgpu::Buffer, gi_origin: Option<(i32, i32)>,
+    out_size: (u32, u32), format: wgpu::TextureFormat, low: wgpu::TextureView, up_pipeline: wgpu::RenderPipeline, up_layout: wgpu::BindGroupLayout, up_buf: wgpu::Buffer, up_bg: wgpu::BindGroup,
+    vp_size: (u32, u32), post_prev_vp: Mat4, taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
+    grass_pipeline: wgpu::RenderPipeline, grass_buf: wgpu::Buffer, grass_bg: wgpu::BindGroup, grass_tiles: Vec<[f32; 4]>,
+    meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, tile_plants: std::collections::HashMap<crate::terrain_lod::TileKey, Vec<crate::terrain::Plant>>,
+    pending: std::collections::HashSet<crate::terrain_lod::TileKey>, tile_req: std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, tile_done: std::sync::mpsc::Receiver<BuiltTile>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
     skin: wgpu::Buffer, skin_cap: usize, global_layout: wgpu::BindGroupLayout,
-    inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: wgpu::TextureView,
+    inst: wgpu::Buffer, inst_cap: usize, depth: wgpu::TextureView, shadow: Vec<wgpu::TextureView>, cascade_buf: wgpu::Buffer, shadow_globals: Vec<wgpu::Buffer>,
     hdr: wgpu::TextureView, tone_bg: wgpu::BindGroup, tone_layout: wgpu::BindGroupLayout, post: wgpu::Buffer,
     hud_pipeline: wgpu::RenderPipeline, hud_buf: wgpu::Buffer, hud_cap: usize,
     ssao_pipeline: wgpu::RenderPipeline, ssao_layout: wgpu::BindGroupLayout, ssao_bg: wgpu::BindGroup, ao: wgpu::TextureView,
@@ -110,6 +163,29 @@ pub fn shadow_frustum(focus: Vec3, sun: Vec3) -> Mat4 {
     Mat4::orthographic_rh(x - SHADOW_HALF, x + SHADOW_HALF, y - SHADOW_HALF, y + SHADOW_HALF, -c.z - 120.0, -c.z + 120.0) * view
 }
 
+pub const CASCADES: usize = 3;
+/// World-space GI probe grid: dimensions and spacing in metres (centred on the camera, y from GI_Y0).
+pub const GI_DIMS: (u32, u32, u32) = (32, 8, 32); pub const GI_SPACING: f32 = 6.0; pub const GI_Y0: f32 = -4.0;
+pub fn gi_enabled() -> bool { std::env::var("SAILOR_GI").as_deref() != Ok("0") }
+/// Far edge (metres from the eye) of each shadow cascade; the last one fades out.
+pub fn cascade_splits(z_far: f32) -> [f32; 3] { [12.0f32.min(z_far), 40.0f32.min(z_far), 140.0f32.min(z_far)] }
+/// Tight, texel-snapped sun projection around the camera-frustum slice [near, far]. Returns (matrix, world size of one texel, depth range in metres).
+pub fn cascade_frustum(cam: &Camera, sun: Vec3, near: f32, far: f32) -> (Mat4, f32, f32) {
+    let fwd = (cam.target - cam.eye).normalize_or_zero(); let fwd = if fwd == Vec3::ZERO { Vec3::NEG_Z } else { fwd };
+    let right = fwd.cross(cam.up).normalize_or_zero(); let right = if right == Vec3::ZERO { Vec3::X } else { right }; let upv = right.cross(fwd);
+    let th = (cam.fov_y * 0.5).tan(); let tw = th * cam.aspect;
+    let mut corners = [Vec3::ZERO; 8]; let mut k = 0;
+    for d in [near, far] { for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] { corners[k] = cam.eye + fwd * d + right * (sx * tw * d) + upv * (sy * th * d); k += 1; } }
+    let centre = corners.iter().fold(Vec3::ZERO, |a, c| a + *c) / 8.0;
+    let radius = (corners.iter().map(|c| c.distance(centre)).fold(0.0f32, f32::max) * 16.0).ceil() / 16.0;
+    let view = Mat4::look_at_rh(-sun * 90.0, Vec3::ZERO, Vec3::Y);
+    let texel = 2.0 * radius / SHADOW_SIZE as f32;
+    let c = view.transform_point3(centre);
+    let (x, y) = ((c.x / texel).round() * texel, (c.y / texel).round() * texel);
+    let (zn, zf) = (-c.z - radius - 250.0, -c.z + radius);
+    (Mat4::orthographic_rh(x - radius, x + radius, y - radius, y + radius, zn, zf) * view, texel, zf - zn)
+}
+
 fn texture_view(device: &wgpu::Device, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::TextureView {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label), size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
@@ -127,6 +203,11 @@ fn skin_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
 fn global_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, globals: &wgpu::Buffer, skin: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("camera + palettes"), layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: skin.as_entire_binding() }] })
+}
+fn particle_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, buf: &wgpu::Buffer, u: &wgpu::Buffer, depth: &wgpu::TextureView) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("particles"), layout, entries: &[
+        wgpu::BindGroupEntry { binding: 0, resource: buf.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: u.as_entire_binding() },
+        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) }] })
 }
 fn texture_entry(binding: u32, dimension: wgpu::TextureViewDimension, sample_type: wgpu::TextureSampleType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT,
@@ -193,6 +274,7 @@ fn f16_bits(v: f32) -> u16 {
     sign | ((exp as u16) << 10) | ((b >> 13) & 0x3ff) as u16
 }
 fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let sun_dir = crate::lighting::TimeOfDay::from_env().mood().sun_dir;
     let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("sky-generated HDR environment"),
         size: wgpu::Extent3d { width: ENV_SIZE, height: ENV_SIZE, depth_or_array_layers: 6 }, mip_level_count: ENV_MIPS, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba16Float,
@@ -201,7 +283,7 @@ fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView 
         for face in 0..6 {
             let mut px: Vec<u16> = Vec::with_capacity((size * size * 4) as usize);
             for y in 0..size { for x in 0..size {
-                let c = env_texel(cube_dir(face, x, y, size), mip, SUN_DIR);
+                let c = env_texel(cube_dir(face, x, y, size), mip, sun_dir);
                 px.extend([f16_bits(c.x), f16_bits(c.y), f16_bits(c.z), f16_bits(1.0)]);
             } }
             queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: face }, aspect: wgpu::TextureAspect::All },
@@ -210,13 +292,30 @@ fn environment(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView 
     }
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
 }
-fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, post: &wgpu::Buffer, ao: &wgpu::TextureView, depth: &wgpu::TextureView) -> wgpu::BindGroup {
+fn tone_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, post: &wgpu::Buffer, ao: &wgpu::TextureView, depth: &wgpu::TextureView, cov: &wgpu::TextureView) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("HDR frame"), layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr) },
             wgpu::BindGroupEntry { binding: 1, resource: post.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(ao) },
-            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) }] })
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(cov) }] })
 }
+/// Two HDR history textures (ping-pong) with the bind groups that read each of them as history / as the tone-mapper source.
+fn taa_targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tone_layout: &wgpu::BindGroupLayout, hdr: &wgpu::TextureView, depth: &wgpu::TextureView,
+    buf: &wgpu::Buffer, post: &wgpu::Buffer, ao: &wgpu::TextureView, cov: &wgpu::TextureView, w: u32, h: u32) -> ([wgpu::TextureView; 2], [wgpu::BindGroup; 2], [wgpu::BindGroup; 2]) {
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let tex = [texture_view(device, "TAA A", w, h, HDR, usage), texture_view(device, "TAA B", w, h, HDR, usage)];
+    let bg = |hist: &wgpu::TextureView| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("TAA"), layout, entries: &[
+        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(hdr) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(hist) },
+        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) }, wgpu::BindGroupEntry { binding: 3, resource: buf.as_entire_binding() }] });
+    let bgs = [bg(&tex[0]), bg(&tex[1])];
+    let tone = [tone_bg(device, tone_layout, &tex[0], post, ao, depth, cov), tone_bg(device, tone_layout, &tex[1], post, ao, depth, cov)];
+    (tex, bgs, tone)
+}
+fn halton(mut i: u32, base: u32) -> f32 { let (mut f, mut r) = (1.0, 0.0); while i > 0 { f /= base as f32; r += f * (i % base) as f32; i /= base; } r }
+/// Sub-pixel camera jitter in NDC for frame `n` (8-sample Halton(2,3) pattern, centred on the pixel).
+pub fn taa_jitter(n: u32, w: u32, h: u32) -> (f32, f32) { let i = n % 8 + 1; ((halton(i, 2) - 0.5) * 2.0 / w.max(1) as f32, (halton(i, 3) - 0.5) * 2.0 / h.max(1) as f32) }
+pub fn taa_enabled() -> bool { quality_tier() >= 2 && std::env::var("SAILOR_TAA").as_deref() != Ok("0") }
 fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("SSAO inputs"), layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) },
@@ -225,6 +324,7 @@ fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 impl Scene {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Self {
+        let out_size = (w, h); let (w, h) = scaled_size(w, h);
         device.set_device_lost_callback(|reason,message|eprintln!("Sailor graphics device lost ({reason:?}): {message}"));
         let globals = device.create_buffer(&wgpu::BufferDescriptor { label: Some("globals"), size: std::mem::size_of::<Globals>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -239,8 +339,11 @@ impl Scene {
         let resource_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("PBR + shadows + sky"), entries: &[
             texture_entry(0, wgpu::TextureViewDimension::D2Array, float), texture_entry(1, wgpu::TextureViewDimension::D2Array, float),
             texture_entry(2, wgpu::TextureViewDimension::D2Array, float), sampler_entry(3, wgpu::SamplerBindingType::Filtering),
-            texture_entry(4, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth), sampler_entry(5, wgpu::SamplerBindingType::Comparison),
+            texture_entry(4, wgpu::TextureViewDimension::D2Array, wgpu::TextureSampleType::Depth), sampler_entry(5, wgpu::SamplerBindingType::Comparison),
             texture_entry(6, wgpu::TextureViewDimension::Cube, float), sampler_entry(7, wgpu::SamplerBindingType::Filtering),
+            wgpu::BindGroupLayoutEntry { binding: 8, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
+            texture_entry(9, wgpu::TextureViewDimension::D3, float), texture_entry(10, wgpu::TextureViewDimension::D3, float), texture_entry(11, wgpu::TextureViewDimension::D3, float),
+            wgpu::BindGroupLayoutEntry { binding: 12, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
         ] });
         let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
         let loaded = crate::asset_loader::load_asset(glb.as_deref(), material::SIZE);
@@ -257,23 +360,49 @@ impl Scene {
         let orm = array_texture(&device, &queue, &t.orm, wgpu::TextureFormat::Rgba8Unorm);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("repeat trilinear"), address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
-        let shadow = texture_view(&device, "sun shadow", SHADOW_SIZE, SHADOW_SIZE, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let shadow_tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("sun shadow cascades"), size: wgpu::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: CASCADES as u32 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: DEPTH, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] });
+        let shadow_array = shadow_tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        let shadow: Vec<wgpu::TextureView> = (0..CASCADES as u32).map(|i| shadow_tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() })).collect();
+        let cascade_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("cascades"), size: 256, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let shadow_globals: Vec<wgpu::Buffer> = (0..CASCADES).map(|_| device.create_buffer(&wgpu::BufferDescriptor { label: Some("cascade globals"), size: std::mem::size_of::<Globals>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })).collect();
         let comparison = device.create_sampler(&wgpu::SamplerDescriptor { compare: Some(wgpu::CompareFunction::LessEqual),
             mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let env = environment(&device, &queue);
         let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
+        let gi_tex: Vec<wgpu::TextureView> = (0..3).map(|_| device.create_texture(&wgpu::TextureDescriptor { label: Some("GI probes (L1 SH)"), size: wgpu::Extent3d { width: GI_DIMS.0, height: GI_DIMS.1, depth_or_array_layers: GI_DIMS.2 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D3, format: wgpu::TextureFormat::Rgba16Float, usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] })
+            .create_view(&Default::default())).collect();
+        let gi_grid = device.create_buffer(&wgpu::BufferDescriptor { label: Some("GI grid"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let gi_u = device.create_buffer(&wgpu::BufferDescriptor { label: Some("GI update"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let gi_src = { let sh = include_str!("shader.wgsl"); let a = sh.find("// --- Mirrors of terrain.rs").unwrap(); let b = sh.find("fn wave_grad").unwrap(); format!("{}\n{}", &sh[a..b], include_str!("gi.wgsl")) };
+        let gi_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GI probes"), source: wgpu::ShaderSource::Wgsl(gi_src.into()) });
+        let wo = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba16Float, view_dimension: wgpu::TextureViewDimension::D3 } };
+        let gi_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("GI probes"), entries: &[
+            wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::Texture { sample_type: float, view_dimension: wgpu::TextureViewDimension::Cube, multisampled: false } },
+            wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering) }, wo(3), wo(4), wo(5)] });
+        let gi_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&gi_layout], push_constant_ranges: &[] });
+        let gi_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("GI probes"), layout: Some(&gi_pl), module: &gi_module, entry_point: Some("main"), compilation_options: Default::default(), cache: None });
+        let gi_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("GI probes"), layout: &gi_layout, entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: gi_u.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&env) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&env_sampler) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&gi_tex[0]) }, wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&gi_tex[1]) }, wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&gi_tex[2]) }] });
         let resources = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("materials"), layout: &resource_layout, entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&albedo) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&normal) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&orm) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) },
-            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&shadow) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&shadow_array) },
             wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&comparison) },
             wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&env) },
             wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&env_sampler) },
+            wgpu::BindGroupEntry { binding: 8, resource: cascade_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&gi_tex[0]) }, wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&gi_tex[1]) }, wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&gi_tex[2]) },
+            wgpu::BindGroupEntry { binding: 12, resource: gi_grid.as_entire_binding() },
         ] });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("PBR skinning"), source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("PBR skinning"), source: wgpu::ShaderSource::Wgsl(crate::water::shader_source().into()) });
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let depth = texture_view(&device, "depth", w, h, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let post = device.create_buffer(&wgpu::BufferDescriptor { label: Some("post globals"), size: std::mem::size_of::<PostGlobals>() as u64,
@@ -304,6 +433,19 @@ impl Scene {
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH, depth_write_enabled: false, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
             multisample: Default::default(), multiview: None, cache: None });
+        let grass_layout_bg = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("grass tiles"), entries: &[
+            wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX, count: None,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
+        let grass_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("grass tile table"), size: (GRASS_MAX_TILES * 16) as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let grass_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass tiles"), layout: &grass_layout_bg, entries: &[wgpu::BindGroupEntry { binding: 0, resource: grass_buf.as_entire_binding() }] });
+        let grass_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("grass"), bind_group_layouts: &[&global_layout, &resource_layout, &grass_layout_bg], push_constant_ranges: &[] });
+        let grass_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("GPU grass"), layout: Some(&grass_pl),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_grass"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"), compilation_options: Default::default(),
+                targets: &[const { Some(wgpu::ColorTargetState { format: HDR, blend: None, write_mask: wgpu::ColorWrites::ALL }) };3] }),
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
+            multisample: Default::default(), multiview: None, cache: None });
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("skinned sun shadows"), layout: Some(&shadow_layout),
             vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_shadow"), compilation_options: Default::default(), buffers: &buffers },
             fragment: None, primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
@@ -314,7 +456,8 @@ impl Scene {
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
                 ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
             texture_entry(2, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
-            texture_entry(3, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
+            texture_entry(3, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth),
+            texture_entry(4, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false })] });
         let ssao_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("SSAO"), entries: &[
             texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth),
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
@@ -359,28 +502,148 @@ impl Scene {
             crate::mesh_gen::creature(INSPECT_CREATURE_SEED), crate::mesh_gen::vehicle_body(), crate::mesh_gen::wheel(), crate::mesh_gen::arch(),
             crate::mesh_gen::vehicle_glass(), crate::mesh_gen::creature(crate::mesh_gen::mythic_seed()), crate::mesh_gen::vehicle_interior()] { sources.push((m, None)); }
         sources.push(((cornea.vertices, cornea.indices), None));
-        let meshes = sources.into_iter().map(|((v, i), subs)| Mesh {
-            vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
+        let meshes = sources.into_iter().map(|((v, i), subs)| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = build_lods(&device, &v, &i, &subs, &bound); Mesh {
+            bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
-            subs: subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]),
-        }).collect();
+            subs,
+        } }).collect();
+        let (tile_req, tile_done) = spawn_tile_workers();
         let inst = inst_buffer(&device, 256);
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-        let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth);
+        let cov = texture_view(&device, "particle coverage", w, h, wgpu::TextureFormat::R16Float, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let tone_bg = tone_bg(&device, &tone_layout, &hdr, &post, &ao, &depth, &cov);
         let ssao_bg = ssao_bg(&device, &ssao_layout, &depth, &post);
-        Self { device, queue, pipeline, glass_pipeline, shadow_pipeline, tone_pipeline, meshes, globals, bg, resources, skin, skin_cap: 256, global_layout,
-            inst, inst_cap: 256, depth, shadow, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
+        let taa_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("TAA"), entries: &[
+            texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }), texture_entry(1, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
+            texture_entry(2, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth),
+            wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
+        let taa_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("TAA uniforms"), size: 144, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let taa_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("TAA"), source: wgpu::ShaderSource::Wgsl(include_str!("taa.wgsl").into()) });
+        let taa_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&taa_layout], push_constant_ranges: &[] });
+        let taa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("TAA resolve"), layout: Some(&taa_pl),
+            vertex: wgpu::VertexState { module: &taa_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &taa_shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
+        let (taa_tex, taa_bg, taa_tone_bg) = taa_targets(&device, &taa_layout, &tone_layout, &hdr, &depth, &taa_buf, &post, &ao, &cov, w, h);
+        let pt_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("particles"), size: (crate::particles::MAX_PARTICLES * std::mem::size_of::<crate::particles::GpuP>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        { let zero = vec![0u8; crate::particles::MAX_PARTICLES * std::mem::size_of::<crate::particles::GpuP>()]; queue.write_buffer(&pt_buf, 0, &zero); }
+        let pt_sim_u = device.create_buffer(&wgpu::BufferDescriptor { label: Some("particle sim"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let pt_u = device.create_buffer(&wgpu::BufferDescriptor { label: Some("particle draw"), size: 48, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let pt_sim_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("particle sim"), source: wgpu::ShaderSource::Wgsl(crate::particles::sim_source().into()) });
+        let pt_sim = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("particle sim"), layout: None, module: &pt_sim_module, entry_point: Some("update"), compilation_options: Default::default(), cache: None });
+        let pt_sim_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("particle sim"), layout: &pt_sim.get_bind_group_layout(0), entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: pt_buf.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: pt_sim_u.as_entire_binding() }] });
+        let pt_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("particles"), entries: &[
+            wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None } },
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
+            texture_entry(2, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Depth)] });
+        let pt_bg = particle_bg(&device, &pt_layout, &pt_buf, &pt_u, &depth);
+        let pt_draw_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("particle draw"), source: wgpu::ShaderSource::Wgsl(crate::particles::draw_source().into()) });
+        let pt_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&global_layout, &pt_layout], push_constant_ranges: &[] });
+        let premult = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add } };
+        let pt_draw = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("particle draw"), layout: Some(&pt_pl),
+            vertex: wgpu::VertexState { module: &pt_draw_module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &pt_draw_module, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[
+                // RGB only: HDR alpha keeps meaning "geometry here"; coverage over the sky goes to the second target.
+                Some(wgpu::ColorTargetState { format: HDR, blend: Some(premult), write_mask: wgpu::ColorWrites::COLOR }),
+                Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R16Float, blend: Some(premult), write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: Default::default(), depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: false, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
+            multisample: Default::default(), multiview: None, cache: None });
+        let up_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("upscale"), entries: &[
+            texture_entry(0, wgpu::TextureViewDimension::D2, wgpu::TextureSampleType::Float { filterable: false }),
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }] });
+        let up_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("upscale uniforms"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let up_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("upscale"), source: wgpu::ShaderSource::Wgsl(include_str!("upscale.wgsl").into()) });
+        let up_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&up_layout], push_constant_ranges: &[] });
+        let up_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("upscale"), layout: Some(&up_pl),
+            vertex: wgpu::VertexState { module: &up_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &up_shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
+        let low = texture_view(&device, "internal-resolution colour", w, h, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let up_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("upscale"), layout: &up_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&low) }, wgpu::BindGroupEntry { binding: 1, resource: up_buf.as_entire_binding() }] });
+        Self { stats: (0, 0, 0), vfx: crate::particles::ParticleSystem::new(0x5a11), vfx_time: 0.0, vfx_clock: 0.0, pt_buf, pt_sim, pt_sim_bg, pt_sim_u, pt_draw, pt_layout, pt_bg, pt_u, cov, gi_pipeline, gi_bg, gi_u, gi_grid, gi_origin: None, out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+            inst, inst_cap: 256, depth, shadow, cascade_buf, shadow_globals, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
+        self.out_size = (w, h); let (w, h) = scaled_size(w, h);
+        self.low = texture_view(&self.device, "internal-resolution colour", w, h, self.format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        self.up_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("upscale"), layout: &self.up_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.low) }, wgpu::BindGroupEntry { binding: 1, resource: self.up_buf.as_entire_binding() }] });
         let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         self.depth = texture_view(&self.device, "depth", w, h, DEPTH, sampled);
         self.hdr = texture_view(&self.device, "HDR scene", w, h, HDR, sampled);
         self.ao = texture_view(&self.device, "SSAO", w, h, AO_FORMAT, sampled);
-        self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post, &self.ao, &self.depth);
+        self.cov = texture_view(&self.device, "particle coverage", w, h, wgpu::TextureFormat::R16Float, sampled);
+        self.pt_bg = particle_bg(&self.device, &self.pt_layout, &self.pt_buf, &self.pt_u, &self.depth);
+        self.tone_bg = tone_bg(&self.device, &self.tone_layout, &self.hdr, &self.post, &self.ao, &self.depth, &self.cov);
         self.ssao_bg = ssao_bg(&self.device, &self.ssao_layout, &self.depth, &self.post);
+        let (t, b, tb) = taa_targets(&self.device, &self.taa_layout, &self.tone_layout, &self.hdr, &self.depth, &self.taa_buf, &self.post, &self.ao, &self.cov, w, h); self.vp_size = (w, h); self.taa_tex = t; self.taa_bg = b; self.taa_tone_bg = tb; self.taa_reset = true;
         self.transport.resize(&self.device,w,h,&self.hdr,&self.depth,&self.post);
+    }
+    /// Advances the GPU particle simulation by `dt` seconds (uploads spawned particles, then one compute step over the whole pool).
+    pub fn simulate_vfx(&mut self, dt: f32) {
+        if self.vfx.spawned == 0 || dt <= 0.0 { return; }
+        self.vfx.flush(&self.queue, &self.pt_buf);
+        let w = self.vfx.wind; self.vfx_time += dt;
+        self.queue.write_buffer(&self.pt_sim_u, 0, bytemuck::cast_slice(&[dt, self.vfx_time, crate::particles::MAX_PARTICLES as f32, 0.0, w.x, w.y, w.z, 0.0]));
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        { let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("particles"), timestamp_writes: None });
+          pass.set_pipeline(&self.pt_sim); pass.set_bind_group(0, &self.pt_sim_bg, &[]); pass.dispatch_workgroups((crate::particles::MAX_PARTICLES / 64) as u32, 1, 1); }
+        self.queue.submit(Some(enc.finish()));
+    }
+    /// Uploads one finished tile (terrain, grass, plants) into GPU meshes, reusing freed slots.
+    fn upload_tile(&mut self, b: BuiltTile) {
+        let mut put = |this: &mut Self, v: &[Vertex], i: &[u32], label: &'static str| -> usize {
+            let mesh = Mesh {
+                vbuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
+                ibuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(i), usage: wgpu::BufferUsages::INDEX }),
+                subs: vec![(0..i.len() as u32, None)], bound: crate::cull::Bound::of(v.iter().map(|x| x.pos)), lods: vec![] };
+            if let Some(s) = this.free_slots.pop() { this.meshes[s] = mesh; s } else { this.meshes.push(mesh); this.meshes.len() - 1 }
+        };
+        let slot = put(self, &b.tile.0, &b.tile.1, "tile"); self.tile_slots.insert(b.key, slot);
+        if let Some((gv, gi)) = &b.grass { let gs = put(self, gv, gi, "grass"); self.grass_slots.insert(b.key, gs); }
+        self.tile_plants.insert(b.key, b.plants);
+    }
+    /// Streams LOD terrain for this camera. New tiles are built on worker threads and uploaded a few per frame; until a tile is ready
+    /// its coarser parent (or finer children) stays on screen, so the ground never has holes. The very first call builds everything inline.
+    fn terrain_tiles(&mut self, cam: &Camera) -> Vec<DrawItem> {
+        use crate::terrain_lod::TileKey;
+        let f = crate::lod::Frustum::from_view_proj(Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: 0.3, z_far: 9000.0 }.view_proj());
+        let wanted = crate::terrain_lod::select(cam.eye, Some(&f));
+        let (build, drop) = self.tiles.update(&wanted);
+        for k in drop { for map in [&mut self.tile_slots, &mut self.grass_slots] { if let Some(slot) = map.remove(&k) { self.free_slots.push(slot); } } self.tile_plants.remove(&k); }
+        let inline = self.tile_slots.is_empty() || std::env::var("SAILOR_SYNC_TILES").is_ok();
+        for k in build {
+            if inline { let b = build_tile(k); self.upload_tile(b); }
+            else if self.pending.insert(k) { let _ = self.tile_req.send(k); }
+        }
+        for _ in 0..4 { match self.tile_done.try_recv() { Ok(b) => { self.pending.remove(&b.key);
+            if self.tiles.resident.contains_key(&b.key) && !self.tile_slots.contains_key(&b.key) { self.upload_tile(b); } } Err(_) => break } }
+        // Fallback for tiles still loading: the nearest ready ancestor, else ready descendants.
+        let mut show: Vec<TileKey> = vec![]; let mut seen = std::collections::HashSet::new();
+        for k in &wanted {
+            if self.tile_slots.contains_key(k) { if seen.insert(*k) { show.push(*k); } continue; }
+            let mut a = *k; let mut found = false;
+            while a.level < crate::terrain_lod::MAX_LEVEL { a = TileKey { x: a.x.div_euclid(2), z: a.z.div_euclid(2), level: a.level + 1 }; if self.tile_slots.contains_key(&a) { if seen.insert(a) { show.push(a); } found = true; break; } }
+            if !found { for d in self.tile_slots.keys() { if d.level < k.level { let s = 1i32 << (k.level - d.level); if d.x.div_euclid(s) == k.x && d.z.div_euclid(s) == k.z && seen.insert(*d) { show.push(*d); } } } }
+        }
+        let item = |mesh_id: usize, material_id: u32| DrawItem { mesh_id: mesh_id as u32, material_id, model: glam::Mat4::IDENTITY, color: [1.0; 4], skin: vec![] };
+        let mut out: Vec<DrawItem> = show.iter().filter_map(|k| self.tile_slots.get(k).map(|&s| item(s, crate::terrain::TERRAIN_MATERIAL))).collect();
+        if grass_enabled() { out.extend(show.iter().filter_map(|k| self.grass_slots.get(k).map(|&s| item(s, material::GRASS_MATERIAL)))); }
+        self.grass_tiles.clear();
+        if grass_enabled() && grass_gpu_enabled() {
+            let cap = std::env::var("SAILOR_GRASS_MAX_TILES").ok().and_then(|s| s.parse().ok()).unwrap_or(GRASS_MAX_TILES).min(GRASS_MAX_TILES);
+            let mut near: Vec<(f32, &crate::terrain_lod::TileKey)> = show.iter().filter(|k| k.level <= crate::vegetation::MAX_GRASS_LEVEL).map(|k| (k.dist(cam.eye), k)).collect();
+            near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap()); near.truncate(cap);
+            for (_, k) in near { let (x0, z0) = k.origin(); self.grass_tiles.push([x0, z0, k.size(), gpu_blades(k.level, quality_tier())]); }
+        }
+        let plants: Vec<crate::terrain::Plant> = show.iter().filter_map(|k| self.tile_plants.get(k)).flat_map(|p| p.iter().cloned()).collect();
+        let mut scenery = crate::terrain::scenery(&plants, self.time); scenery.drain(..2); // drop the fixed terrain + lake items
+        out.extend(scenery);
+        out
     }
     pub fn draw(&mut self, target: &wgpu::TextureView, cam: &Camera, items: &[DrawItem], hud: &[HudVertex]) {
         let controls=self.facial_clip.as_ref().map_or_else(||self.facial_controls.clone(),|clip|clip.sample(self.time));
@@ -395,7 +658,14 @@ impl Scene {
         optical_items.extend(items.iter().filter(|d| d.mesh_id == HUMANOID_MESH).map(|d| {
             let mut eye = copy_item(d); eye.mesh_id = crate::character::CORNEA_MESH; eye.color = [1.0, 1.0, 1.0, 0.16]; eye
         }));
+        let lod_cam; let mut cam = cam;
+        if terrain_lod_enabled() {
+            optical_items.retain(|d| d.mesh_id != crate::terrain::TERRAIN_MESH);
+            optical_items.extend(self.terrain_tiles(cam));
+            lod_cam = Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: cam.z_near.max(0.3), z_far: cam.z_far.max(9000.0) }; cam = &lod_cam;
+        }
         let items = optical_items.as_slice();
+        { let dt = (self.time - self.vfx_clock).clamp(0.0, 0.1); self.vfx_clock = self.time; if dt > 0.0 { self.simulate_vfx(dt); } else { self.vfx.flush(&self.queue, &self.pt_buf); } }
         let mood = crate::lighting::TimeOfDay::from_env().mood();
         // Portrait set: a sunlit forest backdrop, with the sun behind the subject from the upper left (hair and shoulder rim).
         let portrait = portrait_set();
@@ -406,33 +676,64 @@ impl Scene {
         if portrait { light_count[1] = 1.0; }
         let transport_settings=crate::subsurface::settings();light_count[2]=transport_settings[2];light_count[3]=transport_settings[3];
         let ep = crate::character::eye_parameters_for(&crate::character::CharacterParams::selected());
-        let g = Globals { view_proj: cam.view_proj().to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [SKY[0] * mood.sky, SKY[1] * mood.sky, SKY[2] * mood.sky, self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
+        let fog_rgb = { let f = cam.target - cam.eye; let h = Vec3::new(f.x, 0.0, f.z); let h = if h.length() > 1e-3 { h.normalize() } else { Vec3::Z };
+            let (_, add) = crate::atmosphere::aerial(2500.0, h, -sun, 1.0); let c = add.max(Vec3::splat(0.002)) * mood.sky; [c.x.powf(1.0 / 2.2).min(1.2), c.y.powf(1.0 / 2.2).min(1.2), c.z.powf(1.0 / 2.2).min(1.2)] };
+        let (tw, th) = self.vp_size;
+        let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
+        let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(1.0).into(), ao: { let mut a = ao_settings(); a[3] = if portrait { 1.0 } else { 0.0 }; a }, transport:transport_settings };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), if std::env::var("SAILOR_DOF").as_deref() == Ok("0") { 0.0 } else { 1.0 }, if std::env::var("SAILOR_MOTION_BLUR").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 1.0] };
+        self.post_prev_vp = cam.view_proj();
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
+        if taa_on { let mut u = [0f32; 36]; u[..16].copy_from_slice(&self.taa_prev_vp.to_cols_array()); u[16..32].copy_from_slice(&cam.view_proj().inverse().to_cols_array());
+            u[32] = if self.taa_reset { 1.0 } else { 0.0 }; u[33] = 0.1; self.queue.write_buffer(&self.taa_buf, 0, bytemuck::cast_slice(&u)); }
+        if !self.grass_tiles.is_empty() { self.queue.write_buffer(&self.grass_buf, 0, bytemuck::cast_slice(&self.grass_tiles)); }
         self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
+        let splits = cascade_splits(cam.z_far); let mut cu = [0f32; 64]; let mut cascade_mats = [Mat4::IDENTITY; CASCADES];
+        for i in 0..CASCADES {
+            let n = if i == 0 { cam.z_near } else { splits[i - 1] * 0.85 };
+            let (m, texel, range) = cascade_frustum(cam, sun, n.min(splits[i] * 0.5), splits[i]); cascade_mats[i] = m;
+            cu[i * 16..i * 16 + 16].copy_from_slice(&m.to_cols_array()); cu[48 + i * 4] = texel; cu[48 + i * 4 + 1] = range;
+        }
+        cu[60] = splits[0]; cu[61] = splits[1]; cu[62] = splits[2];
+        self.queue.write_buffer(&self.cascade_buf, 0, bytemuck::cast_slice(&cu));
+        for i in 0..CASCADES { let mut gi = g; gi.light_proj = cascade_mats[i].to_cols_array_2d(); self.queue.write_buffer(&self.shadow_globals[i], 0, bytemuck::bytes_of(&gi)); }
         let mut raws = vec![]; let mut ranges = vec![]; let mut glass_ranges = vec![]; let mut palette = vec![Mat4::IDENTITY.to_cols_array_2d()];
-        // One instance run per (mesh, submesh) so each imported material slot samples its own layer; translucent items get their own runs.
+        // Visibility: an item is kept when its sphere touches the camera frustum or any shadow cascade (shadow casters can lie off screen); static items pick a LOD by size on screen.
+        let main_fr = crate::cull::Frustum::from_view_proj(&cam.view_proj()); let cascade_fr: Vec<_> = cascade_mats.iter().map(crate::cull::Frustum::from_view_proj).collect();
+        let state: Vec<Option<usize>> = items.iter().map(|d| {
+            let Some(m) = self.meshes.get(d.mesh_id as usize) else { return None };
+            if !d.skin.is_empty() { return Some(0); } // skinned bodies animate outside their bind-pose bound
+            let wb = m.bound.transformed(&d.model);
+            if !(main_fr.sphere_visible(&wb) || cascade_fr.iter().any(|f| f.sphere_visible(&wb))) { return None; }
+            Some(crate::cull::lod_for(wb.radius, wb.centre.distance(cam.eye), m.lods.len()))
+        }).collect();
+        self.stats = (items.len(), state.iter().filter(|s| s.is_some()).count(), state.iter().filter(|s| matches!(s, Some(l) if *l > 0)).count());
+        // One instance run per (mesh, lod, submesh) so each imported material slot samples its own layer; translucent items get their own runs.
         for pass_glass in [false, true] { for (mi, mesh) in self.meshes.iter().enumerate() {
-            let mut per_sub = vec![];
-            for (_, layer) in &mesh.subs {
-                let start = raws.len() as u32;
-                for d in items.iter().filter(|d| d.mesh_id == mi as u32 && is_translucent(d) == pass_glass) {
-                    let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
-                    let dqs = !d.skin.is_empty() && dqs_enabled();
-                    let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32;
-                        if dqs { palette.extend(d.skin.iter().map(|m| crate::rigging::DualQuat::from_mat4(*m).encode())); }
-                        else { palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); }
-                        offset };
-                    let mut params = MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params();
-                    // Imported glTF layers carry baked factors and atlas UVs: no tiling, no extra roughness/metal scaling.
-                    if let Some(l) = layer { params = [1.0, 1.0, 1.0, *l as f32]; }
-                    raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, surface_flags(d.mesh_id, d.material_id) | if dqs { DQS_FLAG } else { 0 }] });
+            let mut per_lod = vec![];
+            for lod in 0..=mesh.lods.len() {
+                let mut per_sub = vec![];
+                for (_, layer) in &mesh.subs {
+                    let start = raws.len() as u32;
+                    for (_, d) in items.iter().enumerate().filter(|(k, d)| d.mesh_id == mi as u32 && is_translucent(d) == pass_glass && state[*k] == Some(lod)) {
+                        let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
+                        let dqs = !d.skin.is_empty() && dqs_enabled();
+                        let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32;
+                            if dqs { palette.extend(d.skin.iter().map(|m| crate::rigging::DualQuat::from_mat4(*m).encode())); }
+                            else { palette.extend(d.skin.iter().map(|m| m.to_cols_array_2d())); }
+                            offset };
+                        let mut params = MATERIALS.get(d.material_id as usize).unwrap_or(&MATERIALS[1]).params();
+                        // Imported glTF layers carry baked factors and atlas UVs: no tiling, no extra roughness/metal scaling.
+                        if let Some(l) = layer { params = [1.0, 1.0, 1.0, *l as f32]; }
+                        raws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [n[0], n[1], n[2]], color: d.color, params, skin_info: [offset, surface_flags(d.mesh_id, d.material_id) | if dqs { DQS_FLAG } else { 0 }] });
+                    }
+                    per_sub.push(start..raws.len() as u32);
                 }
-                per_sub.push(start..raws.len() as u32);
+                per_lod.push(per_sub);
             }
-            if pass_glass { glass_ranges.push(per_sub); } else { ranges.push(per_sub); }
+            if pass_glass { glass_ranges.push(per_lod); } else { ranges.push(per_lod); }
         } }
         if palette.len() > self.skin_cap {
             self.skin_cap = palette.len().next_power_of_two(); self.skin = skin_buffer(&self.device, self.skin_cap);
@@ -444,15 +745,23 @@ impl Scene {
         if hud.len() > self.hud_cap { self.hud_cap = hud.len().next_power_of_two(); self.hud_buf = hud_buffer(&self.device, self.hud_cap); }
         if !hud.is_empty() { self.queue.write_buffer(&self.hud_buf, 0, bytemuck::cast_slice(hud)); }
         let mut enc = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("shadow"), color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow,
+        if gi_enabled() && !portrait {
+            let cell = ((cam.eye.x - GI_DIMS.0 as f32 * 0.5 * GI_SPACING) / GI_SPACING).floor() as i32; let cellz = ((cam.eye.z - GI_DIMS.2 as f32 * 0.5 * GI_SPACING) / GI_SPACING).floor() as i32;
+            let moved = self.gi_origin != Some((cell, cellz)); self.gi_origin = Some((cell, cellz));
+            let origin = [cell as f32 * GI_SPACING, GI_Y0, cellz as f32 * GI_SPACING, GI_SPACING];
+            let to_sun = -sun; let mut u = [0f32; 16]; u[..4].copy_from_slice(&origin); u[4..7].copy_from_slice(&[to_sun.x, to_sun.y, to_sun.z]); u[7] = mood.ambient;
+            u[8..11].copy_from_slice(&sun_color); u[12] = if moved || self.taa_frame < 4 { 99.0 } else { (self.taa_frame % 4) as f32 };
+            self.queue.write_buffer(&self.gi_u, 0, bytemuck::cast_slice(&u)); self.queue.write_buffer(&self.gi_grid, 0, bytemuck::cast_slice(&origin));
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("GI probes"), timestamp_writes: None });
+            pass.set_pipeline(&self.gi_pipeline); pass.set_bind_group(0, &self.gi_bg, &[]); pass.dispatch_workgroups(GI_DIMS.0 / 4, GI_DIMS.1 / 4, GI_DIMS.2 / 4);
+        } else { self.queue.write_buffer(&self.gi_grid, 0, bytemuck::cast_slice(&[0f32, 0.0, 0.0, 0.0])); }
+        for ci in 0..CASCADES {
+            let shadow_bg = global_bg(&self.device, &self.global_layout, &self.shadow_globals[ci], &self.skin);
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("shadow cascade"), color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow[ci],
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
-            pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
-            for (m, r) in self.meshes.iter().zip(&ranges) {
-                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
-            }
+            pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &shadow_bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
+            draw_runs(&mut pass, &self.meshes, &ranges);
         }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("HDR main"),
@@ -463,9 +772,10 @@ impl Scene {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
-            for (m, r) in self.meshes.iter().zip(&ranges) {
-                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
+            draw_runs(&mut pass, &self.meshes, &ranges);
+            if !self.grass_tiles.is_empty() {
+                pass.set_pipeline(&self.grass_pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_bind_group(2, &self.grass_bg, &[]);
+                pass.draw(0..3, 0..self.grass_tiles.len() as u32 * GRASS_STRIDE);
             }
         }
         self.transport.encode(&mut enc,&self.hdr);
@@ -475,10 +785,16 @@ impl Scene {
                 depth_stencil_attachment:Some(wgpu::RenderPassDepthStencilAttachment {view:&self.depth,depth_ops:None,stencil_ops:None}),..Default::default()});
             pass.set_bind_group(0,&self.bg,&[]);pass.set_bind_group(1,&self.resources,&[]);pass.set_bind_group(2,&self.transport.optical_bg,&[]);pass.set_vertex_buffer(1,self.inst.slice(..));
             pass.set_pipeline(&self.glass_pipeline);
-            for (m, r) in self.meshes.iter().zip(&glass_ranges) {
-                if r.iter().all(|x| x.is_empty()) { continue; } pass.set_vertex_buffer(0, m.vbuf.slice(..)); pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                for ((idx, _), inst) in m.subs.iter().zip(r) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } }
-            }
+            draw_runs(&mut pass, &self.meshes, &glass_ranges);
+        }
+        if self.vfx.spawned > 0 {
+            let fwd = (cam.target - cam.eye).normalize_or_zero(); let right = fwd.cross(cam.up).normalize_or_zero(); let upv = right.cross(fwd);
+            self.queue.write_buffer(&self.pt_u, 0, bytemuck::cast_slice(&[right.x, right.y, right.z, 0.0, upv.x, upv.y, upv.z, 0.0, cam.z_near, cam.z_far, 0.6, self.time]));
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("particles"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.hdr, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } }),
+                    Some(wgpu::RenderPassColorAttachment { view: &self.cov, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.depth, depth_ops: None, stencil_ops: None }), ..Default::default() });
+            pass.set_pipeline(&self.pt_draw); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.pt_bg, &[]); pass.draw(0..6, 0..crate::particles::MAX_PARTICLES as u32);
         }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("SSAO"),
@@ -486,11 +802,27 @@ impl Scene {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store } })], ..Default::default() });
             pass.set_pipeline(&self.ssao_pipeline); pass.set_bind_group(0, &self.ssao_bg, &[]); pass.draw(0..3, 0..1);
         }
+        let tone_source = if taa_on {
+            let f = self.taa_flip; let out = 1 - f;
+            { let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("TAA resolve"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.taa_tex[out], resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], ..Default::default() });
+              pass.set_pipeline(&self.taa_pipeline); pass.set_bind_group(0, &self.taa_bg[f], &[]); pass.draw(0..3, 0..1); }
+            self.taa_flip = out; self.taa_reset = false; self.taa_prev_vp = cam.view_proj(); &self.taa_tone_bg[out]
+        } else { self.taa_reset = true; &self.tone_bg };
+        self.taa_frame = self.taa_frame.wrapping_add(1);
+        let scaled = self.out_size != self.vp_size;
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("tone mapping"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: if scaled { &self.low } else { target }, resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })], ..Default::default() });
-            pass.set_pipeline(&self.tone_pipeline); pass.set_bind_group(0, &self.tone_bg, &[]); pass.draw(0..3, 0..1);
+            pass.set_pipeline(&self.tone_pipeline); pass.set_bind_group(0, tone_source, &[]); pass.draw(0..3, 0..1);
+            if !scaled && !hud.is_empty() { pass.set_pipeline(&self.hud_pipeline); pass.set_vertex_buffer(0, self.hud_buf.slice(..)); pass.draw(0..hud.len() as u32, 0..1); }
+        }
+        if scaled {
+            self.queue.write_buffer(&self.up_buf, 0, bytemuck::cast_slice(&[self.out_size.0 as f32, self.out_size.1 as f32, 0.35f32, 0.0]));
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("upscale"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store } })], ..Default::default() });
+            pass.set_pipeline(&self.up_pipeline); pass.set_bind_group(0, &self.up_bg, &[]); pass.draw(0..3, 0..1);
             if !hud.is_empty() { pass.set_pipeline(&self.hud_pipeline); pass.set_vertex_buffer(0, self.hud_buf.slice(..)); pass.draw(0..hud.len() as u32, 0..1); }
         }
         self.queue.submit(Some(enc.finish()));
@@ -562,7 +894,14 @@ pub fn screenshot(path: &str, ow: u32, oh: u32, cam: &Camera, items: &[DrawItem]
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
     });
     let mut scene = Scene::new(device, queue, format, w, h); scene.time = time; scene.lights = lights.to_vec();
+    // SAILOR_VFX_DEMO="x,z[,scale]" lights a campfire on the terrain and runs the particle simulation for a few seconds before the first frame.
+    if let Ok(v) = std::env::var("SAILOR_VFX_DEMO") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        if n.len() >= 2 { let pos = Vec3::new(n[0], crate::terrain::height(n[0], n[1]), n[1]); let sc = n.get(2).copied().unwrap_or(1.0);
+            for _ in 0..150 { scene.vfx.campfire(pos, sc, 1.0 / 30.0); scene.simulate_vfx(1.0 / 30.0); } } }
     scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
+    // SAILOR_TAA_FRAMES=N renders N frames of the same view so temporal anti-aliasing can converge before the capture.
+    for _ in 1..std::env::var("SAILOR_TAA_FRAMES").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).min(32) { scene.draw(&tex.create_view(&Default::default()), cam, items, hud); }
+    if std::env::var_os("SAILOR_STATS").is_some() { eprintln!("STATS items submitted {} drawn {} coarser-LOD {}", scene.stats.0, scene.stats.1, scene.stats.2); }
     let row = (w * 4).div_ceil(256) * 256;
     let buf = scene.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let mut enc = scene.device.create_command_encoder(&Default::default());
@@ -599,7 +938,7 @@ mod tests {
     }
     #[test]
     fn shader_modules_parse_and_validate() {
-        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl"), include_str!("ssao.wgsl"), include_str!("subsurface.wgsl")] {
+        for source in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl"), include_str!("hud.wgsl"), include_str!("ssao.wgsl"), include_str!("subsurface.wgsl"), include_str!("taa.wgsl"), include_str!("upscale.wgsl")] {
             let module = naga::front::wgsl::parse_str(source).expect("WGSL parses");
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                 .validate(&module).expect("WGSL is valid");
@@ -657,7 +996,43 @@ mod tests {
 #[cfg(test)]
 mod post_tests {
     use super::*;
-    #[test] fn post_globals_match_wgsl_layout() { assert_eq!(std::mem::size_of::<PostGlobals>(), 192); assert_eq!(std::mem::offset_of!(PostGlobals, ao), 160); }
+    #[test] fn cascades_contain_their_camera_frustum_slice_and_get_coarser() {
+        let cam = Camera { eye: Vec3::new(3.0, 2.0, -4.0), target: Vec3::new(30.0, 0.0, 20.0), up: Vec3::Y, fov_y: 60f32.to_radians(), aspect: 16.0 / 9.0, z_near: 0.1, z_far: 400.0 };
+        let sun = SUN_DIR.normalize(); let splits = cascade_splits(cam.z_far); let mut last = 0.0;
+        for i in 0..CASCADES {
+            let n = if i == 0 { cam.z_near } else { splits[i - 1] * 0.85 };
+            let (m, texel, _) = cascade_frustum(&cam, sun, n.min(splits[i] * 0.5), splits[i]);
+            assert!(texel > last, "cascade {i} must cover more world per texel"); last = texel;
+            let fwd = (cam.target - cam.eye).normalize(); let right = fwd.cross(Vec3::Y).normalize(); let up = right.cross(fwd);
+            let (th, tw) = ((cam.fov_y * 0.5).tan(), (cam.fov_y * 0.5).tan() * cam.aspect);
+            for d in [n.min(splits[i] * 0.5) + 0.01, splits[i] - 0.01] { for (sx, sy) in [(-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (0.0, 0.0)] {
+                let q = m.project_point3(cam.eye + fwd * d + right * (sx * tw * d) + up * (sy * th * d));
+                assert!(q.x.abs() <= 1.001 && q.y.abs() <= 1.001 && (0.0..=1.0).contains(&q.z), "cascade {i} d {d} corner {sx},{sy} -> {q}");
+            } }
+        }
+    }
+    #[test] fn render_scale_shrinks_the_internal_target_but_never_to_zero() {
+        let (w, h) = scaled_size(1280, 720); let s = render_scale(); assert!((0.4..=1.0).contains(&s));
+        assert!(w <= 1280 && h <= 720 && w >= 1 && h >= 1); assert_eq!(scaled_size(1, 1).0, 1);
+    }
+    #[test] fn gi_sh_convention_gives_unit_irradiance_for_a_uniform_sky() {
+        // Mirrors gi.wgsl (projection) and shader.wgsl gi_irradiance (evaluation): constant radiance 1 must come back as 1 for any normal.
+        let n_rays = 32; let w = 4.0 * std::f32::consts::PI / n_rays as f32; let (y0, y1) = (0.282095 * w, 0.488603 * w);
+        let (mut c0, mut c) = (0.0f32, Vec3::ZERO);
+        for k in 0..n_rays { let z = 1.0 - (k as f32 * 2.0 + 1.0) / n_rays as f32; let r = (1.0 - z * z).sqrt(); let ph = k as f32 * 2.399963; let d = Vec3::new(r * ph.cos(), z, r * ph.sin()); c0 += y0; c += d * y1; }
+        for n in [Vec3::Y, Vec3::X, Vec3::new(0.3, -0.5, 0.8).normalize()] { let e = 0.282095 * c0 + 0.666667 * c.dot(n); assert!((e - 1.0).abs() < 0.03, "{n}: {e}"); }
+        // A sky-only-from-above radiance field lights up-facing normals more than down-facing ones.
+        let (mut c0, mut c) = (0.0f32, Vec3::ZERO);
+        for k in 0..n_rays { let z = 1.0 - (k as f32 * 2.0 + 1.0) / n_rays as f32; let r = (1.0 - z * z).sqrt(); let ph = k as f32 * 2.399963; let d = Vec3::new(r * ph.cos(), z, r * ph.sin()); let l = if d.y > 0.0 { 1.0 } else { 0.0 }; c0 += y0 * l; c += d * y1 * l; }
+        assert!(0.282095 * c0 + 0.666667 * c.y > 0.282095 * c0 - 0.666667 * c.y + 0.5);
+    }
+    #[test] fn taa_jitter_is_a_centred_subpixel_pattern_that_repeats_every_eight_frames() {
+        let (w, h) = (1280u32, 720u32); let pts: Vec<_> = (0..8).map(|n| taa_jitter(n, w, h)).collect();
+        for (x, y) in &pts { assert!(x.abs() <= 1.0 / w as f32 + 1e-6 && y.abs() <= 1.0 / h as f32 + 1e-6, "within half a pixel: {x} {y}"); }
+        let (mx, my) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1)); assert!((mx / 8.0).abs() < 2e-4 && (my / 8.0).abs() < 2e-4, "unbiased: {mx} {my}");
+        for i in 0..8 { for j in i + 1..8 { assert!(pts[i] != pts[j], "samples {i} and {j} differ"); } } assert_eq!(taa_jitter(3, w, h), taa_jitter(11, w, h));
+    }
+    #[test] fn post_globals_match_wgsl_layout() { assert_eq!(std::mem::size_of::<PostGlobals>(), 272); assert_eq!(std::mem::offset_of!(PostGlobals, ao), 160); assert_eq!(std::mem::offset_of!(PostGlobals, prev_view_proj), 192); assert_eq!(std::mem::offset_of!(PostGlobals, lens), 256); }
     #[test] fn surfaces_get_clearcoat_and_foliage_flags() {
         assert_eq!(surface_flags(4, 4) & 255, 255); assert!(surface_flags(2, 2) & 255 > 0);
         assert_eq!(surface_flags(0, 0), 0); assert_eq!(surface_flags(crate::terrain::CANOPY_MESH, 0), 256);

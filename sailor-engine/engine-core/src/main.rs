@@ -1,63 +1,14 @@
 //! Sailor Engine — window, input, fixed-step simulation and rendering.
 //! `cargo run` opens the playable demo; `cargo run -- --screenshot out.png` renders headless.
-mod ai;
-mod audio;
-#[cfg_attr(not(test), allow(dead_code))]
-mod bot_qa;
-mod hud;
-mod animation;
-mod rigging;
-#[allow(dead_code)]
-mod asset_loader;
-mod export;
-#[allow(dead_code)]
-mod monetization;
-mod scene;
-mod streaming;
-mod material;
-mod mesh;
-mod mesh_gen;
-mod character;
-mod character_shading;
-mod character_topology;
-mod character_groom;
-mod subsurface;
-mod face_cage;
-mod face_loops;
-mod facs;
-mod facial_channels;
-mod character_anatomy;
-mod character_face_rig;
-mod skin_micro;
-mod cloth;
-mod body_plan;
-mod wardrobe;
-mod camera;
-#[allow(dead_code)] // public ECS API, partly unused by the demo yet
-mod ecs;
-mod renderer;
-mod sim;
-mod terrain;
-mod lighting;
-mod dcc;
-mod canon;
-mod forge;
-mod retopo;
-mod articulate;
-mod motion;
-mod pipeline;
-mod rig;
-mod dynamics;
-mod appearance;
-mod look;
 
+use engine_core::*;
 use glam::Vec2;
 use std::{collections::HashSet, sync::Arc, time::Instant};
 use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode, PhysicalKey}, window::{Window, WindowId}};
 
-struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, plants: Vec<terrain::Plant>,
-    follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
+struct App { dash_held: bool, window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, project: Option<game::Project>, plants: Vec<terrain::Plant>,
+    fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
 
 impl App {
     fn gather_input(&mut self, dt: f32) {
@@ -65,10 +16,11 @@ impl App {
         let x = k(&[KeyCode::KeyD, KeyCode::ArrowRight]) as i32 - k(&[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32;
         let y = k(&[KeyCode::KeyW, KeyCode::ArrowUp]) as i32 - k(&[KeyCode::KeyS, KeyCode::ArrowDown]) as i32;
         let yaw = k(&[KeyCode::KeyE]) as i32 - k(&[KeyCode::KeyQ]) as i32;
-        self.follow.yaw += yaw as f32 * 2.2 * dt;
+        if self.follow.turnable() { self.follow.yaw += yaw as f32 * 2.2 * dt; }
         let i = &mut self.sim.input;
         i.move_input = Vec2::new(x as f32, y as f32);
         i.sprint = k(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        i.jump_released = !k(&[KeyCode::Space]); if k(&[KeyCode::KeyX]) && !self.dash_held { i.dash_queued = true; } self.dash_held = k(&[KeyCode::KeyX]);
         i.cam_yaw = self.follow.yaw;
     }
 }
@@ -90,6 +42,11 @@ impl ApplicationHandler for App {
                     if c == KeyCode::Space && !event.repeat { self.sim.input.jump_queued = true; }
                     if c == KeyCode::KeyT && !event.repeat { self.sim.time_scale = if self.sim.time_scale < 1.0 { 1.0 } else { 0.25 }; }
                     if c == KeyCode::Escape { el.exit(); }
+                    if c == KeyCode::KeyV && !event.repeat { self.fx_edge.toggle_car = true; }
+                    if c == KeyCode::KeyB && !event.repeat { self.fx_edge.smash = true; }
+                    if c == KeyCode::KeyF && !event.repeat { self.sim.pending_actions.push("action".into()); }
+                    if c == KeyCode::KeyG && !event.repeat { self.sim.pending_actions.push("action2".into()); }
+                    if c == KeyCode::KeyR && !event.repeat { if let Some(p) = &self.project { self.sim = gamerules::instantiate(p.clone()); } }
                     self.keys.insert(c);
                 } else { self.keys.remove(&c); }
             },
@@ -98,11 +55,19 @@ impl ApplicationHandler for App {
                 let dt = (now - self.last).as_secs_f64();
                 self.last = now;
                 self.gather_input(dt as f32);
-                for _ in 0..self.clock.advance(dt) { self.sim.step(); self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP); }
+                let drive = { let k = |c: KeyCode| self.keys.contains(&c) as i32 as f32; (k(KeyCode::KeyW) + k(KeyCode::ArrowUp), k(KeyCode::KeyS) + k(KeyCode::ArrowDown), k(KeyCode::KeyA) + k(KeyCode::ArrowLeft), k(KeyCode::KeyD) + k(KeyCode::ArrowRight)) };
+                for _ in 0..self.clock.advance(dt) {
+                    if self.fx.driving { self.sim.input.move_input = Vec2::ZERO; }
+                    self.sim.step();
+                    let mut fi = self.fx_edge; fi.throttle = drive.0.min(1.0); fi.brake = drive.1.min(1.0); fi.steer = drive.2.min(1.0) - drive.3.min(1.0); self.fx_edge = Default::default();
+                    if let Some(r) = &mut self.renderer { self.fx.step(&mut self.sim, &mut r.scene.vfx, fi); }
+                    self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP);
+                }
                 if let Some(r) = &mut self.renderer {
-                    self.follow.update(self.sim.player_pos(), dt as f32, &mut r.camera);
+                    let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; let vel = if self.fx.driving { self.fx.car_velocity() } else { self.sim.player_velocity() }; self.follow.update_moving(focus, vel, dt as f32, &mut r.camera);
+                    r.camera.eye += self.sim.shake_offset();
                     let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
-                    let mut items = self.sim.draw_list(); items.extend(terrain::scenery(&self.plants, t));
+                    let mut items = self.sim.draw_list(); if self.fx.ragdolled() || self.fx.driving { items.retain(|d| d.mesh_id != 3); } items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
                     r.render(&items, &hud::HudState::from_sim(&self.sim));
                 }
                 if let Some(w) = &self.window { w.request_redraw(); }
@@ -112,15 +77,21 @@ impl ApplicationHandler for App {
     }
 }
 
+fn camera_mode(m: game::CameraMode) -> camera::Mode {
+    match m { game::CameraMode::Follow => camera::Mode::Follow, game::CameraMode::TopDown => camera::Mode::TopDown, game::CameraMode::Side => camera::Mode::Side, game::CameraMode::Isometric => camera::Mode::Isometric, game::CameraMode::FirstPerson => camera::Mode::FirstPerson }
+}
+
 fn headless(path: &str) {
+    let mut cam_spec: Option<game::CameraSpec> = None;
     let mut s = match std::env::args().skip_while(|a| a != "--load-scene").nth(1) {
         Some(f) => scene::SceneSpec::from_json(&std::fs::read_to_string(&f).expect("read scene")).and_then(|x| x.instantiate())
             .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) }),
-        None => sim::Sim::demo(),
+        None => game_from_args().map(|g| { cam_spec = Some(g.1.player.camera); g.0 }).unwrap_or_else(sim::Sim::demo),
     };
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
     follow.yaw = 0.6;
+    if let Some(c) = cam_spec { follow.set_mode(camera_mode(c.mode), c.distance); }
     let mut mixer = audio::Mixer::new(audio::CaptureSink::default());
     let ticks = std::env::args().skip_while(|s| s != "--ticks").nth(1).and_then(|s| s.parse().ok()).unwrap_or(85);
     for i in 0..ticks {
@@ -130,6 +101,9 @@ fn headless(path: &str) {
         s.step(); mixer.consume(&s.events); mixer.render(sim::STEP);
         follow.update(s.player_pos(), sim::STEP as f32, &mut cam);
     }
+    // SAILOR_CAM="ex,ey,ez,tx,ty,tz" overrides the screenshot camera (used to inspect distant terrain).
+    if let Ok(v) = std::env::var("SAILOR_CAM") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        if n.len() == 6 { cam.eye = glam::Vec3::new(n[0], n[1], n[2]); cam.target = glam::Vec3::new(n[3], n[4], n[5]); } }
     if let Some(out) = std::env::args().skip_while(|a| a != "--save-scene").nth(1) {
         let mut spec = scene::SceneSpec::capture(&s);
         if let Some(f) = std::env::args().skip_while(|a| a != "--economy").nth(1) {
@@ -203,6 +177,17 @@ fn headless(path: &str) {
     let assets = face_inspect || std::env::args().any(|a| a == "--asset-inspect");
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list();
+    // SAILOR_FX_DEMO=1: catch, smash a block and summon the car in the headless run, then draw their live bodies.
+    if std::env::var_os("SAILOR_FX_DEMO").is_some() {
+        let mut fx = gamefx::GameFx::new(); let mut vfx = particles::ParticleSystem::new(3); let pp = s.player_pos(); let f = s.player_forward();
+        s.spawn_box(pp + f * 4.0 + glam::Vec3::Y * 0.3, glam::Vec3::splat(0.8), ecs::BodyType::Static, [0.8, 0.4, 0.3, 1.0]);
+        let mut fi = gamefx::FxInput { toggle_car: true, ..Default::default() }; s.events.clear(); fx.step(&mut s, &mut vfx, fi);
+        fi = gamefx::FxInput { throttle: 0.7, ..Default::default() }; for _ in 0..70 { fx.step(&mut s, &mut vfx, fi); }
+        fx.step(&mut s, &mut vfx, gamefx::FxInput { smash: true, ..Default::default() }); s.events.push(ai::GameEvent::Caught); fx.step(&mut s, &mut vfx, Default::default()); s.events.clear();
+        for _ in 0..20 { fx.step(&mut s, &mut vfx, Default::default()); }
+        items = s.draw_list(); items.retain(|d| d.mesh_id != 3); items.extend(fx.items(&s));
+        if let Some(c) = fx.car_pos() { cam.target = c; cam.eye = c + glam::Vec3::new(-7.0, 3.5, -8.0); }
+    }
     if assets {
         // Studio close-up: sculpted character beside generated boulders, a bevelled block and a foliage crown.
         let at = s.player_pos(); let g = at - glam::Vec3::Y * 0.9;
@@ -251,7 +236,111 @@ fn headless(path: &str) {
     }
 }
 
+/// Render the judged platformer run at several moments: `--platformer-shot <prefix>` writes <prefix>-<tick>.png.
+fn platformer_shots(prefix: &str) {
+    let run = judge::play(-0.1, 3600);
+    for tick in [0usize, 60, 100, 150, 200, 270] {
+        let mut s = platformer::level();
+        for f in run.rec.frames.iter().take(tick) { f.apply(&mut s.input); s.step(); }
+        let p = s.player_pos(); let mut cam = camera::Camera::new(16.0 / 9.0);
+        cam.target = glam::Vec3::new(p.x + 2.5, p.y + 0.2, 0.0); cam.eye = cam.target + glam::Vec3::new(-1.5, 2.2, 9.5);
+        let items = s.draw_list(); let hud = hud::HudState::from_sim(&s).layout(1280, 720);
+        let t = tick as f32 * sim::STEP as f32; let lights = s.lights(t);
+        match renderer::screenshot(&format!("{prefix}-{tick}.png"), 1280, 720, &cam, &items, &hud, t, &lights) { Ok(a) => println!("tick {tick}: saved using {a}"), Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); } }
+    }
+}
+
+/// `--game <file.json>`: load a data-driven Sailor project; invalid files print every problem as JSON and exit 2.
+fn game_from_args() -> Option<(sim::Sim, game::Project)> {
+    let path = std::env::args().skip_while(|a| a != "--game").nth(1)?;
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+    match gamerules::load(&text) {
+        Ok((s, p, _)) => Some((s, p)),
+        Err(issues) => { println!("{}", serde_json::to_string_pretty(&issues).unwrap_or_default()); std::process::exit(2) }
+    }
+}
+
 fn main() {
+    // --validate-game <file>: print every issue as JSON (errors and warnings); exit 1 on errors.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--validate-game").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let (ok, issues) = match game::Project::from_json(&text) { Ok((_, w)) => (true, w), Err(e) => (false, e) };
+        println!("{}", serde_json::json!({ "ok": ok, "issues": issues }));
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+    // --playtest-game <file> [--seconds N]: the built-in bot plays headlessly; exit 0 only when it wins.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--playtest-game").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let secs: f32 = std::env::args().skip_while(|a| a != "--seconds").nth(1).and_then(|s| s.parse().ok()).unwrap_or(120.0);
+        match game::Project::from_json(&text) {
+            Ok((p, _)) => { let r = gamerules::playtest(&p, secs); println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default()); std::process::exit(if r.outcome == "won" { 0 } else { 1 }); }
+            Err(e) => { println!("{}", serde_json::to_string_pretty(&e).unwrap_or_default()); std::process::exit(2); }
+        }
+    }
+
+    // --judge-game <file> [--prompt "text"]: whole-game quality gate (3D or 2D). Exit 0 only on PASS. --json prints the full verdict.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--judge-game").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let prompt = std::env::args().skip_while(|a| a != "--prompt").nth(1).unwrap_or_default();
+        let j = gamejudge::judge_any(&text, &prompt);
+        if std::env::args().any(|a| a == "--json") { println!("{}", serde_json::to_string_pretty(&j).unwrap_or_default()); } else { print!("{}", gamejudge::render(&j)); }
+        std::process::exit(if j.pass { 0 } else { 1 });
+    }
+    // --vet-game <file> [--prompt "text"]: the publish gate (prompt moderation + content audit + logic limits). Exit 1 on Block, 3 on Review.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--vet-game").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let prompt = std::env::args().skip_while(|a| a != "--prompt").nth(1).unwrap_or_default();
+        let v = safety::vet(&prompt, &text);
+        println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+        std::process::exit(match v.level { safety::Level::Allow => 0, safety::Level::Block => 1, safety::Level::Review => 3 });
+    }
+
+    // ---- Sailor Project v2 command-line contract (JSON on stdout; exit 0 ok, 1 the project/patch is wrong, 2 usage or I/O) ----
+    {
+        let args: Vec<String> = std::env::args().collect();
+        let arg = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+        let fail = |m: String| -> ! { eprintln!("{m}"); std::process::exit(2) };
+        let load = |d: &str| project2::read_dir(std::path::Path::new(d)).unwrap_or_else(|e| fail(e));
+        let out = |v: serde_json::Value, ok: bool| -> ! { println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()); std::process::exit(if ok { 0 } else { 1 }) };
+        if args.iter().any(|a| a == "--component-schema") { out(registry::components_schema(), true); }
+        if let Some(d) = arg("--tools") { tools::serve(std::path::Path::new(&d)).unwrap_or_else(|e| fail(e.to_string())); std::process::exit(0); }
+        if let Some(d) = arg("--check-project") { let f = load(&d); let issues = project2::check(&f); let ok = issues.iter().all(|i| i.severity != "error"); out(serde_json::json!({ "ok": ok, "hash": project2::project_hash(&f), "issues": issues }), ok); }
+        if let Some(d) = arg("--index-project") { out(serde_json::json!({ "files": project2::index(&load(&d)) }), true); }
+        if let Some(d) = arg("--convert-game") { let o = arg("--out").unwrap_or_else(|| fail("--out <dir> is required".into())); let text = std::fs::read_to_string(&d).unwrap_or_else(|e| fail(format!("{d}: {e}")));
+            match game::Project::from_json(&text) { Ok((p, _)) => { let f = project2::disassemble(&p); project2::write_dir(std::path::Path::new(&o), &f).unwrap_or_else(|e| fail(e)); out(serde_json::json!({ "ok": true, "files": f.len(), "hash": project2::project_hash(&f) }), true); } Err(e) => out(serde_json::json!({ "ok": false, "issues": e }), false) } }
+        if let Some(d) = arg("--patch-project") { let ops_file = arg("--ops").unwrap_or_else(|| fail("--ops <file.json> is required".into())); let f = load(&d);
+            let ops: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(&ops_file).unwrap_or_else(|e| fail(format!("{ops_file}: {e}")))).unwrap_or_else(|e| fail(format!("ops must be a JSON array: {e}")));
+            match project2::patch(&f, &ops) { Ok((g, a)) => { let dry = args.iter().any(|x| x == "--dry-run"); if !dry { for k in f.keys().filter(|k| !g.contains_key(*k)) { let _ = std::fs::remove_file(std::path::Path::new(&d).join(k)); } project2::write_dir(std::path::Path::new(&d), &g).unwrap_or_else(|e| fail(e)); } out(serde_json::json!({ "ok": true, "applied": !dry, "hash": a.hash, "diff": a.diff }), true) }
+                Err(r) => out(serde_json::json!({ "ok": false, "failed_op": r.op, "issues": r.issues }), false) } }
+        if let Some(d) = arg("--hash-project") { let f = load(&d); match project2::assemble(&f) { Ok(p) => { let ticks: usize = arg("--ticks").and_then(|t| t.parse().ok()).unwrap_or(1000); let seed: u64 = arg("--seed").and_then(|t| t.parse().ok()).unwrap_or(1);
+                let t = statehash::run(&p, &statehash::scripted(seed, ticks), (ticks as u64 / 10).max(1)); out(serde_json::json!({ "ok": true, "project_hash": project2::project_hash(&f), "seed": seed, "trace": t }), true) } Err(e) => out(serde_json::json!({ "ok": false, "issues": e }), false) } }
+        if let Some(d) = arg("--judge-project") { let f = load(&d); match project2::assemble(&f) { Ok(p) => { let j = gamejudge::judge_game(&serde_json::to_string(&p).unwrap_or_default(), &arg("--prompt").unwrap_or_default()); let pass = j.pass; out(serde_json::to_value(&j).unwrap_or_default(), pass) } Err(e) => out(serde_json::json!({ "ok": false, "issues": e }), false) } }
+    }
+
+    // --relay <bind>: run the multiplayer UDP relay (e.g. 0.0.0.0:7777) until killed.
+    if let Some(bind) = std::env::args().skip_while(|a| a != "--relay").nth(1) {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Err(e) = relay::serve(&bind, stop, |a| println!("relay listening on {a}")) { eprintln!("relay failed: {e}"); std::process::exit(1); }
+        return;
+    }
+
+    // --judge <game> [--out verdict.json] [--replays dir]: headless recorder + judge; exit code 1 when any check fails.
+    if let Some(game) = std::env::args().skip_while(|a| a != "--judge").nth(1) {
+        let (verdict, replays) = match game.as_str() {
+            "platformer" => judge::judge(),
+            "animation" => (judge::judge_animation(), vec![]),
+            "water" => (water::judge_all(), vec![]),
+            _ => { eprintln!("unknown game '{game}' (known: platformer, animation, water)"); std::process::exit(2); }
+        };
+        let text = serde_json::to_string_pretty(&verdict).unwrap_or_default();
+        match std::env::args().skip_while(|a| a != "--out").nth(1) { Some(f) => { let _ = std::fs::write(f, &text); } None => println!("{text}") }
+        if let Some(dir) = std::env::args().skip_while(|a| a != "--replays").nth(1) {
+            let _ = std::fs::create_dir_all(&dir);
+            for (name, rec) in replays { let _ = std::fs::write(format!("{dir}/{game}-{name}.json"), rec.to_json()); }
+        }
+        std::process::exit(if verdict["pass"] == true { 0 } else { 1 });
+    }
+
     if let Some(p) = std::env::args().skip_while(|a| a != "--look-dump").nth(1) { look::dump::run(&p); return; }
     if std::env::args().any(|a| a == "--look-render") { if let Err(e) = look::run_cli() { eprintln!("look render failed: {e}"); std::process::exit(2); } return; }
     if std::env::args().any(|arg| arg == "--build-character") {
@@ -394,7 +483,7 @@ fn main() {
         std::env::set_var("SAILOR_CHARACTER_SEED", seed);
     }
     if let Some(t) = std::env::args().skip_while(|a| a != "--time-of-day").nth(1) {
-        if crate::lighting::TimeOfDay::parse(&t).is_none() { eprintln!("--time-of-day must be day, dusk or night"); std::process::exit(2); }
+        if crate::lighting::TimeOfDay::parse(&t).is_none() { eprintln!("--time-of-day must be day, dusk, night or an hour 0-24 (e.g. 17.5)"); std::process::exit(2); }
         std::env::set_var("SAILOR_TIME_OF_DAY", t);
     }
     if let Some(s) = std::env::args().skip_while(|a|a!="--face-channels").nth(1) {
@@ -414,11 +503,15 @@ fn main() {
             Err(e) => { eprintln!("export failed: {e}"); std::process::exit(1); }
         }
     }
+    if let Some(i) = args.iter().position(|a| a == "--platformer-shot") { return platformer_shots(args.get(i + 1).map(String::as_str).unwrap_or("platformer")); }
     if let Some(i) = args.iter().position(|a| a == "--screenshot") {
         return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));
     }
     let el = EventLoop::new().expect("event loop");
-    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: sim::Sim::demo(), plants: terrain::scatter(),
-        follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
+    let (first, project) = match game_from_args() { Some((s, p)) => (s, Some(p)), None => (sim::Sim::demo(), None) };
+    let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
+    if let Some(p) = &project { follow.set_mode(camera_mode(p.player.camera.mode), p.player.camera.distance); }
+    let mut app = App { dash_held: false, window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants: terrain::scatter(),
+        fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");
 }

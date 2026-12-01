@@ -1,20 +1,59 @@
-struct Post { inv_view_proj: mat4x4<f32>, view_proj: mat4x4<f32>, sun_dir: vec4<f32>, eye: vec4<f32>, ao: vec4<f32>, transport: vec4<f32> };
+struct Post { inv_view_proj: mat4x4<f32>, view_proj: mat4x4<f32>, sun_dir: vec4<f32>, eye: vec4<f32>, ao: vec4<f32>, transport: vec4<f32>, prev_vp: mat4x4<f32>, lens: vec4<f32> };
 @group(0) @binding(0) var hdr_scene: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> post: Post;
 @group(0) @binding(2) var ao_map: texture_2d<f32>;
 @group(0) @binding(3) var scene_depth: texture_depth_2d;
+@group(0) @binding(4) var particle_cov: texture_2d<f32>; // particle coverage; over the sky the particle colour in hdr_scene is added to the sky it covers
 @vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let x = f32((index << 1u) & 2u); let y = f32(index & 2u);
     return vec4<f32>(x * 2.0 - 1.0, y * 2.0 - 1.0, 0.0, 1.0);
 }
-// Mirrored on the CPU by renderer::sky_radiance (tested there).
+// Physical sky: single-scattering Rayleigh + Mie + ozone (Nishita), mirrored 1:1 by atmosphere.rs (VIEW_STEPS 16, LIGHT_STEPS 8).
+const R_EARTH: f32 = 6360000.0; const R_ATMO: f32 = 6420000.0; const H_R: f32 = 7994.0; const H_M: f32 = 1200.0; const MIE_G: f32 = 0.76;
+const BETA_R: vec3<f32> = vec3<f32>(5.8e-6, 13.5e-6, 33.1e-6); const BETA_M: f32 = 21e-6; const BETA_O: vec3<f32> = vec3<f32>(0.65e-6, 1.881e-6, 0.085e-6);
+const SUN_I: f32 = 20.0; const EYE_H: f32 = 2.0; const VSTEPS: i32 = 16; const LSTEPS: i32 = 8; const PI: f32 = 3.14159265;
+fn hit_sphere(o: vec3<f32>, d: vec3<f32>, r: f32) -> vec3<f32> { // (hit?, t0, t1)
+    let b = dot(o, d); let c = dot(o, o) - r * r; let disc = b * b - c;
+    if (disc < 0.0) { return vec3<f32>(0.0, 0.0, 0.0); } let s = sqrt(disc); return vec3<f32>(1.0, -b - s, -b + s);
+}
+fn ozone_d(h: f32) -> f32 { return max(1.0 - abs(h - 25000.0) / 15000.0, 0.0); }
+fn trans(dr: f32, dm: f32, dz: f32) -> vec3<f32> { return exp(-(BETA_R * dr + vec3<f32>(BETA_M * 1.1 * dm) + BETA_O * dz)); }
+// Optical depths (R, M, O) toward the sun; w = 0 when the planet blocks it.
+fn light_depth(p: vec3<f32>, l: vec3<f32>) -> vec4<f32> {
+    let e = hit_sphere(p, l, R_EARTH); if (e.x > 0.5 && ((e.y < 1.0 && e.z > 0.0) || e.y > 0.0)) { return vec4<f32>(0.0); }
+    let t1 = hit_sphere(p, l, R_ATMO).z; var d = vec3<f32>(0.0);
+    for (var i = 0; i < LSTEPS; i++) {
+        let a = f32(i) / f32(LSTEPS); let b = f32(i + 1) / f32(LSTEPS); let t0 = t1 * a * a; let tt = t1 * b * b; let ds = tt - t0;
+        let q = p + l * (0.5 * (t0 + tt)); let h = max(length(q) - R_EARTH, 0.0);
+        d += vec3<f32>(exp(-h / H_R), exp(-h / H_M), ozone_d(h)) * ds;
+    }
+    return vec4<f32>(d, 1.0);
+}
+fn sun_trans(l: vec3<f32>) -> vec3<f32> { let ld = light_depth(vec3<f32>(0.0, R_EARTH + EYE_H, 0.0), l); if (ld.w < 0.5) { return vec3<f32>(0.0); } return trans(ld.x, ld.y, ld.z); }
+fn phase_m(mu: f32) -> f32 { let g = MIE_G; return 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu)) / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
+fn scatter(sd: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+    let o = vec3<f32>(0.0, R_EARTH + EYE_H, 0.0); let tmax = hit_sphere(o, sd, R_ATMO).z; let mu = dot(sd, l);
+    var sr = vec3<f32>(0.0); var sm = vec3<f32>(0.0); var od = vec3<f32>(0.0);
+    for (var i = 0; i < VSTEPS; i++) {
+        let a = f32(i) / f32(VSTEPS); let b = f32(i + 1) / f32(VSTEPS); let t0 = tmax * a * a; let tt = tmax * b * b; let ds = tt - t0;
+        let p = o + sd * (0.5 * (t0 + tt)); let h = max(length(p) - R_EARTH, 0.0);
+        let dens = vec3<f32>(exp(-h / H_R) * ds, exp(-h / H_M) * ds, ozone_d(h) * ds); od += dens;
+        let ld = light_depth(p, l); if (ld.w < 0.5) { continue; }
+        let tr = trans(od.x + ld.x, od.y + ld.y, od.z + ld.z); sr += tr * dens.x; sm += tr * dens.y;
+    }
+    return (sr * BETA_R * (3.0 / (16.0 * PI) * (1.0 + mu * mu)) + sm * BETA_M * phase_m(mu)) * SUN_I;
+}
 fn sky(dir: vec3<f32>) -> vec3<f32> {
-    let d = normalize(dir); let l = normalize(-post.sun_dir.xyz); let up = max(d.y, 0.0);
-    var c = mix(vec3<f32>(0.62, 0.74, 0.88), vec3<f32>(0.10, 0.25, 0.62), pow(up, 0.45));
-    c += vec3<f32>(0.9, 0.82, 0.7) * pow(1.0 - abs(d.y), 8.0) * 0.35;
-    if (d.y < 0.0) { c = mix(c, vec3<f32>(0.22, 0.24, 0.22), min(-d.y * 4.0, 1.0)); }
-    let mu = max(dot(d, l), 0.0);
-    c += vec3<f32>(1.0, 0.9, 0.7) * (pow(mu, 64.0) * 0.8 + select(0.0, 40.0, mu > 0.9995));
+    let d = normalize(dir); let l = normalize(-post.sun_dir.xyz);
+    let sd = select(d, normalize(vec3<f32>(d.x, 0.0005, d.z)), d.y < 0.0);
+    var c = scatter(sd, l);
+    if (d.y < 0.0) {
+        let up_sky = scatter(vec3<f32>(0.0, 1.0, 0.0), l);
+        let lit = sun_trans(l) * max(l.y, 0.0) * 1.2 + up_sky * 1.6;
+        c = mix(c, vec3<f32>(0.20, 0.21, 0.17) * lit, min(-d.y * 6.0, 1.0));
+    } else if (dot(d, l) > 0.99985) {
+        let x = clamp((dot(d, l) - 0.99985) / 0.0001, 0.0, 1.0); c += sun_trans(l) * 60.0 * x * x * (3.0 - 2.0 * x);
+    }
     return c;
 }
 fn bh(p: vec2<f32>) -> f32 { return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453); }
@@ -56,14 +95,81 @@ fn forest(uv: vec2<f32>) -> vec3<f32> {
     }
     return c;
 }
+fn tier() -> i32 { return i32(post.ao.w / 10.0 + 0.01) % 10; }
+fn taa_on() -> bool { return i32(post.ao.w / 100.0 + 0.01) % 10 == 1; }
+fn gi_on() -> bool { return post.ao.w >= 1000.0; }
+fn is_portrait() -> bool { return fract(post.ao.w / 10.0 + 0.001) * 10.0 > 0.5; }
 fn scene(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let q = clamp(p, vec2<i32>(0), size - vec2<i32>(1));
     let s = textureLoad(hdr_scene, q, 0);
     if (s.a > 0.001) { return s.rgb; }
-    if (post.ao.w > 0.5) { return forest((vec2<f32>(q) + 0.5) / vec2<f32>(size)); }
+    let cov = clamp(textureLoad(particle_cov, q, 0).r, 0.0, 1.0);
+    if (is_portrait()) { return forest((vec2<f32>(q) + 0.5) / vec2<f32>(size)) * (1.0 - cov) + s.rgb; }
     let ndc = vec2<f32>((f32(q.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(q.y) + 0.5) / f32(size.y) * 2.0);
     let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
-    return sky(far.xyz / far.w - post.eye.xyz) * post.sun_dir.w;
+    return sky(far.xyz / far.w - post.eye.xyz) * post.sun_dir.w * (1.0 - cov) + s.rgb;
+}
+// ---- Volumetrics: raymarched cloud layer, analytic height fog, screen-space god-rays. ----
+fn h31(p: vec3<f32>) -> f32 { return fract(sin(dot(p, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453); }
+fn vn3(p: vec3<f32>) -> f32 {
+    let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(mix(h31(i), h31(i + vec3<f32>(1.0, 0.0, 0.0)), u.x), mix(h31(i + vec3<f32>(0.0, 1.0, 0.0)), h31(i + vec3<f32>(1.0, 1.0, 0.0)), u.x), u.y);
+    let b = mix(mix(h31(i + vec3<f32>(0.0, 0.0, 1.0)), h31(i + vec3<f32>(1.0, 0.0, 1.0)), u.x), mix(h31(i + vec3<f32>(0.0, 1.0, 1.0)), h31(i + vec3<f32>(1.0, 1.0, 1.0)), u.x), u.y);
+    return mix(a, b, u.z);
+}
+const CLOUD_BASE: f32 = 1800.0; const CLOUD_TOP: f32 = 3600.0; const COVERAGE: f32 = 0.50;
+fn cloud_density(p: vec3<f32>) -> f32 {
+    let t = post.eye.w; let q = p * 0.00055 + vec3<f32>(t * 0.004, 0.0, t * 0.0015);
+    let h = (p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
+    let shape = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.55, 1.0, h));
+    let n = vn3(q) * 0.55 + vn3(q * 2.3 + 5.0) * 0.28 + vn3(q * 5.1 + 11.0) * 0.17;
+    return clamp((n - COVERAGE) * 3.2, 0.0, 1.0) * shape;
+}
+fn hg(mu: f32, g: f32) -> f32 { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
+fn clouds(sky_c: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec3<f32> {
+    if (dir.y < 0.03) { return sky_c; }
+    let l = normalize(-post.sun_dir.xyz); let e = post.eye.xyz;
+    let nsteps = select(select(6, 10, tier() == 1), 14, tier() >= 2); let lsteps = select(2, 3, tier() >= 1);
+    let t0 = (CLOUD_BASE - e.y) / dir.y; let t1 = (CLOUD_TOP - e.y) / dir.y; let ds = (t1 - t0) / f32(nsteps);
+    let sun_col = sun_trans(l) * 3.2; let amb = sky(vec3<f32>(0.0, 1.0, 0.0)) * 0.9 + vec3<f32>(0.02);
+    let mu = dot(dir, l); let phase = mix(hg(mu, 0.55), hg(mu, -0.25), 0.3);
+    var T = 1.0; var acc = vec3<f32>(0.0);
+    for (var i = 0; i < nsteps; i++) {
+        let pt = e + dir * (t0 + (f32(i) + jitter) * ds); let d = cloud_density(pt);
+        if (d < 0.01) { continue; }
+        var od = 0.0; for (var k = 1; k <= lsteps; k++) { od += cloud_density(pt + l * f32(k) * 140.0) * 140.0; }
+        let beer = exp(-od * 0.012); let powder = 1.0 - exp(-d * 6.0);
+        let h = clamp((pt.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE), 0.0, 1.0);
+        let light = sun_col * beer * (0.35 + 0.65 * powder) * phase * 12.0 + amb * mix(0.55, 1.0, h);
+        let a = 1.0 - exp(-d * ds * 0.010); acc += T * light * a; T *= 1.0 - a;
+        if (T < 0.02) { break; }
+    }
+    let fade = exp(-t0 * 0.00018); // clouds melt into the horizon haze
+    return mix(sky_c, sky_c * T + acc, fade);
+}
+// Exponential height fog (analytic line integral) tinted by the sky toward the viewer; returns the foggy colour.
+fn height_fog(c: vec3<f32>, dir: vec3<f32>, dist: f32, l: vec3<f32>) -> vec3<f32> {
+    let d0 = 0.0009; let k = 0.012; let e = post.eye.y;
+    let dy = dir.y; var od = 0.0;
+    if (abs(dy * dist * k) < 1e-3) { od = d0 * exp(-k * e) * dist; } else { od = d0 * exp(-k * e) * (1.0 - exp(-k * dy * dist)) / (k * dy); }
+    let T = exp(-max(od, 0.0));
+    let hz = scatter(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) * 0.5 + 0.04, dir.z)), l) * post.sun_dir.w;
+    return c * T + hz * (1.0 - T);
+}
+// Radial light shafts: march toward the sun on screen, counting how much of the path is open sky.
+fn god_rays(p: vec2<i32>, size: vec2<i32>, dir: vec3<f32>, l: vec3<f32>, jitter: f32) -> vec3<f32> {
+    if (l.y < -0.05 || tier() == 0) { return vec3<f32>(0.0); }
+    let nr = select(12, 24, tier() >= 2);
+    let facing = dot(dir, l); if (facing < 0.0) { return vec3<f32>(0.0); }
+    let sc = post.view_proj * vec4<f32>(post.eye.xyz + l * 1000.0, 1.0); if (sc.w <= 0.0) { return vec3<f32>(0.0); }
+    let sun_px = (vec2<f32>(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5)) * vec2<f32>(size);
+    let start = vec2<f32>(p) + 0.5; let step_v = (sun_px - start) * 0.55 / f32(nr);
+    var acc = 0.0; var w = 1.0; var pos = start + step_v * jitter;
+    for (var i = 0; i < nr; i++) {
+        let q = vec2<i32>(clamp(pos, vec2<f32>(0.0), vec2<f32>(size) - vec2<f32>(1.0)));
+        acc += select(0.0, 1.0, textureLoad(hdr_scene, q, 0).a <= 0.001) * w; w *= 0.955; pos += step_v;
+    }
+    return sun_trans(l) * (acc / f32(nr)) * pow(facing, 5.0) * 0.55 * select(1.0, 0.6, p.y > 0 && false);
 }
 // 4x4 depth-aware (bilateral) blur of the SSAO target: removes the kernel rotation pattern without bleeding across edges.
 fn blurred_ao(p: vec2<i32>, size: vec2<i32>) -> f32 {
@@ -79,13 +185,168 @@ fn bright(c: vec3<f32>) -> vec3<f32> {
     let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
     return c * clamp((lum - 1.2) / max(lum, 0.0001), 0.0, 1.0);
 }
+// Cheap indirect-light bleed: shadowed pixels pick up colour from brighter geometry nearby in screen space (depth-aware).
+fn gi_bleed(p: vec2<i32>, size: vec2<i32>, c: vec3<f32>) -> vec3<f32> {
+    let n = select(8, 12, tier() >= 2); let d0 = textureLoad(scene_depth, p, 0);
+    let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
+    let wp = post.inv_view_proj * vec4<f32>(ndc, d0, 1.0); let dist = max(length(wp.xyz / wp.w - post.eye.xyz), 0.5);
+    let radius = clamp(1.6 * post.view_proj[1][1] * 0.5 * f32(size.y) / dist, 4.0, 72.0);
+    var acc = vec3<f32>(0.0); var ws = 0.0;
+    for (var k = 0; k < n; k++) {
+        let a = f32(k) * 2.39996; let r = radius * sqrt((f32(k) + 0.5) / f32(n));
+        let q = clamp(p + vec2<i32>(vec2<f32>(cos(a), sin(a)) * r), vec2<i32>(0), size - vec2<i32>(1));
+        let s = textureLoad(hdr_scene, q, 0); if (s.a <= 0.001) { continue; }
+        let w = 1.0 / (1.0 + abs(textureLoad(scene_depth, q, 0) - d0) * 6000.0); acc += min(s.rgb, vec3<f32>(3.0)) * w; ws += w;
+    }
+    if (ws < 0.001) { return vec3<f32>(0.0); }
+    return max(acc / ws - c, vec3<f32>(0.0)) * 0.16;
+}
+fn tone(c: vec3<f32>) -> vec3<f32> { return clamp((c * (2.51 * c + vec3<f32>(0.03))) / (c * (2.43 * c + vec3<f32>(0.59)) + vec3<f32>(0.14)), vec3<f32>(0.0), vec3<f32>(1.0)); }
+fn luma(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.299, 0.587, 0.114)); }
+// FXAA-style edge smoothing on the tone-mapped image. Geometry/sky silhouettes use the true neighbour colour.
+fn nb_col(p: vec2<i32>, size: vec2<i32>, centre_geo: bool) -> vec3<f32> {
+    let q = clamp(p, vec2<i32>(0), size - vec2<i32>(1)); let s = textureLoad(hdr_scene, q, 0);
+    if ((s.a > 0.001) == centre_geo) { return tone(s.rgb); }
+    return tone(scene(q, size));
+}
+fn fxaa(p: vec2<i32>, size: vec2<i32>, m: vec3<f32>, centre_geo: bool) -> vec3<f32> {
+    let n = nb_col(p + vec2<i32>(0, -1), size, centre_geo); let s = nb_col(p + vec2<i32>(0, 1), size, centre_geo);
+    let e = nb_col(p + vec2<i32>(1, 0), size, centre_geo); let w = nb_col(p + vec2<i32>(-1, 0), size, centre_geo);
+    let lm = luma(m); let ln = luma(n); let ls = luma(s); let le = luma(e); let lw = luma(w);
+    let lo = min(lm, min(min(ln, ls), min(le, lw))); let hi = max(lm, max(max(ln, ls), max(le, lw)));
+    let range = hi - lo; if (range < max(0.04, hi * 0.125)) { return m; }
+    let horizontal = abs(ln + ls - 2.0 * lm) >= abs(le + lw - 2.0 * lm);
+    let across = select((e + w) * 0.5, (n + s) * 0.5, horizontal);
+    let all4 = (n + s + e + w) * 0.25; let contrast = smoothstep(0.04, 0.3, range);
+    return mix(m, mix(across, all4, 0.5) * 0.5 + m * 0.5, 0.75 * contrast);
+}
+
+// ---- Camera: depth of field + camera motion blur gathered from the HDR scene, then lens ghosts and grading ----
+fn pix_ndc(p: vec2<i32>, size: vec2<i32>, z: f32) -> vec4<f32> {
+    let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
+    let wp = post.inv_view_proj * vec4<f32>(ndc, z, 1.0); return vec4<f32>(wp.xyz / wp.w, 1.0);
+}
+fn focus_dist(size: vec2<i32>) -> f32 { // autofocus: nearest geometry in a small patch at the screen centre
+    var d = 200.0; let c = size / 2;
+    for (var i = 0; i < 5; i++) { let o = vec2<i32>(select(0, (i - 2) * 6, i != 2), select(0, (i - 2) * 6, i % 2 == 1));
+        let q = clamp(c + o, vec2<i32>(0), size - vec2<i32>(1)); let z = textureLoad(scene_depth, q, 0);
+        if (z < 0.99999) { d = min(d, length(pix_ndc(q, size, z).xyz - post.eye.xyz)); } }
+    return max(d, 0.5);
+}
+fn coc_px(dist: f32, focus: f32) -> f32 { // circle of confusion radius in pixels; 0 inside a generous focus band, soft toward near and far
+    let k = abs(1.0 - focus / max(dist, 0.1)); return clamp((k - 0.35) * 5.0, 0.0, 4.0) * post.lens.y;
+}
+fn camera_gather(p: vec2<i32>, size: vec2<i32>, jit: f32) -> vec3<f32> {
+    let s0 = textureLoad(hdr_scene, p, 0); let geo = s0.a > 0.001;
+    let z0 = textureLoad(scene_depth, p, 0); let w0 = pix_ndc(p, size, z0);
+    // Camera-motion velocity in pixels (sky uses the far plane, so it blurs with rotation only).
+    let pc = post.prev_vp * w0; var vel = vec2<f32>(0.0);
+    if (pc.w > 0.0 && post.lens.z > 0.5 && tier() >= 2) {
+        let uv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
+        vel = (uv * vec2<f32>(size) - (vec2<f32>(p) + 0.5)) * 0.5; // half a frame of travel (180 degree shutter)
+        let l = length(vel); if (l > 24.0) { vel *= 24.0 / l; }
+    }
+    let dist = select(9000.0, length(w0.xyz - post.eye.xyz), geo);
+    let focus = focus_dist(size); let coc = coc_px(dist, focus);
+    let moving = length(vel) > 0.75; let blurry = coc > 0.75;
+    if (!moving && !blurry) { return scene(p, size); }
+    var acc = scene(p, size); var ws = 1.0;
+    let n = select(8, 14, tier() >= 2);
+    for (var i = 0; i < n; i++) {
+        let t = (f32(i) + jit) / f32(n) - 0.5;
+        var o = vel * t * 2.0;
+        let a = (f32(i) + jit) * 2.39996; let rr = sqrt((f32(i) + 0.5) / f32(n)); o += vec2<f32>(cos(a), sin(a)) * rr * coc;
+        let q = clamp(p + vec2<i32>(o), vec2<i32>(0), size - vec2<i32>(1));
+        let sq = textureLoad(hdr_scene, q, 0); let dq = select(9000.0, length(pix_ndc(q, size, textureLoad(scene_depth, q, 0)).xyz - post.eye.xyz), sq.a > 0.001);
+        // A sample only contributes when its own blur reaches this pixel (no sharp foreground bleeding into the background).
+        let reach = select(1.0, smoothstep(0.0, 1.0, coc_px(dq, focus) / max(length(o), 0.5)), dq < dist - 0.3);
+        acc += scene(q, size) * reach; ws += reach;
+    }
+    return acc / ws;
+}
+fn grade(c: vec3<f32>, uv: vec2<f32>, p: vec2<f32>) -> vec3<f32> {
+    var g = c;
+    let l = luma(g); g = mix(vec3<f32>(l), g, 1.08);                                   // gentle vibrance
+    g = mix(g, g * vec3<f32>(1.04, 1.0, 0.95), smoothstep(0.35, 0.9, l));              // warm highlights
+    g = mix(g, g * vec3<f32>(0.96, 1.0, 1.05), 1.0 - smoothstep(0.0, 0.35, l));        // cool shadows
+    g = clamp((g - 0.5) * 1.04 + 0.5, vec3<f32>(0.0), vec3<f32>(1.0));
+    let v = distance(uv, vec2<f32>(0.5)); g *= 1.0 - 0.28 * smoothstep(0.35, 0.85, v);  // vignette
+    g += (bh(p + post.eye.w * 7.0) - 0.5) * 0.012;                                       // film grain
+    return g;
+}
+// Auto-exposure: log-average of a sparse screen grid, eased toward neutral so the look stays stable.
+fn exposure(size: vec2<i32>) -> f32 {
+    var s = 0.0;
+    for (var y = 0; y < 4; y++) { for (var x = 0; x < 4; x++) {
+        let q = vec2<i32>((vec2<f32>(f32(x), f32(y)) + 0.5) / 4.0 * vec2<f32>(size)); s += log(max(luma(min(scene(q, size), vec3<f32>(8.0))), 0.02));
+    } }
+    let avg = exp(s / 16.0); return clamp(pow(0.28 / avg, 0.35), 0.75, 1.45);
+}
+// ---- Screen-space reflections: geometric normal from depth, hierarchical-ish exponential march with binary refinement; misses fall back to the sky. ----
+const WATER_Y: f32 = -0.8;
+fn geo_normal(p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>) -> vec3<f32> {
+    let zx0 = textureLoad(scene_depth, clamp(p + vec2<i32>(-1, 0), vec2<i32>(0), size - vec2<i32>(1)), 0); let zx1 = textureLoad(scene_depth, clamp(p + vec2<i32>(1, 0), vec2<i32>(0), size - vec2<i32>(1)), 0);
+    let zy0 = textureLoad(scene_depth, clamp(p + vec2<i32>(0, -1), vec2<i32>(0), size - vec2<i32>(1)), 0); let zy1 = textureLoad(scene_depth, clamp(p + vec2<i32>(0, 1), vec2<i32>(0), size - vec2<i32>(1)), 0);
+    let a0 = pix_ndc(p + vec2<i32>(-1, 0), size, zx0).xyz - pw; let a1 = pix_ndc(p + vec2<i32>(1, 0), size, zx1).xyz - pw;
+    let b0 = pix_ndc(p + vec2<i32>(0, -1), size, zy0).xyz - pw; let b1 = pix_ndc(p + vec2<i32>(0, 1), size, zy1).xyz - pw;
+    let dx = select(a1, -a0, dot(a0, a0) < dot(a1, a1)); let dy = select(b1, -b0, dot(b0, b0) < dot(b1, b1));
+    var n = normalize(cross(dx, dy)); if (dot(n, post.eye.xyz - pw) < 0.0) { n = -n; } return n;
+}
+fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f32>, jit: f32) -> vec3<f32> {
+    var n = geo_normal(p, size, pw);
+    let water = abs(pw.y - WATER_Y) < 0.05 && n.y > 0.9;
+    if (water) { let q = vec3<f32>(pw.xz * 0.9, post.eye.w * 0.5); n = normalize(vec3<f32>((vn3(q) - 0.5) * 0.06, 1.0, (vn3(q + vec3<f32>(7.3, 1.7, 3.1)) - 0.5) * 0.06)); }
+    let ndv = clamp(dot(n, -view), 0.0, 1.0); let fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+    let refl = select(fres * 0.35 * smoothstep(0.75, 0.15, ndv) * select(1.0, 0.22, n.y > 0.92), min(0.04 + fres, 0.85), water); // flat non-water ground is matte: no wet-plastic sheen
+    if (refl < 0.015) { return c; }
+    let r = reflect(view, n); let d0 = length(pw - post.eye.xyz);
+    var t = 0.2 * (0.6 + jit * 0.8); var prev_t = 0.0; var hit = false; var hit_uv = vec2<f32>(0.0); var conf = 0.0;
+    for (var i = 0; i < 28; i++) {
+        let sp = pw + r * t; let cl = post.view_proj * vec4<f32>(sp, 1.0); if (cl.w <= 0.0) { break; }
+        let uv = vec2<f32>(cl.x / cl.w * 0.5 + 0.5, 0.5 - cl.y / cl.w * 0.5); if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { break; }
+        let q = vec2<i32>(uv * vec2<f32>(size)); let z = textureLoad(scene_depth, q, 0);
+        if (z < 0.99999) {
+            let dw = length(pix_ndc(q, size, z).xyz - post.eye.xyz); let ds = length(sp - post.eye.xyz);
+            if (ds >= dw && ds - dw < 0.6 + t * 0.08) { hit = true; hit_uv = uv; conf = 1.0 - smoothstep(0.7, 1.0, max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0); break; }
+        }
+        prev_t = t; t *= 1.28;
+    }
+    var rc: vec3<f32>;
+    if (hit) {
+        var lo = prev_t; var hi = t; var uvh = hit_uv;
+        for (var k = 0; k < 5; k++) {
+            let m = 0.5 * (lo + hi); let sp = pw + r * m; let cl = post.view_proj * vec4<f32>(sp, 1.0); let uv = vec2<f32>(cl.x / cl.w * 0.5 + 0.5, 0.5 - cl.y / cl.w * 0.5);
+            let q = vec2<i32>(clamp(uv, vec2<f32>(0.0), vec2<f32>(0.999)) * vec2<f32>(size)); let z = textureLoad(scene_depth, q, 0);
+            let dw = length(pix_ndc(q, size, z).xyz - post.eye.xyz);
+            if (length(sp - post.eye.xyz) >= dw) { hi = m; uvh = uv; } else { lo = m; }
+        }
+        let hq = vec2<i32>(clamp(uvh, vec2<f32>(0.0), vec2<f32>(0.999)) * vec2<f32>(size));
+        rc = min(scene(hq, size), vec3<f32>(6.0)); rc = mix(rc, sky(r) * post.sun_dir.w, 1.0 - conf);
+    } else if (water) { return c; }                    // the water shader already carries the sky reflection
+    else { rc = sky(r) * post.sun_dir.w * smoothstep(-0.05, 0.25, r.y); }
+    return mix(c, rc, select(refl * 0.6, refl * select(conf, 1.0, hit), water || hit));
+}
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(hdr_scene)); let p = vec2<i32>(pos.xy);
-    var c = scene(p, size);
-    if (textureLoad(hdr_scene, p, 0).a > 0.001) { c *= blurred_ao(p, size); } // contact shading on geometry only
+    let jit0 = bh(vec2<f32>(p) * 0.37 + post.eye.w * 3.0);
+    var c = select(scene(p, size), camera_gather(p, size, jit0), tier() >= 2 && !is_portrait());
+    let s0 = textureLoad(hdr_scene, p, 0); let is_sky = s0.a <= 0.001 && !is_portrait();
+    if (!is_portrait()) {
+        let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);
+        let jit = bh(vec2<f32>(p) * 0.73 + post.eye.w);
+        let l = normalize(-post.sun_dir.xyz);
+        var dist = 9000.0; var dir: vec3<f32>;
+        if (is_sky) { let far = post.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0); dir = normalize(far.xyz / far.w - post.eye.xyz); c = clouds(c, dir, jit); }
+        else { let z = textureLoad(scene_depth, p, 0); let wp = post.inv_view_proj * vec4<f32>(ndc, z, 1.0); let wv = wp.xyz / wp.w - post.eye.xyz; dist = length(wv); dir = wv / max(dist, 1e-4); }
+        if (!is_sky && tier() >= 1) { c = ssr(c, p, size, post.eye.xyz + dir * dist, dir, jit); }
+        c = height_fog(c, dir, dist, l);
+        c += god_rays(p, size, dir, l, jit) * post.sun_dir.w;
+    }
+    if (textureLoad(hdr_scene, p, 0).a > 0.001) { let ao_v = blurred_ao(p, size); c *= ao_v; if (tier() >= 1 && !is_portrait() && !gi_on()) { c += gi_bleed(p, size, c) * ao_v; } } // contact shading on geometry only
     // Gaussian-weighted bloom gather of thresholded highlights over rings of growing radius.
     var bloom = vec3<f32>(0.0); var wsum = 0.0;
-    for (var r = 1; r <= 4; r++) { for (var k = 0; k < 8; k++) {
+    let rings = select(select(2, 3, tier() == 1), 4, tier() >= 2);
+    for (var r = 1; r <= rings; r++) { for (var k = 0; k < 8; k++) {
         let a = f32(k) * 0.785398 + f32(r) * 0.39;
         let o = vec2<i32>(vec2<f32>(cos(a), sin(a)) * f32(r * r) * 3.0);
         // Karis-weighted: a tiny, very bright point (a catchlight) adds a soft glow, never sharp copies of itself at the taps.
@@ -93,6 +354,9 @@ fn bright(c: vec3<f32>) -> vec3<f32> {
         let w = exp(-f32(r * r) / 8.0); bloom += b / (1.0 + dot(b, vec3<f32>(0.2126, 0.7152, 0.0722))) * w; wsum += w;
     } }
     c += bloom / max(wsum, 0.0001) * 0.6;
-    let mapped = clamp((c * (2.51 * c + vec3<f32>(0.03))) / (c * (2.43 * c + vec3<f32>(0.59)) + vec3<f32>(0.14)), vec3<f32>(0.0), vec3<f32>(1.0));
+    if (tier() >= 1 && !is_portrait()) { c *= select(1.0, exposure(size), tier() >= 2); }
+    var mapped = tone(c);
+    if (tier() >= 1 && !taa_on() && !is_portrait()) { mapped = fxaa(p, size, mapped, s0.a > 0.001); }
+    if (tier() >= 1 && !is_portrait()) { mapped = grade(mapped, (vec2<f32>(p) + 0.5) / vec2<f32>(size), vec2<f32>(p)); }
     return vec4<f32>(mapped, 1.0);
 }

@@ -1,0 +1,57 @@
+// Camera-facing soft particles: fire (hot additive-ish glow), smoke (lit, growing), sparks (velocity-stretched), dust.
+struct P { pos: vec3<f32>, age: f32, vel: vec3<f32>, life: f32, kind: u32, size: f32, seed: f32, pad: f32 };
+struct DrawU { right: vec4<f32>, up: vec4<f32>, params: vec4<f32> }; // params = (near, far, soft metres, time)
+@group(1) @binding(0) var<storage, read> parts: array<P>;
+@group(1) @binding(1) var<uniform> du: DrawU;
+@group(1) @binding(2) var scene_depth: texture_depth_2d;
+struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) col: vec4<f32>, @location(2) soft: vec2<f32>, @location(3) seed: f32 };
+fn lin_depth(z: f32) -> f32 { return du.params.x * du.params.y / (du.params.y - z * (du.params.y - du.params.x)); }
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
+    var o: VOut; let p = parts[ii];
+    o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0); o.uv = vec2<f32>(0.0); o.col = vec4<f32>(0.0); o.soft = vec2<f32>(0.0); o.seed = p.seed;
+    if (p.age >= p.life) { return o; }
+    let t = clamp(p.age / p.life, 0.0, 1.0);
+    var corners = array<vec2<f32>, 6>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
+    let c = corners[vi]; var size = p.size; var col = vec3<f32>(1.0); var alpha = 1.0;
+    let r = du.right.xyz; let u = du.up.xyz; var ax = r; var ay = u;
+    switch (p.kind) {
+        case 0u: { // fire
+            size *= 0.5 + 0.8 * sin(3.14159 * min(t * 1.4, 1.0)) + 0.2;
+            col = mix(mix(vec3<f32>(5.5, 4.0, 1.6), vec3<f32>(3.0, 1.0, 0.18), smoothstep(0.0, 0.35, t)), vec3<f32>(0.55, 0.08, 0.01), smoothstep(0.35, 1.0, t));
+            alpha = 0.55 * (1.0 - t) * smoothstep(0.0, 0.06, t);
+        }
+        case 1u: { // smoke: lit by sun and sky, darker toward the core
+            size *= 1.0 + 3.2 * t;
+            let lit = g.sky.rgb * 0.55 + g.sun_color.rgb * 0.06; col = lit * mix(0.35, 1.0, t);
+            alpha = 0.30 * (1.0 - t) * smoothstep(0.0, 0.12, t);
+        }
+        case 2u: { // spark: stretched along its screen-space velocity
+            let v = vec2<f32>(dot(p.vel, r), dot(p.vel, u)); let sp = length(v); let d2 = select(vec2<f32>(1.0, 0.0), v / sp, sp > 1e-3);
+            let stretch = 1.0 + sp * 0.07; ax = (r * d2.x + u * d2.y) * stretch; ay = (-r * d2.y + u * d2.x) * 0.35;
+            col = mix(vec3<f32>(9.0, 5.5, 1.8), vec3<f32>(3.0, 0.7, 0.1), t); alpha = 1.0 - t * t;
+        }
+        default: { // dust
+            size *= 1.0 + 1.6 * t; col = g.sky.rgb * 0.5 + g.sun_color.rgb * 0.045 + vec3<f32>(0.05, 0.035, 0.02); alpha = 0.18 * (1.0 - t);
+        }
+    }
+    let world = p.pos + (ax * c.x + ay * c.y) * size;
+    o.pos = g.view_proj * vec4<f32>(world, 1.0); o.uv = c; o.col = vec4<f32>(col, alpha); o.soft = vec2<f32>(size, f32(p.kind));
+    return o;
+}
+struct FOut { @location(0) color: vec4<f32>, @location(1) cover: vec4<f32> };
+@fragment fn fs(i: VOut) -> FOut {
+    var o: FOut;
+    let d2 = dot(i.uv, i.uv); if (d2 >= 1.0) { discard; }
+    var a = (1.0 - d2) * (1.0 - d2);
+    let kind = u32(i.soft.y + 0.5);
+    if (kind == 0u || kind == 1u || kind == 3u) { // break the disc up with noise so puffs read as turbulent, not as round sprites
+        let n = fract(sin(dot(floor((i.uv + vec2<f32>(i.seed * 7.0)) * 5.0), vec2<f32>(12.9898, 78.233))) * 43758.5453);
+        a *= 0.65 + 0.35 * n;
+    }
+    // Soft particles: fade where the quad meets scene geometry.
+    let z = textureLoad(scene_depth, vec2<i32>(i.pos.xy), 0);
+    let fade = clamp((lin_depth(z) - lin_depth(i.pos.z)) / max(du.params.z * max(i.soft.x, 0.2), 0.05), 0.0, 1.0);
+    let al = clamp(i.col.a * a * fade, 0.0, 1.0);
+    o.color = vec4<f32>(i.col.rgb * al, al); o.cover = vec4<f32>(al, 0.0, 0.0, al);
+    return o;
+}

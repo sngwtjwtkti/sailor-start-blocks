@@ -1,0 +1,17 @@
+{ "sailor": 1, "name": "Boss Fight", "description": "Beat the boss; after 15 seconds it calls minions.", "seed": 12,
+  "world": { "half": [14, 14] }, "player": { "start": [0, 0, 10], "speed": 6.5, "health": 100 },
+  "vars": { "hits": 0 },
+  "templates": {
+    "boss": { "shape": "box", "size": [1.2, 1.4, 1.2], "color": [0.5, 0.1, 0.6, 1], "tags": ["boss", "enemy"], "health": 150, "behavior": { "kind": "chase", "speed": 2.0, "sight": 80 },
+      "on_death": [ { "act": "add", "var": "score", "value": 500 }, { "act": "cue", "channel": "visual", "name": "burst" } ] },
+    "minion": { "shape": "sphere", "size": [0.45, 0.45, 0.45], "color": [0.9, 0.4, 0.2, 1], "tags": ["minion", "enemy"], "health": 10, "behavior": { "kind": "chase", "speed": 2.4, "sight": 80 } } },
+  "objects": [ { "template": "boss", "at": [0, 1.4, -8] } ],
+  "machines": { "fight": { "initial": "phase1", "states": { "phase1": { "after": { "seconds": 15, "to": "phase2" } }, "phase2": { "on_enter": [ { "act": "message", "text": "THE BOSS CALLS MINIONS", "seconds": 2 } ] } } } },
+  "spawners": [ { "template": "minion", "every": 4, "min": [-12, 0.5, -12], "max": [12, 0.5, -6], "max_alive": 2, "state": "fight.phase2", "avoid_player": 6 } ],
+  "rules": [
+    { "id": "swing", "when": { "on": "event", "name": "action" }, "cooldown": 0.3, "do": [ { "act": "hit", "tag": "enemy", "range": 2.8, "amount": 10 } ] },
+    { "id": "boss_dead", "when": { "on": "removed", "tag": "boss" }, "do": [ { "act": "win", "message": "BOSS DEFEATED" } ] },
+    { "id": "bite", "when": { "on": "every", "seconds": 1 }, "if": { "test": "near", "tag": "enemy", "within": 1.8 }, "do": [ { "act": "damage_player", "amount": 5 } ] }
+  ],
+  "hud": [ { "text": "ENEMIES {#enemy}" }, { "text": "SCORE {score}" } ], "objective": [ { "text": "PRESS F TO SWING - DEFEAT THE BOSS" } ],
+  "bot": { "fight": ["enemy"], "give_up": 120 } }

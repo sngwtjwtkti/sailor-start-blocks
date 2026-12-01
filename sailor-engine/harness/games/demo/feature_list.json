@@ -1,0 +1,11 @@
+{
+  "game": "demo",
+  "features": [
+    {"id": "f01", "text": "Player can collect all coins and reach the zone by walking", "check": "bot_qa::tests::steered_bot_walks_the_whole_objective_loop", "passes": false},
+    {"id": "f02", "text": "Jump forgiveness: coyote time and input buffer", "check": "feel tests", "passes": false},
+    {"id": "f03", "text": "Getting caught freezes frames and shakes the camera", "check": "bot_qa::tests::being_caught_freezes_frames_and_shakes_the_camera", "passes": false},
+    {"id": "f04", "text": "Every primary action reaches at least two feedback channels", "check": "bot_qa::tests::bot_run_feedback_and_footstep_rules_hold", "passes": false},
+    {"id": "f05", "text": "Scripted bonus coin appears via Luau", "check": "bot_qa::tests::luau_script_changes_the_game_without_an_engine_rebuild_and_stays_deterministic", "passes": false},
+    {"id": "f06", "text": "A recorded session replays bit-identically", "check": "bot_qa::tests::recorded_input_replays_to_the_same_fingerprint", "passes": false}
+  ]
+}

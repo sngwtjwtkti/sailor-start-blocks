@@ -13,7 +13,7 @@ pub struct BotReport {
     pub fingerprint: u64,
 }
 
-fn fingerprint(s: &Sim) -> u64 {
+pub fn fingerprint(s: &Sim) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut eat = |x: u32| { h ^= x as u64; h = h.wrapping_mul(0x100000001b3); };
     for e in s.ecs.entities() {
@@ -36,11 +36,17 @@ pub fn invariants(s: &Sim, start_entities: usize, last_score: u32) -> Vec<String
     if s.score < last_score || s.score % 10 != 0 { v.push(format!("invalid score {last_score} -> {}", s.score)); }
     if !(0.0..=MAX_HEALTH).contains(&s.health) || !(0.0..=MAX_STAMINA).contains(&s.stamina) { v.push("vitals out of range".into()); }
     if s.player_pos().y < -5.0 { v.push("player fell out of the world".into()); }
+    if s.trauma.value() > s.tuning.max_trauma + 1e-6 { v.push("camera trauma above cap".into()); }
+    if s.shake_offset().abs().max_element() > s.tuning.max_shake + 1e-6 { v.push("camera shake above cap".into()); }
     v
 }
 
 /// Drive the player: nearest coin first, then the trigger zone; hop when blocked.
-pub fn run(max_steps: u32) -> BotReport {
+pub fn run(max_steps: u32) -> BotReport { run_recorded(max_steps).0 }
+
+/// Same as `run`, also returning the exact input trace so it can be replayed.
+pub fn run_recorded(max_steps: u32) -> (BotReport, crate::replay::Recording) {
+    let mut rec = crate::replay::Recording::default();
     let mut s = Sim::demo();
     let start = s.ecs.entities().count();
     let mut r = BotReport { steps: 0, score: 0, coins: 0, zone_entered: false, guard_states: BTreeSet::new(), jumps: 0, footsteps: 0,
@@ -59,6 +65,7 @@ pub fn run(max_steps: u32) -> BotReport {
         if stuck > 10 { s.input.jump_queued = true; stuck = 0; }
         last = p;
         let score = s.score;
+        rec.frames.push(crate::replay::InputFrame::capture(&s.input));
         s.step();
         r.steps = step + 1;
         for g in s.ecs.entities().filter_map(|e| s.brains.get(e)) { r.guard_states.insert(format!("{:?}", g.state)); }
@@ -75,7 +82,7 @@ pub fn run(max_steps: u32) -> BotReport {
     r.footsteps = s.events.iter().filter(|e| **e == GameEvent::Footstep).count() as u32;
     r.fingerprint = fingerprint(&s);
     let _ = AiState::Idle;
-    r
+    (r, rec)
 }
 
 #[cfg(test)]
@@ -101,6 +108,68 @@ mod tests {
     #[test]
     fn bot_run_replays_bit_identically() {
         assert_eq!(run(900), run(900));
+    }
+    #[test]
+    fn recorded_input_replays_to_the_same_fingerprint() {
+        let (r, rec) = run_recorded(900);
+        assert_eq!(crate::replay::replay(&rec, Sim::demo), r.fingerprint);
+        let back = crate::replay::Recording::from_json(&rec.to_json()).unwrap();
+        assert_eq!(back, rec);
+        assert_eq!(crate::replay::replay(&back, Sim::demo), r.fingerprint);
+    }
+    #[test]
+    fn a_changed_input_changes_the_fingerprint() {
+        let (r, mut rec) = run_recorded(900);
+        rec.frames[100].mx += 0.5; rec.frames[100].my -= 0.5;
+        assert_ne!(crate::replay::replay(&rec, Sim::demo), r.fingerprint);
+    }
+    #[test]
+    fn primary_actions_reach_two_feedback_channels() {
+        let mut s = Sim::demo();
+        let p = s.player.unwrap();
+        for _ in 0..300 { if s.ecs.bodies.get(p).is_some_and(|b| b.grounded()) { break; } s.step(); }
+        s.input.jump_queued = true; s.step();
+        assert!(s.events.contains(&GameEvent::Jumped), "player grounded at start");
+        assert!(s.telemetry.layered_feedback_violations(&["jump"]).is_empty());
+        assert!(s.telemetry.channels_for("jump").len() >= 2);
+    }
+    #[test]
+    fn bot_run_feedback_and_footstep_rules_hold() {
+        let mut s = Sim::demo();
+        let (_, rec) = run_recorded(3600);
+        for f in &rec.frames { f.apply(&mut s.input); s.step(); }
+        let v = s.telemetry.layered_feedback_violations(&["jump", "caught", "pickup", "alert", "zone"]);
+        assert!(v.is_empty(), "{v:?}");
+        let names: Vec<&str> = s.telemetry.records.iter().filter(|r| r.cause == "footstep").map(|r| r.name.as_str()).collect();
+        assert!(names.len() > 5 && names.windows(2).all(|w| w[0] != w[1]), "{names:?}");
+    }
+    #[test]
+    fn being_caught_freezes_frames_and_shakes_the_camera() {
+        let mut s = Sim::demo();
+        s.events.push(GameEvent::Caught);
+        s.react(0, 1.0 / 60.0);
+        assert!(s.trauma.value() > 0.0 && s.hitstop.active());
+        let t0 = s.tick;
+        let n = s.tuning.hitstop_frames as u64;
+        for _ in 0..n { s.step(); }
+        assert!(!s.hitstop.active());
+        assert_eq!(s.tick, t0 + n);
+    }
+    #[test]
+    fn luau_script_changes_the_game_without_an_engine_rebuild_and_stays_deterministic() {
+        let script = "local spawned = false\nfunction on_tick(s) if s.tick == 10 and not spawned then spawned = true; sailor.spawn_pickup(s.x + 2, 0.5, s.z, 10) end end\nfunction on_event(s, e) if e == 'Jumped' then sailor.emit('visual', 'jump', 'dust_puff') end end";
+        let go = || {
+            let mut s = Sim::demo(); s.attach_script(script, 42).unwrap();
+            let (_, rec) = run_recorded(300);
+            for f in &rec.frames { f.apply(&mut s.input); s.step(); }
+            assert!(s.script.as_ref().unwrap().errors.is_empty());
+            let pickups = s.ecs.entities().filter(|&e| s.pickups.get(e).is_some()).count();
+            (pickups, fingerprint(&s))
+        };
+        let (base, _) = { let mut s = Sim::demo(); let (_, rec) = run_recorded(300); for f in &rec.frames { f.apply(&mut s.input); s.step(); } (s.ecs.entities().filter(|&e| s.pickups.get(e).is_some()).count(), 0) };
+        let a = go(); let b = go();
+        assert_eq!(a, b, "scripted runs replay identically");
+        assert_eq!(a.0, base + 1, "script spawned exactly one extra pickup");
     }
     #[test]
     fn invariants_catch_nan_and_score_regressions() {

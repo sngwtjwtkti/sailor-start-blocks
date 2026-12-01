@@ -1,0 +1,459 @@
+{
+ "sailor": 1,
+ "name": "Ledge Hopper (animated)",
+ "description": "Collect the green gems. The gold gem sits on a high ledge: double jump (Space twice) up to it. Press X to dash.",
+ "seed": 7,
+ "world": {
+  "half": [
+   16,
+   16
+  ],
+  "obstacles": [
+   {
+    "at": [
+     0,
+     1.4,
+     -8
+    ],
+    "half": [
+     3,
+     1.4,
+     1.2
+    ],
+    "color": [
+     0.55,
+     0.5,
+     0.65,
+     1
+    ]
+   }
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   10
+  ],
+  "speed": 6.5,
+  "air_jumps": 1,
+  "dash": {
+   "speed": 22,
+   "secs": 0.18,
+   "cooldown": 1.2
+  },
+  "camera": {
+   "mode": "isometric",
+   "distance": 20
+  }
+ },
+ "vars": {
+  "gems": 0,
+  "bonus": 0
+ },
+ "templates": {
+  "gem": {
+   "shape": "sphere",
+   "size": [
+    0.35,
+    0.35,
+    0.35
+   ],
+   "color": [
+    0.2,
+    0.9,
+    0.45,
+    1
+   ],
+   "tags": [
+    "gem"
+   ],
+   "on_touch": [
+    {
+     "act": "animate",
+     "trigger": "cheer"
+    },
+    {
+     "act": "add",
+     "var": "gems",
+     "value": 1
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  },
+  "gold": {
+   "shape": "sphere",
+   "size": [
+    0.4,
+    0.4,
+    0.4
+   ],
+   "color": [
+    1,
+    0.8,
+    0.15,
+    1
+   ],
+   "tags": [
+    "gold"
+   ],
+   "on_touch": [
+    {
+     "act": "animate",
+     "trigger": "cheer"
+    },
+    {
+     "act": "add",
+     "var": "bonus",
+     "value": 1
+    },
+    {
+     "act": "message",
+     "text": "LEDGE GEM!",
+     "seconds": 2
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "gem",
+   "at": [
+    -8,
+    0.6,
+    4
+   ]
+  },
+  {
+   "template": "gem",
+   "at": [
+    8,
+    0.6,
+    4
+   ]
+  },
+  {
+   "template": "gem",
+   "at": [
+    -8,
+    0.6,
+    -2
+   ]
+  },
+  {
+   "template": "gem",
+   "at": [
+    8,
+    0.6,
+    -2
+   ]
+  },
+  {
+   "template": "gold",
+   "at": [
+    0,
+    3.2,
+    -8
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "gems",
+  "op": ">=",
+  "value": 4
+ },
+ "time_limit": 90,
+ "hud": [
+  {
+   "text": "GEMS {gems}/4   LEDGE {bonus}/1"
+  }
+ ],
+ "objective": [
+  {
+   "text": "COLLECT 4 GEMS. DOUBLE JUMP FOR GOLD."
+  }
+ ],
+ "bot": {
+  "seek": [
+   "gem"
+  ],
+  "give_up": 80
+ },
+ "animation": {
+  "clips": {
+   "idle": {
+    "procedural": "idle",
+    "loop": true
+   },
+   "walk": {
+    "procedural": "walk"
+   },
+   "run": {
+    "procedural": "run"
+   },
+   "jump": {
+    "procedural": "jump"
+   },
+   "fall": {
+    "procedural": "fall"
+   },
+   "dash": {
+    "procedural": "dash"
+   },
+   "cheer": {
+    "keys": {
+     "duration": 0.7,
+     "tracks": {
+      "l_shoulder": [
+       {
+        "t": 0,
+        "rot": [
+         0,
+         0,
+         0
+        ]
+       },
+       {
+        "t": 0.2,
+        "rot": [
+         0,
+         0,
+         160
+        ]
+       },
+       {
+        "t": 0.5,
+        "rot": [
+         0,
+         0,
+         150
+        ]
+       },
+       {
+        "t": 0.7,
+        "rot": [
+         0,
+         0,
+         0
+        ]
+       }
+      ],
+      "r_shoulder": [
+       {
+        "t": 0,
+        "rot": [
+         0,
+         0,
+         0
+        ]
+       },
+       {
+        "t": 0.2,
+        "rot": [
+         0,
+         0,
+         -160
+        ]
+       },
+       {
+        "t": 0.5,
+        "rot": [
+         0,
+         0,
+         -150
+        ]
+       },
+       {
+        "t": 0.7,
+        "rot": [
+         0,
+         0,
+         0
+        ]
+       }
+      ],
+      "hips": [
+       {
+        "t": 0,
+        "y": 0
+       },
+       {
+        "t": 0.2,
+        "y": 0.12
+       },
+       {
+        "t": 0.4,
+        "y": 0
+       },
+       {
+        "t": 0.7,
+        "y": 0
+       }
+      ]
+     }
+    }
+   }
+  },
+  "states": [
+   {
+    "name": "ground",
+    "motion": {
+     "blend": {
+      "param": "speed",
+      "points": [
+       [
+        0,
+        "idle"
+       ],
+       [
+        2.5,
+        "walk"
+       ],
+       [
+        7,
+        "run"
+       ]
+      ]
+     }
+    }
+   },
+   {
+    "name": "air",
+    "motion": {
+     "clip": "jump"
+    }
+   },
+   {
+    "name": "fall",
+    "motion": {
+     "clip": "fall"
+    }
+   },
+   {
+    "name": "dash",
+    "motion": {
+     "clip": "dash"
+    }
+   },
+   {
+    "name": "cheer",
+    "motion": {
+     "clip": "cheer"
+    }
+   }
+  ],
+  "transitions": [
+   {
+    "from": "*",
+    "to": "dash",
+    "when": [
+     {
+      "trigger": "dash"
+     }
+    ],
+    "fade": 0.05
+   },
+   {
+    "from": "ground",
+    "to": "air",
+    "when": [
+     {
+      "trigger": "jump"
+     }
+    ],
+    "fade": 0.08
+   },
+   {
+    "from": "air",
+    "to": "fall",
+    "when": [
+     {
+      "param": "vy",
+      "lt": -1.0
+     }
+    ],
+    "fade": 0.15
+   },
+   {
+    "from": "ground",
+    "to": "fall",
+    "when": [
+     {
+      "param": "grounded",
+      "lt": 0.5
+     },
+     {
+      "param": "vy",
+      "lt": -1.0
+     }
+    ],
+    "fade": 0.15
+   },
+   {
+    "from": "air",
+    "to": "ground",
+    "when": [
+     {
+      "param": "grounded",
+      "gt": 0.5
+     }
+    ],
+    "fade": 0.1
+   },
+   {
+    "from": "fall",
+    "to": "ground",
+    "when": [
+     {
+      "param": "grounded",
+      "gt": 0.5
+     }
+    ],
+    "fade": 0.1
+   },
+   {
+    "from": "dash",
+    "to": "ground",
+    "when": [
+     {
+      "exit_time": 0.95
+     }
+    ],
+    "fade": 0.1
+   },
+   {
+    "from": "ground",
+    "to": "cheer",
+    "when": [
+     {
+      "trigger": "cheer"
+     }
+    ],
+    "fade": 0.1
+   },
+   {
+    "from": "cheer",
+    "to": "ground",
+    "when": [
+     {
+      "exit_time": 0.95
+     }
+    ],
+    "fade": 0.15
+   }
+  ]
+ }
+}

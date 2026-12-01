@@ -1,0 +1,14 @@
+{ "sailor": 1, "name": "Ledge Hopper", "description": "Collect the green gems. The gold gem sits on a high ledge: double jump (Space twice) up to it. Press X to dash.", "seed": 7,
+  "world": { "half": [16, 16], "obstacles": [ { "at": [0, 1.4, -8], "half": [3, 1.4, 1.2], "color": [0.55, 0.5, 0.65, 1] } ] },
+  "player": { "start": [0, 0, 10], "speed": 6.5, "air_jumps": 1, "dash": { "speed": 22, "secs": 0.18, "cooldown": 1.2 }, "camera": { "mode": "isometric", "distance": 20 } },
+  "vars": { "gems": 0, "bonus": 0 },
+  "templates": {
+    "gem": { "shape": "sphere", "size": [0.35, 0.35, 0.35], "color": [0.2, 0.9, 0.45, 1], "tags": ["gem"],
+      "on_touch": [ { "act": "add", "var": "gems", "value": 1 }, { "act": "cue", "channel": "sound", "name": "coin" }, { "act": "despawn", "target": "self" } ] },
+    "gold": { "shape": "sphere", "size": [0.4, 0.4, 0.4], "color": [1, 0.8, 0.15, 1], "tags": ["gold"],
+      "on_touch": [ { "act": "add", "var": "bonus", "value": 1 }, { "act": "message", "text": "LEDGE GEM!", "seconds": 2 }, { "act": "despawn", "target": "self" } ] }
+  },
+  "objects": [ { "template": "gem", "at": [-8, 0.6, 4] }, { "template": "gem", "at": [8, 0.6, 4] }, { "template": "gem", "at": [-8, 0.6, -2] }, { "template": "gem", "at": [8, 0.6, -2] }, { "template": "gold", "at": [0, 3.2, -8] } ],
+  "win_when": { "test": "var", "name": "gems", "op": ">=", "value": 4 },
+  "time_limit": 90, "hud": [ { "text": "GEMS {gems}/4   LEDGE {bonus}/1" } ], "objective": [ { "text": "COLLECT 4 GEMS. DOUBLE JUMP FOR GOLD." } ],
+  "bot": { "seek": ["gem"], "give_up": 80 } }

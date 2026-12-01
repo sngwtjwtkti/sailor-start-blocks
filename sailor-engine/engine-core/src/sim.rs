@@ -1,6 +1,7 @@
 //! Fixed-timestep clock, physics/collision solver and the demo world.
 use crate::{ecs::*, animation::Rig, ai::{Brain, Pickup, Trigger, GameEvent}, streaming::{ChunkCoord, Streamer}};
 use glam::{Quat, Vec2, Vec3};
+use crate::{feel::{Tuning, JumpAssist, Hitstop, Trauma, SampleVariation}, telemetry::{Telemetry, Channel}, script::{ScriptHost, Command, Snapshot}};
 
 pub const STEP: f64 = 1.0 / 60.0;
 
@@ -17,16 +18,28 @@ impl Clock {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-pub struct Input { pub move_input: Vec2, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32 }
+pub struct Input { pub move_input: Vec2, pub dash_queued: bool, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32, /// True when the jump button was let go: cuts a rising jump short (variable jump height).
+    pub jump_released: bool }
 
 pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::Mat4, pub color: [f32; 4], pub skin: Vec<glam::Mat4> }
 
+/// Optional movement abilities (all off by default, so older games behave exactly as before).
+#[derive(Copy, Clone, Debug, Default)]
+pub struct Moves { pub air_jumps: u32, pub dash_speed: f32, pub dash_secs: f32, pub dash_cooldown: f32, pub air_left: u32, pub dash_t: f32, pub dash_cd: f32, pub dash_dir: Vec2 }
+
 pub struct Sim {
-    pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
+    pub anim: Option<crate::animdata::Driver>, pub anim_pending: Vec<String>, pub tick_from: usize, pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
     pub brains: Storage<Brain>, pub pickups: Storage<Pickup>, pub triggers: Storage<Trigger>, pub chunks: Storage<ChunkCoord>,
     pub streamer: Streamer, pub score: u32, pub events: Vec<GameEvent>,
     /// Player vitals for the HUD: health drops when a guard catches you, stamina drains while sprinting.
     pub health: f32, pub stamina: f32, stride: f32,
+    /// Fixed-step counter, game-feel state, telemetry and the optional Luau game script.
+    pub knock: Option<Vec3>, pub tick: u64, pub tuning: Tuning, pub jump: JumpAssist, pub hitstop: Hitstop, pub trauma: Trauma, pub footsteps: SampleVariation,
+    pub telemetry: Telemetry, pub script: Option<Box<ScriptHost>>,
+    /// Data-driven game (game.rs / gamerules.rs) and the button presses ("action", "action2") waiting for its rules.
+    pub game: Option<Box<crate::gamerules::GameRuntime>>, pub pending_actions: Vec<String>,
+    /// Haptic requests raised by game rules (`cue` with channel "haptic"); the platform layer drains them.
+    pub haptic_cues: Vec<String>,
 }
 pub const MAX_HEALTH: f32 = 100.0;
 pub const MAX_STAMINA: f32 = 100.0;
@@ -63,10 +76,12 @@ fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)
 
 impl Sim {
     pub fn empty() -> Self {
-        Self { ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
+        Self { anim: None, anim_pending: Vec::new(), tick_from: 0, moves: Moves::default(), ecs: Ecs::new(), gravity: -20.0, time_scale: 1.0, input: Input::default(), player: None, rigs: Storage::default(),
             brains: Storage::default(), pickups: Storage::default(), triggers: Storage::default(), chunks: Storage::default(),
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
-            health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0 }
+            health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
+            tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
+            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new() }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
         self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
@@ -167,9 +182,77 @@ impl Sim {
         s
     }
 
+    /// Camera shake offset for this tick (apply to the camera position in the renderer).
+    pub fn shake_offset(&self) -> Vec3 { self.trauma.offset(self.tick, &self.tuning) }
+
+    /// Attach a Luau game script and run its `on_start` hook.
+    pub fn attach_script(&mut self, source: &str, seed: u64) -> Result<(), String> {
+        let mut host = ScriptHost::new(source, seed)?;
+        let cmds = host.call("on_start", &self.snapshot(0.0), None);
+        self.script = Some(Box::new(host));
+        self.apply(cmds);
+        Ok(())
+    }
+    fn snapshot(&self, dt: f32) -> Snapshot {
+        Snapshot { tick: self.tick, player: self.player_pos().to_array(), score: self.score, health: self.health, stamina: self.stamina, dt }
+    }
+    fn apply(&mut self, cmds: Vec<Command>) {
+        for c in cmds {
+            match c {
+                Command::SpawnPickup { pos, value } => { if self.ecs.entities().count() < 512 { self.spawn_pickup(Vec3::from_array(pos), value); } }
+                Command::Shake(a) => self.trauma.add(a, &self.tuning),
+                Command::Hitstop(n) => self.hitstop.trigger(n),
+                Command::Heal(a) => if a.is_finite() { self.health = (self.health + a).clamp(0.0, MAX_HEALTH) },
+                Command::Emit { channel, cause, name } => self.telemetry.emit(self.tick, channel, &cause, &name),
+                Command::Log(_) => {}
+            }
+        }
+    }
+    /// Turn this step's game events into feedback on several channels, then let the script react.
+    pub(crate) fn react(&mut self, from: usize, dt: f32) {
+        let new: Vec<GameEvent> = self.events[from..].to_vec();
+        let t = self.tick;
+        for ev in &new {
+            match ev {
+                GameEvent::Jumped => { self.telemetry.emit(t, Channel::Motion, "jump", "squash_stretch"); self.telemetry.emit(t, Channel::Sound, "jump", "jump_sfx"); }
+                GameEvent::Dashed => { self.telemetry.emit(t, Channel::Motion, "dash", "stretch"); self.telemetry.emit(t, Channel::Sound, "dash", "dash_sfx"); }
+                GameEvent::Footstep => { let i = self.footsteps.pick(4, t); self.telemetry.emit(t, Channel::Sound, "footstep", &format!("footstep_{i}")); }
+                GameEvent::Caught => {
+                    self.trauma.add(self.tuning.caught_trauma, &self.tuning); self.hitstop.trigger(self.tuning.hitstop_frames);
+                    self.telemetry.emit(t, Channel::Visual, "caught", "screen_shake"); self.telemetry.emit(t, Channel::Motion, "caught", "hitstop");
+                    self.telemetry.emit(t, Channel::Sound, "caught", "hit_sfx"); self.telemetry.emit(t, Channel::Ui, "caught", "health_flash");
+                }
+                GameEvent::PickedUp { .. } => { self.telemetry.emit(t, Channel::Sound, "pickup", "coin_sfx"); self.telemetry.emit(t, Channel::Visual, "pickup", "sparkle"); self.telemetry.emit(t, Channel::Ui, "pickup", "score_pulse"); }
+                GameEvent::GuardAlert => { self.telemetry.emit(t, Channel::Sound, "alert", "alert_sting"); self.telemetry.emit(t, Channel::Ui, "alert", "alert_icon"); }
+                GameEvent::ZoneEntered => { self.telemetry.emit(t, Channel::Sound, "zone", "zone_chime"); self.telemetry.emit(t, Channel::Ui, "zone", "objective_update"); }
+            }
+        }
+        if self.script.is_some() {
+            let snap = self.snapshot(dt);
+            let mut host = self.script.take().unwrap();
+            let mut cmds = host.call("on_tick", &snap, None);
+            for ev in &new { cmds.extend(host.call("on_event", &snap, Some(&format!("{ev:?}")))); }
+            self.script = Some(host);
+            self.apply(cmds);
+        }
+    }
+
     pub fn step(&mut self) {
         let dt = STEP as f32 * self.time_scale;
         if !dt.is_finite() || dt <= 0.0 { return; }
+        self.tick += 1;
+        self.trauma.tick(dt, &self.tuning);
+        if self.hitstop.freeze() { return; }
+        let from = self.events.len(); self.tick_from = from;
+        self.step_core();
+        self.react(from, dt);
+        if let Some(mut g) = self.game.take() { g.step(self, dt, from); self.game = Some(g); }
+    }
+
+    fn step_core(&mut self) {
+        let dt = STEP as f32 * self.time_scale;
+        if !dt.is_finite() || dt <= 0.0 { return; }
+
         let focus = self.player_pos();
         self.streamer.update(focus);
         let ids: Vec<EntityId> = self.ecs.entities().filter(|&e| !self.parked(e)).collect();
@@ -182,7 +265,7 @@ impl Sim {
             let want = brain.think(me, player, dt);
             let caught = brain.catches > before; let tint = brain.tint();
             if !was_chasing && brain.state == crate::ai::AiState::Chase { self.events.push(GameEvent::GuardAlert); }
-            if caught { self.events.push(GameEvent::Caught); self.health = (self.health - 25.0).max(0.0); }
+            if caught { self.events.push(GameEvent::Caught); self.health = (self.health - 25.0).max(0.0); if let Some(p) = player { self.knock = Some(Vec3::new(p.x - me.x, 0.0, p.z - me.z).normalize_or(Vec3::Z)); } }
             if let Some(r) = self.ecs.renderables.get_mut(e) { r.color = tint; }
             if let Some(v) = self.ecs.velocities.get_mut(e) {
                 let k = (10.0 * dt).min(1.0);
@@ -202,22 +285,34 @@ impl Sim {
             self.stamina = if sprinting { (self.stamina - 25.0 * dt).max(0.0) } else { (self.stamina + 15.0 * dt).min(MAX_STAMINA) };
             let speed = pc.move_speed * if sprinting { 1.8 } else { 1.0 };
             let want = (fwd * m.y + right * m.x) * speed;
-            let k = (14.0 * dt).min(1.0);
+            let k = (if b.grounded() { 14.0 } else { 7.0 } * dt).min(1.0); // half the steering authority in the air
             v.linear.x += (want.x - v.linear.x) * k;
             v.linear.z += (want.z - v.linear.z) * k;
-            if inp.jump_queued && b.grounded() { v.linear.y = pc.jump_speed; self.events.push(GameEvent::Jumped); }
+            if let Some(d) = self.knock.take() { v.linear.x = d.x * 7.5; v.linear.z = d.z * 7.5; v.linear.y = 4.0; } // hit response: a shove away from the guard
+            if inp.jump_released && v.linear.y > 0.0 { v.linear.y -= 30.0 * dt; } // let go early, jump short
+            let mv = &mut self.moves;
+            if b.grounded() { mv.air_left = mv.air_jumps; }
+            if self.jump.update(b.grounded(), v.linear.y, inp.jump_queued, &self.tuning) { v.linear.y = pc.jump_speed; self.events.push(GameEvent::Jumped); }
+            else if inp.jump_queued && !b.grounded() && mv.air_left > 0 { mv.air_left -= 1; v.linear.y = pc.jump_speed * 0.92; self.events.push(GameEvent::Jumped); }
+            // Dash: a short burst in the move direction (or straight ahead) that ignores gravity while it lasts.
+            mv.dash_cd = (mv.dash_cd - dt).max(0.0);
+            if mv.dash_speed > 0.0 && inp.dash_queued && mv.dash_cd <= 0.0 && mv.dash_t <= 0.0 {
+                let d = if moving { Vec2::new(want.x, want.z).normalize_or_zero() } else { Vec2::new(fwd.x, fwd.z) };
+                mv.dash_dir = d; mv.dash_t = mv.dash_secs; mv.dash_cd = mv.dash_cooldown + mv.dash_secs; self.events.push(GameEvent::Dashed);
+            }
+            if mv.dash_t > 0.0 { mv.dash_t -= dt; v.linear.x = mv.dash_dir.x * mv.dash_speed; v.linear.z = mv.dash_dir.y * mv.dash_speed; v.linear.y = v.linear.y.max(0.0); }
             let ground_speed = Vec2::new(v.linear.x, v.linear.z).length();
             if b.grounded() && ground_speed > 1.0 {
                 self.stride += ground_speed * dt;
                 if self.stride >= 1.4 { self.stride -= 1.4; self.events.push(GameEvent::Footstep); }
             }
         }
-        self.input.jump_queued = false;
+        self.input.jump_queued = false; self.input.dash_queued = false;
         // Integrate.
         for &e in &ids {
             let body = self.ecs.bodies.get(e).copied();
             let Some(v) = self.ecs.velocities.get_mut(e) else { continue };
-            if matches!(body, Some(BodyType::Dynamic { .. })) { v.linear.y += self.gravity * dt; }
+            if matches!(body, Some(BodyType::Dynamic { .. })) { v.linear.y += self.gravity * dt * if v.linear.y < 0.0 && self.player == Some(e) { 1.3 } else { 1.0 }; } // snappier falls
             let v = *v;
             if let Some(t) = self.ecs.transforms.get_mut(e) {
                 if matches!(body, Some(BodyType::Static)) { continue; }
@@ -265,6 +360,7 @@ impl Sim {
             }
         }
         let ids: Vec<EntityId> = ids.into_iter().filter(|&e| self.ecs.is_alive(e)).collect();
+        let anim_vals: std::collections::BTreeMap<String, f64> = match (&self.anim, &self.game) { (Some(d), Some(g)) => d.var_names().into_iter().map(|n| { let x = g.var_now(self, &n); (n, x) }).collect(), _ => Default::default() };
         // Animation belongs to simulation time, so pause/slow motion affect physics and pose together.
         for &e in &ids {
             let Some(v) = self.ecs.velocities.get(e).copied() else { continue };
@@ -275,7 +371,13 @@ impl Sim {
                     let h = |p: Vec3| crate::terrain::height(p.x, p.z) - crate::terrain::height(c.x, c.z);
                     rig.set_ground(h(c - side), h(c + side));
                 }
-                rig.step(dt, speed, self.ecs.bodies.get(e).is_some_and(|b| b.grounded()), v.linear.y);
+                let grounded = self.ecs.bodies.get(e).is_some_and(|b| b.grounded());
+                if self.player == Some(e) { if let Some(d) = self.anim.as_mut() {
+                    let mut fired: Vec<String> = std::mem::take(&mut self.anim_pending);
+                    for ev in self.events.get(self.tick_from..).unwrap_or(&[]) { match ev { GameEvent::Jumped => fired.push("jump".into()), GameEvent::Dashed => fired.push("dash".into()), GameEvent::Caught => fired.push("hit".into()), _ => {} } }
+                    rig.driven = Some(d.step(dt, speed, grounded, v.linear.y, &fired, &|n| anim_vals.get(n).copied().unwrap_or(0.0)));
+                } }
+                rig.step(dt, speed, grounded, v.linear.y);
                 if speed > 0.1 {
                     if let Some(t) = self.ecs.transforms.get_mut(e) {
                         t.rotation = Quat::from_rotation_y((-v.linear.x).atan2(-v.linear.z));
@@ -334,6 +436,7 @@ impl Sim {
     }
     /// Direction the player's face points (models face -Z before rotation).
     pub fn player_forward(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.rotation * Vec3::NEG_Z).unwrap_or(Vec3::NEG_Z) }
+    pub fn player_velocity(&self) -> Vec3 { self.player.and_then(|p| self.ecs.velocities.get(p)).map(|v| v.linear).unwrap_or(Vec3::ZERO) }
     pub fn player_pos(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position).unwrap_or(Vec3::ZERO) }
 }
 
@@ -470,5 +573,20 @@ mod tests {
         assert_eq!(s.score, 10);
         assert!(s.events.contains(&GameEvent::PickedUp { value: 10 }) && s.events.contains(&GameEvent::ZoneEntered));
         assert!(s.pickups.get(p).is_none() && s.ecs.entities().count() == 4, "pickup despawned");
+    }
+}
+#[cfg(test)] mod feel_tests {
+    use super::*;
+    fn apex(release: bool) -> f32 { let mut s = Sim::demo(); for _ in 0..90 { s.step(); } let y0 = s.player_pos().y; s.input.jump_queued = true; let mut top = y0;
+        for _ in 0..90 { s.input.jump_released = release; s.step(); s.input.jump_queued = false; top = top.max(s.player_pos().y); } top - y0 }
+    #[test] fn releasing_jump_early_makes_a_shorter_hop() { let (full, short) = (apex(false), apex(true)); assert!(full > 1.2 && short < full * 0.7, "full {full} short {short}"); }
+    #[test] fn falling_is_snappier_than_rising() {
+        let mut s = Sim::demo(); for _ in 0..90 { s.step(); } let g0 = s.player_pos().y; s.input.jump_queued = true; let (mut up, mut down) = (0, 0);
+        for _ in 0..120 { s.step(); s.input.jump_queued = false; let vy = s.player_velocity().y; if s.player_pos().y > g0 + 0.05 { if vy > 0.0 { up += 1; } else if vy < 0.0 { down += 1; } } }
+        assert!(up > 10 && down < up, "airborne rising {up} steps vs falling {down}");
+    }
+    #[test] fn a_catch_shoves_the_player_away() {
+        let mut s = Sim::demo(); for _ in 0..60 { s.step(); } let p0 = s.player_pos(); s.knock = Some(Vec3::X); for _ in 0..20 { s.step(); }
+        assert!(s.player_pos().x > p0.x + 0.8, "knocked back {}", s.player_pos().x - p0.x);
     }
 }
