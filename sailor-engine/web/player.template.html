@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Sailor Player</title>
+<style>
+html,body{margin:0;height:100%;background:#0b1220;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:system-ui,sans-serif;color:#fff}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:#0b1220;z-index:5}
+#msg.hide{display:none}
+#bar{width:min(320px,70vw);height:6px;border-radius:3px;background:#1d2a44;overflow:hidden}#bar i{display:block;height:100%;width:30%;background:#5aa7ff;animation:s 1.2s infinite ease-in-out}
+@keyframes s{0%{margin-left:-30%}100%{margin-left:100%}}
+#end{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#000a;z-index:4}
+#end b{font-size:44px}#end button,.btn{font:inherit;font-weight:700;border:0;border-radius:14px;padding:14px 26px;background:#5aa7ff;color:#04101f}
+#stick{position:fixed;left:24px;bottom:24px;width:140px;height:140px;border-radius:50%;background:#ffffff18;border:2px solid #ffffff40;display:none;z-index:3}
+#knob{position:absolute;left:50px;top:50px;width:40px;height:40px;border-radius:50%;background:#ffffff90}
+#acts{position:fixed;right:24px;bottom:30px;display:none;gap:12px;z-index:3}
+.btn{background:#ffffff30;color:#fff;border:2px solid #ffffff50}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="msg"><div style="font-size:22px;font-weight:700" id="t">Loading Sailor engine…</div><div id="bar"><i></i></div><div id="sub" style="opacity:.7;max-width:420px"></div></div>
+<div id="end"><b id="et"></b><button id="again">Play again</button></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="acts"><button class="btn" id="bj">Jump</button><button class="btn" id="ba">Action</button></div>
+<script type="module">
+const WASM_B64="__WASM__", GLUE_B64="__GLUE__";
+let GAME=__GAME__;
+const $=id=>document.getElementById(id), b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const fail=(t,s)=>{$("t").textContent=t;$("sub").textContent=s||"";$("bar").style.display="none";$("msg").classList.remove("hide")};
+// A parent page (the Sailor app) can send {sailorGame: "<json string>"} before start.
+let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sailorGame==="string"){parentGame=e.data.sailorGame;}});
+(async()=>{
+  try{
+    if(!navigator.gpu) return fail("This browser can't run Sailor games yet","Open this page in Chrome, Edge, or Safari 26 or newer.");
+    const glue=URL.createObjectURL(new Blob([b64(GLUE_B64)],{type:"text/javascript"}));
+    const mod=await import(glue);
+    await mod.default({module_or_path:b64(WASM_B64)});
+    const cv=$("c"); const size=()=>{const d=Math.min(devicePixelRatio||1,2);cv.width=Math.max(1,Math.floor(innerWidth*d));cv.height=Math.max(1,Math.floor(innerHeight*d));};
+    size();
+    await new Promise(r=>setTimeout(r,50)); if(parentGame===null&&parent!==window) await new Promise(r=>setTimeout(r,300));
+    const p=await mod.start(cv, parentGame||GAME);
+    addEventListener("resize",()=>{size();p.resize(cv.width,cv.height)});
+    addEventListener("keydown",e=>{p.key(e.code,true);if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault()});
+    addEventListener("keyup",e=>p.key(e.code,false));
+    const touch=matchMedia("(pointer:coarse)").matches; if(touch){$("stick").style.display="block";$("acts").style.display="flex"}
+    const st=$("stick"),kn=$("knob");let sid=null;
+    const mv=(e)=>{const r=st.getBoundingClientRect(),cx=r.left+70,cy=r.top+70;let dx=(e.clientX-cx)/60,dy=(e.clientY-cy)/60;const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}kn.style.left=50+dx*50+"px";kn.style.top=50+dy*50+"px";p.set_stick(dx,-dy)};
+    st.addEventListener("pointerdown",e=>{sid=e.pointerId;st.setPointerCapture(sid);mv(e)});st.addEventListener("pointermove",e=>{if(e.pointerId===sid)mv(e)});
+    const rel=e=>{if(e.pointerId===sid){sid=null;kn.style.left="50px";kn.style.top="50px";p.set_stick(NaN,NaN)}};st.addEventListener("pointerup",rel);st.addEventListener("pointercancel",rel);
+    $("bj").onclick=()=>p.jump();$("ba").onclick=()=>p.action();
+    $("again").onclick=()=>{p.restart();$("end").style.display="none"};
+    $("msg").classList.add("hide");
+    let last=performance.now(),ended=false;
+    const loop=now=>{const dt=Math.min((now-last)/1000,0.25);last=now;p.frame(dt);
+      const o=p.outcome();if(o!=="playing"&&!ended){ended=true;$("et").textContent=o==="won"?"YOU WIN!":"YOU LOSE";$("end").style.display="flex"}if(o==="playing")ended=false;
+      requestAnimationFrame(loop)};
+    requestAnimationFrame(loop);
+    window.__sailor={p,outcome:()=>p.outcome()};
+    parent.postMessage({sailorReady:true},"*");
+  }catch(e){let s=String(e&&e.message||e);try{const a=JSON.parse(s);if(Array.isArray(a))s=a.map(i=>i.message).join("; ")}catch(_){}fail("Couldn't start the game",s);parent.postMessage({sailorError:s},"*")}
+})();
+</script></body></html>
