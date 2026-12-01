@@ -17,6 +17,7 @@ pub mod audio;
 pub mod bot_qa;
 pub mod feel;
 pub mod telemetry;
+pub mod par;
 pub mod script;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

@@ -28,16 +28,22 @@ let GAME=__GAME__;
 const $=id=>document.getElementById(id), b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const fail=(t,s)=>{$("t").textContent=t;$("sub").textContent=s||"";$("bar").style.display="none";$("msg").classList.remove("hide")};
 // A parent page (the Sailor app) can send {sailorGame: "<json string>"} before start.
+const T0=performance.now(), step=async n=>{$("sub").textContent=n+" ("+((performance.now()-T0)/1000).toFixed(1)+"s)";await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)))};
+addEventListener("error",e=>fail("Page error",String(e.message||e.error)));addEventListener("unhandledrejection",e=>fail("Startup error",String(e.reason&&e.reason.message||e.reason)));
 let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sailorGame==="string"){parentGame=e.data.sailorGame;}});
 (async()=>{
   try{
+    await step("checking GPU support");
     if(!navigator.gpu) return fail("This browser can't run Sailor games yet","Open this page in Chrome, Edge, or Safari 26 or newer.");
+    await step("starting engine");
     const mod={default:window.__sailorGlue.init,start:window.__sailorGlue.start};
-    await mod.default({module_or_path:b64(WASM_B64)});
+    await step("decoding engine");const bytes=b64(WASM_B64);await step("compiling engine");
+    await mod.default({module_or_path:bytes});await step("engine compiled");
     const cv=$("c"); const size=()=>{const d=Math.min(devicePixelRatio||1,2);cv.width=Math.max(1,Math.floor(innerWidth*d));cv.height=Math.max(1,Math.floor(innerHeight*d));};
     size();
     await new Promise(r=>setTimeout(r,50)); if(parentGame===null&&parent!==window) await new Promise(r=>setTimeout(r,300));
-    const p=await mod.start(cv, parentGame||GAME);
+    await step("preparing graphics (this can take a while on phones)");
+    const p=await Promise.race([mod.start(cv, parentGame||GAME),new Promise((_,j)=>setTimeout(()=>j(new Error("Graphics setup took over 90 seconds")),90000))]);
     addEventListener("resize",()=>{size();p.resize(cv.width,cv.height)});
     addEventListener("keydown",e=>{p.key(e.code,true);if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault()});
     addEventListener("keyup",e=>p.key(e.code,false));

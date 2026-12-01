@@ -146,11 +146,11 @@ fn synth_base(layer: u32, x: u32, y: u32, fx: f32, fy: f32) -> Texel {
 pub fn generate() -> Textures {
     let mut t = Textures { albedo: vec![], normal: vec![], orm: vec![] };
     let q = |f: f32| (f.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16) as u32;
+    let threads = crate::par::parallelism().clamp(1, 16) as u32;
     for layer in 0..LAYERS {
         let mut grid = vec![Texel { albedo: [0.0; 3], height: 0.0, rough: 0.0, metal: 0.0, ao: 0.0 }; (SIZE * SIZE) as usize];
         let rows = SIZE.div_ceil(threads);
-        std::thread::scope(|s| for (k, chunk) in grid.chunks_mut((rows * SIZE) as usize).enumerate() { s.spawn(move || {
+        crate::par::scope(|s| for (k, chunk) in grid.chunks_mut((rows * SIZE) as usize).enumerate() { s.spawn(move || {
             for (i, texel) in chunk.iter_mut().enumerate() { let i = k as u32 * rows * SIZE + i as u32; let (x, y) = (i % SIZE, i / SIZE);
                 *texel = if layer < SKIN_LAYER { legacy(layer, x, y) } else { synth(layer, x, y) }; } }); });
         let h = |x: i32, y: i32| grid[(y.rem_euclid(SIZE as i32) * SIZE as i32 + x.rem_euclid(SIZE as i32)) as usize].height;

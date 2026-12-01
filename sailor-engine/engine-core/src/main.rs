@@ -503,6 +503,14 @@ fn main() {
             Err(e) => { eprintln!("export failed: {e}"); std::process::exit(1); }
         }
     }
+    // --bake-character <out>: the default character and its corneas, pre-built for the browser player (generating them takes minutes on a phone).
+    if let Some(i) = args.iter().position(|a| a == "--bake-character") {
+        let out = args.get(i + 1).cloned().unwrap_or_else(|| "character.bin".into());
+        let params = character::CharacterParams::selected();
+        let (c, k) = character::generate_controlled(&params, character::Expression::selected(), &facial_channels::Controls::default());
+        let (a, b) = (c.to_bytes(), k.to_bytes()); let mut f = (a.len() as u32).to_le_bytes().to_vec(); f.extend(a); f.extend(b);
+        std::fs::write(&out, &f).expect("write"); println!("wrote {out} ({} bytes)", f.len()); return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--platformer-shot") { return platformer_shots(args.get(i + 1).map(String::as_str).unwrap_or("platformer")); }
     if let Some(i) = args.iter().position(|a| a == "--screenshot") {
         return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));

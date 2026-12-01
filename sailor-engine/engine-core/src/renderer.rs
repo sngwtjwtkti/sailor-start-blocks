@@ -68,6 +68,8 @@ fn build_tile(key: crate::terrain_lod::TileKey) -> BuiltTile {
 fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, std::sync::mpsc::Receiver<BuiltTile>) {
     let (req_tx, req_rx) = std::sync::mpsc::channel(); let (done_tx, done_rx) = std::sync::mpsc::channel();
     let req_rx = std::sync::Arc::new(std::sync::Mutex::new(req_rx));
+    #[cfg(target_arch = "wasm32")] { std::mem::forget(req_rx); std::mem::forget(done_tx); return (req_tx, done_rx); }
+    #[cfg(not(target_arch = "wasm32"))]
     for _ in 0..2 { let (rx, tx) = (req_rx.clone(), done_tx.clone());
         std::thread::spawn(move || loop { let k = match rx.lock().unwrap().recv() { Ok(k) => k, Err(_) => break }; if tx.send(build_tile(k)).is_err() { break; } }); }
     (req_tx, done_rx)
@@ -324,6 +326,7 @@ fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::
 const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 impl Scene {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Self {
+        #[cfg(not(target_arch = "wasm32"))] let t_start = std::time::Instant::now();
         let out_size = (w, h); let (w, h) = scaled_size(w, h);
         device.set_device_lost_callback(|reason,message|eprintln!("Sailor graphics device lost ({reason:?}): {message}"));
         let globals = device.create_buffer(&wgpu::BufferDescriptor { label: Some("globals"), size: std::mem::size_of::<Globals>() as u64,
@@ -485,6 +488,7 @@ impl Scene {
             fragment: Some(wgpu::FragmentState { module: &hud_shader, entry_point: Some("fs"), compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
+        #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE textures+pipelines ready after {:.2}s", t_start.elapsed().as_secs_f32()); }
         let hud_buf = hud_buffer(&device, 4096);
         let wide = |(v, i): (Vec<Vertex>, Vec<u16>)| (v, i.into_iter().map(u32::from).collect::<Vec<u32>>());
         let asset_subs: Vec<_> = loaded.submeshes.iter().map(|s| (s.start..s.start + s.count, Some(material::IMPORTED_LAYER + s.slot))).collect();
@@ -492,21 +496,27 @@ impl Scene {
             
             .into_iter().map(|m| (m, None)).collect();
         let params=crate::character::CharacterParams::selected();
-        let (character,cornea)=crate::character::generate_controlled(&params,crate::character::Expression::selected(),&crate::facial_channels::Controls::default());
+        let (character,cornea)=if lite() { lite_character() } else { crate::character::generate_controlled(&params,crate::character::Expression::selected(),&crate::facial_channels::Controls::default()) };
+        #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE character ready {:.2}s", t_start.elapsed().as_secs_f32()); }
         let facial_mesh=crate::character_face_rig::MeshRig::bake(&character,&params);
         let facial_glass=crate::character_face_rig::MeshRig::bake(&cornea,&params);
+        #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE face rigs baked {:.2}s", t_start.elapsed().as_secs_f32()); }
         sources.push(((character.vertices,character.indices), None));
         sources.push(((loaded.vertices, loaded.indices), Some(asset_subs)));
         // Ids 5.. are world dressing (terrain::TERRAIN_MESH etc.).
+        #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE world meshes next {:.2}s", t_start.elapsed().as_secs_f32()); }
+        let stand_in = || wide(crate::mesh_gen::bevel_box(0.03));
+        let heavy = |f: &dyn Fn() -> (Vec<Vertex>, Vec<u32>)| if lite() { stand_in() } else { f() };
         for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh(),
-            crate::mesh_gen::creature(INSPECT_CREATURE_SEED), crate::mesh_gen::vehicle_body(), crate::mesh_gen::wheel(), crate::mesh_gen::arch(),
-            crate::mesh_gen::vehicle_glass(), crate::mesh_gen::creature(crate::mesh_gen::mythic_seed()), crate::mesh_gen::vehicle_interior()] { sources.push((m, None)); }
+            heavy(&|| crate::mesh_gen::creature(INSPECT_CREATURE_SEED)), heavy(&|| crate::mesh_gen::vehicle_body()), heavy(&|| crate::mesh_gen::wheel()), heavy(&|| crate::mesh_gen::arch()),
+            heavy(&|| crate::mesh_gen::vehicle_glass()), heavy(&|| crate::mesh_gen::creature(crate::mesh_gen::mythic_seed())), heavy(&|| crate::mesh_gen::vehicle_interior())] { sources.push((m, None)); }
         sources.push(((cornea.vertices, cornea.indices), None));
         let meshes = sources.into_iter().map(|((v, i), subs)| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = build_lods(&device, &v, &i, &subs, &bound); Mesh {
             bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
             subs,
         } }).collect();
+        #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE meshes ready after {:.2}s", t_start.elapsed().as_secs_f32()); }
         let (tile_req, tile_done) = spawn_tile_workers();
         let inst = inst_buffer(&device, 256);
         let ao = texture_view(&device, "SSAO", w, h, AO_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
@@ -615,7 +625,7 @@ impl Scene {
         let wanted = crate::terrain_lod::select(cam.eye, Some(&f));
         let (build, drop) = self.tiles.update(&wanted);
         for k in drop { for map in [&mut self.tile_slots, &mut self.grass_slots] { if let Some(slot) = map.remove(&k) { self.free_slots.push(slot); } } self.tile_plants.remove(&k); }
-        let inline = self.tile_slots.is_empty() || std::env::var("SAILOR_SYNC_TILES").is_ok();
+        let inline = cfg!(target_arch = "wasm32") || self.tile_slots.is_empty() || std::env::var("SAILOR_SYNC_TILES").is_ok();
         for k in build {
             if inline { let b = build_tile(k); self.upload_tile(b); }
             else if self.pending.insert(k) { let _ = self.tile_req.send(k); }
@@ -827,6 +837,19 @@ impl Scene {
         }
         self.queue.submit(Some(enc.finish()));
     }
+}
+/// Light mode for browsers and phones: the studio character (1.4 M vertices, minutes to build) and the showcase meshes are replaced by small stand-ins.
+/// Always on in the wasm build; `SAILOR_LITE=1` turns it on natively so it can be tested here.
+pub fn lite() -> bool { cfg!(target_arch = "wasm32") || std::env::var("SAILOR_LITE").as_deref() == Ok("1") }
+fn lite_character() -> (crate::character::Assembly, crate::character::Assembly) {
+    let (vertices, indices) = crate::mesh_gen::extract_humanoid_at(false, 0.045);
+    let mut body = crate::character::Assembly::default();
+    body.parts.push(crate::character::Part { name: "body".into(), joint: 0, pivot: [0.0; 3], first_vertex: 0, vertex_count: vertices.len() as u32, first_index: 0, index_count: indices.len() as u32 });
+    // The cornea slot must not be empty (zero-size GPU buffers are invalid): one degenerate triangle.
+    let mut eye = crate::character::Assembly::default(); let v0 = vertices[0];
+    eye.vertices = vec![v0; 3]; eye.indices = vec![0, 1, 2];
+    body.vertices = vertices; body.indices = indices;
+    (body, eye)
 }
 pub struct Renderer { surface: wgpu::Surface<'static>, config: wgpu::SurfaceConfiguration, pub scene: Scene, pub camera: Camera }
 
