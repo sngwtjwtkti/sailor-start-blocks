@@ -12,9 +12,18 @@ impl Camera {
     }
 }
 
-pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3 }
+pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32 }
 impl FollowCamera {
-    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus } }
+    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0 } }
+    /// Follow with feel: the camera leads the motion a little, pulls back and widens the lens with speed (a sense of velocity).
+    pub fn update_moving(&mut self, target: Vec3, velocity: Vec3, dt: f32, cam: &mut Camera) {
+        let flat = Vec3::new(velocity.x, 0.0, velocity.z); let want = (flat * 0.22).clamp_length_max(2.2);
+        self.lead = self.lead.lerp(want, 1.0 - (-3.0 * dt).exp());
+        let speed = flat.length(); self.kick += ((speed / 12.0).clamp(0.0, 1.0) - self.kick) * (1.0 - (-4.0 * dt).exp());
+        let d0 = self.distance; self.distance = d0 * (1.0 + 0.12 * self.kick);
+        self.update(target + self.lead, dt, cam); self.distance = d0;
+        cam.fov_y = 55f32.to_radians() + 0.14 * self.kick;
+    }
     /// Smoothly follow `target` (frame-rate independent) and write eye/target into `cam`.
     pub fn update(&mut self, target: Vec3, dt: f32, cam: &mut Camera) {
         self.pitch = self.pitch.clamp(0.05, 1.3);
@@ -28,6 +37,14 @@ impl FollowCamera {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn camera_leads_motion_and_widens_with_speed_then_settles() {
+        let mut c = Camera::new(1.0); let mut f = FollowCamera::new(Vec3::ZERO);
+        for _ in 0..240 { f.update_moving(Vec3::ZERO, Vec3::new(0.0, 0.0, -10.0), 1.0 / 60.0, &mut c); }
+        assert!(c.target.z < -1.0, "looks ahead of the player: {}", c.target.z); assert!(c.fov_y > 55f32.to_radians() + 0.08, "lens widens");
+        for _ in 0..600 { f.update_moving(Vec3::ZERO, Vec3::ZERO, 1.0 / 60.0, &mut c); }
+        assert!(c.target.z.abs() < 0.02 && (c.fov_y - 55f32.to_radians()).abs() < 0.005, "settles when still");
+    }
     #[test]
     fn matrix_is_finite_for_any_aspect() {
         for a in [0.0, 0.5, 1.0, 16.0 / 9.0, 4.0] {

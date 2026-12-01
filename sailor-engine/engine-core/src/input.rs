@@ -89,7 +89,7 @@ impl InputState {
 }
 
 pub fn to_sim_input(f: &Frame, cam_yaw: f32) -> crate::sim::Input {
-    crate::sim::Input { move_input: f.move_vec, jump_queued: f.just_pressed.contains("jump"), sprint: f.pressed.contains("sprint"), cam_yaw }
+    crate::sim::Input { move_input: f.move_vec, jump_queued: f.just_pressed.contains("jump"), sprint: f.pressed.contains("sprint"), cam_yaw, jump_released: !f.pressed.contains("jump") }
 }
 
 #[cfg(test)]

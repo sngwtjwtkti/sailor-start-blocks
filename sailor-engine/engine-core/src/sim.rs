@@ -18,7 +18,8 @@ impl Clock {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-pub struct Input { pub move_input: Vec2, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32 }
+pub struct Input { pub move_input: Vec2, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32, /// True when the jump button was let go: cuts a rising jump short (variable jump height).
+    pub jump_released: bool }
 
 pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::Mat4, pub color: [f32; 4], pub skin: Vec<glam::Mat4> }
 
@@ -29,7 +30,7 @@ pub struct Sim {
     /// Player vitals for the HUD: health drops when a guard catches you, stamina drains while sprinting.
     pub health: f32, pub stamina: f32, stride: f32,
     /// Fixed-step counter, game-feel state, telemetry and the optional Luau game script.
-    pub tick: u64, pub tuning: Tuning, pub jump: JumpAssist, pub hitstop: Hitstop, pub trauma: Trauma, pub footsteps: SampleVariation,
+    pub knock: Option<Vec3>, pub tick: u64, pub tuning: Tuning, pub jump: JumpAssist, pub hitstop: Hitstop, pub trauma: Trauma, pub footsteps: SampleVariation,
     pub telemetry: Telemetry, pub script: Option<Box<ScriptHost>>,
 }
 pub const MAX_HEALTH: f32 = 100.0;
@@ -72,7 +73,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None }
+            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
         self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
@@ -254,7 +255,7 @@ impl Sim {
             let want = brain.think(me, player, dt);
             let caught = brain.catches > before; let tint = brain.tint();
             if !was_chasing && brain.state == crate::ai::AiState::Chase { self.events.push(GameEvent::GuardAlert); }
-            if caught { self.events.push(GameEvent::Caught); self.health = (self.health - 25.0).max(0.0); }
+            if caught { self.events.push(GameEvent::Caught); self.health = (self.health - 25.0).max(0.0); if let Some(p) = player { self.knock = Some(Vec3::new(p.x - me.x, 0.0, p.z - me.z).normalize_or(Vec3::Z)); } }
             if let Some(r) = self.ecs.renderables.get_mut(e) { r.color = tint; }
             if let Some(v) = self.ecs.velocities.get_mut(e) {
                 let k = (10.0 * dt).min(1.0);
@@ -274,9 +275,11 @@ impl Sim {
             self.stamina = if sprinting { (self.stamina - 25.0 * dt).max(0.0) } else { (self.stamina + 15.0 * dt).min(MAX_STAMINA) };
             let speed = pc.move_speed * if sprinting { 1.8 } else { 1.0 };
             let want = (fwd * m.y + right * m.x) * speed;
-            let k = (14.0 * dt).min(1.0);
+            let k = (if b.grounded() { 14.0 } else { 7.0 } * dt).min(1.0); // half the steering authority in the air
             v.linear.x += (want.x - v.linear.x) * k;
             v.linear.z += (want.z - v.linear.z) * k;
+            if let Some(d) = self.knock.take() { v.linear.x = d.x * 7.5; v.linear.z = d.z * 7.5; v.linear.y = 4.0; } // hit response: a shove away from the guard
+            if inp.jump_released && v.linear.y > 0.0 { v.linear.y -= 30.0 * dt; } // let go early, jump short
             if self.jump.update(b.grounded(), v.linear.y, inp.jump_queued, &self.tuning) { v.linear.y = pc.jump_speed; self.events.push(GameEvent::Jumped); }
             let ground_speed = Vec2::new(v.linear.x, v.linear.z).length();
             if b.grounded() && ground_speed > 1.0 {
@@ -289,7 +292,7 @@ impl Sim {
         for &e in &ids {
             let body = self.ecs.bodies.get(e).copied();
             let Some(v) = self.ecs.velocities.get_mut(e) else { continue };
-            if matches!(body, Some(BodyType::Dynamic { .. })) { v.linear.y += self.gravity * dt; }
+            if matches!(body, Some(BodyType::Dynamic { .. })) { v.linear.y += self.gravity * dt * if v.linear.y < 0.0 && self.player == Some(e) { 1.3 } else { 1.0 }; } // snappier falls
             let v = *v;
             if let Some(t) = self.ecs.transforms.get_mut(e) {
                 if matches!(body, Some(BodyType::Static)) { continue; }
@@ -406,6 +409,7 @@ impl Sim {
     }
     /// Direction the player's face points (models face -Z before rotation).
     pub fn player_forward(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.rotation * Vec3::NEG_Z).unwrap_or(Vec3::NEG_Z) }
+    pub fn player_velocity(&self) -> Vec3 { self.player.and_then(|p| self.ecs.velocities.get(p)).map(|v| v.linear).unwrap_or(Vec3::ZERO) }
     pub fn player_pos(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position).unwrap_or(Vec3::ZERO) }
 }
 
@@ -542,5 +546,20 @@ mod tests {
         assert_eq!(s.score, 10);
         assert!(s.events.contains(&GameEvent::PickedUp { value: 10 }) && s.events.contains(&GameEvent::ZoneEntered));
         assert!(s.pickups.get(p).is_none() && s.ecs.entities().count() == 4, "pickup despawned");
+    }
+}
+#[cfg(test)] mod feel_tests {
+    use super::*;
+    fn apex(release: bool) -> f32 { let mut s = Sim::demo(); for _ in 0..90 { s.step(); } let y0 = s.player_pos().y; s.input.jump_queued = true; let mut top = y0;
+        for _ in 0..90 { s.input.jump_released = release; s.step(); s.input.jump_queued = false; top = top.max(s.player_pos().y); } top - y0 }
+    #[test] fn releasing_jump_early_makes_a_shorter_hop() { let (full, short) = (apex(false), apex(true)); assert!(full > 1.2 && short < full * 0.7, "full {full} short {short}"); }
+    #[test] fn falling_is_snappier_than_rising() {
+        let mut s = Sim::demo(); for _ in 0..90 { s.step(); } let g0 = s.player_pos().y; s.input.jump_queued = true; let (mut up, mut down) = (0, 0);
+        for _ in 0..120 { s.step(); s.input.jump_queued = false; let vy = s.player_velocity().y; if s.player_pos().y > g0 + 0.05 { if vy > 0.0 { up += 1; } else if vy < 0.0 { down += 1; } } }
+        assert!(up > 10 && down < up, "airborne rising {up} steps vs falling {down}");
+    }
+    #[test] fn a_catch_shoves_the_player_away() {
+        let mut s = Sim::demo(); for _ in 0..60 { s.step(); } let p0 = s.player_pos(); s.knock = Some(Vec3::X); for _ in 0..20 { s.step(); }
+        assert!(s.player_pos().x > p0.x + 0.8, "knocked back {}", s.player_pos().x - p0.x);
     }
 }

@@ -120,6 +120,7 @@ impl App {
         let i = &mut self.sim.input;
         i.move_input = Vec2::new(x as f32, y as f32);
         i.sprint = k(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        i.jump_released = !k(&[KeyCode::Space]);
         i.cam_yaw = self.follow.yaw;
     }
 }
@@ -160,7 +161,7 @@ impl ApplicationHandler for App {
                     self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP);
                 }
                 if let Some(r) = &mut self.renderer {
-                    let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; self.follow.update(focus, dt as f32, &mut r.camera);
+                    let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; let vel = if self.fx.driving { self.fx.car_velocity() } else { self.sim.player_velocity() }; self.follow.update_moving(focus, vel, dt as f32, &mut r.camera);
                     r.camera.eye += self.sim.shake_offset();
                     let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
                     let mut items = self.sim.draw_list(); if self.fx.ragdolled() || self.fx.driving { items.retain(|d| d.mesh_id != 3); } items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));

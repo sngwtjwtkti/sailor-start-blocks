@@ -19,7 +19,7 @@ pub struct Tuning {
 }
 impl Default for Tuning {
     fn default() -> Self {
-        Self { coyote_frames: 6, buffer_frames: 6, hitstop_frames: 3, trauma_decay_per_s: 1.5, max_trauma: 1.0, max_shake: 0.35, caught_trauma: 0.5 }
+        Self { coyote_frames: 6, buffer_frames: 6, hitstop_frames: 5, trauma_decay_per_s: 1.5, max_trauma: 1.0, max_shake: 0.35, caught_trauma: 0.7 }
     }
 }
 
