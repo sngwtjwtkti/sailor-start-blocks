@@ -476,6 +476,7 @@ dependencies = [
 name = "engine-core"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "bytemuck",
  "glam 0.29.3",
  "gltf",

@@ -34,6 +34,8 @@ pub struct Sim {
     pub telemetry: Telemetry, pub script: Option<Box<ScriptHost>>,
     /// Data-driven game (game.rs / gamerules.rs) and the button presses ("action", "action2") waiting for its rules.
     pub game: Option<Box<crate::gamerules::GameRuntime>>, pub pending_actions: Vec<String>,
+    /// Haptic requests raised by game rules (`cue` with channel "haptic"); the platform layer drains them.
+    pub haptic_cues: Vec<String>,
 }
 pub const MAX_HEALTH: f32 = 100.0;
 pub const MAX_STAMINA: f32 = 100.0;
@@ -75,7 +77,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new() }
+            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new() }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
         self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);

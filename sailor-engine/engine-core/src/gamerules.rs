@@ -27,7 +27,7 @@ enum Why { Despawn, Expire, Death }
 pub struct GameHud { pub lines: Vec<String>, pub objective: String, pub banner: String, pub sub: String, pub ended: bool, pub show_vitals: bool }
 
 pub struct GameRuntime {
-    pub p: Rc<Project>, pub status: Status, pub end_message: String, pub elapsed: f32, pub rules_fired: Vec<u32>, pub peak: usize,
+    pub p: Rc<Project>, pub locale: String, pub status: Status, pub end_message: String, pub elapsed: f32, pub rules_fired: Vec<u32>, pub peak: usize,
     vars: BTreeMap<String, f64>, ents: Vec<Ent>, timers: BTreeMap<String, f32>, machines: BTreeMap<String, (String, f32)>,
     rule_cd: Vec<f32>, rule_done: Vec<bool>, every_acc: Vec<f32>, spawn_acc: Vec<f32>, spawn_total: Vec<u32>, becomes_prev: Vec<bool>,
     touching: BTreeSet<(usize, Who, Who)>, queue: VecDeque<Ev>, started: bool, rng: Cell<u64>, banner: Option<(String, f32)>,
@@ -39,7 +39,7 @@ fn flat(v: Vec3) -> Vec3 { Vec3::new(v.x, 0.0, v.z) }
 impl GameRuntime {
     pub fn new(p: Project) -> Self {
         let (nr, ns) = (p.rules.len(), p.spawners.len());
-        Self { vars: p.vars.clone(), rng: Cell::new((p.seed ^ 0x9E37_79B9_7F4A_7C15) | 1), p: Rc::new(p), status: Status::Playing, end_message: String::new(), elapsed: 0.0,
+        Self { locale: "en".into(), vars: p.vars.clone(), rng: Cell::new((p.seed ^ 0x9E37_79B9_7F4A_7C15) | 1), p: Rc::new(p), status: Status::Playing, end_message: String::new(), elapsed: 0.0,
             rules_fired: vec![0; nr], peak: 0, ents: vec![], timers: BTreeMap::new(), machines: BTreeMap::new(), rule_cd: vec![0.0; nr], rule_done: vec![false; nr],
             every_acc: vec![0.0; nr], spawn_acc: vec![0.0; ns], spawn_total: vec![0; ns], becomes_prev: vec![false; nr], touching: BTreeSet::new(),
             queue: VecDeque::new(), started: false, banner: None }
@@ -62,6 +62,7 @@ impl GameRuntime {
         match name { "score" => sim.score = v.max(0.0) as u32, "health" => sim.health = (v as f32).clamp(0.0, MAX_HEALTH), "time" => {}, _ => { self.vars.insert(name.to_string(), v); } }
     }
     fn val(&self, sim: &Sim, v: &Val) -> f64 { match v { Val::Num(n) => *n, Val::Var(n) => self.var(sim, n.trim_start_matches('$')) } }
+    pub fn var_now(&self, sim: &Sim, name: &str) -> f64 { self.var(sim, name) }
     pub fn count(&self, tag: &str) -> usize { self.ents.iter().filter(|e| e.tags.iter().any(|t| t == tag)).count() }
     fn ent_pos(&self, sim: &Sim, e: &Ent) -> Vec3 { sim.ecs.transforms.get(e.id).map(|t| t.position).unwrap_or(e.home) }
     pub fn positions(&self, sim: &Sim, tag: &str) -> Vec<Vec3> { self.ents.iter().filter(|e| e.tags.iter().any(|t| t == tag)).map(|e| self.ent_pos(sim, e)).collect() }
@@ -83,21 +84,29 @@ impl GameRuntime {
         }
     }
     fn fmt_num(x: f64) -> String { if (x - x.round()).abs() < 1e-6 { format!("{}", x.round() as i64) } else { format!("{x:.1}") } }
+    /// Resolve `@key` through the strings table: current locale, then English, then the key itself.
+    fn tr(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        let mut keys = string_keys(text); keys.sort_by_key(|k| std::cmp::Reverse(k.len()));
+        for k in keys { let v = self.p.strings.get(&k).and_then(|t| t.get(&self.locale).or_else(|| t.get("en"))).cloned().unwrap_or_else(|| k.clone()); out = out.replace(&format!("@{k}"), &v); }
+        out
+    }
     fn fmt(&self, sim: &Sim, text: &str) -> String {
+        let text = &self.tr(text);
         let mut out = text.to_string();
         for name in placeholders(text) {
             let v = if let Some(t) = name.strip_prefix('#') { self.count(t) as f64 } else if name == "time" { self.elapsed.floor() as f64 } else { self.var(sim, &name) };
             out = out.replace(&format!("{{{name}}}"), &Self::fmt_num(v));
         }
-        out.to_uppercase()
+        out
     }
     pub fn hud(&self, sim: &Sim) -> GameHud {
         let p = &self.p;
         let lines = p.hud.iter().filter(|l| l.cond.as_ref().is_none_or(|c| self.cond(sim, c))).map(|l| self.fmt(sim, &l.text)).collect();
         let objective = p.objective.iter().find(|l| l.cond.as_ref().is_none_or(|c| self.cond(sim, c))).map(|l| self.fmt(sim, &l.text)).unwrap_or_default();
         let (banner, sub, ended) = match self.status {
-            Status::Won => (if self.end_message.is_empty() { "YOU WIN".into() } else { self.end_message.to_uppercase() }, "PRESS R TO PLAY AGAIN".to_string(), true),
-            Status::Lost => (if self.end_message.is_empty() { "GAME OVER".into() } else { self.end_message.to_uppercase() }, "PRESS R TO TRY AGAIN".to_string(), true),
+            Status::Won => (if self.end_message.is_empty() { "YOU WIN".into() } else { self.tr(&self.end_message) }, "PRESS R TO PLAY AGAIN".to_string(), true),
+            Status::Lost => (if self.end_message.is_empty() { "GAME OVER".into() } else { self.tr(&self.end_message) }, "PRESS R TO TRY AGAIN".to_string(), true),
             Status::Playing => (self.banner.as_ref().map(|b| b.0.clone()).unwrap_or_default(), String::new(), false),
         };
         GameHud { lines, objective, banner, sub, ended, show_vitals: p.player.show_vitals }
@@ -223,7 +232,7 @@ impl GameRuntime {
                 }
                 Action::PushPlayer { velocity } => { if let Some(p) = sim.player { if let Some(v) = sim.ecs.velocities.get_mut(p) { v.linear = v3(*velocity); } } }
                 Action::Shake { amount } => sim.trauma.add(*amount, &sim.tuning),
-                Action::Cue { channel, name } => if let Some(c) = Channel::parse(channel) { sim.telemetry.emit(sim.tick, c, name, name); },
+                Action::Cue { channel, name } => if channel == "haptic" { sim.haptic_cues.push(name.clone()); } else if let Some(c) = Channel::parse(channel) { sim.telemetry.emit(sim.tick, c, name, name); },
                 Action::SetColor { target, color } => for id in self.targets(target, cx) { if let Some(r) = sim.ecs.renderables.get_mut(id) { r.color = *color; } },
                 Action::If { cond, then, otherwise } => { if self.cond(sim, cond) { self.run(sim, then, cx, depth + 1) } else { self.run(sim, otherwise, cx, depth + 1) } }
                 Action::Repeat { times, actions } => for _ in 0..*times { self.run(sim, actions, cx, depth + 1); },
@@ -419,6 +428,70 @@ impl GameRuntime {
         }
         expire.sort_by_key(|e| (e.index, e.generation)); expire.dedup();
         for id in expire { self.remove(sim, id, Why::Expire); }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SwapReport { pub kept: usize, pub spawned: usize, pub removed: usize, pub rules: usize }
+
+impl GameRuntime {
+    /// Show a banner for a few seconds (used for reload errors).
+    pub fn notice(&mut self, text: &str, seconds: f32) { self.banner = Some((text.to_string(), seconds)); }
+
+    /// Swap in an edited project while the game runs. Variables, the current state of every machine, rule cooldowns,
+    /// elapsed time and every surviving thing keep their state; templates, rules, spawners, HUD and strings update
+    /// immediately; new objects appear and deleted ones disappear. Changing the arena itself needs a restart.
+    pub fn hot_swap(&mut self, sim: &mut Sim, new: Project) -> Result<SwapReport, String> {
+        let old = self.p.clone();
+        let world = |p: &Project| serde_json::to_string(&(p.world.half, p.world.walls, &p.world.obstacles)).unwrap_or_default();
+        if world(&old) != world(&new) { return Err("the arena (size, walls or obstacles) changed: restart to apply".into()); }
+        let mut rep = SwapReport::default();
+        // rule runtime state follows the rule's id (or its position when it has none)
+        let key = |p: &Project, i: usize| p.rules[i].id.clone().unwrap_or_else(|| format!("#{i}"));
+        let old_state: BTreeMap<String, (f32, bool, f32, bool, u32)> = (0..old.rules.len()).map(|i| (key(&old, i), (self.rule_cd[i], self.rule_done[i], self.every_acc[i], self.becomes_prev[i], self.rules_fired[i]))).collect();
+        let n = new.rules.len();
+        self.rule_cd = vec![0.0; n]; self.rule_done = vec![false; n]; self.every_acc = vec![0.0; n]; self.becomes_prev = vec![false; n]; self.rules_fired = vec![0; n];
+        for i in 0..n { if let Some((a, b, c, d, e)) = old_state.get(&key(&new, i)) { self.rule_cd[i] = *a; self.rule_done[i] = *b; self.every_acc[i] = *c; self.becomes_prev[i] = *d; self.rules_fired[i] = *e; } }
+        rep.rules = n;
+        let (oa, ot) = (std::mem::take(&mut self.spawn_acc), std::mem::take(&mut self.spawn_total));
+        self.spawn_acc = vec![0.0; new.spawners.len()]; self.spawn_total = vec![0; new.spawners.len()];
+        for (i, sp) in new.spawners.iter().enumerate() { if old.spawners.get(i).is_some_and(|o| o.template == sp.template) { self.spawn_acc[i] = oa[i]; self.spawn_total[i] = ot[i]; } }
+        // variables: keep current values of names that still exist, add new ones, drop removed ones
+        let cur = std::mem::take(&mut self.vars);
+        self.vars = new.vars.iter().map(|(k, v)| (k.clone(), cur.get(k).copied().unwrap_or(*v))).collect();
+        // machines keep their current state when it still exists
+        let cur_m = std::mem::take(&mut self.machines);
+        let old_objects = old.objects.clone();
+        let new = Rc::new(new); self.p = new.clone();
+        let mut fresh = vec![];
+        for (mn, m) in &new.machines { match cur_m.get(mn) { Some((st, t)) if m.states.contains_key(st) => { self.machines.insert(mn.clone(), (st.clone(), *t)); } _ => fresh.push(mn.clone()) } }
+        for mn in fresh { let m = &new.machines[&mn]; self.machines.insert(mn.clone(), (m.initial.clone(), 0.0)); self.run(sim, &m.states[&m.initial].on_enter, &Cx::default(), 1); }
+        // live things
+        sim.gravity = new.world.gravity;
+        if let Some(pl) = sim.player { if let Some(pc) = sim.ecs.players.get_mut(pl) { pc.move_speed = new.player.speed; pc.jump_speed = new.player.jump; } }
+        let gone: Vec<EntityId> = self.ents.iter().filter(|e| !new.templates.contains_key(&e.template)).map(|e| e.id).collect();
+        for id in gone { self.remove(sim, id, Why::Despawn); rep.removed += 1; }
+        for e in &mut self.ents {
+            let t = &new.templates[&e.template];
+            e.tags = t.tags.clone(); e.life = t.lifetime; e.health = match (e.health, t.health) { (Some(h), Some(m)) => Some(h.min(m)), (None, Some(m)) => Some(m), _ => None };
+            e.radius = match t.shape { Shape::Sphere => t.size[0], Shape::Box => t.size[0].max(t.size[2]) } + t.reach.unwrap_or(0.3);
+            if let Some(r) = sim.ecs.renderables.get_mut(e.id) { r.color = t.color; }
+            if let Some(tr) = sim.ecs.transforms.get_mut(e.id) { tr.scale = match t.shape { Shape::Sphere => Vec3::splat(t.size[0] * 2.0), Shape::Box => v3(t.size) * 2.0 }; }
+            if let Some(c) = sim.ecs.colliders.get_mut(e.id) { *c = match t.shape { Shape::Sphere => Collider::Sphere { radius: t.size[0] }, Shape::Box => Collider::Aabb { half_extents: v3(t.size) } }; }
+            if let Some(v) = sim.ecs.velocities.get_mut(e.id) { v.angular.y = t.spin; }
+            rep.kept += 1;
+        }
+        // objects: spawn the new placements, remove the deleted ones (multiset diff by content)
+        let ser = |o: &Placement| serde_json::to_string(o).unwrap_or_default();
+        let mut remaining: Vec<String> = old_objects.iter().map(ser).collect();
+        let mut added = vec![];
+        for o in &new.objects { let s = ser(o); if let Some(i) = remaining.iter().position(|x| *x == s) { remaining.remove(i); } else { added.push(o.clone()); } }
+        for s in remaining { let Some(o) = old_objects.iter().find(|o| ser(o) == s) else { continue };
+            for k in 0..o.count { let at = v3(o.at) + Vec3::X * (o.spacing * k as f32);
+                let near = self.ents.iter().filter(|e| e.template == o.template).map(|e| (self.ent_pos(sim, e).distance(at), e.id)).min_by(|a, b| a.0.total_cmp(&b.0));
+                if let Some((d, id)) = near { if d < 4.0 { self.remove(sim, id, Why::Despawn); rep.removed += 1; } } } }
+        for o in added { for k in 0..o.count { let at = v3(o.at) + Vec3::X * (o.spacing * k as f32); if self.spawn_template(sim, &o.template, at, None).is_some() { rep.spawned += 1; } } }
+        Ok(rep)
     }
 }
 

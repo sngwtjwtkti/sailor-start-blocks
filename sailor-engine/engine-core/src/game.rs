@@ -43,6 +43,8 @@ pub struct Project {
     #[serde(default)] pub objective: Vec<HudLine>,
     /// How the built-in autoplayer plays this game (used by playtest to prove the game can be won).
     #[serde(default)] pub bot: Option<BotSpec>,
+    /// Translations: key -> locale -> text. Use `@key` inside any HUD/message text; every key needs an "en" entry.
+    #[serde(default)] pub strings: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -348,7 +350,7 @@ impl Project {
         if !(1.0..=20.0).contains(&self.player.speed) { v.push(Issue::err("player.speed", "speed must be between 1 and 20")); }
         let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).collect();
         let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
-        let ctx = Ctx { vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines };
+        let ctx = Ctx { strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines };
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }
@@ -427,7 +429,9 @@ impl Project {
         for m in self.machines.values() { for s in m.states.values() { for t in &s.transitions { if !events.contains(&t.event) { v.push(Issue::err("machines", format!("a transition waits for event '{}' but nothing emits it", t.event))); } } } }
         if let Some(c) = &self.win_when { ctx.cond(&mut v, "win_when", c); }
         if let Some(c) = &self.lose_when { ctx.cond(&mut v, "lose_when", c); }
+        for (key, tr) in &self.strings { if !tr.contains_key("en") { v.push(Issue::err(format!("strings.{key}"), "every string needs an \"en\" entry (the fallback language)")); } }
         for (k, lines) in [("hud", &self.hud), ("objective", &self.objective)] { for (i, l) in lines.iter().enumerate() {
+            for key in string_keys(&l.text) { if !self.strings.contains_key(&key) { v.push(Issue::err(format!("{k}[{i}].text"), format!("@{key} is not in `strings`. Defined: {}", names(self.strings.keys())))); } }
             if let Some(c) = &l.cond { ctx.cond(&mut v, &format!("{k}[{i}].if"), c); }
             for name in placeholders(&l.text) { if !(vars.contains(name.as_str()) || name == "time" || name.strip_prefix('#').is_some_and(|t| tags.contains(t))) { v.push(Issue::err(format!("{k}[{i}].text"), format!("{{{name}}} is not a declared var or a tag count (use {{#tag}}). Vars: {}", names(vars.iter())))); } }
         } }
@@ -443,13 +447,20 @@ impl Template { fn behavior_is_static(&self) -> bool { matches!(self.behavior, B
 fn speed_check(v: &mut Vec<Issue>, p: &str, s: f32) { if !(s.is_finite() && (0.0..=30.0).contains(&s)) { v.push(Issue::err(format!("{p}.behavior.speed"), "speed must be 0 to 30")); } }
 fn names<'a, S: AsRef<str> + 'a>(it: impl Iterator<Item = S>) -> String { let v: Vec<String> = it.map(|s| s.as_ref().to_string()).collect(); if v.is_empty() { "(none)".into() } else { v.join(", ") } }
 
+/// `@key` tokens in a text (letters, digits, underscore).
+pub fn string_keys(text: &str) -> Vec<String> {
+    let c: Vec<char> = text.chars().collect(); let mut out = vec![]; let mut i = 0;
+    while i < c.len() { if c[i] == '@' { let mut j = i + 1; while j < c.len() && (c[j].is_ascii_alphanumeric() || c[j] == '_') { j += 1; } if j > i + 1 { out.push(c[i + 1..j].iter().collect()); } i = j; } else { i += 1; } }
+    out
+}
+
 pub fn placeholders(text: &str) -> Vec<String> {
     let mut out = vec![]; let mut rest = text;
     while let Some(a) = rest.find('{') { let Some(b) = rest[a..].find('}') else { break }; out.push(rest[a + 1..a + b].to_string()); rest = &rest[a + b + 1..]; }
     out
 }
 
-struct Ctx<'a> { vars: &'a BTreeSet<&'a str>, tags: &'a BTreeSet<&'a str>, templates: &'a BTreeMap<String, Template>, machines: &'a BTreeMap<String, Machine> }
+struct Ctx<'a> { strings: &'a BTreeMap<String, BTreeMap<String, String>>, vars: &'a BTreeSet<&'a str>, tags: &'a BTreeSet<&'a str>, templates: &'a BTreeMap<String, Template>, machines: &'a BTreeMap<String, Machine> }
 fn check_selector(s: &str, c: &Ctx, allow_player: bool) -> Result<(), String> {
     match s {
         "player" if allow_player => Ok(()),
@@ -495,8 +506,10 @@ impl Ctx<'_> {
                 Action::Hit { tag, range, .. } => { if !self.tags.contains(tag.as_str()) { v.push(Issue::err(format!("{p}.tag"), format!("no template has the tag '{tag}'"))); } if *range <= 0.0 || *range > 20.0 { v.push(Issue::err(format!("{p}.range"), "range must be 0 to 20 metres")); } }
                 Action::Goto { machine, state } => self.state_ref(v, &p, &format!("{machine}.{state}")),
                 Action::Timer { seconds, .. } => if !(seconds.is_finite() && *seconds > 0.0) { v.push(Issue::err(format!("{p}.seconds"), "must be positive")); },
+                Action::Message { text, .. } => for key in string_keys(text) { if !self.strings.contains_key(&key) { v.push(Issue::err(format!("{p}.text"), format!("@{key} is not in `strings`"))); } },
+                Action::Cue { channel, .. } if channel == "haptic" => {}
                 Action::Message { text, .. } => for name in placeholders(text) { if !(self.vars.contains(name.as_str()) || name.strip_prefix('#').is_some_and(|t| self.tags.contains(t))) { v.push(Issue::err(format!("{p}.text"), format!("{{{name}}} is not a declared var or tag count"))); } },
-                Action::Cue { channel, .. } => if crate::telemetry::Channel::parse(channel).is_none() { v.push(Issue::err(format!("{p}.channel"), "channel must be sound, visual, ui or motion")); },
+                Action::Cue { channel, .. } => if channel != "haptic" && crate::telemetry::Channel::parse(channel).is_none() { v.push(Issue::err(format!("{p}.channel"), "channel must be sound, visual, ui, motion or haptic")); },
                 Action::If { cond, then, otherwise } => { self.cond(v, &format!("{p}.cond"), cond); self.actions(v, &format!("{p}.then"), then, depth + 1); self.actions(v, &format!("{p}.else"), otherwise, depth + 1); }
                 Action::Repeat { times, actions } => { if *times == 0 || *times > 20 { v.push(Issue::err(format!("{p}.times"), "times must be 1 to 20")); } self.actions(v, &format!("{p}.actions"), actions, depth + 1); }
                 _ => {}
