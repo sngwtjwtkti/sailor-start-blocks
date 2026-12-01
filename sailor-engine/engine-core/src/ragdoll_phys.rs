@@ -43,6 +43,9 @@ impl PhysRagdoll {
     }
     pub fn step(&mut self, seconds: f32) { let n = (seconds / self.world.integration_parameters.dt).round().max(1.0) as usize; for _ in 0..n { self.world.step(); } }
     pub fn position(&self, p: Part) -> [f32; 3] { let t = self.world.bodies.get(self.bodies[p as usize]).unwrap().translation(); [t.x, t.y, t.z] }
+    pub fn rotation(&self, p: Part) -> glam::Quat { let r = *self.world.bodies.get(self.bodies[p as usize]).unwrap().rotation(); glam::Quat::from_xyzw(r.x, r.y, r.z, r.w) }
+    /// (capsule half-height, radius) for drawing each part.
+    pub fn dims(p: Part) -> (f32, f32) { [(0.06, 0.14), (0.14, 0.14), (0.04, 0.10), (0.11, 0.05), (0.11, 0.045), (0.11, 0.05), (0.11, 0.045), (0.17, 0.07), (0.17, 0.055), (0.17, 0.07), (0.17, 0.055)][p as usize] }
     pub fn velocity(&self, p: Part) -> [f32; 3] { let t = self.world.bodies.get(self.bodies[p as usize]).unwrap().linvel(); [t.x, t.y, t.z] }
     /// Instantaneous velocity change on one body (a hit or explosion).
     pub fn hit(&mut self, p: Part, dv: [f32; 3]) { let b = self.world.bodies.get_mut(self.bodies[p as usize]).unwrap(); let cur = b.linvel(); b.set_linvel(cur + v(dv[0], dv[1], dv[2]), true); }

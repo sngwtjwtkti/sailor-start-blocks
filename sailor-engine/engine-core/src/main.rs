@@ -35,6 +35,7 @@ mod ragdoll;
 mod nav_geo;
 mod fx_gpu;
 mod platformer;
+mod gamefx;
 mod judge;
 mod mocap;
 mod motion_qa;
@@ -107,7 +108,7 @@ use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent},
     keyboard::{KeyCode, PhysicalKey}, window::{Window, WindowId}};
 
 struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, plants: Vec<terrain::Plant>,
-    follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
+    fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
 
 impl App {
     fn gather_input(&mut self, dt: f32) {
@@ -140,6 +141,8 @@ impl ApplicationHandler for App {
                     if c == KeyCode::Space && !event.repeat { self.sim.input.jump_queued = true; }
                     if c == KeyCode::KeyT && !event.repeat { self.sim.time_scale = if self.sim.time_scale < 1.0 { 1.0 } else { 0.25 }; }
                     if c == KeyCode::Escape { el.exit(); }
+                    if c == KeyCode::KeyV && !event.repeat { self.fx_edge.toggle_car = true; }
+                    if c == KeyCode::KeyB && !event.repeat { self.fx_edge.smash = true; }
                     self.keys.insert(c);
                 } else { self.keys.remove(&c); }
             },
@@ -148,12 +151,19 @@ impl ApplicationHandler for App {
                 let dt = (now - self.last).as_secs_f64();
                 self.last = now;
                 self.gather_input(dt as f32);
-                for _ in 0..self.clock.advance(dt) { self.sim.step(); self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP); }
+                let drive = { let k = |c: KeyCode| self.keys.contains(&c) as i32 as f32; (k(KeyCode::KeyW) + k(KeyCode::ArrowUp), k(KeyCode::KeyS) + k(KeyCode::ArrowDown), k(KeyCode::KeyA) + k(KeyCode::ArrowLeft), k(KeyCode::KeyD) + k(KeyCode::ArrowRight)) };
+                for _ in 0..self.clock.advance(dt) {
+                    if self.fx.driving { self.sim.input.move_input = Vec2::ZERO; }
+                    self.sim.step();
+                    let mut fi = self.fx_edge; fi.throttle = drive.0.min(1.0); fi.brake = drive.1.min(1.0); fi.steer = drive.2.min(1.0) - drive.3.min(1.0); self.fx_edge = Default::default();
+                    if let Some(r) = &mut self.renderer { self.fx.step(&mut self.sim, &mut r.scene.vfx, fi); }
+                    self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP);
+                }
                 if let Some(r) = &mut self.renderer {
-                    self.follow.update(self.sim.player_pos(), dt as f32, &mut r.camera);
+                    let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; self.follow.update(focus, dt as f32, &mut r.camera);
                     r.camera.eye += self.sim.shake_offset();
                     let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
-                    let mut items = self.sim.draw_list(); items.extend(terrain::scenery(&self.plants, t));
+                    let mut items = self.sim.draw_list(); if self.fx.ragdolled() || self.fx.driving { items.retain(|d| d.mesh_id != 3); } items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
                     r.render(&items, &hud::HudState::from_sim(&self.sim));
                 }
                 if let Some(w) = &self.window { w.request_redraw(); }
@@ -257,6 +267,17 @@ fn headless(path: &str) {
     let assets = face_inspect || std::env::args().any(|a| a == "--asset-inspect");
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list();
+    // SAILOR_FX_DEMO=1: catch, smash a block and summon the car in the headless run, then draw their live bodies.
+    if std::env::var_os("SAILOR_FX_DEMO").is_some() {
+        let mut fx = gamefx::GameFx::new(); let mut vfx = particles::ParticleSystem::new(3); let pp = s.player_pos(); let f = s.player_forward();
+        s.spawn_box(pp + f * 4.0 + glam::Vec3::Y * 0.3, glam::Vec3::splat(0.8), ecs::BodyType::Static, [0.8, 0.4, 0.3, 1.0]);
+        let mut fi = gamefx::FxInput { toggle_car: true, ..Default::default() }; s.events.clear(); fx.step(&mut s, &mut vfx, fi);
+        fi = gamefx::FxInput { throttle: 0.7, ..Default::default() }; for _ in 0..70 { fx.step(&mut s, &mut vfx, fi); }
+        fx.step(&mut s, &mut vfx, gamefx::FxInput { smash: true, ..Default::default() }); s.events.push(ai::GameEvent::Caught); fx.step(&mut s, &mut vfx, Default::default()); s.events.clear();
+        for _ in 0..20 { fx.step(&mut s, &mut vfx, Default::default()); }
+        items = s.draw_list(); items.retain(|d| d.mesh_id != 3); items.extend(fx.items(&s));
+        if let Some(c) = fx.car_pos() { cam.target = c; cam.eye = c + glam::Vec3::new(-7.0, 3.5, -8.0); }
+    }
     if assets {
         // Studio close-up: sculpted character beside generated boulders, a bevelled block and a foliage crown.
         let at = s.player_pos(); let g = at - glam::Vec3::Y * 0.9;
@@ -512,6 +533,6 @@ fn main() {
     }
     let el = EventLoop::new().expect("event loop");
     let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: sim::Sim::demo(), plants: terrain::scatter(),
-        follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
+        fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");
 }
