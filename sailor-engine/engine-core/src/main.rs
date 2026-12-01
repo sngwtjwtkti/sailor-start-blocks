@@ -36,6 +36,8 @@ mod nav_geo;
 mod fx_gpu;
 mod platformer;
 mod gamefx;
+mod game;
+mod gamerules;
 mod judge;
 mod mocap;
 mod motion_qa;
@@ -107,7 +109,7 @@ use std::{collections::HashSet, sync::Arc, time::Instant};
 use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent}, event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode, PhysicalKey}, window::{Window, WindowId}};
 
-struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, plants: Vec<terrain::Plant>,
+struct App { window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, project: Option<game::Project>, plants: Vec<terrain::Plant>,
     fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
 
 impl App {
@@ -144,6 +146,9 @@ impl ApplicationHandler for App {
                     if c == KeyCode::Escape { el.exit(); }
                     if c == KeyCode::KeyV && !event.repeat { self.fx_edge.toggle_car = true; }
                     if c == KeyCode::KeyB && !event.repeat { self.fx_edge.smash = true; }
+                    if c == KeyCode::KeyF && !event.repeat { self.sim.pending_actions.push("action".into()); }
+                    if c == KeyCode::KeyG && !event.repeat { self.sim.pending_actions.push("action2".into()); }
+                    if c == KeyCode::KeyR && !event.repeat { if let Some(p) = &self.project { self.sim = gamerules::instantiate(p.clone()); } }
                     self.keys.insert(c);
                 } else { self.keys.remove(&c); }
             },
@@ -178,7 +183,7 @@ fn headless(path: &str) {
     let mut s = match std::env::args().skip_while(|a| a != "--load-scene").nth(1) {
         Some(f) => scene::SceneSpec::from_json(&std::fs::read_to_string(&f).expect("read scene")).and_then(|x| x.instantiate())
             .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) }),
-        None => sim::Sim::demo(),
+        None => game_from_args().map(|g| g.0).unwrap_or_else(sim::Sim::demo),
     };
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
@@ -341,7 +346,34 @@ fn platformer_shots(prefix: &str) {
     }
 }
 
+/// `--game <file.json>`: load a data-driven Sailor project; invalid files print every problem as JSON and exit 2.
+fn game_from_args() -> Option<(sim::Sim, game::Project)> {
+    let path = std::env::args().skip_while(|a| a != "--game").nth(1)?;
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+    match gamerules::load(&text) {
+        Ok((s, p, _)) => Some((s, p)),
+        Err(issues) => { println!("{}", serde_json::to_string_pretty(&issues).unwrap_or_default()); std::process::exit(2) }
+    }
+}
+
 fn main() {
+    // --validate-game <file>: print every issue as JSON (errors and warnings); exit 1 on errors.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--validate-game").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let (ok, issues) = match game::Project::from_json(&text) { Ok((_, w)) => (true, w), Err(e) => (false, e) };
+        println!("{}", serde_json::json!({ "ok": ok, "issues": issues }));
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+    // --playtest-game <file> [--seconds N]: the built-in bot plays headlessly; exit 0 only when it wins.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--playtest-game").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let secs: f32 = std::env::args().skip_while(|a| a != "--seconds").nth(1).and_then(|s| s.parse().ok()).unwrap_or(120.0);
+        match game::Project::from_json(&text) {
+            Ok((p, _)) => { let r = gamerules::playtest(&p, secs); println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default()); std::process::exit(if r.outcome == "won" { 0 } else { 1 }); }
+            Err(e) => { println!("{}", serde_json::to_string_pretty(&e).unwrap_or_default()); std::process::exit(2); }
+        }
+    }
+
     // --relay <bind>: run the multiplayer UDP relay (e.g. 0.0.0.0:7777) until killed.
     if let Some(bind) = std::env::args().skip_while(|a| a != "--relay").nth(1) {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -533,7 +565,8 @@ fn main() {
         return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));
     }
     let el = EventLoop::new().expect("event loop");
-    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: sim::Sim::demo(), plants: terrain::scatter(),
+    let (first, project) = match game_from_args() { Some((s, p)) => (s, Some(p)), None => (sim::Sim::demo(), None) };
+    let mut app = App { window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants: terrain::scatter(),
         fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow: camera::FollowCamera::new(glam::Vec3::ZERO), keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");
 }

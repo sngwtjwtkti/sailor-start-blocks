@@ -1,0 +1,95 @@
+# Sailor Project Contract v1
+
+A Sailor game is **one JSON file**. Claude writes it from the player's description; the Rust engine runs it.
+Rules, spawners, win/lose conditions and state machines are data, so a game can be generated, validated, played
+by a bot and changed without touching engine code.
+
+```
+cargo run --release -- --validate-game game.json     # every problem as JSON; exit 1 on errors
+cargo run --release -- --playtest-game game.json     # built-in bot plays; exit 0 only if it WINS
+cargo run --release -- --game game.json              # play it (WASD move, Space jump, F action, G action2, R restart)
+cargo run --release -- --game game.json --screenshot out.png
+```
+
+**Authoring loop for Claude:** write the file → `--validate-game` → fix every `error` using its `path` and message →
+`--playtest-game` → if the bot cannot win, the game is too hard or a rule is wrong; read `rules_never_fired` →
+repeat. Do not hand a game to a player that has not been won by the bot.
+
+Unknown fields are rejected (typos are errors, not silently ignored). Coordinates are metres, +Y up, the floor is
+`y = 0`, the arena is centred on the origin, and the player starts facing -Z. Positions given for things are their
+**centre**, so a 0.35 m coin sits at `y ≈ 0.8` to float above the floor. Game time is fixed 1/60 s steps, fully deterministic.
+
+## Top level
+
+| field | type | notes |
+|---|---|---|
+| `sailor` | 1 | contract version (required) |
+| `name`, `description` | string | |
+| `seed` | int | seeds the game's dice; same seed ⇒ same game |
+| `world` | `{half:[x,z], walls, gravity, obstacles[]}` | arena half-size 4..60 m, solid `obstacles: [{at, half, color}]` |
+| `player` | `{start, speed, jump, health, show_vitals}` | `start` is a floor point; health 1..100 |
+| `vars` | `{name: number}` | your counters. Built in: `score`, `health`, `time` |
+| `templates` | `{name: Template}` | kinds of thing |
+| `objects` | `[{template, at, count, spacing}]` | initial placement (`count` copies spaced along +x) |
+| `spawners` | `[Spawner]` | things that appear over time |
+| `rules` | `[Rule]` | trigger → condition → actions |
+| `machines` | `{name: Machine}` | state machines |
+| `win_when`, `lose_when` | Cond | game ends the moment it holds |
+| `time_limit` | seconds | lose when it runs out |
+| `hud`, `objective` | `[{text, if}]` | top-left lines / bottom line (first match). Text: `{var}`, `{#tag}` (live count), `{time}` |
+| `bot` | `{seek, avoid, fight, goal, give_up}` | how the autoplayer plays (tags). `fight` = walk up and press the action key |
+
+Health reaching 0 always loses. After win/lose nothing else runs.
+
+## Template
+
+`shape` ("sphere"/"box"), `size` (half-extents; sphere = first number), `color` [r,g,b,a], `tags` [names],
+`behavior`, `physics` (omit = ghost you walk through; `"static"` = solid wall; `"dynamic"` = pushable prop),
+`reach` (extra touch distance), `spin`, `bob`, `health`, `lifetime` (seconds),
+`on_touch` / `on_spawn` / `on_expire` / `on_death` (action lists; `self` is this thing).
+
+Behaviors (`{"kind": ...}`; only for ghosts): `static`, `patrol {points[], speed}`, `chase {speed, sight, patrol[]}`,
+`wander {speed, radius}`, `flee {speed, sight}`, `projectile {velocity}` (removed at the wall, fires `on_expire`),
+`orbit {center, radius, speed}`, `fall {speed}` (removed on landing, fires `on_expire`).
+Things that have `health` die at 0 (`on_death` runs). Things without `health` cannot be damaged.
+
+## Rules
+
+```json
+{ "id": "swing", "when": {"on": "event", "name": "action"}, "if": {...}, "do": [ {...} ],
+  "once": false, "cooldown": 0.3, "state": "machine.state" }
+```
+
+Triggers (`when`): `start` · `every {seconds}` · `touch {a, b}` (selectors: `"player"`, `"tag:x"`, `"template:x"`;
+fires when contact **begins**; `self`=a, `other`=b) · `timer {name}` · `becomes {cond}` (false→true edge) ·
+`event {name}` (built in: `jump`, `action` = F key, `action2` = G key) · `enter {machine, state}` · `removed {tag}`
+(`self` position = where it was).
+
+Conditions (`test`): `var {name, op, value}` · `count {tag, op, value}` · `health` · `score` · `time` ·
+`state {machine, is}` · `near {tag, within}` · `all {of}` · `any {of}` · `not {of}` · `chance {p}`.
+`op` is one of `== != > >= < <=`; `value` may be a number or the name of a var.
+
+Actions (`act`): `set` / `add {var, value}` · `random {var,min,max}` · `spawn {template, pos, count, aim}` ·
+`despawn {target}` · `damage_player` / `heal_player {amount}` · `damage {target, amount}` ·
+`hit {tag, range, amount}` (melee around the player) · `win` / `lose {message}` · `goto {machine, state}` ·
+`timer {name, seconds}` / `cancel_timer` · `message {text, seconds}` · `emit {name}` · `teleport {to}` ·
+`push_player {velocity}` · `shake {amount}` · `cue {channel, name}` · `set_color {target, color}` ·
+`if {cond, then, else}` · `repeat {times, actions}`.
+Targets: `"self"`, `"other"`, `"tag:x"`, `"template:x"`. `pos`: `{at}` | `{area:[min,max]}` | `{ring:[min,max]}` around the player |
+`{ahead: metres}` | `{offset}` from `self` (default: on top of `self`). `aim: speed` fires along the player's facing.
+
+## Spawners, machines
+
+`{template, every, min, max, max_alive, total, if, state, avoid_player}` — never more than `max_alive` alive nor `total` ever.
+Machine: `{initial, states: {name: {on_enter, on_exit, after:{seconds,to}, transitions:[{event,to,if}]}}}`.
+Transitions listen to `emit`ted events. Rules and spawners may be gated to a state with `"state": "machine.state"`.
+
+## Limits (enforced by the validator)
+
+400 things at once (extra spawns are dropped), 300 rules, 100 copies per placement, 50 per `spawn`, nesting depth 4,
+events cascade at most 96 per step. Arena 4..60 m.
+
+## What this contract does not do yet
+
+Single-player, one arena, no custom models or imported art, no UI beyond text lines, no networking rules, no saving
+progress between runs, no 2D camera modes. The engine renders every game with the same third-person camera.

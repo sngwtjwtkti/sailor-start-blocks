@@ -30,7 +30,7 @@ jobs:
         run: >
           cargo test --manifest-path sailor-engine/engine-core/Cargo.toml --
           feel:: script:: telemetry:: bot_qa:: gas:: behavior:: nav:: nav_geo:: world:: content:: camrig:: save::
-          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge:: mocap:: motion_fix:: skin_qa:: fit_humanoid:: transport:: relay:: matchmaking:: anticheat:: update:: jobs:: moderation:: motion_match:: server:: analytics:: atmosphere:: terrain_lod:: vegetation:: cull:: lighting:: particles:: fluid:: animlayers:: ik:: ragdoll_phys:: fracture:: vehicle:: water:: terrain:: gamefx:: feel_tests camera::
+          animctl:: ui_kit:: mixer:: fx:: fx_gpu:: lod:: input:: netcode:: ragdoll:: platformer:: judge:: mocap:: motion_fix:: skin_qa:: fit_humanoid:: transport:: relay:: matchmaking:: anticheat:: update:: jobs:: moderation:: motion_match:: server:: analytics:: atmosphere:: terrain_lod:: vegetation:: cull:: lighting:: particles:: fluid:: animlayers:: ik:: ragdoll_phys:: fracture:: vehicle:: water:: terrain:: gamefx:: feel_tests camera:: gamerules::
       - name: Run the judge
         run: |
           mkdir -p artifacts/judge
@@ -39,6 +39,12 @@ jobs:
         run: cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --judge animation --out artifacts/judge/animation-verdict.json
       - name: Run the water judge
         run: cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --judge water --out artifacts/judge/water-verdict.json
+      - name: Validate and bot-playtest the sample games
+        run: |
+          for g in sailor-engine/engine-core/games/*.json; do
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --validate-game "$g"
+            cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --playtest-game "$g" > /dev/null
+          done
       - name: Upload verdict and replays
         if: always()
         uses: actions/upload-artifact@v4

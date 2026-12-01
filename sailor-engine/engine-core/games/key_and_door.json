@@ -1,0 +1,40 @@
+{
+  "sailor": 1,
+  "name": "Key and Door",
+  "description": "Find the key, open the door, reach the goal pad. A guard patrols the far room.",
+  "seed": 3,
+  "world": { "half": [14, 14], "obstacles": [
+    { "at": [-8, 1.5, 0], "half": [6, 1.5, 0.5], "color": [0.55, 0.5, 0.45, 1] },
+    { "at": [8, 1.5, 0], "half": [6, 1.5, 0.5], "color": [0.55, 0.5, 0.45, 1] } ] },
+  "player": { "start": [8, 0, 10] },
+  "vars": { "has_key": 0 },
+  "templates": {
+    "key": { "shape": "sphere", "size": [0.3, 0.3, 0.3], "color": [1.0, 0.85, 0.2, 1], "tags": ["key"], "spin": 4, "bob": 0.15,
+      "on_touch": [ { "act": "set", "var": "has_key", "value": 1 }, { "act": "message", "text": "GOT THE KEY", "seconds": 2 }, { "act": "cue", "channel": "sound", "name": "coin" }, { "act": "despawn", "target": "self" } ] },
+    "door": { "shape": "box", "size": [2, 1.5, 0.4], "color": [0.5, 0.3, 0.15, 1], "tags": ["door"], "physics": "static" },
+    "goal": { "shape": "box", "size": [1.5, 0.1, 1.5], "color": [0.2, 0.9, 0.5, 1], "tags": ["goal"] },
+    "guard": { "shape": "box", "size": [0.5, 0.9, 0.5], "color": [0.85, 0.2, 0.2, 1], "tags": ["guard"],
+      "behavior": { "kind": "patrol", "speed": 2.5, "points": [[-10, 0.9, -8], [10, 0.9, -8], [10, 0.9, -12], [-10, 0.9, -12]] } }
+  },
+  "objects": [
+    { "template": "key", "at": [-8, 0.8, 8] },
+    { "template": "door", "at": [0, 1.5, 0] },
+    { "template": "goal", "at": [0, 0.1, -10] },
+    { "template": "guard", "at": [-10, 0.9, -8] }
+  ],
+  "machines": { "game": { "initial": "explore", "states": {
+    "explore": { "transitions": [ { "event": "unlock", "to": "unlocked" } ] },
+    "unlocked": { "on_enter": [ { "act": "message", "text": "DOOR OPEN - REACH THE GREEN PAD", "seconds": 3 } ] } } } },
+  "rules": [
+    { "id": "open_door", "when": { "on": "touch", "a": "player", "b": "tag:door" }, "if": { "test": "var", "name": "has_key", "op": ">=", "value": 1 },
+      "do": [ { "act": "despawn", "target": "other" }, { "act": "emit", "name": "unlock" } ] },
+    { "id": "locked_hint", "when": { "on": "touch", "a": "player", "b": "tag:door" }, "if": { "test": "var", "name": "has_key", "op": "==", "value": 0 }, "cooldown": 3,
+      "do": [ { "act": "message", "text": "LOCKED - FIND THE KEY", "seconds": 2 } ] },
+    { "id": "reach_goal", "when": { "on": "touch", "a": "player", "b": "tag:goal" }, "state": "game.unlocked", "do": [ { "act": "add", "var": "score", "value": 100 }, { "act": "win", "message": "YOU ESCAPED" } ] },
+    { "id": "guard_bite", "when": { "on": "every", "seconds": 1 }, "if": { "test": "near", "tag": "guard", "within": 1.5 }, "do": [ { "act": "damage_player", "amount": 20 } ] }
+  ],
+  "time_limit": 90,
+  "hud": [ { "text": "KEY: YES", "if": { "test": "var", "name": "has_key", "op": ">=", "value": 1 } }, { "text": "KEY: NO", "if": { "test": "var", "name": "has_key", "op": "==", "value": 0 } } ],
+  "objective": [ { "text": "FIND THE KEY", "if": { "test": "var", "name": "has_key", "op": "==", "value": 0 } }, { "text": "OPEN THE DOOR AND REACH THE GREEN PAD" } ],
+  "bot": { "seek": ["key", "door", "goal"], "avoid": ["guard"] }
+}

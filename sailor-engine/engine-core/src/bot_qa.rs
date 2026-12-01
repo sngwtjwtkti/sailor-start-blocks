@@ -150,9 +150,10 @@ mod tests {
         s.react(0, 1.0 / 60.0);
         assert!(s.trauma.value() > 0.0 && s.hitstop.active());
         let t0 = s.tick;
-        for _ in 0..3 { s.step(); }
+        let n = s.tuning.hitstop_frames as u64;
+        for _ in 0..n { s.step(); }
         assert!(!s.hitstop.active());
-        assert_eq!(s.tick, t0 + 3);
+        assert_eq!(s.tick, t0 + n);
     }
     #[test]
     fn luau_script_changes_the_game_without_an_engine_rebuild_and_stays_deterministic() {

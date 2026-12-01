@@ -32,6 +32,8 @@ pub struct Sim {
     /// Fixed-step counter, game-feel state, telemetry and the optional Luau game script.
     pub knock: Option<Vec3>, pub tick: u64, pub tuning: Tuning, pub jump: JumpAssist, pub hitstop: Hitstop, pub trauma: Trauma, pub footsteps: SampleVariation,
     pub telemetry: Telemetry, pub script: Option<Box<ScriptHost>>,
+    /// Data-driven game (game.rs / gamerules.rs) and the button presses ("action", "action2") waiting for its rules.
+    pub game: Option<Box<crate::gamerules::GameRuntime>>, pub pending_actions: Vec<String>,
 }
 pub const MAX_HEALTH: f32 = 100.0;
 pub const MAX_STAMINA: f32 = 100.0;
@@ -73,7 +75,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None }
+            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new() }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
         self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
@@ -237,6 +239,7 @@ impl Sim {
         let from = self.events.len();
         self.step_core();
         self.react(from, dt);
+        if let Some(mut g) = self.game.take() { g.step(self, dt, from); self.game = Some(g); }
     }
 
     fn step_core(&mut self) {

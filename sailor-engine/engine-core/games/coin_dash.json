@@ -1,0 +1,39 @@
+{
+  "sailor": 1,
+  "name": "Coin Dash",
+  "description": "Grab 10 coins before the guards catch you or time runs out. Gems are bonus points.",
+  "seed": 7,
+  "world": { "half": [16, 16], "obstacles": [
+    { "at": [-5, 0.75, -3], "half": [1.2, 0.75, 1.2], "color": [0.78, 0.42, 0.28, 1] },
+    { "at": [6, 0.75, 3], "half": [1.2, 0.75, 1.2], "color": [0.78, 0.42, 0.28, 1] } ] },
+  "player": { "start": [0, 0, 12], "speed": 6.5 },
+  "vars": { "coins": 0, "goal": 10 },
+  "templates": {
+    "coin": { "shape": "sphere", "size": [0.35, 0.35, 0.35], "color": [1.0, 0.8, 0.1, 1], "tags": ["coin"], "spin": 3, "bob": 0.12,
+      "on_touch": [ { "act": "add", "var": "coins", "value": 1 }, { "act": "add", "var": "score", "value": 10 },
+                    { "act": "cue", "channel": "sound", "name": "coin" }, { "act": "despawn", "target": "self" } ] },
+    "gem": { "shape": "sphere", "size": [0.45, 0.45, 0.45], "color": [0.3, 0.9, 1.0, 1], "tags": ["gem"], "spin": 5, "bob": 0.2, "lifetime": 9,
+      "on_touch": [ { "act": "add", "var": "score", "value": 50 }, { "act": "heal_player", "amount": 20 },
+                    { "act": "message", "text": "GEM! +50", "seconds": 1.5 }, { "act": "despawn", "target": "self" } ] },
+    "guard": { "shape": "box", "size": [0.5, 0.9, 0.5], "color": [0.85, 0.2, 0.2, 1], "tags": ["guard"],
+      "behavior": { "kind": "chase", "speed": 3.4, "sight": 9, "patrol": [[-12, 0.9, -12], [12, 0.9, -12]] } }
+  },
+  "objects": [
+    { "template": "coin", "at": [-8, 0.8, -8], "count": 6, "spacing": 3.2 },
+    { "template": "coin", "at": [-8, 0.8, 4], "count": 5, "spacing": 4 },
+    { "template": "guard", "at": [-10, 0.9, -10] },
+    { "template": "guard", "at": [10, 0.9, 0] }
+  ],
+  "spawners": [ { "template": "gem", "every": 7, "min": [-12, 0.8, -12], "max": [12, 0.8, 12], "max_alive": 1, "avoid_player": 4 } ],
+  "rules": [
+    { "id": "guard_bite", "when": { "on": "every", "seconds": 0.8 }, "if": { "test": "near", "tag": "guard", "within": 1.4 },
+      "do": [ { "act": "damage_player", "amount": 12 } ] },
+    { "id": "last_coin_hint", "when": { "on": "becomes", "cond": { "test": "var", "name": "coins", "op": ">=", "value": 8 } },
+      "do": [ { "act": "message", "text": "ALMOST THERE", "seconds": 2 } ] }
+  ],
+  "win_when": { "test": "var", "name": "coins", "op": ">=", "value": "goal" },
+  "time_limit": 60,
+  "hud": [ { "text": "COINS {coins}/{goal}" }, { "text": "SCORE {score}" }, { "text": "TIME {time}" } ],
+  "objective": [ { "text": "COLLECT THE COINS - AVOID THE RED GUARDS" } ],
+  "bot": { "seek": ["coin", "gem"], "avoid": ["guard"] }
+}
