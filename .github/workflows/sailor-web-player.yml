@@ -12,7 +12,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: wasm32-unknown-unknown }
       - uses: actions/cache@v4
-        with: { path: "~/.cargo/bin/wasm-bindgen*", key: wbcli-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }} }
+        with:
+          path: ~/.cargo/bin/wasm-bindgen*
+          key: wbcli-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}
       - name: wasm-bindgen CLI (version pinned to Cargo.lock)
         working-directory: sailor-engine/engine-core
         run: |
@@ -27,4 +29,6 @@ jobs:
           wasm-bindgen --target web --no-typescript --out-dir pkg target/wasm32-unknown-unknown/release/engine_core.wasm
           ls -la pkg
       - uses: actions/upload-artifact@v4
-        with: { name: sailor-web-player, path: sailor-engine/engine-core/pkg }
+        with:
+          name: sailor-web-player
+          path: sailor-engine/engine-core/pkg
