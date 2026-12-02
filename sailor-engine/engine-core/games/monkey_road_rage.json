@@ -536,5 +536,16 @@
    "banana"
   ],
   "give_up": 240
+ },
+ "ui": {
+  "look": "toon",
+  "splash": true,
+  "splash_title": "Monkey Road Rage",
+  "splash_subtitle": "Drive. Squash. Dodge.",
+  "tips": [
+   "Tip: hold sprint to drift.",
+   "Tip: bananas are slow - steer around them.",
+   "Tip: four hits and it's over."
+  ]
  }
 }

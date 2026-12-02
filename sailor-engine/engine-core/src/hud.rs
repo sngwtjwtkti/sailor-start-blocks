@@ -11,6 +11,8 @@ pub struct HudState {
     pub coins_left: usize, pub objective: String,
     /// Present when a data-driven game is running: replaces the demo's panels.
     pub game: Option<crate::gamerules::GameHud>,
+    /// Splash screen to draw over everything: (look id, title, subtitle, seconds since start, total seconds). Only games with a `ui` block set this.
+    pub splash: Option<(String, String, String, f32, f32)>,
 }
 impl HudState {
     pub fn from_sim(s: &Sim) -> Self {
@@ -22,7 +24,8 @@ impl HudState {
             else if coins_left > 0 { format!("COLLECT COINS {coins_left} LEFT") }
             else if !zone_done { "REACH THE BLUE ZONE".into() } else { "ALL OBJECTIVES DONE".into() };
         Self { score: s.score, active_chunks: s.streamer.active_count(), guards, health: s.health.clamp(0.0, MAX_HEALTH),
-            stamina: s.stamina.clamp(0.0, MAX_STAMINA), coins_left, objective, game: s.game.as_ref().map(|g| g.hud(s)) }
+            stamina: s.stamina.clamp(0.0, MAX_STAMINA), coins_left, objective, game: s.game.as_ref().map(|g| g.hud(s)),
+            splash: s.game.as_ref().and_then(|g| g.p.ui.as_ref().filter(|u| u.splash && g.elapsed < u.splash_seconds).map(|u| (u.look.clone(), u.splash_title.clone().unwrap_or_else(|| g.p.name.clone()), u.splash_subtitle.clone().unwrap_or_else(|| "Made with Sailor".into()), g.elapsed, u.splash_seconds))) }
     }
     pub fn alerted(&self) -> usize { self.guards.iter().filter(|g| **g == AiState::Chase).count() }
 
@@ -30,7 +33,9 @@ impl HudState {
     pub fn layout(&self, w: u32, h: u32) -> Vec<HudVertex> {
         let mut q = Quads { v: vec![], w: w.max(1) as f32, h: h.max(1) as f32, k: h.max(1) as f32 / 720.0 };
         let panel = [0.02, 0.03, 0.06, 0.62];
-        if let Some(g) = &self.game { self.layout_game(&mut q, g, panel); return q.v; }
+        if let Some(g) = &self.game { self.layout_game(&mut q, g, panel);
+            if let Some((look, title, sub, t, secs)) = &self.splash { let mut c = crate::widgets::Canvas::new(w, h); crate::uipack::splash(&mut c, crate::uipack::look(look), &crate::uipack::Splash { title: title.clone(), subtitle: sub.clone(), seconds: *secs }, *t); q.v.extend(c.v); }
+            return q.v; }
         // Top-left: score + vitals.
         q.rect(16.0, 16.0, 300.0, 112.0, panel);
         q.text(30.0, 28.0, 4.0, "SCORE", [0.75, 0.8, 0.9, 1.0]);

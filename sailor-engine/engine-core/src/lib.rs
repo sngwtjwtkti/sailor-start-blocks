@@ -110,6 +110,7 @@ pub mod ecs;
 pub mod renderer;
 pub mod sim;
 pub mod carmodels;
+pub mod uipack;
 pub mod terrain;
 pub mod lighting;
 pub mod dcc;

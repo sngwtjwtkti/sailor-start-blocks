@@ -47,7 +47,24 @@ pub struct Project {
     #[serde(default)] pub strings: BTreeMap<String, BTreeMap<String, String>>,
     /// Data-driven character animation (clips, blend trees, state machine). Absent = built-in locomotion.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub animation: Option<crate::animdata::AnimSpec>,
+    /// Presentation: which UI look (uipack::look_ids), whether to open with the splash screen, and the loading-screen tips. Absent = plain default UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub ui: Option<UiSpec>,
 }
+
+/// `look` is one of the ten built-in UI looks; `splash` shows the splash screen for `splash_seconds` (1..6) when the game starts.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct UiSpec {
+    #[serde(default = "d_look")] pub look: String,
+    #[serde(default)] pub splash: bool,
+    #[serde(default)] pub splash_title: Option<String>,
+    #[serde(default)] pub splash_subtitle: Option<String>,
+    #[serde(default = "d_splash_secs")] pub splash_seconds: f32,
+    /// Up to 8 short tips shown on the loading screen.
+    #[serde(default)] pub tips: Vec<String>,
+}
+fn d_look() -> String { "toon".into() }
+fn d_splash_secs() -> f32 { 2.8 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -413,6 +430,12 @@ impl Project {
         let fin = |x: f32| x.is_finite();
         if self.sailor != CONTRACT_VERSION { v.push(Issue::err("sailor", format!("contract version must be {CONTRACT_VERSION}, got {}", self.sailor))); }
         if self.name.trim().is_empty() { v.push(Issue::err("name", "the game needs a name")); }
+        if let Some(u) = &self.ui {
+            if !crate::uipack::look_ids().contains(&u.look.as_str()) { v.push(Issue::err("ui.look", format!("unknown look \"{}\"; use one of {}", u.look, crate::uipack::look_ids().join(", ")))); }
+            if !(1.0..=6.0).contains(&u.splash_seconds) { v.push(Issue::err("ui.splash_seconds", "splash_seconds must be 1..6")); }
+            if u.tips.len() > 8 || u.tips.iter().any(|t| t.chars().count() > 80) { v.push(Issue::err("ui.tips", "at most 8 tips, each up to 80 characters")); }
+            for (k, t) in [("splash_title", &u.splash_title), ("splash_subtitle", &u.splash_subtitle)] { if t.as_ref().is_some_and(|t| t.chars().count() > 40) { v.push(Issue::err(format!("ui.{k}"), "up to 40 characters")); } }
+        }
         let [hx, hz] = self.world.half;
         if !(4.0..=60.0).contains(&hx) || !(4.0..=60.0).contains(&hz) { v.push(Issue::err("world.half", "arena half-size must be between 4 and 60 metres on both axes")); }
         if !(-60.0..=-1.0).contains(&self.world.gravity) { v.push(Issue::err("world.gravity", "gravity must be a negative number between -60 and -1")); }

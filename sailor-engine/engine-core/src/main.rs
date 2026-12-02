@@ -263,6 +263,15 @@ fn game_from_args() -> Option<(sim::Sim, game::Project)> {
 
 fn main() {
     // --validate-game <file>: print every issue as JSON (errors and warnings); exit 1 on errors.
+    // --ui-sheet <icons|fonts|looks|buttons|hud|crosshairs|splash|loading> [--look id] [--t seconds] [--out file.png]: render a UI pack so it can be reviewed.
+    if let Some(name) = std::env::args().skip_while(|a| a != "--ui-sheet").nth(1) {
+        let arg = |f: &str| std::env::args().skip_while(|a| a != f).nth(1);
+        let (look, out) = (arg("--look").unwrap_or_else(|| "toon".into()), arg("--out").unwrap_or_else(|| format!("ui-{name}.png")));
+        let t: f32 = arg("--t").and_then(|v| v.parse().ok()).unwrap_or(1.5);
+        let Some(v) = uipack::sheet(&name, &look, 1280, 720, t) else { eprintln!("unknown sheet {name}; try icons fonts looks buttons hud crosshairs splash loading"); std::process::exit(2) };
+        match renderer::screenshot(&out, 1280, 720, &camera::Camera::new(16.0 / 9.0), &[], &v, 0.0, &[]) { Ok(a) => println!("saved {out} using {a}"), Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1) } }
+        return;
+    }
     if let Some(path) = std::env::args().skip_while(|a| a != "--validate-game").nth(1) {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
         let (ok, issues) = match game::Project::from_json(&text) { Ok((_, w)) => (true, w), Err(e) => (false, e) };
