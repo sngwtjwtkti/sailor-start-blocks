@@ -16,6 +16,7 @@ import { Route as AdsDottxtRouteImport } from './routes/ads[.]txt'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
 import { Route as ApiAdsRouteImport } from './routes/api/ads'
 import { Route as ApiLabPublishRouteImport } from './routes/api/lab.publish'
+import { Route as ApiLabSpecRouteImport } from './routes/api/lab.spec'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiPayoutsRouteImport } from './routes/api/payouts'
 import { Route as ApiPlayKeyRouteImport } from './routes/api/play-key'
@@ -73,6 +74,11 @@ const DotwellKnownAssetlinksDotjsonRoute =
     path: '/.well-known/assetlinks.json',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiLabSpecRoute = ApiLabSpecRouteImport.update({
+  id: '/api/lab/spec',
+  path: '/api/lab/spec',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiLabPublishRoute = ApiLabPublishRouteImport.update({
   id: '/api/lab/publish',
   path: '/api/lab/publish',
@@ -243,6 +249,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/lab/publish': typeof ApiLabPublishRoute
+  '/api/lab/spec': typeof ApiLabSpecRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
   '/api/play-key': typeof ApiPlayKeyRoute
@@ -282,6 +289,7 @@ export interface FileRoutesByTo {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/lab/publish': typeof ApiLabPublishRoute
+  '/api/lab/spec': typeof ApiLabSpecRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
   '/api/play-key': typeof ApiPlayKeyRoute
@@ -322,6 +330,7 @@ export interface FileRoutesById {
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
   '/api/lab/publish': typeof ApiLabPublishRoute
+  '/api/lab/spec': typeof ApiLabSpecRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
   '/api/play-key': typeof ApiPlayKeyRoute
@@ -363,6 +372,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/lab/publish'
+    | '/api/lab/spec'
     | '/api/domains'
     | '/api/payouts'
     | '/api/play-key'
@@ -402,6 +412,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/lab/publish'
+    | '/api/lab/spec'
     | '/api/domains'
     | '/api/payouts'
     | '/api/play-key'
@@ -441,6 +452,7 @@ export interface FileRouteTypes {
     | '/.well-known/assetlinks.json'
     | '/api/ads'
     | '/api/lab/publish'
+    | '/api/lab/spec'
     | '/api/domains'
     | '/api/payouts'
     | '/api/play-key'
@@ -481,6 +493,7 @@ export interface RootRouteChildren {
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiAdsRoute: typeof ApiAdsRoute
   ApiLabPublishRoute: typeof ApiLabPublishRoute
+  ApiLabSpecRoute: typeof ApiLabSpecRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
   ApiPayoutsRoute: typeof ApiPayoutsRoute
   ApiPlayKeyRoute: typeof ApiPlayKeyRoute
@@ -562,6 +575,13 @@ declare module '@tanstack/react-router' {
       path: '/api/lab/publish'
       fullPath: '/api/lab/publish'
       preLoaderRoute: typeof ApiLabPublishRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/lab/spec': {
+      id: '/api/lab/spec'
+      path: '/api/lab/spec'
+      fullPath: '/api/lab/spec'
+      preLoaderRoute: typeof ApiLabSpecRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/domains': {
@@ -785,6 +805,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiAdsRoute: ApiAdsRoute,
   ApiLabPublishRoute: ApiLabPublishRoute,
+  ApiLabSpecRoute: ApiLabSpecRoute,
   ApiDomainsRoute: ApiDomainsRoute,
   ApiPayoutsRoute: ApiPayoutsRoute,
   ApiPlayKeyRoute: ApiPlayKeyRoute,

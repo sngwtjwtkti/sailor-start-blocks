@@ -26,9 +26,10 @@ const cache={}; const get=async u=>cache[u]||(cache[u]=await (await fetch(base+u
 async function build(spec){const [three,fx,models,sh,game]=await Promise.all(["three.iife.js","postfx.js","models.js",`kits/${spec.kit}/shell.html`,`kits/${spec.kit}/game.js`].map(get)); const s=x=>x.replace(/<\/script/g,"<\\/script");
   return sh.replace("/*SPEC*/",()=>JSON.stringify(spec)).replace("/*THREE*/",()=>s(three)).replace("/*GAME*/",()=>s(fx+"\n"+models+"\n"+game));}
 async function make(){const prompt=$("p").value.trim(); if(!prompt)return; $("go").disabled=true; $("info").textContent="Building…";
-  try{const spec=SailorSpec.fromPrompt(prompt), bad=SailorSpec.validate(spec); if(bad.length){$("info").textContent="Couldn't build: "+bad.join("; ");return;}
+  try{let spec,src="keywords";try{const t=token(),r=await fetch("/api/lab/spec",{method:"POST",headers:Object.assign({"content-type":"application/json"},t?{authorization:"Bearer "+t}:{}),body:JSON.stringify({prompt})});if(r.ok){const j=await r.json();spec=j.spec;src=j.source}}catch(e){}
+    if(!spec)spec=SailorSpec.fromPrompt(prompt); const bad=SailorSpec.validate(spec); if(bad.length){$("info").textContent="Couldn't build: "+bad.join("; ");return;}
     $("f").srcdoc=await build(spec);cur=spec;$("pub").style.display="flex";$("pm").textContent=""; history.replaceState(null,"","#p="+encodeURIComponent(prompt));
-    $("info").textContent=spec.kit==="runner"?`${spec.title} · runner · ${spec.rules.win.distance}m · ${spec.rules.lose.lives} lives`:`${spec.title} · driving · ${spec.rules.win.kills} to win · ${spec.rules.lose.hits} hits lose`;
+    $("info").textContent=(src==="claude"?"✨ ":"")+(spec.kit==="runner"?`${spec.title} · runner · ${spec.rules.win.distance}m · ${spec.rules.lose.lives} lives`:`${spec.title} · driving · ${spec.rules.win.kills} to win · ${spec.rules.lose.hits} hits lose`);
   }catch(e){$("info").textContent="Error: "+e.message}finally{$("go").disabled=false}}
 $("go").onclick=make; const m=/#p=(.*)/.exec(location.hash); if(m){$("p").value=decodeURIComponent(m[1]);make();}
 const fit=()=>document.documentElement.style.setProperty("--top",$("top").offsetHeight+"px"); fit(); addEventListener("resize",fit); new ResizeObserver(fit).observe($("top"));
