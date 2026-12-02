@@ -48,3 +48,7 @@ The supplied photos (another studio's watermarked work, resembling an existing g
 - `wrinkles.rs`: expression -> 9 wrinkle-region weights for the shader. Wrinkle textures themselves are not generated.
 ## Still NOT built
 Audio2Face-3D and Kimodo inference calls (their runtime APIs were not verified, so no worker code was written), sculpted correctives data, hair, eyes, teeth/tongue meshes, cloth fitting, photoreal base, GPU run.
+
+## Audio2Face-3D / Kimodo: what was verified (Dec 2 2026)
+- Kimodo: verified CLI (`kimodo_gen`, `--bvh`, SOMA checkpoints, NVIDIA Open Model License, ~17 GB VRAM, gated Llama-3-8B text encoder). `kimodo_modal.py` wraps it (UNTESTED). fps and somaskel77 joint names were NOT in the docs: rely on the BVH's own `Frame Time` and let `mocap_import::retarget` report unmapped joints.
+- Audio2Face-3D: SDK is C++/CUDA 12.8 + TensorRT 10.13 (MIT); models under NVIDIA Open Model License; Audio2Emotion is gated and licensed "with Audio2Face only". No documented Python inference API and no documented ARKit output were found, so NO worker code was written. Options: build the C++ SDK in a Modal image and write a small C++ driver, or use NVIDIA's NIM (separate commercial terms). Until then, `face_perf` (text-driven) is the lip-sync.
