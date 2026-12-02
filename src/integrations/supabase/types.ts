@@ -25,6 +25,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           build_id?: string | null
           created_at?: string
@@ -84,6 +85,7 @@ export type Database = {
           version_name: string
           worker: string | null
         }
+        ComputedFields: never
         Insert: {
           aab_path?: string | null
           app_name: string
@@ -149,6 +151,7 @@ export type Database = {
           uses: number
           view: string | null
         }
+        ComputedFields: never
         Insert: {
           brief: string
           code?: string | null
@@ -186,6 +189,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description: string
@@ -224,13 +228,14 @@ export type Database = {
           checkpoint_path: string | null
           checkpoint_round: number | null
           created_at: string
-          details: Json
+          details: NonNullable<Json>
           id: string
           kind: string
           previous_worker: string | null
           source_build_id: string | null
           worker: string | null
         }
+        ComputedFields: never
         Insert: {
           build_id: string
           checkpoint_bytes?: number | null
@@ -238,7 +243,7 @@ export type Database = {
           checkpoint_path?: string | null
           checkpoint_round?: number | null
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           id?: string
           kind: string
           previous_worker?: string | null
@@ -252,7 +257,7 @@ export type Database = {
           checkpoint_path?: string | null
           checkpoint_round?: number | null
           created_at?: string
-          details?: Json
+          details?: NonNullable<Json>
           id?: string
           kind?: string
           previous_worker?: string | null
@@ -296,6 +301,7 @@ export type Database = {
           version: number | null
           worker: string | null
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           checkpoint_path?: string | null
@@ -383,6 +389,7 @@ export type Database = {
           path: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           bytes: number
           created_at?: string
@@ -431,6 +438,7 @@ export type Database = {
           tokens: Json | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           build_id?: string | null
           cost_usd?: number
@@ -477,6 +485,7 @@ export type Database = {
           price_usd: number
           sort: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           credits: number
@@ -507,6 +516,7 @@ export type Database = {
           signup_credits: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           compute_usd_per_min?: number
           credit_usd?: number
@@ -533,6 +543,7 @@ export type Database = {
           id: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           expected_release: string
           id?: boolean
@@ -553,6 +564,7 @@ export type Database = {
           version: string
           worker: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           release: string
@@ -574,6 +586,7 @@ export type Database = {
           created_at: string
           slug: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           slug: string
@@ -593,6 +606,7 @@ export type Database = {
           name: string
           token_hash: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           game_id: string
@@ -619,27 +633,139 @@ export type Database = {
           },
         ]
       }
+      game_purchases: {
+        Row: {
+          access_key: string
+          amount_cents: number
+          buyer: string
+          created_at: string
+          creator_cents: number
+          game_id: string
+          id: string
+          stripe_session: string
+        }
+        ComputedFields: never
+        Insert: {
+          access_key?: string
+          amount_cents: number
+          buyer: string
+          created_at?: string
+          creator_cents?: number
+          game_id: string
+          id?: string
+          stripe_session: string
+        }
+        Update: {
+          access_key?: string
+          amount_cents?: number
+          buyer?: string
+          created_at?: string
+          creator_cents?: number
+          game_id?: string
+          id?: string
+          stripe_session?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_purchases_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      game_ratings: {
+        Row: {
+          created_at: string
+          game_id: string
+          stars: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          game_id: string
+          stars: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          game_id?: string
+          stars?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_ratings_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      game_reports: {
+        Row: {
+          created_at: string
+          detail: string | null
+          game_id: string
+          id: string
+          reason: string
+          reporter_id: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          detail?: string | null
+          game_id: string
+          id?: string
+          reason: string
+          reporter_id?: string | null
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          detail?: string | null
+          game_id?: string
+          id?: string
+          reason?: string
+          reporter_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_reports_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       game_saves: {
         Row: {
           game_id: string
           key: string
           player_id: string
           updated_at: string
-          value: Json
+          value: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           game_id: string
           key: string
           player_id: string
           updated_at?: string
-          value: Json
+          value: NonNullable<Json>
         }
         Update: {
           game_id?: string
           key?: string
           player_id?: string
           updated_at?: string
-          value?: Json
+          value?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -667,6 +793,7 @@ export type Database = {
           player_id: string
           score: number
         }
+        ComputedFields: never
         Insert: {
           board?: string
           created_at?: string
@@ -700,23 +827,63 @@ export type Database = {
           },
         ]
       }
+      game_stats: {
+        Row: {
+          game_id: string
+          last_played_at: string | null
+          plays: number
+          rating_count: number
+          rating_sum: number
+          remixes: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          game_id: string
+          last_played_at?: string | null
+          plays?: number
+          rating_count?: number
+          rating_sum?: number
+          remixes?: number
+          updated_at?: string
+        }
+        Update: {
+          game_id?: string
+          last_played_at?: string | null
+          plays?: number
+          rating_count?: number
+          rating_sum?: number
+          remixes?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_stats_game_id_fkey"
+            columns: ["game_id"]
+            isOneToOne: true
+            referencedRelation: "games"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       game_versions: {
         Row: {
           bundle_path: string | null
           created_at: string
           game_id: string
           id: string
-          manifest: Json
+          manifest: NonNullable<Json>
           owner_id: string
           qa_report: Json | null
           version: number
         }
+        ComputedFields: never
         Insert: {
           bundle_path?: string | null
           created_at?: string
           game_id: string
           id?: string
-          manifest?: Json
+          manifest?: NonNullable<Json>
           owner_id: string
           qa_report?: Json | null
           version: number
@@ -726,7 +893,7 @@ export type Database = {
           created_at?: string
           game_id?: string
           id?: string
-          manifest?: Json
+          manifest?: NonNullable<Json>
           owner_id?: string
           qa_report?: Json | null
           version?: number
@@ -743,6 +910,7 @@ export type Database = {
       }
       games: {
         Row: {
+          category: string | null
           cf_hostname_id: string | null
           created_at: string
           custom_domain: string | null
@@ -751,9 +919,13 @@ export type Database = {
           id: string
           is_public: boolean
           liked: boolean
-          manifest: Json
+          manifest: NonNullable<Json>
           owner_id: string
+          price_cents: number | null
           prompt: string
+          review_flags: NonNullable<Json>
+          review_status: string
+          reviewed_at: string | null
           slug: string | null
           status: Database["public"]["Enums"]["game_status"]
           thumbnail_path: string | null
@@ -761,7 +933,9 @@ export type Database = {
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
+          category?: string | null
           cf_hostname_id?: string | null
           created_at?: string
           custom_domain?: string | null
@@ -770,9 +944,13 @@ export type Database = {
           id?: string
           is_public?: boolean
           liked?: boolean
-          manifest?: Json
+          manifest?: NonNullable<Json>
           owner_id?: string
+          price_cents?: number | null
           prompt: string
+          review_flags?: NonNullable<Json>
+          review_status?: string
+          reviewed_at?: string | null
           slug?: string | null
           status?: Database["public"]["Enums"]["game_status"]
           thumbnail_path?: string | null
@@ -781,6 +959,7 @@ export type Database = {
           version?: number
         }
         Update: {
+          category?: string | null
           cf_hostname_id?: string | null
           created_at?: string
           custom_domain?: string | null
@@ -789,9 +968,13 @@ export type Database = {
           id?: string
           is_public?: boolean
           liked?: boolean
-          manifest?: Json
+          manifest?: NonNullable<Json>
           owner_id?: string
+          price_cents?: number | null
           prompt?: string
+          review_flags?: NonNullable<Json>
+          review_status?: string
+          reviewed_at?: string | null
           slug?: string | null
           status?: Database["public"]["Enums"]["game_status"]
           thumbnail_path?: string | null
@@ -810,6 +993,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           body?: string
           created_at?: string
@@ -843,6 +1027,7 @@ export type Database = {
           seq: number
           state: string | null
         }
+        ComputedFields: never
         Insert: {
           content?: string
           created_at?: string
@@ -889,6 +1074,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           build_id: string
@@ -914,6 +1100,7 @@ export type Database = {
           prefix: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           cache_read_usd_mtok: number
           cache_write_usd_mtok: number
@@ -940,11 +1127,12 @@ export type Database = {
           description: string | null
           genre: string | null
           id: string
-          manifest: Json
+          manifest: NonNullable<Json>
           published: boolean
           slug: string
           version: string
         }
+        ComputedFields: never
         Insert: {
           category: string
           code_path?: string | null
@@ -952,7 +1140,7 @@ export type Database = {
           description?: string | null
           genre?: string | null
           id?: string
-          manifest?: Json
+          manifest?: NonNullable<Json>
           published?: boolean
           slug: string
           version: string
@@ -964,7 +1152,7 @@ export type Database = {
           description?: string | null
           genre?: string | null
           id?: string
-          manifest?: Json
+          manifest?: NonNullable<Json>
           published?: boolean
           slug?: string
           version?: string
@@ -987,6 +1175,7 @@ export type Database = {
           stripe_customer_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           appearance?: string
           auto_topup?: boolean
@@ -1030,6 +1219,7 @@ export type Database = {
           sent: number
           title: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
@@ -1069,6 +1259,7 @@ export type Database = {
           id: string
           p256dh: string
         }
+        ComputedFields: never
         Insert: {
           auth: string
           created_at?: string
@@ -1101,6 +1292,7 @@ export type Database = {
           note: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           note?: string | null
@@ -1128,6 +1320,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1151,6 +1344,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           balance?: number
           held?: number
@@ -1281,7 +1475,7 @@ export type Database = {
         }
         Returns: boolean
       }
-      is_sailor_owner: { Args: never; Returns: boolean }
+      is_sailor_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_unlimited: { Args: { _user: string }; Returns: boolean }
       kit_get: {
         Args: { _game: string; _key: string; _player: string; _token: string }
@@ -1426,6 +1620,92 @@ export type Database = {
         Returns: undefined
       }
       stop_build: { Args: { _build: string }; Returns: Json }
+      store_apply_review: {
+        Args: { _flags?: Json; _game: string; _status: string }
+        Returns: undefined
+      }
+      store_categories: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          category: string
+          games: number
+        }[]
+      }
+      store_creator: {
+        Args: { _creator: string }
+        Returns: {
+          creator_id: string
+          creator_name: string
+          games: number
+          joined: string
+          plays: number
+        }[]
+      }
+      store_feed: {
+        Args: {
+          _category?: string
+          _creator?: string
+          _limit?: number
+          _offset?: number
+          _q?: string
+          _sort?: string
+        }
+        Returns: {
+          category: string
+          created_at: string
+          creator_id: string
+          creator_name: string
+          id: string
+          plays: number
+          rating_avg: number
+          rating_count: number
+          slug: string
+          thumbnail_path: string
+          title: string
+        }[]
+      }
+      store_game: {
+        Args: { _slug: string }
+        Returns: {
+          category: string
+          created_at: string
+          creator_id: string
+          creator_name: string
+          id: string
+          plays: number
+          prompt: string
+          rating_avg: number
+          rating_count: number
+          remixes: number
+          slug: string
+          thumbnail_path: string
+          title: string
+        }[]
+      }
+      store_rate: {
+        Args: { _game: string; _stars: number }
+        Returns: {
+          rating_avg: number
+          rating_count: number
+        }[]
+      }
+      store_record_play: { Args: { _game: string }; Returns: undefined }
+      store_remix: {
+        Args: { _game: string }
+        Returns: {
+          creator_name: string
+          prompt: string
+          title: string
+        }[]
+      }
+      store_report: {
+        Args: { _detail?: string; _game: string; _reason: string }
+        Returns: undefined
+      }
+      store_set_price: {
+        Args: { _cents: number; _game: string }
+        Returns: number
+      }
     }
     Enums: {
       build_status: "queued" | "running" | "passed" | "failed" | "paused"
