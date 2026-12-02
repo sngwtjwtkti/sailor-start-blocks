@@ -19,7 +19,7 @@ jobs:
           for s in car-kit cube-pets food-kit nature-kit racing-kit toy-car-kit; do
             page=$(curl -sL -A "Mozilla/5.0" https://kenney.nl/assets/$s)
             zip=$(echo "$page" | grep -oE 'https://kenney\.nl/media/pages/assets/[^"'"'"']+\.zip' | head -1)
-            echo "$s -> $zip"; echo "$page" | grep -iE "zip|download" | head -8 | cut -c1-300
+            echo "$s -> $zip"; echo "$page" | grep -n -A12 "function initiateDownload" | cut -c1-300; echo "$page" | grep -oE "src=.[^ >]*\.js[^ >]*" | head; break
             [ -z "$zip" ] && continue
             curl -sL -A "Mozilla/5.0" -o $s.zip "$zip" && mkdir -p x-$s && unzip -q -o $s.zip -d x-$s
             mkdir -p /tmp/out/assets/kenney-$s
