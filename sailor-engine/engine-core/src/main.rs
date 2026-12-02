@@ -318,6 +318,13 @@ fn main() {
         let r = char_accept::accept(&c, tier); println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
         std::process::exit(if char_accept::passed(&r) { 0 } else { 1 });
     }
+    // --import-ict <FaceXModel dir> [--out char.json]: loads the licence-safe ICT head into the engine's character JSON (then run --accept-character on it).
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--import-ict").nth(1) {
+        match ict_import::load_dir(&dir) {
+            Ok(c) => { let j = serde_json::to_string(&c).unwrap_or_default(); match std::env::args().skip_while(|a| a != "--out").nth(1) { Some(o) => { std::fs::write(&o, j).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) }); println!("wrote {o}"); } None => println!("{j}") } return; }
+            Err(e) => { eprintln!("{e}"); std::process::exit(2); }
+        }
+    }
     // --shop-test <file>: plays the game headlessly with a simulated host that buys every item and watches every ad; exit 0 only if every sale and reward changes the game and nothing breaks.
     if let Some(path) = std::env::args().skip_while(|a| a != "--shop-test").nth(1) {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
