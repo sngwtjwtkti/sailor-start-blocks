@@ -1,0 +1,54 @@
+{
+  "kit": "drive-arena",
+  "title": "Penguin Pileup",
+  "prompt": "drive a pickup truck through an ice rink, run over penguins, they throw snowballs, 5 hits and you lose",
+  "arena": {
+    "half": 26,
+    "theme": "snow"
+  },
+  "player": {
+    "vehicle": "pickup",
+    "color": "#2f7fe0",
+    "maxSpeed": 16
+  },
+  "enemy": {
+    "model": "penguin",
+    "noun": "penguin",
+    "nouns": "penguins",
+    "verb": "flattened",
+    "maxAlive": 8,
+    "total": 36,
+    "spawnEvery": 1.3,
+    "splat": [
+      "#1d2330",
+      "#f4f7fb"
+    ],
+    "throw": {
+      "projectile": "snowball",
+      "every": 2.4,
+      "range": 34
+    }
+  },
+  "projectile": {
+    "model": "snowball",
+    "hitRadius": 1.8,
+    "emoji": "❄️",
+    "hitLabel": "SNOWBALL!",
+    "splat": "#dff0ff"
+  },
+  "rules": {
+    "win": {
+      "kills": 15
+    },
+    "lose": {
+      "hits": 5
+    }
+  },
+  "text": {
+    "kill": "FLATTENED!",
+    "start": "Flatten 15 penguins! Dodge the snowballs!",
+    "win": "YOU WIN!",
+    "lose": "GAME OVER",
+    "brake": "DRIFT"
+  }
+}

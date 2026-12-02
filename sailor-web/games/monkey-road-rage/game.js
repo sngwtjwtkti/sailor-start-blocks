@@ -16,7 +16,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, LOW ? 1.5 : 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
 renderer.outputColorSpace = T.SRGBColorSpace; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new T.Scene();
-const SKY = new T.Color("#8fd3ff"); scene.background = SKY; scene.fog = new T.Fog("#bcdcf5", 45, 130);
+const SKY = new T.Color("#8fd3ff"); scene.background = SKY; const TH = SailorModels.theme(SPEC.arena.theme); scene.fog = new T.Fog(TH.fog, 45, 130);
 const camera = new T.PerspectiveCamera(58, 1, .1, 200);
 scene.add(new T.HemisphereLight("#dff3ff", "#6a9a4a", 1.6));
 const sun = new T.DirectionalLight("#fff1d0", 2.4); sun.position.set(18, 30, 12); sun.castShadow = true;
@@ -30,19 +30,20 @@ const shadowed = o => { o.traverse(m => { if (m.isMesh) { m.castShadow = true; }
 
 // ---------- ground (procedural grass texture) ----------
 function grassTexture() {
+  const PAL = TH.ground;
   const s = 512, c = document.createElement("canvas"); c.width = c.height = s; const g = c.getContext("2d");
-  g.fillStyle = "#5faa3c"; g.fillRect(0, 0, s, s);
-  for (let i = 0; i < 9000; i++) { const x = Math.random() * s, y = Math.random() * s, l = rnd(3, 9); g.strokeStyle = ["#4f9a32", "#74bb4a", "#69b043", "#468a2c"][i % 4]; g.globalAlpha = .55; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + rnd(-2, 2), y - l); g.stroke(); }
-  for (let i = 0; i < 70; i++) { g.globalAlpha = .9; g.fillStyle = ["#ffffff", "#ffe36b", "#ff9ec0"][i % 3]; g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 1.6, 0, 7); g.fill(); }
+  g.fillStyle = TH.base; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 9000; i++) { const x = Math.random() * s, y = Math.random() * s, l = rnd(3, 9); g.strokeStyle = PAL[(i % 4) + 1]; g.globalAlpha = .55; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + rnd(-2, 2), y - l); g.stroke(); }
+  for (let i = 0; i < 70; i++) { g.globalAlpha = .9; g.fillStyle = TH.flowers[i % TH.flowers.length]; g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 1.6, 0, 7); g.fill(); }
   const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(10, 10); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 const H = CFG.half;
 const ground = new T.Mesh(new T.PlaneGeometry(400, 400), new T.MeshStandardMaterial({ map: grassTexture(), roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 // dirt patches inside the arena
-for (let i = 0; i < 6; i++) { const m = new T.Mesh(new T.CircleGeometry(rnd(2, 4), 24), new T.MeshStandardMaterial({ color: "#a47a4a", roughness: 1 })); m.rotation.x = -Math.PI / 2; m.position.set(rnd(-H + 5, H - 5), .02, rnd(-H + 5, H - 5)); m.scale.x = rnd(1, 1.6); m.receiveShadow = true; scene.add(m); }
+for (let i = 0; i < 6; i++) { const m = new T.Mesh(new T.CircleGeometry(rnd(2, 4), 24), new T.MeshStandardMaterial({ color: TH.patch, roughness: 1 })); m.rotation.x = -Math.PI / 2; m.position.set(rnd(-H + 5, H - 5), .02, rnd(-H + 5, H - 5)); m.scale.x = rnd(1, 1.6); m.receiveShadow = true; scene.add(m); }
 // wooden fence around the arena
 {
-  const post = new T.BoxGeometry(.5, 1.5, .5), rail = new T.BoxGeometry(2.1, .22, .16), wood = mat("#b98a52", { roughness: .9 });
+  const post = new T.BoxGeometry(.5, 1.5, .5), rail = new T.BoxGeometry(2.1, .22, .16), wood = mat(TH.fence, { roughness: .9 });
   const n = Math.round((H * 2) / 2);
   const posts = new T.InstancedMesh(post, wood, (n + 1) * 4), rails = new T.InstancedMesh(rail, wood, n * 4 * 2); let pi = 0, ri = 0; const d = new T.Object3D();
   for (let side = 0; side < 4; side++) for (let i = 0; i <= n; i++) {
@@ -54,91 +55,46 @@ for (let i = 0; i < 6; i++) { const m = new T.Mesh(new T.CircleGeometry(rnd(2, 4
 }
 // trees and rocks outside the arena (single merged draw each)
 {
-  const trunk = new T.CylinderGeometry(.35, .5, 2.4, 6), crown = new T.IcosahedronGeometry(2.1, 1), rock = new T.DodecahedronGeometry(1, 0);
+  const trunk = new T.CylinderGeometry(.35, .5, 2.4, 6), crown = TH.tree === "pine" ? new T.ConeGeometry(1.7, 4.4, 8) : TH.tree === "cactus" ? new T.CapsuleGeometry(.55, 2.6, 4, 8) : new T.IcosahedronGeometry(2.1, 1), rock = new T.DodecahedronGeometry(1, 0);
   const N = LOW ? 34 : 60, trunks = new T.InstancedMesh(trunk, mat("#6b4a2b"), N), crowns = new T.InstancedMesh(crown, mat("#ffffff", { roughness: .85 }), N), rocks = new T.InstancedMesh(rock, mat("#8d9096", { roughness: .95 }), 24);
   const d = new T.Object3D(), col = new T.Color();
   for (let i = 0; i < N; i++) {
     const a = Math.random() * 7, r = H + rnd(3, 30), x = Math.cos(a) * r, z = Math.sin(a) * r, s = rnd(.9, 1.7);
     d.position.set(x, 1.2 * s, z); d.scale.set(s, s, s); d.rotation.set(0, 0, 0); d.updateMatrix(); trunks.setMatrixAt(i, d.matrix);
     d.position.set(x, 3.3 * s, z); d.scale.set(s * rnd(.9, 1.2), s * rnd(.85, 1.1), s * rnd(.9, 1.2)); d.rotation.y = Math.random() * 6; d.updateMatrix(); crowns.setMatrixAt(i, d.matrix);
-    col.setHSL(rnd(.24, .34), rnd(.5, .65), rnd(.3, .42)); crowns.setColorAt(i, col);
+    col.setHSL(rnd(TH.hue[0], TH.hue[1]), rnd(TH.hue[2], TH.hue[3]), rnd(TH.hue[4], TH.hue[5])); crowns.setColorAt(i, col);
   }
   for (let i = 0; i < 24; i++) { const a = Math.random() * 7, r = H + rnd(2, 20), s = rnd(.5, 1.6); d.position.set(Math.cos(a) * r, s * .5, Math.sin(a) * r); d.scale.set(s, s * .7, s); d.rotation.set(rnd(0, 3), rnd(0, 3), 0); d.updateMatrix(); rocks.setMatrixAt(i, d.matrix); }
   trunks.castShadow = crowns.castShadow = rocks.castShadow = true; scene.add(trunks, crowns, rocks);
   // a few bushes inside the arena corners for life
-  const bush = new T.IcosahedronGeometry(.9, 1), bushes = new T.InstancedMesh(bush, mat("#3f8f2e", { roughness: .9 }), 14);
+  const bush = new T.IcosahedronGeometry(.9, 1), bushes = new T.InstancedMesh(bush, mat(TH.bush, { roughness: .9 }), 14);
   for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28, x = Math.cos(a) * (H - 1.8) * rnd(.9, 1), z = Math.sin(a) * (H - 1.8) * rnd(.9, 1); d.position.set(clamp(x, -H + 1.5, H - 1.5), .7, clamp(z, -H + 1.5, H - 1.5)); d.scale.setScalar(rnd(.8, 1.3)); d.rotation.set(0, 0, 0); d.updateMatrix(); bushes.setMatrixAt(i, d.matrix); }
   bushes.castShadow = true; scene.add(bushes);
 }
 
 // ---------- the car ----------
-function roundedBox(w, h, d, r, mt) { const s = new T.Shape(), x = -w / 2, y = -h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h); s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
-  const g = new T.ExtrudeGeometry(s, { depth: d - r, bevelEnabled: true, bevelThickness: r * .5, bevelSize: r * .5, bevelSegments: 2, curveSegments: 4 }); g.translate(0, 0, -(d - r) / 2); return new T.Mesh(g, mt); }
-function buildCar() {
-  const car = new T.Group(), body = new T.Group(); car.add(body);
-  const paint = mat("#e8322b", { roughness: .35, metalness: .25 }), dark = mat("#26282e", { roughness: .6 }), glass = mat("#9fd6ff", { roughness: .1, metalness: .6, transparent: true, opacity: .85 }), chrome = mat("#dfe4ea", { roughness: .2, metalness: .9 });
-  const lower = roundedBox(2.0, .75, 3.9, .22, paint); lower.position.y = .72; body.add(lower);
-  const cab = roundedBox(1.7, .75, 2.0, .28, paint); cab.position.set(0, 1.28, -.25); body.add(cab);
-  const win = roundedBox(1.74, .5, 1.5, .18, glass); win.position.set(0, 1.34, -.25); win.scale.set(1.02, 1, 1.0); body.add(win);
-  const stripe = new T.Mesh(new T.BoxGeometry(.5, .04, 3.7), mat("#ffffff", { roughness: .4 })); stripe.position.set(0, 1.12, 0); body.add(stripe);
-  const bump = (z) => { const b = new T.Mesh(new T.BoxGeometry(2.0, .22, .22), chrome); b.position.set(0, .5, z); body.add(b); }; bump(2.0); bump(-2.0);
-  const hl = mat("#fff6c2", { emissive: "#ffe9a0", emissiveIntensity: 1.2 }), tl = mat("#ff3b3b", { emissive: "#ff2020", emissiveIntensity: .9 });
-  for (const sx of [-.7, .7]) { const l = new T.Mesh(new T.SphereGeometry(.2, 10, 8), hl); l.position.set(sx, .85, 2.0); l.scale.z = .6; body.add(l); const t = new T.Mesh(new T.BoxGeometry(.38, .2, .08), tl); t.position.set(sx, .85, -2.03); body.add(t); }
-  const grille = new T.Mesh(new T.BoxGeometry(1.0, .28, .06), dark); grille.position.set(0, .66, 2.04); body.add(grille);
-  const spoiler = new T.Mesh(new T.BoxGeometry(1.8, .08, .5), dark); spoiler.position.set(0, 1.55, -1.75); body.add(spoiler);
-  for (const sx of [-.7, .7]) { const s = new T.Mesh(new T.BoxGeometry(.08, .35, .1), dark); s.position.set(sx, 1.38, -1.75); body.add(s); }
-  // driver (a tiny cartoon head so you see someone driving)
-  const head = new T.Mesh(new T.SphereGeometry(.3, 14, 12), mat("#f3c79b")); head.position.set(-.3, 1.55, -.25); body.add(head);
-  const cap = new T.Mesh(new T.SphereGeometry(.31, 14, 8, 0, 6.28, 0, 1.2), mat("#2f6fe0")); cap.position.copy(head.position); cap.position.y += .05; body.add(cap);
-  const wheels = [], wg = new T.CylinderGeometry(.42, .42, .34, 18); wg.rotateZ(Math.PI / 2); const hubg = new T.CylinderGeometry(.2, .2, .36, 10); hubg.rotateZ(Math.PI / 2);
-  for (const [x, z, front] of [[-1.0, 1.25, 1], [1.0, 1.25, 1], [-1.0, -1.25, 0], [1.0, -1.25, 0]]) {
-    const pivot = new T.Group(); pivot.position.set(x, .42, z); const spin = new T.Group(); pivot.add(spin);
-    spin.add(new T.Mesh(wg, mat("#17181c", { roughness: .9 })), new T.Mesh(hubg, chrome)); car.add(pivot); wheels.push({ pivot, spin, front });
-  }
-  shadowed(car); car.userData = { body, wheels }; return car;
-}
-const car = buildCar(); scene.add(car);
+const car = SailorModels.vehicle(SPEC.player.vehicle, SPEC.player.color); scene.add(car);
+FX.setSky({ top: TH.skyTop, hor: TH.skyHor });
 // shadow-blob under the car even when the sun shadow is soft
 const S = { x: 0, z: 14, heading: Math.PI, speed: 0, lat: 0, steer: 0, spin: 0, spinT: 0, tilt: 0, boost: 1 };
 
 // ---------- monkeys ----------
-const fur = mat("#8a5a34", { roughness: .95 }), furDark = mat("#5e3b1f", { roughness: .95 }), face = mat("#e9c49a", { roughness: .8 }), eyeM = mat("#101010"), whiteM = mat("#ffffff");
-const sph = (r, ws = 12, hs = 10) => new T.SphereGeometry(r, ws, hs), M = {
-  body: sph(.55), head: sph(.46), muzzle: sph(.24, 10, 8), ear: sph(.2, 8, 6), eye: sph(.07, 6, 6), arm: new T.CapsuleGeometry(.12, .5, 3, 8), leg: new T.CapsuleGeometry(.14, .45, 3, 8), tail: new T.TorusGeometry(.35, .06, 6, 12, 4.2)
-};
-function buildMonkey() {
-  const g = new T.Group(), m = new T.Group(); g.add(m);
-  const body = new T.Mesh(M.body, fur); body.scale.set(1, 1.15, .9); body.position.y = 1.0; m.add(body);
-  const belly = new T.Mesh(M.body, face); belly.scale.set(.7, .8, .5); belly.position.set(0, .97, .3); m.add(belly);
-  const head = new T.Group(); head.position.y = 1.85; m.add(head);
-  const hd = new T.Mesh(M.head, fur); head.add(hd);
-  const fc = new T.Mesh(M.head, face); fc.scale.set(.78, .72, .5); fc.position.set(0, -.02, .26); head.add(fc);
-  const mz = new T.Mesh(M.muzzle, face); mz.scale.set(1.05, .75, .8); mz.position.set(0, -.14, .42); head.add(mz);
-  const mouth = new T.Mesh(new T.BoxGeometry(.2, .035, .02), eyeM); mouth.position.set(0, -.2, .6); head.add(mouth);
-  for (const s of [-1, 1]) { const e = new T.Mesh(M.ear, furDark); e.position.set(s * .5, .05, 0); e.scale.set(.7, 1, .5); head.add(e); const ei = new T.Mesh(M.ear, face); ei.scale.set(.45, .65, .3); ei.position.set(s * .53, .05, .04); head.add(ei);
-    const ew = new T.Mesh(M.eye, whiteM); ew.scale.setScalar(1.7); ew.position.set(s * .17, .1, .45); head.add(ew); const ep = new T.Mesh(M.eye, eyeM); ep.position.set(s * .17, .1, .52); head.add(ep); }
-  const arms = [-1, 1].map(s => { const p = new T.Group(); p.position.set(s * .62, 1.45, 0); const a = new T.Mesh(M.arm, fur); a.position.y = -.35; p.add(a); m.add(p); return p; });
-  const legs = [-1, 1].map(s => { const p = new T.Group(); p.position.set(s * .32, .55, 0); const l = new T.Mesh(M.leg, fur); l.position.y = -.2; p.add(l); const f = new T.Mesh(M.ear, furDark); f.scale.set(1.1, .6, 1.5); f.position.set(0, -.55, .1); p.add(f); m.add(p); return p; });
-  const tail = new T.Mesh(M.tail, fur); tail.position.set(0, .9, -.45); tail.rotation.set(0, Math.PI / 2, 0); m.add(tail);
-  shadowed(g); g.userData = { m, head, arms, legs, tail }; return g;
-}
 const monkeys = [], bananas = [], fx = [], texts = [];
 let spawnT = .6, spawned = 0, squashed = 0, hits = 0, state = "playing", time = 0, shake = 0, flash = 0, combo = 0, comboT = 0;
 function spawnMonkey() {
   if (spawned >= CFG.totalMonkeys || monkeys.filter(k => !k.dead).length >= CFG.maxMonkeys) return;
   let x, z, tries = 0; do { x = rnd(-H + 3, H - 3); z = rnd(-H + 3, H - 3); tries++; } while (Math.hypot(x - S.x, z - S.z) < 9 && tries < 12);
-  const g = buildMonkey(); g.position.set(x, 0, z); g.scale.setScalar(.01); scene.add(g);
+  const g = SailorModels.enemy(SPEC.enemy.model); g.position.set(x, 0, z); g.scale.setScalar(.01); scene.add(g);
   monkeys.push({ g, x, z, vx: 0, vz: 0, dir: rnd(0, 6.28), t: Math.random() * 9, throwT: rnd(1.2, CFG.throwEvery), dead: 0, pop: 0, windup: 0, hop: 0 }); spawned++;
 }
 
 // ---------- bananas ----------
-const bananaGeo = (() => { const g = new T.TorusGeometry(.34, .1, 8, 14, 2.3); g.rotateZ(-1.15); return g; })(), bananaMat = mat("#ffd21f", { roughness: .5, emissive: "#6a4a00", emissiveIntensity: .25 }), tipMat = mat("#4a3418");
 const markGeo = new T.RingGeometry(.85, 1.15, 28), markMat = new T.MeshBasicMaterial({ color: "#ff3b30", transparent: true, opacity: .75, side: T.DoubleSide, depthWrite: false });
 function throwBanana(k) {
   // lead the car a little so you must keep moving
   const lead = clamp(S.speed * .55, 0, 9), tx = S.x + Math.sin(S.heading) * lead + rnd(-1, 1), tz = S.z + Math.cos(S.heading) * lead + rnd(-1, 1);
   const sx = k.x, sz = k.z, dist = Math.hypot(tx - sx, tz - sz), dur = clamp(dist / 11, .8, 1.7);
-  const grp = new T.Group(); const b = new T.Mesh(bananaGeo, bananaMat); b.scale.setScalar(1.6); grp.add(b); const tip = new T.Mesh(new T.SphereGeometry(.06, 6, 6), tipMat); tip.position.set(.2, .5, 0); grp.add(tip); shadowed(grp);
+  const grp = SailorModels.projectile(SPEC.projectile.model);
   scene.add(grp); const mk = new T.Mesh(markGeo, markMat.clone()); mk.rotation.x = -Math.PI / 2; mk.position.set(tx, .06, tz); scene.add(mk);
   bananas.push({ g: grp, mk, sx, sz, tx, tz, t: 0, dur, rot: rnd(6, 11), alive: true }); sfx("throw");
 }
@@ -239,7 +195,7 @@ function step(dt) {
     u.legs[0].rotation.x = Math.sin(k.hop) * .8 * (sp > 0 ? 1 : .2); u.legs[1].rotation.x = -Math.sin(k.hop) * .8 * (sp > 0 ? 1 : .2); u.tail.rotation.z = Math.sin(k.t * 6) * .4; u.m.rotation.z = Math.sin(k.hop) * .06 * (sp > 0 ? 1 : 0);
     // squash!
     if (state === "playing" && Math.hypot(k.x - S.x, k.z - S.z) < 1.9 && Math.abs(S.speed) > 3 && S.spin <= 0) {
-      k.dead = .001; squashed++; combo++; comboT = 2.2; sfx("splat"); burst(k.x, 1, k.z, "#8a5a34", 12, 6, 6); burst(k.x, 1.2, k.z, "#ffd21f", 8, 5, 7, .9); burst(k.x, 1, k.z, "#ffffff", 5, 4, 5, .6, .6);
+      k.dead = .001; squashed++; combo++; comboT = 2.2; sfx("splat"); burst(k.x, 1, k.z, SPEC.enemy.splat[0], 12, 6, 6); burst(k.x, 1.2, k.z, SPEC.enemy.splat[1], 8, 5, 7, .9); burst(k.x, 1, k.z, "#ffffff", 5, 4, 5, .6, .6);
       shake = Math.max(shake, .3); S.speed *= .93; hitStop = .07; pulseT = 1; camera.fov += 5; camera.updateProjectionMatrix(); floatText(combo > 1 ? `${SPEC.text.kill.replace("!", "")} x${combo}!` : SPEC.text.kill, k.x, 2.4, k.z, combo > 1 ? "big" : ""); hud();
       if (squashed >= CFG.win) endGame(true);
     }
@@ -250,8 +206,8 @@ function step(dt) {
     b.g.position.set(x, Math.max(.3, y), z); b.g.rotation.set(b.t * b.rot, b.t * b.rot * .7, 0); const pulse = .85 + Math.sin(b.t * 14) * .15; b.mk.scale.setScalar(.6 + .4 * u * pulse); b.mk.material.opacity = .35 + .5 * u;
     if (u >= 1) {
       const d = Math.hypot(b.tx - S.x, b.tz - S.z); scene.remove(b.g); scene.remove(b.mk); bananas.splice(i, 1);
-      if (d < CFG.bananaHitR && state === "playing") { hits++; S.spin = .9; S.spinT = Math.random() < .5 ? 1 : -1; S.speed *= .35; shake = 1; flash = 1; combo = 0; sfx("hit"); burst(S.x, 1.2, S.z, "#ffd21f", 16, 6, 6); burst(S.x, 1.2, S.z, "#ff5a3c", 8, 5, 6); floatText(SPEC.projectile.hitLabel, S.x, 2.8, S.z, "bad"); hud(); if (hits >= CFG.maxHits) endGame(false); }
-      else { burst(b.tx, .3, b.tz, "#ffd21f", 6, 3, 3, .5); }
+      if (d < CFG.bananaHitR && state === "playing") { hits++; S.spin = .9; S.spinT = Math.random() < .5 ? 1 : -1; S.speed *= .35; shake = 1; flash = 1; combo = 0; sfx("hit"); burst(S.x, 1.2, S.z, SPEC.projectile.splat, 16, 6, 6); burst(S.x, 1.2, S.z, "#ff5a3c", 8, 5, 6); floatText(SPEC.projectile.hitLabel, S.x, 2.8, S.z, "bad"); hud(); if (hits >= CFG.maxHits) endGame(false); }
+      else { burst(b.tx, .3, b.tz, SPEC.projectile.splat, 6, 3, 3, .5); }
     }
   }
   // --- fx ---

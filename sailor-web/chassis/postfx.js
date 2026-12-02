@@ -58,11 +58,11 @@ function renderPost() {
 }
 if (POST) { renderer.toneMapping = T.NoToneMapping; }
 // sky dome: gradient, sun glow and soft clouds
-const skyMat = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { time: { value: 0 }, sunDir: { value: new T.Vector3(.5, .55, .35).normalize() } }, vertexShader: "varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-  fragmentShader: `varying vec3 vP;uniform float time;uniform vec3 sunDir;
+const skyMat = new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, fog: false, uniforms: { time: { value: 0 }, topC: { value: new T.Vector3(.06, .30, .85) }, horC: { value: new T.Vector3(.62, .82, 1.0) }, sunDir: { value: new T.Vector3(.5, .55, .35).normalize() } }, vertexShader: "varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+  fragmentShader: `varying vec3 vP;uniform float time;uniform vec3 sunDir,topC,horC;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
   float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n(p);p*=2.;a*=.5;}return s;}
-  void main(){vec3 d=normalize(vP);float y=clamp(d.y,0.,1.);vec3 top=vec3(.06,.30,.85),hor=vec3(.62,.82,1.0);vec3 c=mix(hor,top,pow(y,.55));
+  void main(){vec3 d=normalize(vP);float y=clamp(d.y,0.,1.);vec3 top=topC,hor=horC;vec3 c=mix(hor,top,pow(y,.55));
   float sd=max(dot(d,sunDir),0.);c+=vec3(1.,.82,.5)*(pow(sd,8.)*.25+pow(sd,200.)*2.5);
   if(d.y>0.){vec2 p=d.xz/(d.y+.25)*1.6+vec2(time*.012,0.);float cl=smoothstep(.5,.85,fbm(p));c=mix(c,vec3(1.),cl*.85*smoothstep(0.,.25,d.y));}
   gl_FragColor=vec4(c*.62,1.);}` });
@@ -74,7 +74,8 @@ const sky = new T.Mesh(new T.SphereGeometry(150, 24, 12), skyMat); sky.renderOrd
       var u = matComp.uniforms; u.time.value = o.time || 0; u.speed.value = clamp(o.speed01 || 0, 0, 1); u.shake.value = o.shake || 0; u.flash.value = o.flash || 0; u.pulse.value = o.pulse || 0;
     }
     function render() { if (POST) renderPost(); else renderer.render(scene, camera); }
-    return { update: update, render: render, sky: sky, sunDir: skyMat.uniforms.sunDir.value, setBloom: function (v) { matComp.uniforms.bloom.value = v; } };
+    function setSky(o) { if (o.top) skyMat.uniforms.topC.value.set(o.top[0], o.top[1], o.top[2]); if (o.hor) skyMat.uniforms.horC.value.set(o.hor[0], o.hor[1], o.hor[2]); }
+    return { setSky: setSky, update: update, render: render, sky: sky, sunDir: skyMat.uniforms.sunDir.value, setBloom: function (v) { matComp.uniforms.bloom.value = v; } };
   }
   root.SailorFX = { create: create };
 })(typeof window !== "undefined" ? window : globalThis);
