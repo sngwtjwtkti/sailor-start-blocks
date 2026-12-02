@@ -26,7 +26,7 @@ jobs:
       - name: Check secrets
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then echo "::error::MODAL_TOKEN_ID / MODAL_TOKEN_SECRET repo secrets are missing"; exit 1; fi
-      - run: pip install modal
+      - run: pip install "modal<1.7.0"   # 1.7+ dropped Python 3.10 images, which TRELLIS.2 uses
       - name: Read request
         id: req
         run: |
@@ -35,12 +35,17 @@ jobs:
           [ -n "${{ github.event.inputs.image }}" ] && IMG="${{ github.event.inputs.image }}" && DEP="${{ github.event.inputs.deploy }}"
           echo "image=$IMG" >> $GITHUB_OUTPUT; echo "deploy=$DEP" >> $GITHUB_OUTPUT
       - name: Benchmark (512 draft + 1024 final)
+        shell: bash
         run: |
+          set -o pipefail
           mkdir -p out
           modal run sailor-engine/tools/trellis2/modal_app.py --images "${{ steps.req.outputs.image }}" --out-dir out 2>&1 | tee out/benchmark.log
       - name: Deploy endpoint
         if: ${{ steps.req.outputs.deploy == 'true' }}
-        run: modal deploy sailor-engine/tools/trellis2/modal_app.py 2>&1 | tee out/deploy.log
+        shell: bash
+        run: |
+          set -o pipefail
+          modal deploy sailor-engine/tools/trellis2/modal_app.py 2>&1 | tee out/deploy.log
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: gpu-benchmark, path: out/ }
