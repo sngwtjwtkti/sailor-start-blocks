@@ -15,11 +15,11 @@ jobs:
           node-version: 22
       - name: Fetch packs
         run: |
-          mkdir -p /tmp/work && cd /tmp/work
+          mkdir -p /tmp/work /tmp/out/assets && cd /tmp/work
           for s in car-kit cube-pets food-kit nature-kit racing-kit toy-car-kit; do
             page=$(curl -sL -A "Mozilla/5.0" https://kenney.nl/assets/$s)
             zip=$(echo "$page" | grep -oE 'https://kenney\.nl/media/pages/assets/[^"'"'"']+\.zip' | head -1)
-            echo "$s -> $zip"
+            echo "$s -> $zip"; echo "$page" | head -c 400; echo "$page" | grep -oiE "https?://[^\"' ]+\.zip" | head -3
             [ -z "$zip" ] && continue
             curl -sL -A "Mozilla/5.0" -o $s.zip "$zip" && mkdir -p x-$s && unzip -q -o $s.zip -d x-$s
             mkdir -p /tmp/out/assets/kenney-$s
