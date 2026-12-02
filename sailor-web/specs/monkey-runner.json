@@ -1,0 +1,40 @@
+{
+  "kit": "runner",
+  "title": "Run As A",
+  "prompt": "run as a monkey through a meadow, dodge crates, jump and slide, collect bananas",
+  "arena": {
+    "theme": "meadow"
+  },
+  "player": {
+    "character": "monkey",
+    "scale": 1.0,
+    "speed": 11,
+    "maxSpeed": 22
+  },
+  "track": {
+    "obstacles": [
+      "low",
+      "tall",
+      "bar"
+    ],
+    "gap": 16,
+    "coinEvery": 5,
+    "coinEmoji": "🍌"
+  },
+  "rules": {
+    "win": {
+      "distance": 600
+    },
+    "lose": {
+      "lives": 3
+    }
+  },
+  "hud": {
+    "label": "Distance"
+  },
+  "text": {
+    "start": "Run 600m! Swipe to dodge!",
+    "win": "YOU MADE IT!",
+    "lose": "GAME OVER"
+  }
+}
