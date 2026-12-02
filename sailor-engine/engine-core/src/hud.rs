@@ -35,6 +35,7 @@ impl HudState {
         let panel = [0.02, 0.03, 0.06, 0.62];
         if let Some(g) = &self.game { self.layout_game(&mut q, g, panel);
             if let Some((look, title, sub, t, secs)) = &self.splash { let mut c = crate::widgets::Canvas::new(w, h); crate::uipack::splash(&mut c, crate::uipack::look(look), &crate::uipack::Splash { title: title.clone(), subtitle: sub.clone(), seconds: *secs }, *t); q.v.extend(c.v); }
+            if let Some((look, view)) = self.game.as_ref().and_then(|g| g.shop.as_ref()) { let mut c = crate::widgets::Canvas::new(w, h); crate::monetize::draw_shop(&mut c, crate::uipack::look(look), view); q.v.extend(c.v); }
             return q.v; }
         // Top-left: score + vitals.
         q.rect(16.0, 16.0, 300.0, 112.0, panel);

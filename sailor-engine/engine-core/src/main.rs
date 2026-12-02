@@ -11,6 +11,15 @@ struct App { dash_held: bool, window: Option<Arc<Window>>, renderer: Option<rend
     fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
 
 impl App {
+    /// Desktop dev build has no payment or ad network: purchases and ads are refused unless SAILOR_DEV_PURCHASES is set (then they succeed, for testing).
+    fn pump_host(&mut self) {
+        use monetize::{HostEvent, HostMsg};
+        let Some(mut g) = self.sim.game.take() else { return };
+        let dev = std::env::var("SAILOR_DEV_PURCHASES").is_ok();
+        for m in g.drain_outbox() { let ev = match m { HostMsg::Buy { item } => Some(if dev { HostEvent::Purchased { item } } else { HostEvent::PurchaseFailed { item } }), HostMsg::Ad { kind, id } if kind == "rewarded" => Some(HostEvent::AdDone { id, ok: dev }), _ => None };
+            if let Some(ev) = ev { g.host_event(&mut self.sim, ev); } }
+        self.sim.game = Some(g);
+    }
     fn gather_input(&mut self, dt: f32) {
         let k = |c: &[KeyCode]| c.iter().any(|c| self.keys.contains(c));
         let x = k(&[KeyCode::KeyD, KeyCode::ArrowRight]) as i32 - k(&[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32;
@@ -41,7 +50,12 @@ impl ApplicationHandler for App {
                 if event.state == ElementState::Pressed {
                     if c == KeyCode::Space && !event.repeat { self.sim.input.jump_queued = true; }
                     if c == KeyCode::KeyT && !event.repeat { self.sim.time_scale = if self.sim.time_scale < 1.0 { 1.0 } else { 0.25 }; }
-                    if c == KeyCode::Escape { el.exit(); }
+                    let shop_open = self.sim.game.as_ref().is_some_and(|g| g.shop_open);
+                    if let Some(g) = self.sim.game.as_mut() {
+                        if c == KeyCode::Tab && !event.repeat { g.toggle_shop(); }
+                        else if g.shop_open { match c { KeyCode::ArrowUp => g.shop_nav(-1), KeyCode::ArrowDown => g.shop_nav(1), KeyCode::Enter if !event.repeat => g.shop_select(), _ => {} } }
+                    }
+                    if c == KeyCode::Escape { if shop_open { if let Some(g) = self.sim.game.as_mut() { g.toggle_shop(); } } else { el.exit(); } }
                     if c == KeyCode::KeyV && !event.repeat { self.fx_edge.toggle_car = true; }
                     if c == KeyCode::KeyB && !event.repeat { self.fx_edge.smash = true; }
                     if c == KeyCode::KeyF && !event.repeat { self.sim.pending_actions.push("action".into()); }
@@ -54,6 +68,7 @@ impl ApplicationHandler for App {
                 let now = Instant::now();
                 let dt = (now - self.last).as_secs_f64();
                 self.last = now;
+                if self.sim.game.as_ref().is_some_and(|g| g.shop_open) { self.sim.time_scale = 0.0; } else if self.sim.time_scale == 0.0 { self.sim.time_scale = 1.0; }
                 self.gather_input(dt as f32);
                 let drive = { let k = |c: KeyCode| self.keys.contains(&c) as i32 as f32; (k(KeyCode::KeyW) + k(KeyCode::ArrowUp), k(KeyCode::KeyS) + k(KeyCode::ArrowDown), k(KeyCode::KeyA) + k(KeyCode::ArrowLeft), k(KeyCode::KeyD) + k(KeyCode::ArrowRight)) };
                 for _ in 0..self.clock.advance(dt) {
@@ -63,6 +78,7 @@ impl ApplicationHandler for App {
                     if let Some(r) = &mut self.renderer { self.fx.step(&mut self.sim, &mut r.scene.vfx, fi); }
                     self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP);
                 }
+                self.pump_host();
                 if let Some(r) = &mut self.renderer {
                     if let Some(c) = self.sim.car { self.follow.chase(c.heading, dt as f32); } let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; let vel = if self.fx.driving { self.fx.car_velocity() } else { self.sim.player_velocity() }; self.follow.update_moving(focus, vel, dt as f32, &mut r.camera);
                     r.camera.eye += self.sim.shake_offset();
@@ -277,6 +293,22 @@ fn main() {
         let (ok, issues) = match game::Project::from_json(&text) { Ok((_, w)) => (true, w), Err(e) => (false, e) };
         println!("{}", serde_json::json!({ "ok": ok, "issues": issues }));
         std::process::exit(if ok { 0 } else { 1 });
+    }
+    // --shop-catalog <file>: print the game's shop as the web shop catalog JSON ({items:[{id,name,priceUsd,kind}]}) so the site can sell the same items.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--shop-catalog").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        match game::Project::from_json(&text) {
+            Ok((p, _)) => match &p.monetization { Some(m) if !m.shop.is_empty() => { println!("{}", serde_json::to_string_pretty(&monetize::catalog(m)).unwrap_or_default()); return; } _ => { eprintln!("this game has no shop items"); std::process::exit(1); } },
+            Err(e) => { println!("{}", serde_json::to_string_pretty(&e).unwrap_or_default()); std::process::exit(2); }
+        }
+    }
+    // --shop-test <file>: plays the game headlessly with a simulated host that buys every item and watches every ad; exit 0 only if every sale and reward changes the game and nothing breaks.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--shop-test").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        match game::Project::from_json(&text) {
+            Ok((p, _)) => { let r = gamerules::shop_test(&p); println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default()); std::process::exit(if r.ok { 0 } else { 1 }); }
+            Err(e) => { println!("{}", serde_json::to_string_pretty(&e).unwrap_or_default()); std::process::exit(2); }
+        }
     }
     // --playtest-game <file> [--seconds N]: the built-in bot plays headlessly; exit 0 only when it wins.
     if let Some(path) = std::env::args().skip_while(|a| a != "--playtest-game").nth(1) {

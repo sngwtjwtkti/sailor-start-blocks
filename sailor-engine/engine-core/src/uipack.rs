@@ -238,6 +238,10 @@ pub fn sheet(name: &str, look_id: &str, w: u32, h: u32, t: f32) -> Option<Vec<cr
         "crosshairs" => { let h = Hud { look: l }; for (i, k) in CROSSHAIRS.iter().enumerate() { h.crosshair(&mut c, 120.0 + i as f32 * 200.0, 200.0, *k); } }
         "splash" => { splash(&mut c, l, &Splash::default(), t); }
         "loading" => { loading(&mut c, l, "Monkey Road Rage", 0.64, t, &[]); }
+        "shop" => { let row = |t: &str, d: &str, p: &str, i: &str| crate::monetize::ShopRow { title: t.into(), detail: d.into(), price: p.into(), icon: i.into(), ..Default::default() };
+            let mut rows = vec![row("Repair kit", "Fully repairs your car.", "$0.99", "build"), row("Head start", "Start with 3 monkeys squashed.", "$1.99", "bolt")];
+            rows[1].owned = true; rows.push(crate::monetize::ShopRow { title: "Watch an ad: repair".into(), detail: String::new(), price: "FREE".into(), icon: "smart_display".into(), ad: true, ..Default::default() });
+            crate::monetize::draw_shop(&mut c, l, &crate::monetize::ShopView { title: "SHOP".into(), rows, selected: 0, note: String::new() }); }
         _ => return None,
     }
     Some(c.v)

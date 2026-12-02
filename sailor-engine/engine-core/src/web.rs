@@ -45,7 +45,10 @@ impl Player {
             if fresh {
                 match code { "Space" => self.sim.input.jump_queued = true,
                     "KeyF" => self.sim.pending_actions.push("action".into()), "KeyG" => self.sim.pending_actions.push("action2".into()),
-                    "KeyR" => self.restart(), _ => {} }
+                    "KeyR" => self.restart(),
+                    "Tab" => self.shop_toggle(),
+                    "ArrowUp" if self.shop_open() => self.shop_nav(-1), "ArrowDown" if self.shop_open() => self.shop_nav(1),
+                    "Enter" if self.shop_open() => self.shop_select(), "Escape" if self.shop_open() => self.shop_toggle(), _ => {} }
             }
         } else { self.keys.remove(code); }
     }
@@ -54,6 +57,15 @@ impl Player {
     pub fn action(&mut self) { self.sim.pending_actions.push("action".into()); }
     pub fn jump(&mut self) { self.sim.input.jump_queued = true; }
     pub fn restart(&mut self) { self.sim = gamerules::instantiate(self.project.clone()); self.clock = sim::Clock::new(); }
+    /// Shop and ads. The page polls `host_take()` once per frame ("" = nothing to do, else a JSON array like [{"op":"buy","item":"id"}] or [{"op":"ad","kind":"rewarded","id":"id"}])
+    /// and answers with `host_apply(json)`: {"op":"purchased","item":..} | {"op":"purchase_failed","item":..} | {"op":"ad_done","id":..,"ok":true} | {"op":"restore","item":..,"times":1}.
+    pub fn has_shop(&self) -> bool { self.sim.game.as_ref().is_some_and(|g| g.has_shop()) }
+    pub fn shop_open(&self) -> bool { self.sim.game.as_ref().is_some_and(|g| g.shop_open) }
+    pub fn shop_toggle(&mut self) { if let Some(g) = self.sim.game.as_mut() { g.toggle_shop(); } }
+    pub fn shop_nav(&mut self, d: i32) { if let Some(g) = self.sim.game.as_mut() { g.shop_nav(d); } }
+    pub fn shop_select(&mut self) { if let Some(g) = self.sim.game.as_mut() { g.shop_select(); } }
+    pub fn host_take(&mut self) -> String { monetize::host_take(&mut self.sim) }
+    pub fn host_apply(&mut self, json: &str) -> bool { monetize::host_apply(&mut self.sim, json) }
     pub fn resize(&mut self, w: u32, h: u32) { self.renderer.resize(w, h); }
     /// "playing", "won" or "lost".
     pub fn outcome(&self) -> String {
@@ -72,6 +84,8 @@ impl Player {
         { let i = &mut self.sim.input; i.move_input = Vec2::new(x, y); i.sprint = sprint; i.jump_released = !space;
           if dash && !self.dash_held { i.dash_queued = true; } i.cam_yaw = self.follow.yaw; }
         self.dash_held = dash;
+        // The shop freezes the game while it is open.
+        if self.shop_open() { self.sim.time_scale = 0.0; } else if self.sim.time_scale == 0.0 { self.sim.time_scale = 1.0; }
         for _ in 0..self.clock.advance(dt) {
             self.sim.step();
             let fi = std::mem::take(&mut self.fx_edge);

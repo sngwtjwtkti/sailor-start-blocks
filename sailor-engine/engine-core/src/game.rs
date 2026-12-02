@@ -49,6 +49,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub animation: Option<crate::animdata::AnimSpec>,
     /// Presentation: which UI look (uipack::look_ids), whether to open with the splash screen, and the loading-screen tips. Absent = plain default UI.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub ui: Option<UiSpec>,
+    /// In-game shop (real-money purchases), rewarded ads and interstitials. Absent = the game has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub monetization: Option<crate::monetize::Monetization>,
 }
 
 /// `look` is one of the ten built-in UI looks; `splash` shows the splash screen for `splash_seconds` (1..6) when the game starts.
@@ -368,6 +370,12 @@ pub enum Action {
     SetColor { target: String, color: [f32; 4] },
     If { cond: Cond, then: Vec<Action>, #[serde(default, rename = "else")] otherwise: Vec<Action> },
     Repeat { times: u32, actions: Vec<Action> },
+    /// Open the shop screen (needs `monetization`).
+    OpenShop,
+    /// Offer a rewarded ad by id (needs `monetization.rewarded`). The reward runs only after the whole ad is watched.
+    ShowRewarded { ad: String },
+    /// Ask for an interstitial ad now (respects `min_gap`).
+    ShowInterstitial,
 }
 fn d_msg_secs() -> f32 { 2.5 }
 
@@ -454,9 +462,11 @@ impl Project {
             if !(8.0..=28.0).contains(&c.max_speed) || !(4.0..=40.0).contains(&c.accel) || !(0.8..=4.0).contains(&c.turn) || !(1.0..=20.0).contains(&c.grip) { v.push(Issue::err("player.vehicle", "vehicle needs max_speed 8..28, accel 4..40, turn 0.8..4, grip 1..20")); }
             if c.color.iter().any(|x| !fin(*x)) { v.push(Issue::err("player.vehicle.color", "color must be four numbers")); }
         }
-        let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).collect();
+        let owned_names: Vec<String> = self.monetization.iter().flat_map(|m| m.shop.iter().map(|i| format!("owned_{}", i.id))).collect();
+        let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).chain(owned_names.iter().map(String::as_str)).collect();
         let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
-        let ctx = Ctx { strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
+        let ad_ids: BTreeSet<&str> = self.monetization.iter().flat_map(|m| m.rewarded.iter().map(|r| r.id.as_str())).collect();
+        let ctx = Ctx { ads: &ad_ids, monet: self.monetization.is_some(), strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }
@@ -516,6 +526,11 @@ impl Project {
             collect(&r.actions, &mut timers, &mut events, &mut ends, &mut win_path);
         }
         for (t, tt) in &self.templates { let _ = t; collect(&tt.on_touch, &mut timers, &mut events, &mut ends, &mut win_path); collect(&tt.on_death, &mut timers, &mut events, &mut ends, &mut win_path); collect(&tt.on_expire, &mut timers, &mut events, &mut ends, &mut win_path); collect(&tt.on_spawn, &mut timers, &mut events, &mut ends, &mut win_path); }
+        if let Some(mo) = &self.monetization {
+            v.extend(crate::monetize::validate(mo));
+            for (i, it) in mo.shop.iter().enumerate() { ctx.actions(&mut v, &format!("monetization.shop[{i}].grants"), &it.grants, 0); }
+            for (i, r) in mo.rewarded.iter().enumerate() { ctx.actions(&mut v, &format!("monetization.rewarded[{i}].reward"), &r.reward, 0); }
+        }
         for (mn, m) in &self.machines {
             let p = format!("machines.{mn}");
             if !m.states.contains_key(&m.initial) { v.push(Issue::err(format!("{p}.initial"), format!("initial state '{}' is not in states: {}", m.initial, names(m.states.keys())))); }
@@ -572,7 +587,7 @@ pub fn placeholders(text: &str) -> Vec<String> {
     out
 }
 
-struct Ctx<'a> { strings: &'a BTreeMap<String, BTreeMap<String, String>>, vars: &'a BTreeSet<&'a str>, tags: &'a BTreeSet<&'a str>, templates: &'a BTreeMap<String, Template>, machines: &'a BTreeMap<String, Machine>, animation: &'a Option<crate::animdata::AnimSpec> }
+struct Ctx<'a> { strings: &'a BTreeMap<String, BTreeMap<String, String>>, vars: &'a BTreeSet<&'a str>, tags: &'a BTreeSet<&'a str>, templates: &'a BTreeMap<String, Template>, machines: &'a BTreeMap<String, Machine>, animation: &'a Option<crate::animdata::AnimSpec>, ads: &'a BTreeSet<&'a str>, monet: bool }
 fn check_selector(s: &str, c: &Ctx, allow_player: bool) -> Result<(), String> {
     match s {
         "player" if allow_player => Ok(()),
@@ -627,6 +642,8 @@ impl Ctx<'_> {
                 Action::Cue { channel, .. } => if channel != "haptic" && crate::telemetry::Channel::parse(channel).is_none() { v.push(Issue::err(format!("{p}.channel"), "channel must be sound, visual, ui, motion or haptic")); },
                 Action::If { cond, then, otherwise } => { self.cond(v, &format!("{p}.cond"), cond); self.actions(v, &format!("{p}.then"), then, depth + 1); self.actions(v, &format!("{p}.else"), otherwise, depth + 1); }
                 Action::Repeat { times, actions } => { if *times == 0 || *times > 20 { v.push(Issue::err(format!("{p}.times"), "times must be 1 to 20")); } self.actions(v, &format!("{p}.actions"), actions, depth + 1); }
+                Action::OpenShop | Action::ShowInterstitial => if !self.monet { v.push(Issue::err(&p, "this game has no `monetization` block, so there is no shop or ads")); },
+                Action::ShowRewarded { ad } => if !self.ads.contains(ad.as_str()) { v.push(Issue::err(format!("{p}.ad"), format!("no rewarded ad called '{ad}'. Defined: {}", names(self.ads.iter())))); },
                 _ => {}
             }
         }
