@@ -136,3 +136,4 @@ GRANT EXECUTE ON FUNCTION public.store_feed(text, text, text, uuid, integer, int
 GRANT EXECUTE ON FUNCTION public.store_rate(uuid, integer), public.store_report(uuid, text, text), public.store_remix(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.store_apply_review(uuid, text, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.store_feed(text, text, text, uuid, integer, integer), public.store_categories(), public.store_creator(uuid), public.store_game(text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.store_record_play(uuid), public.store_rate(uuid, integer), public.store_report(uuid, text, text), public.store_remix(uuid) TO service_role;
