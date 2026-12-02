@@ -989,7 +989,7 @@ function onRoute(){
   if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
   if(!{landing:1,auth:1,home:1,games:1,store:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
-  if(APP_VIEWS[name]&&!user)name='auth';
+  if(APP_VIEWS[name]&&!user&&name!=='store')name='auth';
   if(name==='auth'&&user)name='home';
   // Remember the game the person opened Credits from, so a back chevron can return them there (survives the Stripe round-trip).
   try{if(name==='credits'){if(route&&route.name==='chat'&&route.id)sessionStorage.setItem('sailor.credFrom',route.id)}else sessionStorage.removeItem('sailor.credFrom')}catch(e){}
@@ -1497,7 +1497,9 @@ function gameSheet(g){
   sheet('<div class="sicon">'+icon('dashboard')+'</div><h2>'+esc(g.title)+'</h2><p>'+esc(g.status==='ready'?'Ready to play and share.':g.status==='failed'?'The last build needs a retry.':'Sailor is still building it.')+'</p>'+
     '<div class="sheet-feedback" data-feedback hidden></div>'+
     '<button class="btn btn-primary publish-action" id="gsOpen" type="button">'+icon('play')+'Open project</button>'+
-    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>',function(s){
+    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>'+
+    '<button class="btn btn-quiet publish-action" id="gsStore" type="button">'+icon('coin')+'Store: price and listing</button>',function(s){
+    s.querySelector('#gsStore').addEventListener('click',function(){if(!g.is_public||!g.slug){toast('Publish the game first, then set a price in the Store');return}closeSheet();go('#/store/g-'+g.slug)});
     s.querySelector('#gsOpen').addEventListener('click',function(){closeSheet();go('#/chat/'+g.id)});
     s.querySelector('#gsPub').addEventListener('click',function(){closeSheet();publishSheet(g)});
   });

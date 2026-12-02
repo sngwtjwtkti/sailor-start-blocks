@@ -45,6 +45,8 @@ export const Route = createFileRoute("/api/lab/publish")({
         if (ve) { await supabaseAdmin.storage.from("game-builds").remove([path]); await rollback(); return Response.json({ error: "Could not save the version" }, { status: 500 }); }
         const { error: pe } = await supabaseAdmin.from("games").update({ is_public: true } as never).eq("id", id);
         if (pe) return Response.json({ error: "Saved, but could not make it public" }, { status: 500 });
+        // Same automated content check as app publishes (service-role publishes skip the pending gate, so run it here).
+        await import("@/lib/store.server").then((m) => m.runReview(supabaseAdmin, id, owner)).catch(() => undefined);
         const { data: row } = await supabaseAdmin.from("games").select("slug").eq("id", id).maybeSingle();
         return Response.json({ id, title, slug: (row as { slug: string | null } | null)?.slug ?? null, url: `${new URL(request.url).origin}/play/${id}` });
       },
