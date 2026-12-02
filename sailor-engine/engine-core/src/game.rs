@@ -227,6 +227,8 @@ pub struct Spawner {
     #[serde(default)] pub state: Option<String>,
     /// Keep at least this far from the player.
     #[serde(default)] pub avoid_player: f32,
+    /// Spawn within this many metres (x/z) of the player instead of anywhere in min..max (y still comes from min..max). 2..60. For falling hazards and ambushes.
+    #[serde(default)] pub near_player: Option<f32>,
 }
 fn d_max_alive() -> u32 { 10 }
 

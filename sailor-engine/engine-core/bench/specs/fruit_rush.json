@@ -1,0 +1,235 @@
+{
+ "sailor": 1,
+ "name": "Fruit Rush",
+ "description": "Grab every fruit in 40 seconds.",
+ "world": {
+  "half": [
+   16,
+   16
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 7
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "fruit": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    0.95,
+    0.3,
+    0.2,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "fruit",
+   "at": [
+    10.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    8.66,
+    0.6,
+    5.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    5.0,
+    0.6,
+    8.66
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    0.0,
+    0.6,
+    10.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -5.0,
+    0.6,
+    8.66
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -8.66,
+    0.6,
+    5.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -10.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -8.66,
+    0.6,
+    -5.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -5.0,
+    0.6,
+    -8.66
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -0.0,
+    0.6,
+    -10.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    5.0,
+    0.6,
+    -8.66
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    8.66,
+    0.6,
+    -5.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    5.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    2.5,
+    0.6,
+    4.33
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -2.5,
+    0.6,
+    4.33
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -5.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    -2.5,
+    0.6,
+    -4.33
+   ]
+  },
+  {
+   "template": "fruit",
+   "at": [
+    2.5,
+    0.6,
+    -4.33
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 18
+ },
+ "time_limit": 40,
+ "hud": [
+  {
+   "text": "FRUIT {got}/18"
+  },
+  {
+   "text": "TIME {time}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "GRAB ALL THE FRUIT"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ]
+ }
+}

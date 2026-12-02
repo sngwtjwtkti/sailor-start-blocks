@@ -1,0 +1,273 @@
+{
+ "sailor": 1,
+ "name": "Sky Tower",
+ "description": "Climb the tower collecting 7 stars.",
+ "world": {
+  "half": [
+   12,
+   34
+  ],
+  "obstacles": [
+   {
+    "at": [
+     0,
+     1,
+     -5
+    ],
+    "half": [
+     1.8,
+     0.3,
+     1.8
+    ],
+    "color": [
+     0.9,
+     0.5,
+     0.8,
+     1
+    ]
+   },
+   {
+    "at": [
+     -2,
+     2.2,
+     -9.5
+    ],
+    "half": [
+     1.8,
+     0.3,
+     1.8
+    ],
+    "color": [
+     0.9,
+     0.5,
+     0.8,
+     1
+    ]
+   },
+   {
+    "at": [
+     2,
+     3.4,
+     -14
+    ],
+    "half": [
+     1.8,
+     0.3,
+     1.8
+    ],
+    "color": [
+     0.9,
+     0.5,
+     0.8,
+     1
+    ]
+   },
+   {
+    "at": [
+     -2,
+     4.6,
+     -18.5
+    ],
+    "half": [
+     1.8,
+     0.3,
+     1.8
+    ],
+    "color": [
+     0.9,
+     0.5,
+     0.8,
+     1
+    ]
+   },
+   {
+    "at": [
+     2,
+     5.8,
+     -23
+    ],
+    "half": [
+     1.8,
+     0.3,
+     1.8
+    ],
+    "color": [
+     0.9,
+     0.5,
+     0.8,
+     1
+    ]
+   },
+   {
+    "at": [
+     0,
+     7,
+     -27.5
+    ],
+    "half": [
+     1.8,
+     0.3,
+     1.8
+    ],
+    "color": [
+     0.9,
+     0.5,
+     0.8,
+     1
+    ]
+   },
+   {
+    "at": [
+     -2,
+     8.2,
+     -32
+    ],
+    "half": [
+     1.8,
+     0.3,
+     1.8
+    ],
+    "color": [
+     0.9,
+     0.5,
+     0.8,
+     1
+    ]
+   }
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   2
+  ],
+  "jump": 9.5,
+  "air_jumps": 1
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "star": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    1,
+    0.85,
+    0.1,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "star",
+   "at": [
+    0,
+    2.1,
+    -5
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    -2,
+    3.3000000000000003,
+    -9.5
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    2,
+    4.5,
+    -14
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    -2,
+    5.699999999999999,
+    -18.5
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    2,
+    6.9,
+    -23
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    0,
+    8.1,
+    -27.5
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    -2,
+    9.299999999999999,
+    -32
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 7
+ },
+ "hud": [
+  {
+   "text": "STARS {got}/7"
+  }
+ ],
+ "time_limit": 100,
+ "objective": [
+  {
+   "text": "CLIMB THE TOWER"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ]
+ }
+}

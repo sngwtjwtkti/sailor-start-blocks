@@ -345,7 +345,7 @@ impl GameRuntime {
                 if self.ents.iter().filter(|e| e.template == sp.template).count() >= sp.max_alive as usize { continue; }
                 let pp = sim.player_pos();
                 let mut at = Vec3::ZERO;
-                for _ in 0..8 { at = Vec3::new(self.between(sp.min[0], sp.max[0]), self.between(sp.min[1], sp.max[1]), self.between(sp.min[2], sp.max[2])); if flat(at - pp).length() >= sp.avoid_player { break; } }
+                for _ in 0..8 { at = Vec3::new(self.between(sp.min[0], sp.max[0]), self.between(sp.min[1], sp.max[1]), self.between(sp.min[2], sp.max[2])); if let Some(r) = sp.near_player { let r = r.clamp(2.0, 60.0); at.x = pp.x + self.between(-r, r); at.z = pp.z + self.between(-r, r); } if flat(at - pp).length() >= sp.avoid_player { break; } }
                 if self.spawn_template(sim, &sp.template, self.arena_clamp(at), None).is_some() { self.spawn_total[i] += 1; }
             }
         }
@@ -569,6 +569,10 @@ pub fn playtest(p: &Project, max_seconds: f32) -> Report {
     let bot = p.bot.clone().unwrap_or_default();
     let limit = bot.give_up.unwrap_or(max_seconds).min(max_seconds);
     let steps = (limit / STEP as f32) as u64;
+    // Walls the bot must walk around: ground-level obstacles only (raised platforms are jumped onto, not avoided).
+    let nav = { let (hx, hz) = (p.world.half[0].ceil() as i32, p.world.half[1].ceil() as i32);
+        let mut g = crate::nav::NavGrid::new(hx * 2, hz * 2, 1.0, Vec2::new(-(hx as f32), -(hz as f32)));
+        for o in &p.world.obstacles { if o.at[1] - o.half[2 - 1] < 1.2 { g.add_box(v3(o.at), v3(o.half), 0.5); } } g };
     for n in 0..steps {
         let pos = s.player_pos();
         let g = s.game.as_ref().unwrap();
@@ -579,6 +583,7 @@ pub fn playtest(p: &Project, max_seconds: f32) -> Report {
         if target.is_none() { for t in &bot.seek { if let Some((_, q)) = nearest(std::slice::from_ref(t)) { target = Some(q); break; } } }
         if target.is_none() { target = bot.goal.map(v3); }
         if target.is_none() && s.car.is_some() { target = Some(Vec3::new(0.0, pos.y, 0.0)); }
+        if s.car.is_none() { if let Some(q) = target { if let Some(path) = nav.path(Vec2::new(pos.x, pos.z), Vec2::new(q.x, q.z)) { if let Some(w) = path.iter().find(|w| (**w - Vec2::new(pos.x, pos.z)).length() > 1.2) { target = Some(Vec3::new(w.x, q.y, w.y)); } } } }
         let mut dir = target.map(|q| { let d = flat(q - pos); if d.length() > 0.3 { d.normalize() } else { Vec3::ZERO } }).unwrap_or(Vec3::ZERO);
         for t in &bot.avoid { for q in g.positions(&s, t) { let a = flat(pos - q); let d = a.length(); let r = if s.car.is_some() { 9.0 } else { 4.5 }; if d < r { dir += a.normalize_or(Vec3::X) * (r - d) / r * 2.5; } } }
         let dir = dir.clamp_length_max(1.0);
@@ -593,7 +598,7 @@ pub fn playtest(p: &Project, max_seconds: f32) -> Report {
             if car.speed.abs() < 1.5 && n > 120 { if n % 120 < 50 { mv = Vec2::new(if n % 240 < 120 { 1.0 } else { -1.0 }, -1.0); } }
             s.input = Input { move_input: mv, cam_yaw: 0.0, ..Input::default() };
         } else {
-            s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, ..Input::default() };
+            s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, jump_queued: target.is_some_and(|q| q.y > pos.y + 0.9 || (flat(q - pos).length() < 4.5 && q.y > pos.y + 0.5)) && n % 20 == 0, ..Input::default() };
             if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
         }
         s.step();

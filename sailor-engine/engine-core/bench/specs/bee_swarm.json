@@ -1,0 +1,206 @@
+{
+ "sailor": 1,
+ "name": "Bee Swarm",
+ "description": "Collect 6 honey. Bees chase you.",
+ "world": {
+  "half": [
+   18,
+   18
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 7.5
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "honey": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    1,
+    0.7,
+    0.1,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  },
+  "bee": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    1,
+    0.9,
+    0.1,
+    1
+   ],
+   "tags": [
+    "bee"
+   ],
+   "behavior": {
+    "kind": "chase",
+    "speed": 3.6,
+    "sight": 50
+   },
+   "bob": 0.2
+  }
+ },
+ "objects": [
+  {
+   "template": "honey",
+   "at": [
+    11.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "honey",
+   "at": [
+    5.5,
+    0.6,
+    9.53
+   ]
+  },
+  {
+   "template": "honey",
+   "at": [
+    -5.5,
+    0.6,
+    9.53
+   ]
+  },
+  {
+   "template": "honey",
+   "at": [
+    -11.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "honey",
+   "at": [
+    -5.5,
+    0.6,
+    -9.53
+   ]
+  },
+  {
+   "template": "honey",
+   "at": [
+    5.5,
+    0.6,
+    -9.53
+   ]
+  },
+  {
+   "template": "bee",
+   "at": [
+    -12,
+    1,
+    -12
+   ]
+  },
+  {
+   "template": "bee",
+   "at": [
+    12,
+    1,
+    -12
+   ]
+  },
+  {
+   "template": "bee",
+   "at": [
+    0,
+    1,
+    -14
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "sting",
+   "when": {
+    "on": "every",
+    "seconds": 0.8
+   },
+   "if": {
+    "test": "near",
+    "tag": "bee",
+    "within": 1.1
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 8
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 6
+ },
+ "time_limit": 60,
+ "hud": [
+  {
+   "text": "HONEY {got}/6"
+  }
+ ],
+ "objective": [
+  {
+   "text": "COLLECT THE HONEY"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ],
+  "avoid": [
+   "bee"
+  ]
+ }
+}

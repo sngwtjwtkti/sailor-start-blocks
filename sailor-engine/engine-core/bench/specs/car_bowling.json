@@ -1,0 +1,210 @@
+{
+ "sailor": 1,
+ "name": "Car Bowling",
+ "description": "Crash through 10 pins.",
+ "world": {
+  "half": [
+   20,
+   30
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   22
+  ],
+  "vehicle": {
+   "kind": "pickup"
+  }
+ },
+ "vars": {
+  "pins": 0
+ },
+ "templates": {
+  "pin": {
+   "shape": "box",
+   "size": [
+    0.35,
+    1,
+    0.35
+   ],
+   "color": [
+    0.95,
+    0.95,
+    0.95,
+    1
+   ],
+   "tags": [
+    "pin"
+   ],
+   "health": 1
+  }
+ },
+ "objects": [
+  {
+   "template": "pin",
+   "at": [
+    0.0,
+    1,
+    -18.0
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    1.6,
+    1,
+    -18.0
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    3.2,
+    1,
+    -18.0
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    4.800000000000001,
+    1,
+    -18.0
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    0.4,
+    1,
+    -19.5
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    2.0000000000000004,
+    1,
+    -19.5
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    3.6,
+    1,
+    -19.5
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    -0.8,
+    1,
+    -21.0
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    0.8,
+    1,
+    -21.0
+   ],
+   "count": 1
+  },
+  {
+   "template": "pin",
+   "at": [
+    -0.40000000000000013,
+    1,
+    -22.5
+   ],
+   "count": 1
+  }
+ ],
+ "rules": [
+  {
+   "id": "ram_pin",
+   "when": {
+    "on": "every",
+    "seconds": 0.1
+   },
+   "if": {
+    "test": "all",
+    "of": [
+     {
+      "test": "near",
+      "tag": "pin",
+      "within": 2.6
+     },
+     {
+      "test": "speed",
+      "op": ">",
+      "value": 3
+     }
+    ]
+   },
+   "do": [
+    {
+     "act": "hit",
+     "tag": "pin",
+     "range": 2.6,
+     "amount": 10
+    }
+   ]
+  },
+  {
+   "id": "cnt_pin",
+   "when": {
+    "on": "removed",
+    "tag": "pin"
+   },
+   "do": [
+    {
+     "act": "add",
+     "var": "pins",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 50
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "pins",
+  "op": ">=",
+  "value": 10
+ },
+ "time_limit": 50,
+ "hud": [
+  {
+   "text": "PINS {pins}/10"
+  }
+ ],
+ "objective": [
+  {
+   "text": "CRASH THE PINS"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "pin"
+  ],
+  "give_up": 50
+ }
+}
