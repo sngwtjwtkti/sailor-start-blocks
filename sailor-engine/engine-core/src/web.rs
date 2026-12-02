@@ -61,6 +61,7 @@ impl Player {
     }
     /// Advance by `dt` seconds of real time and draw one frame.
     pub fn frame(&mut self, dt: f64) {
+        let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.016 };
         let k = |s: &Self, c: &[&str]| c.iter().any(|c| s.keys.contains(*c));
         let mut x = k(self, &["KeyD", "ArrowRight"]) as i32 as f32 - k(self, &["KeyA", "ArrowLeft"]) as i32 as f32;
         let mut y = k(self, &["KeyW", "ArrowUp"]) as i32 as f32 - k(self, &["KeyS", "ArrowDown"]) as i32 as f32;

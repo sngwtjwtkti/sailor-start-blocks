@@ -62,7 +62,7 @@ let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sai
     $("again").onclick=()=>{p.restart();$("end").style.display="none"};
     $("msg").classList.add("hide");started=true;
     let last=performance.now(),ended=false;
-    let frames=0;const loop=now=>{const dt=Math.min((now-last)/1000,0.25);last=now;try{p.frame(dt);frames++;if(frames===3||frames===40){try{const t=document.createElement("canvas");t.width=16;t.height=16;const x=t.getContext("2d");x.drawImage(cv,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let r=0,g=0,b=0,a=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];a+=d[i+3]}window.__sailorReport("frame "+frames+" canvas avg rgba "+[r,g,b,a].map(v=>Math.round(v/256)).join(","))}catch(e){window.__sailorReport("probe fail "+e)}}}catch(e){window.__sailorReport("frame crashed: "+(e&&e.message||e));return}
+    let frames=0;const loop=now=>{const dt=Math.max(0,Math.min((now-last)/1000,0.1));last=now;try{p.frame(dt);frames++;if(frames===3||frames===40){try{const t=document.createElement("canvas");t.width=16;t.height=16;const x=t.getContext("2d");x.drawImage(cv,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let r=0,g=0,b=0,a=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];a+=d[i+3]}window.__sailorReport("frame "+frames+" canvas avg rgba "+[r,g,b,a].map(v=>Math.round(v/256)).join(","))}catch(e){window.__sailorReport("probe fail "+e)}}}catch(e){window.__sailorReport("frame crashed: "+(e&&e.message||e));return}
       const o=p.outcome();if(o!=="playing"&&!ended){ended=true;$("et").textContent=o==="won"?"YOU WIN!":"YOU LOSE";$("end").style.display="flex"}if(o==="playing")ended=false;
       requestAnimationFrame(loop)};
     requestAnimationFrame(loop);
