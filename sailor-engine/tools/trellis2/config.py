@@ -61,8 +61,8 @@ def validate_request(request):
         raise ValueError("resolution must be 512, 1024, or 1536")
     if type(seed) is not int or not 0 <= seed <= 2**32 - 1:
         raise ValueError("seed must be an unsigned 32-bit integer")
-    if request.get("asset_kind", "prop") not in ("prop", "vehicle", "creature", "environment"):
-        raise ValueError("Hero characters must remain on Sailor's native character pipeline")
+    if request.get("asset_kind", "prop") not in ("prop", "vehicle", "environment"):
+        raise ValueError("All characters must remain on Sailor's own native character pipeline")
     return resolution, seed
 
 def validate_glb(data):

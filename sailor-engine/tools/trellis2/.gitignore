@@ -3,3 +3,4 @@ __pycache__/
 bench_out/
 *.glb
 .modal.toml
+.venv/

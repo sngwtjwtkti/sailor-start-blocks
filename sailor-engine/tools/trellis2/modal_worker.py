@@ -22,7 +22,7 @@ def perform(request, remote_factory=remote_class, manifest=None):
     if mode == "configure":
         missing = [n for n in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET") if not os.environ.get(n)]
         review = manifest if manifest is not None else load_manifest()
-        return {"ok": True, "wired": True, "app": APP_NAME, "gpu": GPU,
+        return {"ok": True, "wired": True, "app": APP_NAME, "smoke_app": "sailor-gpu", "gpu": GPU,
                 "credentials_configured": not missing, "missing_credentials": missing,
                 "generation_enabled": review.get("execution") == "Ready" and review.get("inference_rights_approved") is True,
                 "deployed_verified": False, "gpu_run_verified": False}
@@ -43,7 +43,7 @@ def perform(request, remote_factory=remote_class, manifest=None):
     start = time.monotonic()
     if mode == "smoke":
         import modal
-        response = modal.Function.from_name(APP_NAME, "gpu_smoke").remote()
+        response = modal.Function.from_name("sailor-gpu", "gpu_smoke").remote()
         if not isinstance(response, dict) or response.get("ok") is not True:
             raise ValueError("GPU smoke test did not pass")
         return response

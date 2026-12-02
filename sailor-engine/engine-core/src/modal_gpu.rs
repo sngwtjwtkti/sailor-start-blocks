@@ -9,9 +9,10 @@ const MAX_GLB: u64 = 128 * 1024 * 1024;
 pub fn invoke(request: &Value, timeout: Duration) -> Result<Value,String> {
     if timeout.is_zero() || timeout>Duration::from_secs(1200) {return Err("GPU timeout must be between 1 and 1200 seconds".into())}
     let worker=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools/trellis2/modal_worker.py");
+    let isolated_python=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools/trellis2/.venv/bin/python");
     let bytes=serde_json::to_vec(request).map_err(|e|e.to_string())?;
     if bytes.len()>MAX_RESPONSE as usize {return Err("GPU request exceeds 64 KiB".into())}
-    let mut child=Command::new("python3").arg(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+    let mut child=Command::new(if isolated_python.is_file() { isolated_python } else { PathBuf::from("python3") }).arg(worker).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|e|format!("cannot start private Modal client: {e}"))?;
     let mut input=child.stdin.take().ok_or("missing worker stdin")?;
     let output=child.stdout.take().ok_or("missing worker stdout")?;

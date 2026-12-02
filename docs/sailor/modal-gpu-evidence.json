@@ -1,0 +1,19 @@
+{
+  "verified_at_utc": "2026-12-02T19:55:21.207452+00:00",
+  "service": "sailor-gpu",
+  "transport": "private authenticated Modal SDK",
+  "entrypoint": "engine-core --modal-gpu smoke",
+  "verification": "CUDA allocation, arithmetic, synchronization and host readback",
+  "result": {
+    "cuda": "12.4",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "gpu_run_verified": true,
+    "ok": true,
+    "seconds": 0.34,
+    "vram_bytes": 85123137536
+  },
+  "service_source_sha256": "625beb888eed9a4a33a91dbc0497f746fb540dbda8f0688952d6dde7e82d91c0",
+  "model_generation_executed": false,
+  "creator_queue_modified": false,
+  "frontend_modified": false
+}

@@ -31,7 +31,7 @@ impl Studio {
         let (ring,member,end,used,revoked,opens,ring_end,ring_revoked)=row.ok_or(Error::Denied)?;
         if member!=actor.user().to_string() || now<opens {return Err(Error::Denied)}
         if end<=now || ring_end<=now || used!=0 || revoked!=0 || ring_revoked!=0 {return Err(Error::Expired)}
-        let session=token(); let tag=format!("SL-{}",&hash(&session)[..12]);
+        let session=token(); let tag=format!("SL-{}",Uuid::new_v4().simple());
         tx.execute("UPDATE ring_keys SET used=1 WHERE key_hash=?1",[hash(key)])?;
         tx.execute("INSERT INTO ring_sessions(session_hash,ring,member,expires,watermark_tag) VALUES(?1,?2,?3,?4,?5)",params![hash(&session),ring,member,end.min(ring_end),tag])?; tx.commit()?; Ok(session)
     }

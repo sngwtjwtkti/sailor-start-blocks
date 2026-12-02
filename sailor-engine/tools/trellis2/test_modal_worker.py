@@ -75,8 +75,12 @@ class ModalWorkerTests(unittest.TestCase):
             self.assertEqual(output.read_bytes(),b"paid")
 
     def test_invalid_resolution_and_hero_character_are_rejected(self):
-        for request in ({"resolution":513},{"resolution":True},{"seed":-1},{"asset_kind":"hero"}):
+        for request in ({"resolution":513},{"resolution":True},{"seed":-1},{"asset_kind":"hero"},{"asset_kind":"creature"}):
             with self.subTest(request=request),self.assertRaises(ValueError):validate_request(request)
+
+    def test_native_worker_blocks_external_characters_before_provider_lookup(self):
+        with self.assertRaisesRegex(ValueError,"All characters"):
+            perform({"mode":"generate","asset_kind":"creature"},lambda:self.fail("must not call GPU"),approved_manifest())
 
     def test_glb_external_resources_are_rejected(self):
         data=json.dumps({"asset":{"version":"2.0"},"meshes":[{}],"images":[{"uri":"https://example.org/private"}]}).encode();data+=b" "*((-len(data))%4)

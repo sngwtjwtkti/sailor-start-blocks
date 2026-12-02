@@ -16,7 +16,7 @@ impl LocaleRules {
         let numbers = Locale::from_name(&id.to_string()).or_else(|_| Locale::from_name(id.language.as_str()))
             .map_err(|_| Error::Unavailable(format!("number locale {tag}")))?;
         let plurals = PluralRules::create(id.clone(), PluralRuleType::CARDINAL)
-            .or_else(|_| PluralRules::create(id.language.as_str().parse().unwrap(), PluralRuleType::CARDINAL))
+            .or_else(|_| PluralRules::create(id.language.as_str().parse::<unic_langid::LanguageIdentifier>().unwrap(), PluralRuleType::CARDINAL))
             .map_err(|_| Error::Unavailable(format!("plural locale {tag}")))?;
         Ok(Self { tag: id.to_string(), numbers, plurals })
     }
