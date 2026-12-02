@@ -97,6 +97,70 @@ svg{display:block}
 @keyframes wordin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .hero h1,.hero p,.hero .cta-row,.tries{animation:wordin .7s ease 1.5s both}
 
+
+/* ---------- Store: browse, search, rate, remix, report ---------- */
+var STORE_CATS=['action','racing','puzzle','platformer','arcade','shooter','sports','casual','strategy','adventure'];
+var storeState={cat:'',q:'',sort:'new',creator:'',offset:0,loading:false,wired:false,seq:0};
+async function storeGet(params){var u=new URLSearchParams();Object.keys(params).forEach(function(k){if(params[k]!==''&&params[k]!=null)u.set(k,params[k])});var r=await withTimeout(fetch('/api/store?'+u.toString()),15000);var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'The store is unavailable right now');return o}
+function starsText(avg,n){return n?'★ '+Number(avg).toFixed(1)+' ('+n+')':'No ratings yet'}
+function playsText(n){n=Number(n)||0;return n>=1000?(n/1000).toFixed(n>=10000?0:1)+'k plays':n+(n===1?' play':' plays')}
+function storeCard(g){return '<li><button class="scard" type="button" data-slug="'+esc(g.slug)+'"><span class="sthumb">'+(g.thumb?'<img src="'+esc(g.thumb)+'" alt="'+esc(g.title)+' screenshot" loading="lazy" decoding="async">':icon('pad'))+'</span><span class="sbody"><strong>'+esc(g.title)+'</strong><small>'+esc(g.creator_name)+'</small><small>'+starsText(g.rating_avg,g.rating_count)+' · '+playsText(g.plays)+'</small></span></button></li>'}
+function renderStore(id){
+  var st=storeState,by=id&&id.indexOf('by-')===0?id.slice(3):'';
+  if(!st.wired){
+    st.wired=true;
+    var chips=$('#storeChips');chips.innerHTML='<button class="chip" role="tab" data-cat="" aria-selected="true">All</button>'+STORE_CATS.map(function(c){return '<button class="chip" role="tab" data-cat="'+c+'" aria-selected="false">'+c+'</button>'}).join('');
+    chips.addEventListener('click',function(e){var b=e.target.closest('[data-cat]');if(!b)return;st.cat=b.getAttribute('data-cat');$$('[data-cat]',chips).forEach(function(x){x.setAttribute('aria-selected',x===b?'true':'false')});storeLoad(true)});
+    $('#storeSort').addEventListener('click',function(e){var b=e.target.closest('[data-sort]');if(!b)return;st.sort=b.getAttribute('data-sort');$$('[data-sort]',$('#storeSort')).forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false')});storeLoad(true)});
+    var qt;$('#storeQ').addEventListener('input',function(){clearTimeout(qt);qt=setTimeout(function(){st.q=$('#storeQ').value.trim();storeLoad(true)},300)});
+    $('#storeMore').addEventListener('click',function(){storeLoad(false)});
+    $('#storeGrid').addEventListener('click',function(e){var b=e.target.closest('[data-slug]');if(b)storeGameSheet(b.getAttribute('data-slug'))});
+  }
+  st.creator=by;storeLoad(true);
+}
+async function storeLoad(reset){
+  var st=storeState,grid=$('#storeGrid'),more=$('#storeMore'),seq=++st.seq;
+  if(reset){st.offset=0;grid.innerHTML='<li class="empty shimmer">Loading games…</li>'}
+  more.hidden=true;
+  try{
+    var o,games,header=$('#storeCreator');
+    if(st.creator){o=await storeGet({view:'creator',creator:st.creator,sort:st.sort,offset:st.offset,limit:24});games=o.games;$('#storeTitle').textContent=o.creator.creator_name;header.hidden=false;header.innerHTML=o.creator.games+' game'+(o.creator.games==1?'':'s')+' · '+playsText(o.creator.plays)+' · <a href="#/store">All games</a>'}
+    else{o=await storeGet({view:'feed',category:st.cat,q:st.q,sort:st.sort,offset:st.offset,limit:24});games=o.games;$('#storeTitle').textContent='Store';header.hidden=true}
+    if(seq!==st.seq)return;
+    var html=games.map(storeCard).join('');
+    if(reset)grid.innerHTML=html||'<li class="empty">'+(st.q||st.cat?'No games match. Try another search or category.':'No games here yet. Be the first: describe one and publish it.')+'<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';
+    else grid.insertAdjacentHTML('beforeend',html);
+    st.offset+=games.length;more.hidden=!(games.length===24);
+  }catch(err){if(seq===st.seq)grid.innerHTML='<li class="empty">'+esc(err.message)+'<br><button class="btn btn-quiet" id="storeRetry" type="button">Try again</button></li>';var rb=$('#storeRetry');if(rb)rb.onclick=function(){storeLoad(true)}}
+}
+async function storeGameSheet(slug){
+  var o;try{o=await storeGet({view:'game',slug:slug})}catch(err){toast(err.message);return}
+  var g=o.game,mine=user&&user.id===g.creator_id,url=location.origin+'/g/'+g.slug;
+  track('store_open',{game:g.id});
+  sheet('<h2>'+esc(g.title)+'</h2><p><a href="#/store/by-'+g.creator_id+'" id="stCreator">by '+esc(g.creator_name)+'</a> · '+esc(g.category||'game')+'</p>'+
+    '<p class="connector-note" id="stStats">'+starsText(g.rating_avg,g.rating_count)+' · '+playsText(g.plays)+(g.remixes?' · '+g.remixes+' remix'+(g.remixes==1?'':'es'):'')+'</p>'+
+    '<a class="btn btn-primary publish-action" id="stPlay" href="'+esc(url)+'" target="_blank" rel="noopener">'+icon('play')+'Play</a>'+
+    (mine?'':'<div class="stars" id="stStars" role="group" aria-label="Rate this game">'+[1,2,3,4,5].map(function(n){return '<button type="button" data-n="'+n+'" aria-pressed="false" aria-label="'+n+' star'+(n>1?'s':'')+'">'+icon('star')+'</button>'}).join('')+'</div>')+
+    (mine?'':'<button class="btn btn-quiet publish-action" id="stRemix" type="button">'+icon('redo')+'Remix this game</button>')+
+    '<button class="btn btn-quiet publish-action" id="stShare" type="button">'+icon('link')+'Copy link</button>'+
+    (mine?'':'<button class="btn btn-quiet publish-action" id="stReport" type="button">'+icon('help')+'Report</button>')+
+    '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div>',function(s){
+    function need(){if(user)return true;closeSheet();go('#/auth');toast('Sign in to do that');return false}
+    $('#stCreator',s).addEventListener('click',function(){closeSheet()});
+    $('#stShare',s).addEventListener('click',async function(){try{await navigator.clipboard.writeText(url);toast('Link copied')}catch(e){toast(url)}});
+    var stars=$('#stStars',s);if(stars)stars.addEventListener('click',async function(e){var b=e.target.closest('[data-n]');if(!b||!need())return;var n=+b.getAttribute('data-n');
+      var r=await sb.rpc('store_rate',{_game:g.id,_stars:n});if(r.error){toast(/cannot be rated/.test(r.error.message)?'You cannot rate this game':'Could not save your rating');return}
+      $$('[data-n]',stars).forEach(function(x){x.setAttribute('aria-pressed',+x.getAttribute('data-n')<=n?'true':'false')});var row=r.data&&r.data[0];if(row)$('#stStats',s).textContent=starsText(row.rating_avg,row.rating_count)+' · '+playsText(g.plays);toast('Thanks for rating');track('store_rate',{game:g.id,stars:n})});
+    var rm=$('#stRemix',s);if(rm)rm.addEventListener('click',async function(){if(!need())return;rm.disabled=true;var r=await sb.rpc('store_remix',{_game:g.id});rm.disabled=false;
+      if(r.error||!r.data||!r.data[0]){toast('Could not start a remix');return}var d=r.data[0];pendingIdea='Remix of "'+d.title+'" by '+d.creator_name+'. Keep the idea, make it your own: '+d.prompt;store.set('sailor.pendingIdea',pendingIdea);track('store_remix',{game:g.id});closeSheet();go('#/home');toast('Remix started. Change what you like, then send.')});
+    var rp=$('#stReport',s);if(rp)rp.addEventListener('click',function(){if(!need())return;closeSheet();
+      sheet('<h2>Report this game</h2><p>Tell us what is wrong. Reports are reviewed, and a game with several reports is hidden from the store until someone checks it.</p>'+
+        ['inappropriate','copyright','broken','scam','other'].map(function(k){return '<button class="btn btn-quiet publish-action" data-reason="'+k+'" type="button">'+({inappropriate:'Inappropriate or harmful',copyright:'Copied from someone else',broken:'Broken or will not load',scam:'Scam or misleading',other:'Something else'}[k])+'</button>'}).join('')+'<div class="sheet-feedback" data-feedback hidden></div>',function(t){
+        $$('[data-reason]',t).forEach(function(b){b.addEventListener('click',async function(){b.disabled=true;var r=await sb.rpc('store_report',{_game:g.id,_reason:b.getAttribute('data-reason')});if(r.error){b.disabled=false;toast('Could not send the report');return}closeSheet();toast('Thanks. We will take a look.');track('store_report',{game:g.id,reason:b.getAttribute('data-reason')})})})})});
+  });
+}
+async function requestStoreReview(gameId){try{var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)return;await fetch('/api/store',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({action:'review',game:gameId})})}catch(e){}}
+
 /* ---------- Auth ---------- */
 .auth{min-height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:center;padding:24px 20px}
 .auth-card{width:100%;max-width:380px;text-align:center}
@@ -223,6 +287,13 @@ body.view-play .swipe-edge{display:block}
 .navbar a[aria-current="page"] svg{color:var(--buoy)}
 
 .pagetitle{font-family:var(--display);font-weight:800;font-size:2rem;letter-spacing:-.03em;margin:18px 0 16px}
+.store-chips,.store-sort{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}.store-chips::-webkit-scrollbar,.store-sort::-webkit-scrollbar{display:none}
+.store-chips .chip,.store-sort .chip{flex:none;text-align:center;text-transform:capitalize}.store .chip[aria-pressed=true],.store .chip[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sgrid{list-style:none;margin:6px 0 14px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.scard{display:block;width:100%;text-align:left;border:1.5px solid var(--line);background:var(--surface);border-radius:16px;overflow:hidden;padding:0}
+.scard .sthumb{aspect-ratio:4/3;background:var(--surface-2);display:grid;place-items:center;color:var(--muted)}.scard .sthumb img{width:100%;height:100%;object-fit:cover;display:block}.scard .sthumb svg{width:34px;height:34px}
+.scard .sbody{padding:10px 12px 12px;display:grid;gap:3px;min-width:0}.scard strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scard small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stars{display:inline-flex;gap:2px;align-items:center}.stars button{border:0;background:none;padding:6px;color:var(--muted);min-width:44px;min-height:44px;display:grid;place-items:center}.stars button[aria-pressed=true]{color:#f5a300}.stars svg{width:26px;height:26px}
 .glist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .glist li{min-width:0;display:flex;gap:8px;align-items:stretch}
 .grow{display:flex;align-items:center;gap:14px;width:100%;min-width:0;border:1.5px solid var(--line);background:var(--surface);border-radius:18px;padding:10px;text-align:left}
@@ -598,6 +669,17 @@ body.view-play .swipe-edge{display:block}
   <ul class="glist" id="glist"></ul>
 </section>
 
+<!-- Store -->
+<section data-view="store" class="app store" hidden>
+  <h1 class="pagetitle" id="storeTitle">Store</h1>
+  <div id="storeCreator" class="connector-note" hidden></div>
+  <input class="field" id="storeQ" type="search" maxlength="60" placeholder="Search games" aria-label="Search games" autocomplete="off">
+  <div class="store-chips" id="storeChips" role="tablist" aria-label="Categories"></div>
+  <div class="store-sort" id="storeSort" role="group" aria-label="Sort"><button class="chip" data-sort="new" aria-pressed="true">New</button><button class="chip" data-sort="popular" aria-pressed="false">Popular</button><button class="chip" data-sort="top" aria-pressed="false">Top rated</button></div>
+  <ul class="sgrid" id="storeGrid"></ul>
+  <button class="btn btn-quiet" id="storeMore" type="button" hidden>Show more</button>
+</section>
+
 <!-- Profile -->
 <section data-view="profile" class="app profile" hidden>
   <div class="avatar" id="avatar">D</div>
@@ -729,6 +811,7 @@ body.view-play .swipe-edge{display:block}
 <nav class="navbar" id="navbar" hidden>
   <div class="navbar-in">
     <a href="#/home" data-nav="home"><span data-icon="home"></span>Home</a>
+    <a href="#/store" data-nav="store"><span data-icon="rocket"></span>Store</a>
     <a href="#/games" data-nav="games"><span data-icon="pad"></span>My games</a>
     <a href="#/profile" data-nav="profile"><span data-icon="user"></span>Profile</a>
   </div>
@@ -873,14 +956,14 @@ function setBoat(pos){
 }
 
 /* ---------- Router ---------- */
-var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1,history:1,admin:1};
+var APP_VIEWS={home:1,games:1,store:1,profile:1,chat:1,credits:1,history:1,admin:1};
 function go(h){if(location.hash===h)onRoute();else location.hash=h}
 function onRoute(){
   closeSheet(true);
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
   var name=(parts[0]||'landing').split('?')[0],id=parts[1]||null;
   if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
-  if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
+  if(!{landing:1,auth:1,home:1,games:1,store:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
@@ -908,6 +991,7 @@ function onRoute(){
   if(name==='auth')resetAuth();
   if(name==='home')renderHome();
   if(name==='games')loadGames();
+  if(name==='store')renderStore(id);
   if(name==='profile')renderProfile();
   if(name==='credits')renderCredits();
   if(name==='history')renderHistory();
@@ -1993,7 +2077,7 @@ async function ensureGamePublic(g){
   var r=await publishRequest(function(signal){return sb.from('games').update({is_public:true}).eq('id',g.id).eq('owner_id',user.id).select('id,is_public').single().abortSignal(signal)});
   if(r.error)throw r.error;
   if(!r.data||r.data.id!==g.id||r.data.is_public!==true)throw new Error('Publication was not confirmed. Please reopen this screen and try again.');
-  g.is_public=true;track('game_published',{game:g.id});
+  g.is_public=true;track('game_published',{game:g.id});requestStoreReview(g.id);
 }
 async function sheetAction(s,b,label,fn,errorText){
   if(b.disabled)return;

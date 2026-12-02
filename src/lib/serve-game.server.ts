@@ -40,6 +40,8 @@ export async function serveGame(id: string, bundlePath: string, watermark: boole
   const file = await supabaseAdmin.storage.from("game-builds").download(bundlePath);
   if (file.error || !file.data) return notFound();
   let html = await file.data.text();
+  // Play counts for the store: best-effort, never slows or breaks the game (does nothing until the store migration is applied).
+  void Promise.resolve(supabaseAdmin.rpc("store_record_play" as never, { _game: id } as never)).then(() => undefined, () => undefined);
   if (bundlePath.endsWith("/godot.json")) {
     const { godotShell, parseManifest } = await import("@/lib/godot-shell");
     const m = parseManifest(html);
