@@ -30,7 +30,7 @@ impl Controls {
         }
         Ok(c)
     }
-    pub fn selected()->Self { std::env::var("SAILOR_FACE_CHANNELS").ok().and_then(|s|Self::parse(&s).ok()).unwrap_or_default() }
+    pub fn selected()->Self { crate::envx::var("SAILOR_FACE_CHANNELS").ok().and_then(|s|Self::parse(&s).ok()).unwrap_or_default() }
     pub fn get(&self,name:&str)->f32 { NAMES.iter().position(|n|*n==name).map_or(0.0,|i|self.0[i].clamp(0.0,1.0)) }
     pub fn neutral(&self)->bool { self.0.iter().all(|w|*w==0.0) }
     pub fn single(i:usize)->Self { let mut c=Self::default(); if let Some(w)=c.0.get_mut(i) {*w=1.0;} c }

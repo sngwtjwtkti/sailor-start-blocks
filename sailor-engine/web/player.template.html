@@ -33,6 +33,9 @@ const T0=performance.now(), step=async n=>{$("sub").textContent=n+" ("+((perform
 let started=false;const late=(w,m,st)=>{window.__sailorReport(w+": "+m+(st?"\n"+String(st).split("\n").slice(0,4).join("\n"):""))};
 addEventListener("error",e=>{const m=String(e.message||e.error);if(started)late("page error",m,e.error&&e.error.stack);else fail("Page error",m)});addEventListener("unhandledrejection",e=>{const r=e.reason,m=String(r&&r.message||r);if(started)late("async error",m,r&&r.stack);else fail("Startup error",m)});
 const dbgLines=[];window.__sailorReport=t=>{if(dbgLines.length<40&&!dbgLines.includes(t)){dbgLines.push(t);const d=$("dbg");d.textContent=dbgLines.join("\n");d.style.display="block"}};
+// wgpu drops its own device-lost handler, so watch the raw WebGPU device here to learn why a GPU context dies.
+try{const ra=navigator.gpu.requestAdapter.bind(navigator.gpu);navigator.gpu.requestAdapter=async o=>{const a=await ra(o);if(a){try{const i=a.info||{};window.__sailorReport("adapter: "+[i.vendor,i.architecture,i.device,i.description].filter(Boolean).join(" / ")+" | maxTex2D "+a.limits.maxTextureDimension2D+" maxBuf "+a.limits.maxBufferSize)}catch(_){}
+  const rd=a.requestDevice.bind(a);a.requestDevice=async d=>{const dev=await rd(d);dev.lost.then(i=>window.__sailorReport("DEVICE LOST: "+i.reason+" - "+i.message));return dev};}return a}}catch(_){}
 let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sailorGame==="string"){parentGame=e.data.sailorGame;}});
 (async()=>{
   try{
@@ -42,7 +45,7 @@ let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sai
     const mod={default:window.__sailorGlue.init,start:window.__sailorGlue.start};
     await step("decoding engine");const bytes=b64(WASM_B64);await step("compiling engine");
     await mod.default({module_or_path:bytes});await step("engine compiled");
-    const cv=$("c"); const size=()=>{const d=Math.min(devicePixelRatio||1,2);cv.width=Math.max(1,Math.floor(innerWidth*d));cv.height=Math.max(1,Math.floor(innerHeight*d));};
+    const cv=$("c"); const size=()=>{const d=Math.min(devicePixelRatio||1,2);let w=innerWidth*d,h=innerHeight*d,m=Math.max(w,h),k=m>1000?1000/m:1;cv.width=Math.max(1,Math.floor(w*k));cv.height=Math.max(1,Math.floor(h*k));};
     size();
     await new Promise(r=>setTimeout(r,50)); if(parentGame===null&&parent!==window) await new Promise(r=>setTimeout(r,300));
     await step("preparing graphics (this can take a while on phones)");

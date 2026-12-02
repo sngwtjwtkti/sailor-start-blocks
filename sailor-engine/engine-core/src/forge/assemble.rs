@@ -27,7 +27,7 @@ pub fn forge(prompt: &str, q: Quality) -> Result<Forged, String> { forge_spec(sp
 
 pub fn forge_spec(spec: CharacterSpec, q: Quality, views: Vec<Silhouette>) -> Result<Forged, String> {
     let mut plan = plan::plan(&spec);
-    let a = DirectGenerative { endpoint: std::env::var("SAILOR_TEXT_TO_3D_URL").ok() };
+    let a = DirectGenerative { endpoint: crate::envx::var("SAILOR_TEXT_TO_3D_URL").ok() };
     let b = TurnaroundReconstructor { views };
     let (c, d) = (OrganicComposer, HardSurfaceAssembler);
     let mut spec = spec;

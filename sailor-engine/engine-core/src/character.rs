@@ -34,7 +34,7 @@ const CENTRE: Vec3 = Vec3::new(0.0, 0.11, 0.005);
 pub enum CharacterStyle { Stylized, Realistic }
 impl CharacterStyle {
     pub fn parse(s: &str) -> Option<Self> { match s { "stylized" => Some(Self::Stylized), "realistic" => Some(Self::Realistic), _ => None } }
-    pub fn selected() -> Self { std::env::var("SAILOR_CHARACTER_STYLE").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Stylized) }
+    pub fn selected() -> Self { crate::envx::var("SAILOR_CHARACTER_STYLE").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Stylized) }
     pub fn params(self) -> CharacterParams { match self { Self::Stylized => CharacterParams::STYLIZED, Self::Realistic => CharacterParams::REALISTIC } }
 }
 
@@ -88,7 +88,7 @@ impl CharacterParams {
     }
     /// SAILOR_CHARACTER_SEED selects a generated character; otherwise the selected style preset.
     pub fn selected() -> Self {
-        std::env::var("SAILOR_CHARACTER_SEED").ok().and_then(|s| s.parse().ok()).map(Self::from_seed).unwrap_or_else(|| CharacterStyle::selected().params())
+        crate::envx::var("SAILOR_CHARACTER_SEED").ok().and_then(|s| s.parse().ok()).map(Self::from_seed).unwrap_or_else(|| CharacterStyle::selected().params())
     }
 }
 
@@ -118,7 +118,7 @@ impl Expression {
         }
         Ok(e)
     }
-    pub fn selected() -> Self { std::env::var("SAILOR_EXPRESSION").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
+    pub fn selected() -> Self { crate::envx::var("SAILOR_EXPRESSION").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
     pub fn weights(&self) -> [f32; 3] { [self.blink, self.smile, self.brow_raise] }
     pub fn single(k: usize) -> Self { let mut w = [0.0; 3]; w[k] = 1.0; Self { blink: w[0], smile: w[1], brow_raise: w[2] } }
     pub fn is_neutral(&self) -> bool { self.weights().iter().all(|w| *w == 0.0) }
@@ -147,7 +147,7 @@ impl FacePose {
         }
         Ok(f)
     }
-    pub fn selected() -> Self { std::env::var("SAILOR_FACE_POSE").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
+    pub fn selected() -> Self { crate::envx::var("SAILOR_FACE_POSE").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
     /// Local rotations of the face joints (all pivots were placed by `face_joints`).
     pub fn apply(&self, rot: &mut [glam::Quat]) {
         use glam::Quat;
@@ -963,7 +963,7 @@ fn write_loop_maps(vs: &[Vertex], uvs: &[(f32, f32)], w: u32, hgt: u32, dir: &st
     crate::skin_micro::write_maps(dir,&positions,&lip_flags,w,hgt)
 }
 /// Strand budget: `SAILOR_HAIR_STRANDS` scales quality (default 9,000 fibres).
-pub fn strand_count() -> u32 { std::env::var("SAILOR_HAIR_STRANDS").ok().and_then(|s| s.parse().ok()).unwrap_or(9000).clamp(0, 40_000) }
+pub fn strand_count() -> u32 { crate::envx::var("SAILOR_HAIR_STRANDS").ok().and_then(|s| s.parse().ok()).unwrap_or(9000).clamp(0, 40_000) }
 fn hash01(i: u32) -> f32 { let mut x = i.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B; x ^= x >> 15; x = x.wrapping_mul(0x2C1B_3C6D); x ^= x >> 12; (x & 0xFFFF) as f32 / 65535.0 }
 /// Roots of the hair: scalp points where the sculpted style has real thickness, spread evenly over the head.
 fn strand_roots(h: &Head, count: u32) -> Vec<(Vec3, f32)> {
@@ -1106,7 +1106,7 @@ pub fn generate_controlled(p: &CharacterParams, expr: Expression, controls: &cra
     let mut glass = Assembly::default();
     // Skin: sculpted SDF head sampled as a continuous surface with analytic normals.
     let neutral = Head::new(*p); let skin = |q: Vec3| neutral.sdf(q);
-    let cage_head = std::env::var("SAILOR_HEAD_TOPOLOGY").map_or(true, |v| v != "star");
+    let cage_head = crate::envx::var("SAILOR_HEAD_TOPOLOGY").map_or(true, |v| v != "star");
     let (mut pts, mut nrm, cage_tris) = if cage_head { let (a, b, c) = cage_surface(&neutral, expr); (a, b, Some(c)) }
         else { let (a, b) = star_surface(&skin, HEAD_RINGS, HEAD_SIDES); (a, b, None) };
     if !expr.is_neutral() && cage_tris.is_none() {

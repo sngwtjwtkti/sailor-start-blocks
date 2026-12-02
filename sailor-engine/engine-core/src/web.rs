@@ -23,6 +23,8 @@ fn camera_mode(m: game::CameraMode) -> camera::Mode {
 /// Load a Sailor game and attach it to a canvas. Rejects with a JSON list of problems if the game is invalid.
 #[wasm_bindgen]
 pub async fn start(canvas: web_sys::HtmlCanvasElement, game_json: String) -> Result<Player, JsValue> {
+    // Phone-safe preset: the desktop defaults (millions of grass blades, SSAO, subsurface, GI, 1x resolution) can crash a phone GPU.
+    for (k, v) in [("SAILOR_QUALITY", "low"), ("SAILOR_RENDER_SCALE", "0.5"), ("SAILOR_SSAO", "0"), ("SAILOR_SSS", "0"), ("SAILOR_REFRACTION", "0"), ("SAILOR_GI", "0"), ("SAILOR_GRASS_MAX_TILES", "12")] { envx::set(k, v); }
     console_error_panic_hook::set_once();
     std::panic::set_hook(Box::new(|info| { report(&format!("PANIC: {info}")); }));
     let (s, project, _) = gamerules::load(&game_json).map_err(|issues| JsValue::from_str(&serde_json::to_string(&issues).unwrap_or_default()))?;

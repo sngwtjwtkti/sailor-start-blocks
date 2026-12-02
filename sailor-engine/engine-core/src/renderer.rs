@@ -34,7 +34,7 @@ pub const DQS_FLAG: u32 = 512;
 /// Bit 10: the instance is the sculpted humanoid; its uv.x carries body regions (skin, shirt, trousers, shoes) for the shader.
 pub const HUMANOID_FLAG: u32 = 1024; pub const HUMANOID_MESH: u32 = 3;
 /// Rigs skin with dual quaternions by default; `SAILOR_SKINNING=linear` falls back to linear blend.
-fn dqs_enabled() -> bool { std::env::var("SAILOR_SKINNING").as_deref() != Ok("linear") }
+fn dqs_enabled() -> bool { crate::envx::var("SAILOR_SKINNING").as_deref() != Ok("linear") }
 /// Seed of the generated creature uploaded as mesh_gen::CREATURE_MESH.
 pub const INSPECT_CREATURE_SEED: u32 = 3;
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
@@ -52,7 +52,7 @@ fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
 pub struct PostGlobals { pub inv_view_proj: [[f32; 4]; 4], pub view_proj: [[f32; 4]; 4], pub sun_dir: [f32; 4], pub eye: [f32; 4], pub ao: [f32; 4], pub transport: [f32; 4], pub prev_view_proj: [[f32; 4]; 4], pub lens: [f32; 4] }
 /// SSAO settings: [radius m, strength, samples, 0]. SAILOR_SSAO=0 turns it off, =low uses 6 samples (fast software renders).
 /// SAILOR_BACKDROP selects the cinematic portrait set (forest backdrop, back-lit sun) used by character close-ups.
-pub fn portrait_set() -> bool { std::env::var("SAILOR_BACKDROP").is_ok() }
+pub fn portrait_set() -> bool { crate::envx::var("SAILOR_BACKDROP").is_ok() }
 pub const PORTRAIT_SUN: [f32; 3] = [3.4, 2.75, 1.9];
 /// Sun travel direction for the portrait set: from behind the subject, high and to the camera's left.
 pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
@@ -76,21 +76,21 @@ fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>
 }
 /// 0 = low (phones: no light shafts, 6-step clouds, no AA/bounce), 1 = medium, 2 = high (default). SAILOR_QUALITY=low|medium|high.
 /// Internal render resolution as a fraction of the output (SAILOR_RENDER_SCALE 0.4..1; the low tier defaults to 0.67 for phones).
-pub fn render_scale() -> f32 { std::env::var("SAILOR_RENDER_SCALE").ok().and_then(|s| s.parse::<f32>().ok()).map(|v| v.clamp(0.4, 1.0)).unwrap_or(if quality_tier() == 0 { 0.67 } else { 1.0 }) }
+pub fn render_scale() -> f32 { crate::envx::var("SAILOR_RENDER_SCALE").ok().and_then(|s| s.parse::<f32>().ok()).map(|v| v.clamp(0.4, 1.0)).unwrap_or(if quality_tier() == 0 { 0.67 } else { 1.0 }) }
 pub fn scaled_size(w: u32, h: u32) -> (u32, u32) { let s = render_scale(); (((w as f32 * s).round() as u32).max(1), ((h as f32 * s).round() as u32).max(1)) }
-pub fn quality_tier() -> u32 { match std::env::var("SAILOR_QUALITY").as_deref() { Ok("low") => 0, Ok("medium") => 1, _ => 2 } }
+pub fn quality_tier() -> u32 { match crate::envx::var("SAILOR_QUALITY").as_deref() { Ok("low") => 0, Ok("medium") => 1, _ => 2 } }
 pub const GRASS_MAX_TILES: usize = 128; const GRASS_STRIDE: u32 = 49152;
 /// GPU-generated grass (millions of blades, no vertex data) is the default; SAILOR_GRASS_GPU=0 falls back to baked per-tile meshes.
-pub fn grass_gpu_enabled() -> bool { std::env::var("SAILOR_GRASS_GPU").as_deref() != Ok("0") }
+pub fn grass_gpu_enabled() -> bool { crate::envx::var("SAILOR_GRASS_GPU").as_deref() != Ok("0") }
 /// Blades per tile on the GPU path: dense under the player, thinner and larger with distance; the quality tier scales it.
 pub fn gpu_blades(level: u8, tier: u32) -> f32 {
     let per_m2 = match level { 0 => 40.0, 1 => 12.0, 2 => 3.0, _ => 0.0 }; let size = crate::terrain_lod::BASE_SIZE * (1u32 << level) as f32;
     (per_m2 * size * size * [0.2, 0.5, 1.0][tier.min(2) as usize]).min(GRASS_STRIDE as f32)
 }
-pub fn terrain_lod_enabled() -> bool { std::env::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
-pub fn grass_enabled() -> bool { std::env::var("SAILOR_GRASS").as_deref() != Ok("0") }
+pub fn terrain_lod_enabled() -> bool { crate::envx::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
+pub fn grass_enabled() -> bool { crate::envx::var("SAILOR_GRASS").as_deref() != Ok("0") }
 pub fn ao_settings() -> [f32; 4] {
-    match std::env::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
+    match crate::envx::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
 }
 /// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the physical atmosphere (crate::atmosphere) for a view direction.
 pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { crate::atmosphere::radiance(dir, -sun_dir) }
@@ -168,7 +168,7 @@ pub fn shadow_frustum(focus: Vec3, sun: Vec3) -> Mat4 {
 pub const CASCADES: usize = 3;
 /// World-space GI probe grid: dimensions and spacing in metres (centred on the camera, y from GI_Y0).
 pub const GI_DIMS: (u32, u32, u32) = (32, 8, 32); pub const GI_SPACING: f32 = 6.0; pub const GI_Y0: f32 = -4.0;
-pub fn gi_enabled() -> bool { std::env::var("SAILOR_GI").as_deref() != Ok("0") }
+pub fn gi_enabled() -> bool { crate::envx::var("SAILOR_GI").as_deref() != Ok("0") }
 /// Far edge (metres from the eye) of each shadow cascade; the last one fades out.
 pub fn cascade_splits(z_far: f32) -> [f32; 3] { [12.0f32.min(z_far), 40.0f32.min(z_far), 140.0f32.min(z_far)] }
 /// Tight, texel-snapped sun projection around the camera-frustum slice [near, far]. Returns (matrix, world size of one texel, depth range in metres).
@@ -317,7 +317,7 @@ fn taa_targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tone_layou
 fn halton(mut i: u32, base: u32) -> f32 { let (mut f, mut r) = (1.0, 0.0); while i > 0 { f /= base as f32; r += f * (i % base) as f32; i /= base; } r }
 /// Sub-pixel camera jitter in NDC for frame `n` (8-sample Halton(2,3) pattern, centred on the pixel).
 pub fn taa_jitter(n: u32, w: u32, h: u32) -> (f32, f32) { let i = n % 8 + 1; ((halton(i, 2) - 0.5) * 2.0 / w.max(1) as f32, (halton(i, 3) - 0.5) * 2.0 / h.max(1) as f32) }
-pub fn taa_enabled() -> bool { quality_tier() >= 2 && std::env::var("SAILOR_TAA").as_deref() != Ok("0") }
+pub fn taa_enabled() -> bool { quality_tier() >= 2 && crate::envx::var("SAILOR_TAA").as_deref() != Ok("0") }
 fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("SSAO inputs"), layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(depth) },
@@ -625,7 +625,7 @@ impl Scene {
         let wanted = crate::terrain_lod::select(cam.eye, Some(&f));
         let (build, drop) = self.tiles.update(&wanted);
         for k in drop { for map in [&mut self.tile_slots, &mut self.grass_slots] { if let Some(slot) = map.remove(&k) { self.free_slots.push(slot); } } self.tile_plants.remove(&k); }
-        let inline = cfg!(target_arch = "wasm32") || self.tile_slots.is_empty() || std::env::var("SAILOR_SYNC_TILES").is_ok();
+        let inline = cfg!(target_arch = "wasm32") || self.tile_slots.is_empty() || crate::envx::var("SAILOR_SYNC_TILES").is_ok();
         for k in build {
             if inline { let b = build_tile(k); self.upload_tile(b); }
             else if self.pending.insert(k) { let _ = self.tile_req.send(k); }
@@ -645,7 +645,7 @@ impl Scene {
         if grass_enabled() { out.extend(show.iter().filter_map(|k| self.grass_slots.get(k).map(|&s| item(s, material::GRASS_MATERIAL)))); }
         self.grass_tiles.clear();
         if grass_enabled() && grass_gpu_enabled() {
-            let cap = std::env::var("SAILOR_GRASS_MAX_TILES").ok().and_then(|s| s.parse().ok()).unwrap_or(GRASS_MAX_TILES).min(GRASS_MAX_TILES);
+            let cap = crate::envx::var("SAILOR_GRASS_MAX_TILES").ok().and_then(|s| s.parse().ok()).unwrap_or(GRASS_MAX_TILES).min(GRASS_MAX_TILES);
             let mut near: Vec<(f32, &crate::terrain_lod::TileKey)> = show.iter().filter(|k| k.level <= crate::vegetation::MAX_GRASS_LEVEL).map(|k| (k.dist(cam.eye), k)).collect();
             near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap()); near.truncate(cap);
             for (_, k) in near { let (x0, z0) = k.origin(); self.grass_tiles.push([x0, z0, k.size(), gpu_blades(k.level, quality_tier())]); }
@@ -693,7 +693,7 @@ impl Scene {
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), if std::env::var("SAILOR_DOF").as_deref() == Ok("0") { 0.0 } else { 1.0 }, if std::env::var("SAILOR_MOTION_BLUR").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 1.0] };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), if crate::envx::var("SAILOR_DOF").as_deref() == Ok("0") { 0.0 } else { 1.0 }, if crate::envx::var("SAILOR_MOTION_BLUR").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 1.0] };
         self.post_prev_vp = cam.view_proj();
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         if taa_on { let mut u = [0f32; 36]; u[..16].copy_from_slice(&self.taa_prev_vp.to_cols_array()); u[16..32].copy_from_slice(&cam.view_proj().inverse().to_cols_array());
@@ -840,7 +840,7 @@ impl Scene {
 }
 /// Light mode for browsers and phones: the studio character (1.4 M vertices, minutes to build) and the showcase meshes are replaced by small stand-ins.
 /// Always on in the wasm build; `SAILOR_LITE=1` turns it on natively so it can be tested here.
-pub fn lite() -> bool { cfg!(target_arch = "wasm32") || std::env::var("SAILOR_LITE").as_deref() == Ok("1") }
+pub fn lite() -> bool { cfg!(target_arch = "wasm32") || crate::envx::var("SAILOR_LITE").as_deref() == Ok("1") }
 fn lite_character() -> (crate::character::Assembly, crate::character::Assembly) {
     let (vertices, indices) = crate::mesh_gen::extract_humanoid_at(false, 0.045);
     let mut body = crate::character::Assembly::default();
@@ -907,7 +907,7 @@ impl Renderer {
 /// Render one frame offscreen and save it as PNG. Works on software adapters (lavapipe/llvmpipe).
 /// `SAILOR_SUPERSAMPLE=n` (1..4) renders captures at n× resolution and box-filters them down — anti-aliasing for
 /// sub-pixel detail such as hair fibres and lashes.
-pub fn supersample() -> u32 { std::env::var("SAILOR_SUPERSAMPLE").ok().and_then(|s| s.parse().ok()).unwrap_or(1).clamp(1, 4) }
+pub fn supersample() -> u32 { crate::envx::var("SAILOR_SUPERSAMPLE").ok().and_then(|s| s.parse().ok()).unwrap_or(1).clamp(1, 4) }
 fn to_linear(c: u8) -> f32 { let c = c as f32 / 255.0; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } }
 fn to_srgb(l: f32) -> u8 { let c = if l <= 0.0031308 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 }; (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8 }
 /// Averages each s×s block of an sRGB RGBA image in linear light.
@@ -936,12 +936,12 @@ pub fn screenshot(path: &str, ow: u32, oh: u32, cam: &Camera, items: &[DrawItem]
     });
     let mut scene = Scene::new(device, queue, format, w, h); scene.time = time; scene.lights = lights.to_vec();
     // SAILOR_VFX_DEMO="x,z[,scale]" lights a campfire on the terrain and runs the particle simulation for a few seconds before the first frame.
-    if let Ok(v) = std::env::var("SAILOR_VFX_DEMO") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+    if let Ok(v) = crate::envx::var("SAILOR_VFX_DEMO") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
         if n.len() >= 2 { let pos = Vec3::new(n[0], crate::terrain::height(n[0], n[1]), n[1]); let sc = n.get(2).copied().unwrap_or(1.0);
             for _ in 0..150 { scene.vfx.campfire(pos, sc, 1.0 / 30.0); scene.simulate_vfx(1.0 / 30.0); } } }
     scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
     // SAILOR_TAA_FRAMES=N renders N frames of the same view so temporal anti-aliasing can converge before the capture.
-    for _ in 1..std::env::var("SAILOR_TAA_FRAMES").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).min(32) { scene.draw(&tex.create_view(&Default::default()), cam, items, hud); }
+    for _ in 1..crate::envx::var("SAILOR_TAA_FRAMES").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).min(32) { scene.draw(&tex.create_view(&Default::default()), cam, items, hud); }
     if std::env::var_os("SAILOR_STATS").is_some() { eprintln!("STATS items submitted {} drawn {} coarser-LOD {}", scene.stats.0, scene.stats.1, scene.stats.2); }
     let row = (w * 4).div_ceil(256) * 256;
     let buf = scene.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });

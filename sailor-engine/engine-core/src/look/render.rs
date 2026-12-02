@@ -41,7 +41,7 @@ fn blur_v(src: &[Vec3], w: usize, h: usize, rad: usize, sigma: f32) -> Vec<Vec3>
 }
 
 pub fn render(sc: &Scene, style: &StyleProfile, o: &RenderOpts) -> Image {
-    let tt = std::time::Instant::now(); let dbg = std::env::var("SAILOR_LOOK_DEBUG").is_ok(); let lap = |n: &str| if dbg { println!("  [{:.1}s] {n}", tt.elapsed().as_secs_f32()); };
+    let tt = std::time::Instant::now(); let dbg = crate::envx::var("SAILOR_LOOK_DEBUG").is_ok(); let lap = |n: &str| if dbg { println!("  [{:.1}s] {n}", tt.elapsed().as_secs_f32()); };
     let (w, h) = (o.size * o.ss, o.size * o.ss);
     // character bounds (without ground)
     let mut lo = Vec3::splat(1e9); let mut hi = Vec3::splat(-1e9);
