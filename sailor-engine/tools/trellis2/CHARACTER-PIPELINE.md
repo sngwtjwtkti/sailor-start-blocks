@@ -41,3 +41,10 @@ Audio-driven lip-sync (forced aligner), video face capture solver, wrinkle-map b
 `char_accept.rs` + `engine-core --accept-character <file.json> [--tier hero|mobile]`: triangle and texture budgets, finite numbers, skin-weight validity, all 52 morphs present/non-trivial/bounded/left-right balanced, and 5 fixed lip-sync sentences (jaw opens, lips close on p/b/m at 30 fps, deformation bounded). It found and fixed two real lip-sync defects (closures missed at 30 fps, weak jaw on ee/sh). It cannot judge beauty.
 ## Reference policy
 The supplied photos (another studio's watermarked work, resembling an existing game character) are NOT copied or fed to the generator. They set the quality bar only; the test character is an original adventurer.
+
+## Added: mocap in, face autorig, wrinkles
+- `mocap_import.rs`: BVH parser + retarget by joint name (alias table, root scale, reports missing/unmapped joints); loader for 52-channel ARKit curve JSON (GPU worker converts Audio2Face-3D output into this schema). No FBX; no IK/foot-contact retarget.
+- `face_autorig.rs`: bakes all 52 morph targets on any head mesh from 5 landmarks (or a proportion-based estimate). Verified against `char_accept`; `tongueOut` is reported as needing inner-mouth geometry.
+- `wrinkles.rs`: expression -> 9 wrinkle-region weights for the shader. Wrinkle textures themselves are not generated.
+## Still NOT built
+Audio2Face-3D and Kimodo inference calls (their runtime APIs were not verified, so no worker code was written), sculpted correctives data, hair, eyes, teeth/tongue meshes, cloth fitting, photoreal base, GPU run.
