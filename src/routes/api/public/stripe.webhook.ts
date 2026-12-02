@@ -48,6 +48,9 @@ export const Route = createFileRoute("/api/public/stripe/webhook")({
         if (ev.type === "checkout.session.completed" || ev.type === "checkout.session.async_payment_succeeded") {
           const s = ev.data.object;
           if (s.mode === "subscription") return new Response("ok");
+          if (s.metadata?.kind === "game_purchase") {
+            try { await (await import("@/lib/paid-games.server")).fulfilGamePurchase(s.id); return new Response("ok"); } catch { return new Response("retry", { status: 500 }); }
+          }
           if (s.payment_status !== "paid") return new Response("ok");
           const userId = s.metadata?.user_id, credits = Number(s.metadata?.credits);
           if (!userId || !(credits > 0)) return new Response("ok");

@@ -103,10 +103,11 @@ var STORE_CATS=['action','racing','puzzle','platformer','arcade','shooter','spor
 var storeState={cat:'',q:'',sort:'new',creator:'',offset:0,loading:false,wired:false,seq:0};
 async function storeGet(params){var u=new URLSearchParams();Object.keys(params).forEach(function(k){if(params[k]!==''&&params[k]!=null)u.set(k,params[k])});var r=await withTimeout(fetch('/api/store?'+u.toString()),15000);var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'The store is unavailable right now');return o}
 function starsText(avg,n){return n?'★ '+Number(avg).toFixed(1)+' ('+n+')':'No ratings yet'}
+function priceText(c){return c?'$'+(c/100).toFixed(2):'Free'}
 function playsText(n){n=Number(n)||0;return n>=1000?(n/1000).toFixed(n>=10000?0:1)+'k plays':n+(n===1?' play':' plays')}
-function storeCard(g){return '<li><button class="scard" type="button" data-slug="'+esc(g.slug)+'"><span class="sthumb">'+(g.thumb?'<img src="'+esc(g.thumb)+'" alt="'+esc(g.title)+' screenshot" loading="lazy" decoding="async">':icon('pad'))+'</span><span class="sbody"><strong>'+esc(g.title)+'</strong><small>'+esc(g.creator_name)+'</small><small>'+starsText(g.rating_avg,g.rating_count)+' · '+playsText(g.plays)+'</small></span></button></li>'}
+function storeCard(g){return '<li><button class="scard" type="button" data-slug="'+esc(g.slug)+'"><span class="sthumb">'+(g.thumb?'<img src="'+esc(g.thumb)+'" alt="'+esc(g.title)+' screenshot" loading="lazy" decoding="async">':icon('pad'))+'</span><span class="sbody"><strong>'+esc(g.title)+'</strong><small>'+esc(g.creator_name)+'</small><small>'+starsText(g.rating_avg,g.rating_count)+' · '+playsText(g.plays)+'</small><small><b>'+priceText(g.price_cents)+'</b></small></span></button></li>'}
 function renderStore(id){
-  var st=storeState,by=id&&id.indexOf('by-')===0?id.slice(3):'';
+  var st=storeState,by=id&&id.indexOf('by-')===0?id.slice(3):'',open=id&&id.indexOf('g-')===0?id.slice(2):'';
   if(!st.wired){
     st.wired=true;
     var chips=$('#storeChips');chips.innerHTML='<button class="chip" role="tab" data-cat="" aria-selected="true">All</button>'+STORE_CATS.map(function(c){return '<button class="chip" role="tab" data-cat="'+c+'" aria-selected="false">'+c+'</button>'}).join('');
@@ -117,6 +118,7 @@ function renderStore(id){
     $('#storeGrid').addEventListener('click',function(e){var b=e.target.closest('[data-slug]');if(b)storeGameSheet(b.getAttribute('data-slug'))});
   }
   st.creator=by;storeLoad(true);
+  if(open)storeGameSheet(open);
 }
 async function storeLoad(reset){
   var st=storeState,grid=$('#storeGrid'),more=$('#storeMore'),seq=++st.seq;
@@ -139,7 +141,8 @@ async function storeGameSheet(slug){
   track('store_open',{game:g.id});
   sheet('<h2>'+esc(g.title)+'</h2><p><a href="#/store/by-'+g.creator_id+'" id="stCreator">by '+esc(g.creator_name)+'</a> · '+esc(g.category||'game')+'</p>'+
     '<p class="connector-note" id="stStats">'+starsText(g.rating_avg,g.rating_count)+' · '+playsText(g.plays)+(g.remixes?' · '+g.remixes+' remix'+(g.remixes==1?'':'es'):'')+'</p>'+
-    '<a class="btn btn-primary publish-action" id="stPlay" href="'+esc(url)+'" target="_blank" rel="noopener">'+icon('play')+'Play</a>'+
+    (g.price_cents&&!mine?'<button class="btn btn-primary publish-action" id="stPlay" type="button">'+icon('card')+'Buy for '+priceText(g.price_cents)+'</button>':'<button class="btn btn-primary publish-action" id="stPlay" type="button">'+icon('play')+'Play'+(g.price_cents?' (yours)':'')+'</button>')+
+    (mine?'<button class="btn btn-quiet publish-action" id="stPrice" type="button">'+icon('coin')+'Price: '+priceText(g.price_cents)+'</button>':'')+
     (mine?'':'<div class="stars" id="stStars" role="group" aria-label="Rate this game">'+[1,2,3,4,5].map(function(n){return '<button type="button" data-n="'+n+'" aria-pressed="false" aria-label="'+n+' star'+(n>1?'s':'')+'">'+icon('star')+'</button>'}).join('')+'</div>')+
     (mine?'':'<button class="btn btn-quiet publish-action" id="stRemix" type="button">'+icon('redo')+'Remix this game</button>')+
     '<button class="btn btn-quiet publish-action" id="stShare" type="button">'+icon('link')+'Copy link</button>'+
@@ -147,6 +150,27 @@ async function storeGameSheet(slug){
     '<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div>',function(s){
     function need(){if(user)return true;closeSheet();go('#/auth');toast('Sign in to do that');return false}
     $('#stCreator',s).addEventListener('click',function(){closeSheet()});
+    var sid=new URLSearchParams(location.search).get('sl_buy');
+    async function tok(){var ss=await sb.auth.getSession();return ss.data.session&&ss.data.session.access_token}
+    async function storePost(body){var t=await tok();if(!t)return{error:'Sign in first'};var r=await fetch('/api/store',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+t},body:JSON.stringify(body)});var o=await r.json().catch(function(){return{}});o.status=r.status;return o}
+    $('#stPlay',s).addEventListener('click',async function(){
+      var b=this,paid=g.price_cents&&!mine;
+      if(paid&&!need())return;
+      b.disabled=true;
+      try{
+        if(paid){var a=await storePost({action:'access',game:g.id});
+          if(a.url){window.open(a.url,'_blank','noopener');return}
+          var c=await storePost({action:'buy',game:g.id});
+          if(c.url){track('store_buy_start',{game:g.id});location.href=c.url;return}
+          toast(c.error||'Checkout is unavailable right now');return}
+        window.open(url,'_blank','noopener')
+      }finally{b.disabled=false}
+    });
+    if(sid&&user&&g.price_cents){history.replaceState(null,'',location.pathname+location.hash);storePost({action:'access',game:g.id,session:sid}).then(function(a){if(a.url){toast('Purchased. Enjoy!');track('store_buy_done',{game:g.id});var pb=$('#stPlay',s);if(pb){pb.innerHTML=icon('play')+'Play';pb.onclick=null}}else toast('Payment is still processing. Check again in a minute.')})}
+    var pr=$('#stPrice',s);if(pr)pr.addEventListener('click',function(){closeSheet();
+      sheet('<h2>Set a price</h2><p>Players pay once to play on any device. You keep about 80% after payment fees. Leave it at 0 for a free game (free games can show ads).</p><label for="stPriceIn">Price in US dollars (0.99 to 29.99)</label><input class="field" id="stPriceIn" inputmode="decimal" value="'+(g.price_cents?(g.price_cents/100).toFixed(2):'0')+'"><button class="btn btn-primary publish-action" id="stPriceSave" type="button">Save price</button>',function(t){
+        $('#stPriceSave',t).addEventListener('click',async function(){var v=Math.round(parseFloat($('#stPriceIn',t).value.replace(',','.'))*100);if(!(v>=0)){toast('Enter a price like 2.99');return}
+          var r=await sb.rpc('store_set_price',{_game:g.id,_cents:v});if(r.error){toast(/between/.test(r.error.message)?'Price must be between $0.99 and $29.99':'Could not save the price');return}closeSheet();toast(v?'Price set to '+priceText(v):'Game is free');track('store_price',{game:g.id,cents:v})})})});
     $('#stShare',s).addEventListener('click',async function(){try{await navigator.clipboard.writeText(url);toast('Link copied')}catch(e){toast(url)}});
     var stars=$('#stStars',s);if(stars)stars.addEventListener('click',async function(e){var b=e.target.closest('[data-n]');if(!b||!need())return;var n=+b.getAttribute('data-n');
       var r=await sb.rpc('store_rate',{_game:g.id,_stars:n});if(r.error){toast(/cannot be rated/.test(r.error.message)?'You cannot rate this game':'Could not save your rating');return}

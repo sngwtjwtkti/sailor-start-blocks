@@ -13,11 +13,11 @@ export const Route = createFileRoute("/d/$domain")({
   ] }),
   server: {
     handlers: {
-      GET: async ({ params }) => {
+      GET: async ({ params, request }) => {
         const { notFound, serveByHost } = await import("@/lib/serve-game.server");
         const d = params.domain.toLowerCase();
         if (d.length > 253 || !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(d)) return notFound();
-        return serveByHost(null, d);
+        return serveByHost(null, d, request);
       },
     },
   },

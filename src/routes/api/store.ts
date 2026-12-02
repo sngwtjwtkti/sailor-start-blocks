@@ -11,7 +11,11 @@ const Q = z.object({
   creator: z.string().uuid().optional(), slug: z.string().regex(/^[a-z0-9-]{3,40}$/i).optional(),
   limit: z.coerce.number().int().min(1).max(60).default(24), offset: z.coerce.number().int().min(0).max(5000).default(0),
 });
-const Post = z.object({ action: z.literal("review"), game: z.string().uuid() });
+const Post = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("review"), game: z.string().uuid() }),
+  z.object({ action: z.literal("buy"), game: z.string().uuid() }),
+  z.object({ action: z.literal("access"), game: z.string().uuid(), session: z.string().regex(/^cs_[A-Za-z0-9_]{10,200}$/).optional() }),
+]);
 const json = (b: unknown, status = 200, cache = "no-store") => Response.json(b, { status, headers: { "cache-control": cache } });
 
 export const Route = createFileRoute("/api/store")({
@@ -21,7 +25,9 @@ export const Route = createFileRoute("/api/store")({
         const p = Q.safeParse(Object.fromEntries(new URL(request.url).searchParams));
         if (!p.success) return json({ error: "Invalid request" }, 400);
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { withThumbnails } = await import("@/lib/store.server");
+        const { withThumbnails: thumbs } = await import("@/lib/store.server");
+        const { withPrices } = await import("@/lib/paid-games.server");
+        const withThumbnails = async (a: typeof supabaseAdmin, rows: never[]) => withPrices(await thumbs(a, rows) as { id: string }[]);
         const d = p.data; const cache = "public, max-age=30, stale-while-revalidate=120";
         if (d.view === "categories") { const r = await supabaseAdmin.rpc("store_categories" as never); return r.error ? json({ error: "Store unavailable" }, 503) : json({ categories: r.data }, 200, cache); }
         if (d.view === "creator") {
@@ -48,6 +54,29 @@ export const Route = createFileRoute("/api/store")({
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { data: u } = await supabaseAdmin.auth.getUser(token);
         if (!u.user) return json({ error: "Please sign in again" }, 401);
+        if (p.data.action !== "review") {
+          const pg = await import("@/lib/paid-games.server");
+          const g = await (supabaseAdmin as any).from("games").select("id,title,slug,owner_id,is_public,price_cents").eq("id", p.data.game).maybeSingle();
+          const row = g.data as { id: string; title: string; slug: string | null; owner_id: string; is_public: boolean; price_cents: number | null } | null;
+          if (!row || (!row.is_public && row.owner_id !== u.user.id)) return json({ error: "Game not found" }, 404);
+          if (p.data.action === "buy") {
+            if (!row.price_cents) return json({ error: "This game is free" }, 400);
+            if (row.owner_id === u.user.id) return json({ error: "This is your game" }, 400);
+            if (await pg.accessKey(row.id, u.user.id)) return json({ error: "You already own this game" }, 409);
+            if (!row.slug) return json({ error: "Game not found" }, 404);
+            try {
+              const { createShopSession } = await import("@/lib/shop.server");
+              const sess = await createShopSession(pg.checkoutForm({ game: row.id, title: row.title, priceCents: row.price_cents, buyer: u.user.id, owner: row.owner_id, slug: row.slug, origin: new URL(request.url).origin }));
+              return json({ url: sess.url });
+            } catch (e) { return json({ error: e instanceof Error ? e.message : "Checkout unavailable" }, 503); }
+          }
+          // access: returns the play link, with the buyer's key when they own the game (verifies a just-finished checkout first).
+          if (p.data.session) { try { const f = await pg.fulfilGamePurchase(p.data.session); if (f && (f.buyer !== u.user.id || f.game !== row.id)) return json({ error: "Invalid purchase" }, 403); } catch { /* falls through to the key check */ } }
+          const base = row.slug ? `/g/${row.slug}` : `/play/${row.id}`;
+          if (!row.price_cents) return json({ url: base });
+          const key = await pg.accessKey(row.id, u.user.id);
+          return key ? json({ url: `${base}?k=${key}` }) : json({ error: "Buy this game to play it" }, 402);
+        }
         const { runReview } = await import("@/lib/store.server");
         const out = await runReview(supabaseAdmin, p.data.game, u.user.id);
         return out.error ? json({ error: out.error }, out.code) : json(out);
