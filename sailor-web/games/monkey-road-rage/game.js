@@ -12,7 +12,7 @@ const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d 
 // ---------- renderer / scene ----------
 const cv = $("c");
 const renderer = new T.WebGLRenderer({ canvas: cv, antialias: !LOW, powerPreference: "high-performance", preserveDrawingBuffer: /still/.test(hash) });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, LOW ? 1.5 : 2));
+renderer.info.autoReset = false; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, LOW ? 1.5 : 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
 renderer.outputColorSpace = T.SRGBColorSpace; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new T.Scene();
@@ -80,6 +80,7 @@ const S = { x: 0, z: 14, heading: Math.PI, speed: 0, lat: 0, steer: 0, spin: 0, 
 
 // ---------- monkeys ----------
 const monkeys = [], bananas = [], fx = [], texts = [];
+function disposeObj(o) { o.traverse(c => { if (c.geometry) c.geometry.dispose(); }); }
 let spawnT = .6, spawned = 0, squashed = 0, hits = 0, state = "playing", time = 0, shake = 0, flash = 0, combo = 0, comboT = 0;
 function spawnMonkey() {
   if (spawned >= CFG.totalMonkeys || monkeys.filter(k => !k.dead).length >= CFG.maxMonkeys) return;
@@ -106,13 +107,22 @@ function noise(dur, vol = .25, fc = 800) { if (!AC) return; const n = AC.sampleR
 function sfx(n) { if (!AC) return; if (n === "splat") { noise(.18, .3, 1400); tone(300, .25, "sine", .25, -200); tone(620, .12, "triangle", .15, 400, .05); } else if (n === "throw") tone(520, .18, "triangle", .08, 300); else if (n === "hit") { noise(.35, .4, 500); tone(140, .4, "sawtooth", .25, -90); } else if (n === "win") [523, 659, 784, 1047].forEach((f, i) => tone(f, .35, "triangle", .2, 0, i * .12)); else if (n === "lose") [392, 330, 262, 196].forEach((f, i) => tone(f, .4, "sawtooth", .15, 0, i * .18)); else if (n === "wall") { noise(.12, .2, 400); tone(90, .15, "square", .12); } }
 
 // ---------- particles / floating text ----------
-const partGeo = new T.IcosahedronGeometry(.12, 0), partMats = {};
+const partGeo = new T.IcosahedronGeometry(.12, 0), POOLN = 220;
+function makePool(material) { const im = new T.InstancedMesh(partGeo, material, POOLN); im.frustumCulled = false; im.count = POOLN; const z = new T.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < POOLN; i++) im.setMatrixAt(i, z); im.setColorAt(0, new T.Color(1, 1, 1)); scene.add(im); return { im, free: Array.from({ length: POOLN }, (_, i) => i) }; }
+const solidPool = makePool(new T.MeshBasicMaterial({ color: "#ffffff" })), dustPool = makePool(new T.MeshBasicMaterial({ color: "#c9b087", transparent: true, opacity: .42, depthWrite: false }));
+const pcol = new T.Color(), pmat = new T.Matrix4(), pq = new T.Quaternion(), pv = new T.Vector3(), ps = new T.Vector3();
+function addPart(pool, x, y, z, color, p) { if (!pool.free.length) return; const slot = pool.free.pop(); if (color) { pcol.set(color); pool.im.setColorAt(slot, pcol); pool.im.instanceColor.needsUpdate = true; } fx.push(Object.assign({ pool, slot, x, y, z }, p)); }
 function burst(x, y, z, color, n, speed, up = 4, life = .8, size = 1) {
-  const key = color; partMats[key] = partMats[key] || new T.MeshBasicMaterial({ color });
-  for (let i = 0; i < n; i++) { if (fx.length > 160) break; const m = new T.Mesh(partGeo, partMats[key]); m.position.set(x, y, z); m.scale.setScalar(rnd(.6, 1.5) * size); scene.add(m);
-    const a = Math.random() * 6.28, s = rnd(.3, 1) * speed; fx.push({ m, s0: m.scale.x, vx: Math.cos(a) * s, vy: rnd(up * .4, up), vz: Math.sin(a) * s, life, max: life, g: 14 }); }
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = rnd(.3, 1) * speed, sc = rnd(.6, 1.5) * size; addPart(solidPool, x, y, z, color, { s0: sc, sc, vx: Math.cos(a) * s, vy: rnd(up * .4, up), vz: Math.sin(a) * s, life, max: life, g: 14 }); }
 }
-function dust(x, z, n = 1) { for (let i = 0; i < n; i++) { if (fx.length > 160) break; const m = new T.Mesh(partGeo, partMats.dust || (partMats.dust = new T.MeshBasicMaterial({ color: "#c9b087", transparent: true, opacity: .55, depthWrite: false }))); m.position.set(x + rnd(-.3, .3), .15, z + rnd(-.3, .3)); m.scale.setScalar(rnd(1.5, 3)); scene.add(m); fx.push({ m, vx: rnd(-.6, .6), vy: rnd(.5, 1.4), vz: rnd(-.6, .6), life: .55, max: .55, g: 0, grow: 1.8 }); } }
+function dust(x, z, n = 1) { for (let i = 0; i < n; i++) { const sc = rnd(1.5, 3); addPart(dustPool, x + rnd(-.3, .3), .15, z + rnd(-.3, .3), null, { s0: sc, sc, vx: rnd(-.6, .6), vy: rnd(.5, 1.4), vz: rnd(-.6, .6), life: .55, max: .55, g: 0, grow: 1.8 }); } }
+function updateParts(dt) {
+  for (let i = fx.length - 1; i >= 0; i--) { const p = fx[i]; p.life -= dt;
+    if (p.life <= 0) { pmat.makeScale(0, 0, 0); p.pool.im.setMatrixAt(p.slot, pmat); p.pool.free.push(p.slot); fx.splice(i, 1); continue; }
+    p.vy -= p.g * dt; p.x += p.vx * dt; p.y = Math.max(.05, p.y + p.vy * dt); p.z += p.vz * dt; const f = p.life / p.max; p.sc = p.grow ? p.sc * (1 + p.grow * dt) : Math.max(.01, p.s0 * (.3 + .7 * f));
+    pv.set(p.x, p.y, p.z); ps.setScalar(p.sc); pmat.compose(pv, pq, ps); p.pool.im.setMatrixAt(p.slot, pmat); }
+  solidPool.im.instanceMatrix.needsUpdate = true; dustPool.im.instanceMatrix.needsUpdate = true;
+}
 function floatText(str, wx, wy, wz, cls = "") { const el = document.createElement("div"); el.className = "ft " + cls; el.textContent = str; $("ui").appendChild(el); texts.push({ el, wx, wy, wz, t: 0 }); }
 
 // ---------- input ----------
@@ -133,7 +143,7 @@ const hudSq = $("sq"), hudBar = $("sqbar"), hudHearts = $("hearts"), hudSpd = $(
 function hud() { hudSq.textContent = `${squashed}/${CFG.win}`; hudBar.style.width = (squashed / CFG.win * 100) + "%"; let h = ""; for (let i = 0; i < CFG.maxHits; i++) h += `<span class="${i < CFG.maxHits - hits ? "on" : "off"}">${SPEC.projectile.emoji}</span>`; hudHearts.innerHTML = h; }
 function showMsg(t) { const m = $("msg"); m.textContent = t; m.classList.remove("show"); void m.offsetWidth; m.classList.add("show"); }
 function reset() {
-  monkeys.splice(0).forEach(k => scene.remove(k.g)); bananas.splice(0).forEach(b => { scene.remove(b.g); scene.remove(b.mk); }); fx.splice(0).forEach(p => scene.remove(p.m)); texts.splice(0).forEach(t => t.el.remove());
+  monkeys.splice(0).forEach(k => { scene.remove(k.g); disposeObj(k.g); }); bananas.splice(0).forEach(b => { scene.remove(b.g); disposeObj(b.g); scene.remove(b.mk); }); fx.splice(0).forEach(p => { pmat.makeScale(0, 0, 0); p.pool.im.setMatrixAt(p.slot, pmat); p.pool.free.push(p.slot); }); texts.splice(0).forEach(t => t.el.remove());
   Object.assign(S, { x: 0, z: 14, heading: Math.PI, speed: 0, lat: 0, steer: 0, spin: 0, spinT: 0, tilt: 0, boost: 1 }); spawnT = .4; spawned = 0; squashed = 0; hits = 0; state = "playing"; time = 0; shake = 0; flash = 0; combo = 0;
   $("end").classList.remove("show"); hud(); showMsg(SPEC.text.start);
 }
@@ -178,7 +188,7 @@ function step(dt) {
   spawnT -= dt; if (spawnT <= 0 && state === "playing") { spawnMonkey(); spawnT = CFG.spawnEvery; }
   for (let i = monkeys.length - 1; i >= 0; i--) {
     const k = monkeys[i], u = k.g.userData;
-    if (k.dead) { k.dead += dt; const s = clamp(1 - k.dead * 1.2, 0, 1); k.g.scale.set(1.4 * (1 + k.dead), .12 + .05 * s, 1.4 * (1 + k.dead)); k.g.position.y = 0; if (k.dead > 1.1) { scene.remove(k.g); monkeys.splice(i, 1); } continue; }
+    if (k.dead) { k.dead += dt; const s = clamp(1 - k.dead * 1.2, 0, 1); k.g.scale.set(1.4 * (1 + k.dead), .12 + .05 * s, 1.4 * (1 + k.dead)); k.g.position.y = 0; if (k.dead > 1.1) { scene.remove(k.g); disposeObj(k.g); monkeys.splice(i, 1); } continue; }
     k.pop = Math.min(1, k.pop + dt * 3); const sc = k.pop < 1 ? 1 + Math.sin(k.pop * Math.PI) * .25 : 1; k.g.scale.setScalar(clamp(k.pop * 1.1, 0, 1) * sc);
     const dx = k.x - S.x, dz = k.z - S.z, dist = Math.hypot(dx, dz); k.t += dt;
     let sp = 0;
@@ -205,13 +215,13 @@ function step(dt) {
     const b = bananas[i]; b.t += dt; const u = clamp(b.t / b.dur, 0, 1), x = lerp(b.sx, b.tx, u), z = lerp(b.sz, b.tz, u), y = 2.4 + (0 - 2.4) * u + Math.sin(u * Math.PI) * 6;
     b.g.position.set(x, Math.max(.3, y), z); b.g.rotation.set(b.t * b.rot, b.t * b.rot * .7, 0); const pulse = .85 + Math.sin(b.t * 14) * .15; b.mk.scale.setScalar(.6 + .4 * u * pulse); b.mk.material.opacity = .35 + .5 * u;
     if (u >= 1) {
-      const d = Math.hypot(b.tx - S.x, b.tz - S.z); scene.remove(b.g); scene.remove(b.mk); bananas.splice(i, 1);
+      const d = Math.hypot(b.tx - S.x, b.tz - S.z); scene.remove(b.g); disposeObj(b.g); scene.remove(b.mk); bananas.splice(i, 1);
       if (d < CFG.bananaHitR && state === "playing") { hits++; S.spin = .9; S.spinT = Math.random() < .5 ? 1 : -1; S.speed *= .35; shake = 1; flash = 1; combo = 0; sfx("hit"); burst(S.x, 1.2, S.z, SPEC.projectile.splat, 16, 6, 6); burst(S.x, 1.2, S.z, "#ff5a3c", 8, 5, 6); floatText(SPEC.projectile.hitLabel, S.x, 2.8, S.z, "bad"); hud(); if (hits >= CFG.maxHits) endGame(false); }
       else { burst(b.tx, .3, b.tz, SPEC.projectile.splat, 6, 3, 3, .5); }
     }
   }
   // --- fx ---
-  for (let i = fx.length - 1; i >= 0; i--) { const p = fx[i]; p.life -= dt; if (p.life <= 0) { scene.remove(p.m); fx.splice(i, 1); continue; } p.vy -= p.g * dt; p.m.position.x += p.vx * dt; p.m.position.y = Math.max(.05, p.m.position.y + p.vy * dt); p.m.position.z += p.vz * dt; const f = p.life / p.max; if (p.grow) p.m.scale.multiplyScalar(1 + p.grow * dt); else p.m.scale.setScalar(Math.max(.01, p.s0 * (.3 + .7 * f))); if (p.m.material.transparent) p.m.material.opacity = Math.min(.55, f); }
+  updateParts(dt);
   // --- camera ---
   const cd = 9.5 + clamp(S.speed / CFG.maxSpeed, 0, 1) * 2.2, tx = S.x - Math.sin(S.heading) * cd, tz = S.z - Math.cos(S.heading) * cd; const kf = 1 - Math.exp(-5 * dt);
   camPos.x = lerp(camPos.x, tx, kf); camPos.z = lerp(camPos.z, tz, kf); camPos.y = lerp(camPos.y, 6.2 + clamp(S.speed / CFG.maxSpeed, 0, 1) * 1.3, kf);
@@ -238,12 +248,12 @@ function frame(now) {
   let dt = (now - last) / 1000; last = now; if (!isFinite(dt) || dt < 0) dt = 1 / 60; dt = Math.min(dt, 1 / 20);
   fpsAcc += dt; fpsN++; if (fpsAcc > 1) { fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; if (/fps/.test(hash)) $("fps").textContent = fps + " fps"; }
   if (state === "playing" || true) step(state === "playing" ? dt : dt * .35);
-  updateTexts(dt); FX.update({ time, speed01: clamp(Math.abs(S.speed) / CFG.maxSpeed, 0, 1) ** 1.5, shake, flash, pulse: Math.max(0, pulseT) }); pulseT = Math.max(0, pulseT - dt * 4); FX.render();
+  updateTexts(dt); FX.update({ time, speed01: clamp(Math.abs(S.speed) / CFG.maxSpeed, 0, 1) ** 1.5, shake, flash, pulse: Math.max(0, pulseT) }); pulseT = Math.max(0, pulseT - dt * 4); renderer.info.reset(); FX.render();
   if (!started) { started = true; $("loading").style.display = "none"; }
 }
 // ---------- test hooks (autopilot + snapshot) ----------
-window.__mrr = { pilot: () => { const alive = monkeys.filter(k => !k.dead); if (!alive.length) { stick.on = false; return; } alive.sort((a, b) => Math.hypot(a.x - S.x, a.z - S.z) - Math.hypot(b.x - S.x, b.z - S.z)); const k = alive[0], w = Math.atan2(k.x - S.x, k.z - S.z), a = camYaw() - w; stick.on = true; stick.x = Math.sin(a); stick.y = Math.cos(a); }, get state() { return { state, squashed, hits, monkeys: monkeys.length, bananas: bananas.length, fps, x: +S.x.toFixed(1), z: +S.z.toFixed(1), speed: +S.speed.toFixed(1) }; },
-  step: n => { for (let i = 0; i < n; i++) step(1 / 60); FX.update({ time, speed01: clamp(Math.abs(S.speed) / CFG.maxSpeed, 0, 1) ** 1.5, shake, flash }); FX.render(); }, auto: on => { window.__auto = on; }, setStick: (x, y) => { stick.on = !!(x || y); stick.x = x; stick.y = y; }, shot: () => cv.toDataURL("image/png") };
+window.__mrr = { pilot: () => { const alive = monkeys.filter(k => !k.dead); if (!alive.length) { stick.on = false; return; } alive.sort((a, b) => Math.hypot(a.x - S.x, a.z - S.z) - Math.hypot(b.x - S.x, b.z - S.z)); const k = alive[0], w = Math.atan2(k.x - S.x, k.z - S.z), a = camYaw() - w; stick.on = true; stick.x = Math.sin(a); stick.y = Math.cos(a); }, get state() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures, state, squashed, hits, monkeys: monkeys.length, bananas: bananas.length, fps, x: +S.x.toFixed(1), z: +S.z.toFixed(1), speed: +S.speed.toFixed(1) }; },
+  step: n => { for (let i = 0; i < n; i++) step(1 / 60); FX.update({ time, speed01: clamp(Math.abs(S.speed) / CFG.maxSpeed, 0, 1) ** 1.5, shake, flash }); renderer.info.reset(); FX.render(); }, auto: on => { window.__auto = on; }, setStick: (x, y) => { stick.on = !!(x || y); stick.x = x; stick.y = y; }, shot: () => cv.toDataURL("image/png") };
 reset(); hud(); camPos.set(0, 7, 24); camLook.set(0, 1, 14);
 requestAnimationFrame(frame);
 })();

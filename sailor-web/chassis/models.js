@@ -32,6 +32,34 @@ function buildCar(P) {
   }
   shadowed(car); car.userData = { body, wheels }; return car;
 }
+
+  // ----- draw-call baking: merge a rig node's opaque meshes into one vertex-colored mesh per material class -----
+  var BAKE_MATS = {};
+  function bake(node, nested, skip) {
+    node.updateMatrixWorld(true); var inv = new T.Matrix4().copy(node.matrixWorld).invert(), list = [], skipSet = skip || [];
+    (nested ? (function () { var a = []; node.traverse(function (o) { if (o !== node) a.push(o); }); return a; })() : node.children).forEach(function (o) {
+      if (!o.isMesh || skipSet.indexOf(o) >= 0) return; var m = o.material; if (!m || !m.isMeshStandardMaterial || m.transparent || (m.emissiveIntensity > 0 && m.emissive.getHex() !== 0)) return; list.push(o);
+    });
+    var groups = {};
+    list.forEach(function (o) {
+      var key = o.material.metalness > .1 ? "metal" : "matte", g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, o.matrixWorld)); var n = g.attributes.position.count, col = new Float32Array(n * 3), c = o.material.color;
+      for (var i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      var out = new T.BufferGeometry(); out.setAttribute("position", g.attributes.position); out.setAttribute("normal", g.attributes.normal); out.setAttribute("color", new T.BufferAttribute(col, 3));
+      (groups[key] = groups[key] || { rough: key === "metal" ? .4 : .85, metal: key === "metal" ? .25 : 0, geos: [] }).geos.push(out);
+      o.parent.remove(o);
+    });
+    Object.keys(groups).forEach(function (key) {
+      var G = groups[key], total = 0; G.geos.forEach(function (g) { total += g.attributes.position.count; });
+      var pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3), off = 0;
+      G.geos.forEach(function (g) { pos.set(g.attributes.position.array, off * 3); nor.set(g.attributes.normal.array, off * 3); col.set(g.attributes.color.array, off * 3); off += g.attributes.position.count; });
+      var geo = new T.BufferGeometry(); geo.setAttribute("position", new T.BufferAttribute(pos, 3)); geo.setAttribute("normal", new T.BufferAttribute(nor, 3)); geo.setAttribute("color", new T.BufferAttribute(col, 3));
+      var mk = BAKE_MATS[key] = BAKE_MATS[key] || new T.MeshStandardMaterial({ vertexColors: true, roughness: G.rough, metalness: G.metal });
+      var mesh = new T.Mesh(geo, mk); node.add(mesh);
+    });
+    return node;
+  }
+  function bakeRig(u) { bake(u.m, false, [u.tail]); bake(u.head, true); u.arms.forEach(function (a) { bake(a, true); }); u.legs.forEach(function (l) { bake(l, true); }); }
   function vehicle(id, color) {
     var car = buildCar({ color: color || (id === "taxi" ? "#ffc82e" : id === "pickup" ? "#2f7fe0" : "#e8322b") });
     var body = car.userData.body;
@@ -41,6 +69,7 @@ function buildCar(P) {
       [-.9, .9].forEach(function (x) { var r = new T.Mesh(new T.BoxGeometry(.1, .45, 1.5), mat(color || "#2f7fe0")); r.position.set(x, 1.22, -1.35); body.add(r); });
       car.userData.wheels.forEach(function (w) { w.spin.scale.setScalar(1.18); w.pivot.position.y = .5; });
     }
+    bake(car.userData.body, true); car.userData.wheels.forEach(function (w) { bake(w.spin, true); });
     shadowed(car); return car;
   }
   // ----- enemies (same rig interface: userData {m, head, arms[2], legs[2], tail}) -----
@@ -62,7 +91,7 @@ function monkey() {
   const arms = [-1, 1].map(s => { const p = new T.Group(); p.position.set(s * .62, 1.45, 0); const a = new T.Mesh(M.arm, fur); a.position.y = -.35; p.add(a); m.add(p); return p; });
   const legs = [-1, 1].map(s => { const p = new T.Group(); p.position.set(s * .32, .55, 0); const l = new T.Mesh(M.leg, fur); l.position.y = -.2; p.add(l); const f = new T.Mesh(M.ear, furDark); f.scale.set(1.1, .6, 1.5); f.position.set(0, -.55, .1); p.add(f); m.add(p); return p; });
   const tail = new T.Mesh(M.tail, fur); tail.position.set(0, .9, -.45); tail.rotation.set(0, Math.PI / 2, 0); m.add(tail);
-  shadowed(g); g.userData = { m, head, arms, legs, tail }; return g;
+  g.userData = { m, head, arms, legs, tail }; bakeRig(g.userData); shadowed(g); return g;
 }
   function penguin() {
     var g = new T.Group(), m = new T.Group(); g.add(m); var blk = mat("#1d2330", { roughness: .8 }), wht = mat("#f4f7fb", { roughness: .85 }), org = mat("#ff9a1f", { roughness: .6 }), eye = mat("#101010"), ew = mat("#ffffff");
@@ -75,7 +104,7 @@ function monkey() {
     var arms = [-1, 1].map(function (s) { var p = new T.Group(); p.position.set(s * .6, 1.5, 0); var a = new T.Mesh(sph(.2, 8, 6), blk); a.scale.set(.45, 1.5, .8); a.position.y = -.35; p.add(a); m.add(p); return p; });
     var legs = [-1, 1].map(function (s) { var p = new T.Group(); p.position.set(s * .3, .5, 0); var f = new T.Mesh(sph(.2, 8, 6), org); f.scale.set(1.1, .45, 1.7); f.position.set(0, -.3, .15); p.add(f); m.add(p); return p; });
     var tail = new T.Mesh(sph(.2, 8, 6), blk); tail.position.set(0, .55, -.55); tail.scale.set(.8, .5, 1.2); m.add(tail);
-    shadowed(g); g.userData = { m: m, head: head, arms: arms, legs: legs, tail: tail }; return g;
+    g.userData = { m: m, head: head, arms: arms, legs: legs, tail: tail }; bakeRig(g.userData); shadowed(g); return g;
   }
   function alien() {
     var g = new T.Group(), m = new T.Group(); g.add(m); var skin = mat("#7be26a", { roughness: .55 }), dark = mat("#0a0f0a", { roughness: .2, metalness: .3 }), glow = mat("#ff4fd8", { emissive: "#ff2fc8", emissiveIntensity: 1.2 });
@@ -86,7 +115,7 @@ function monkey() {
     var arms = [-1, 1].map(function (s) { var p = new T.Group(); p.position.set(s * .5, 1.45, 0); var a = new T.Mesh(new T.CapsuleGeometry(.07, .6, 3, 6), skin); a.position.y = -.35; p.add(a); m.add(p); return p; });
     var legs = [-1, 1].map(function (s) { var p = new T.Group(); p.position.set(s * .22, .55, 0); var l = new T.Mesh(new T.CapsuleGeometry(.09, .5, 3, 6), skin); l.position.y = -.2; p.add(l); var f = new T.Mesh(sph(.14, 8, 6), skin); f.scale.set(1.1, .5, 1.6); f.position.set(0, -.55, .1); p.add(f); m.add(p); return p; });
     var tail = new T.Group(); tail.position.set(0, .9, -.4); m.add(tail);
-    shadowed(g); g.userData = { m: m, head: head, arms: arms, legs: legs, tail: tail }; return g;
+    g.userData = { m: m, head: head, arms: arms, legs: legs, tail: tail }; bakeRig(g.userData); shadowed(g); return g;
   }
   var ENEMIES = { monkey: monkey, penguin: penguin, alien: alien };
   // ----- projectiles -----

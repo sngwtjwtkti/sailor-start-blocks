@@ -1,0 +1,13 @@
+# drive-arena benchmark prompts (one per line)
+drive a car, drive on monkeys, they throw bananas, 4 hits lose
+drive a pickup truck through an ice rink, run over penguins, they throw snowballs, 5 hits and you lose
+blue taxi in the desert, flatten aliens, they throw rocks, 3 hits you lose
+red sports car in a meadow, squash 15 monkeys, they throw tomatoes
+yellow truck on snow, hit 10 penguins, they throw rocks
+purple car vs aliens in the desert, zap 12 aliens
+green pickup, squash twenty monkeys, six hits and you lose
+orange taxi in a frozen arena, run over penguins, they throw snowballs
+black sports car, crush aliens, they throw tomatoes, 2 hits lose
+pink car on a sandy canyon, drive into monkeys, they throw bananas
+white truck on ice, flatten penguins, 4 hits
+a taxi driving over monkeys who toss snowballs on a winter hill
