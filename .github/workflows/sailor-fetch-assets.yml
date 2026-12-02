@@ -1,0 +1,26 @@
+name: sailor-fetch-assets
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch packs
+        working-directory: engine
+        env:
+          ASSET_PACKS: kenney-car-kit,kenney-cube-pets,kenney-food-kit,kenney-nature-kit,kenney-racing-kit,kenney-toy-car-kit
+        run: node scripts/fetch-assets.js
+      - name: Publish to assets-build branch
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.com
+          mkdir /tmp/out && cp -r engine/library/assets /tmp/out/assets
+          cd /tmp/out && git init -q -b assets-build && git add -A && git commit -qm assets
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push -f origin assets-build
