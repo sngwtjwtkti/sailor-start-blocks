@@ -1,5 +1,6 @@
 # Roadmap
 ## Production operations (uploaded five-system brief)
+- [ ] Wire Modal GPU service securely; await user credentials for authenticated deployment and a real GPU run.
 - [ ] Native IME/composition and observed regional key labels; secure passkey adapter.
 - [ ] Locale numbers/plurals/time/units, pseudolocalization and RTL layout audit.
 - [ ] Evidence-based Linux/Proton/Deck integrity compatibility matrix.

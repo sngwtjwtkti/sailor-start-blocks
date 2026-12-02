@@ -5,6 +5,11 @@
   "checkpoint_license": "MIT (microsoft/TRELLIS.2-4B) - verify on the pinned revision",
   "dependency_notes": "nvdiffrast and nvdiffrec have their own licences (NVIDIA); FlexGEMM/CuMesh licences not stated in README. Legal review required before commercial shipping.",
   "checkpoint_digest": null,
+  "code_revision": "75fbf0183001ed9876c8dbb35de6b68552ee08bd",
+  "model_revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+  "checkpoint_files_sha256": {},
+  "inference_rights_approved": false,
+  "model_dependencies": {},
   "execution": "DisabledUntilPinned",
   "hardware": "NVIDIA >=24GB VRAM, Linux, CUDA 12.4",
   "never_for": "hero characters (those use Sailor templates)"

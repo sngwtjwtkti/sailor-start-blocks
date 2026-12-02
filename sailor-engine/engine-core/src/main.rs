@@ -261,6 +261,13 @@ fn game_from_args() -> Option<(sim::Sim, game::Project)> {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--modal-gpu") {
+        if let Err(error) = modal_gpu::run_cli() {
+            eprintln!("Modal GPU: {error}");
+            std::process::exit(2);
+        }
+        return;
+    }
     // --validate-game <file>: print every issue as JSON (errors and warnings); exit 1 on errors.
     if let Some(path) = std::env::args().skip_while(|a| a != "--validate-game").nth(1) {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });

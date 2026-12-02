@@ -118,3 +118,4 @@ pub mod rig;
 pub mod dynamics;
 pub mod appearance;
 pub mod look;
+pub mod modal_gpu;
