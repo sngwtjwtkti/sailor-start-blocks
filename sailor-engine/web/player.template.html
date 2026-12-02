@@ -31,7 +31,7 @@ const fail=(t,s)=>{$("t").textContent=t;$("sub").textContent=s||"";$("bar").styl
 // A parent page (the Sailor app) can send {sailorGame: "<json string>"} before start.
 const T0=performance.now(), step=async n=>{$("sub").textContent=n+" ("+((performance.now()-T0)/1000).toFixed(1)+"s)";await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)))};
 addEventListener("error",e=>fail("Page error",String(e.message||e.error)));addEventListener("unhandledrejection",e=>fail("Startup error",String(e.reason&&e.reason.message||e.reason)));
-const dbgLines=[];window.__sailorReport=t=>{if(dbgLines.length<14&&!dbgLines.includes(t)){dbgLines.push(t);const d=$("dbg");d.textContent=dbgLines.join("\n");d.style.display="block"}};
+const dbgLines=[];window.__sailorReport=t=>{if(dbgLines.length<40&&!dbgLines.includes(t)){dbgLines.push(t);const d=$("dbg");d.textContent=dbgLines.join("\n");d.style.display="block"}};
 let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sailorGame==="string"){parentGame=e.data.sailorGame;}});
 (async()=>{
   try{
