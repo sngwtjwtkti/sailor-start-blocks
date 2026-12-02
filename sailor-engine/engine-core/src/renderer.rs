@@ -131,7 +131,7 @@ pub struct Scene {
     pt_draw: wgpu::RenderPipeline, pt_layout: wgpu::BindGroupLayout, pt_bg: wgpu::BindGroup, pt_u: wgpu::Buffer, cov: wgpu::TextureView,
     gi_pipeline: wgpu::ComputePipeline, gi_bg: wgpu::BindGroup, gi_u: wgpu::Buffer, gi_grid: wgpu::Buffer, gi_origin: Option<(i32, i32)>,
     out_size: (u32, u32), format: wgpu::TextureFormat, low: wgpu::TextureView, up_pipeline: wgpu::RenderPipeline, up_layout: wgpu::BindGroupLayout, up_buf: wgpu::Buffer, up_bg: wgpu::BindGroup,
-    vp_size: (u32, u32), post_prev_vp: Mat4, taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
+    pub vp_size: (u32, u32), post_prev_vp: Mat4, taa_flip: usize, taa_prev_vp: Mat4, taa_frame: u32, taa_reset: bool,
     grass_pipeline: wgpu::RenderPipeline, grass_buf: wgpu::Buffer, grass_bg: wgpu::BindGroup, grass_tiles: Vec<[f32; 4]>,
     meshes: Vec<Mesh>, tiles: crate::terrain_lod::TileCache, tile_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, grass_slots: std::collections::HashMap<crate::terrain_lod::TileKey, usize>, tile_plants: std::collections::HashMap<crate::terrain_lod::TileKey, Vec<crate::terrain::Plant>>,
     pending: std::collections::HashSet<crate::terrain_lod::TileKey>, tile_req: std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, tile_done: std::sync::mpsc::Receiver<BuiltTile>, free_slots: Vec<usize>, globals: wgpu::Buffer, bg: wgpu::BindGroup, resources: wgpu::BindGroup,
@@ -895,7 +895,7 @@ impl Renderer {
     pub fn render(&mut self, items: &[DrawItem], hud: &crate::hud::HudState) {
         let frame = match self.surface.get_current_texture() {
             Ok(f) => f,
-            Err(_) => { self.surface.configure(&self.scene.device, &self.config); return; }
+            Err(e) => { #[cfg(target_arch = "wasm32")] crate::web::report(&format!("get_current_texture failed: {e:?}")); self.surface.configure(&self.scene.device, &self.config); return; }
         };
         let view = frame.texture.create_view(&Default::default());
         let verts = hud.layout(self.config.width, self.config.height);
