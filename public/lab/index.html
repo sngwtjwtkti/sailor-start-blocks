@@ -6,24 +6,28 @@ h1{margin:0;font-size:18px}h1 small{opacity:.6;font-weight:400;font-size:12px;ma
 #row{display:flex;gap:8px}textarea{flex:1;border-radius:14px;border:2px solid #2b3a5c;background:#131c33;color:#fff;font:16px inherit;padding:10px;height:64px;resize:none}
 button{border:0;border-radius:14px;background:#ffd21f;color:#3a2a00;font-weight:900;font-size:16px;padding:0 18px;cursor:pointer}button:disabled{opacity:.5}
 #chips{display:flex;gap:6px;overflow-x:auto}#chips span{white-space:nowrap;background:#1b2745;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
-#info{font-size:12px;opacity:.75;min-height:16px}
+#pub{display:flex}#pm a{color:#ffd21f}#info{font-size:12px;opacity:.75;min-height:16px}
 #stage{position:fixed;left:0;right:0;bottom:0;top:var(--top,150px)}iframe{width:100%;height:100%;border:0;background:#000;display:block}
 </style></head><body>
 <div id="top"><h1>Sailor Lab<small>type an idea, play it</small></h1>
 <div id="row"><textarea id="p" placeholder="e.g. run as a penguin on ice, jump and slide, collect fish"></textarea><button id="go">Make it</button></div>
-<div id="chips"></div><div id="info"></div></div>
+<div id="chips"></div><div id="info"></div><div id="pub" style="display:none;gap:8px;align-items:center"><button id="pb" style="padding:8px 16px;font-size:14px">Publish</button><span id="pm" style="font-size:12px"></span></div></div>
 <div id="stage"><iframe id="f" allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin"></iframe></div>
 <script src="spec.js"></script>
 <script>
 const $=id=>document.getElementById(id), base=location.pathname.replace(/[^/]*$/,"");
 const EX=["drive a car, drive on monkeys, they throw bananas, 4 hits lose","run as a monkey through a meadow, dodge crates, jump and slide, collect bananas","penguin running on ice, jump over barriers and slide under bars, collect fish, 500m","blue taxi in the desert, flatten aliens, they throw rocks, 3 hits you lose","endless runner in the desert, an alien dodges obstacles and collects gems, 3 lives"];
 $("chips").innerHTML=EX.map((e,i)=>`<span data-i="${i}">${e.split(",")[0]}</span>`).join(""); $("chips").onclick=e=>{const i=e.target.dataset.i; if(i!=null){$("p").value=EX[i];make();}};
+let cur=null;
+function token(){try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^sb-.*-auth-token$/.test(k)){const v=JSON.parse(localStorage.getItem(k));const t=v&&(v.access_token||(v.currentSession&&v.currentSession.access_token));if(t)return t}}}catch(e){}return null}
+$("pb").onclick=async()=>{if(!cur)return;const t=token(),pm=$("pm");if(!t){pm.innerHTML='Sign in to Sailor first: <a href="/" target="_blank">open Sailor</a>, then come back.';return}
+  $("pb").disabled=true;pm.textContent="Publishing…";try{const r=await fetch("/api/lab/publish",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+t},body:JSON.stringify({prompt:cur.prompt,spec:cur})});const j=await r.json();pm.innerHTML=r.ok?`Live: <a href="${j.url}" target="_blank">${j.url}</a>`:(j.error||"Could not publish")}catch(e){pm.textContent="Error: "+e.message}finally{$("pb").disabled=false}};
 const cache={}; const get=async u=>cache[u]||(cache[u]=await (await fetch(base+u)).text());
 async function build(spec){const [three,fx,models,sh,game]=await Promise.all(["three.iife.js","postfx.js","models.js",`kits/${spec.kit}/shell.html`,`kits/${spec.kit}/game.js`].map(get)); const s=x=>x.replace(/<\/script/g,"<\\/script");
   return sh.replace("/*SPEC*/",()=>JSON.stringify(spec)).replace("/*THREE*/",()=>s(three)).replace("/*GAME*/",()=>s(fx+"\n"+models+"\n"+game));}
 async function make(){const prompt=$("p").value.trim(); if(!prompt)return; $("go").disabled=true; $("info").textContent="Building…";
   try{const spec=SailorSpec.fromPrompt(prompt), bad=SailorSpec.validate(spec); if(bad.length){$("info").textContent="Couldn't build: "+bad.join("; ");return;}
-    $("f").srcdoc=await build(spec); history.replaceState(null,"","#p="+encodeURIComponent(prompt));
+    $("f").srcdoc=await build(spec);cur=spec;$("pub").style.display="flex";$("pm").textContent=""; history.replaceState(null,"","#p="+encodeURIComponent(prompt));
     $("info").textContent=spec.kit==="runner"?`${spec.title} · runner · ${spec.rules.win.distance}m · ${spec.rules.lose.lives} lives`:`${spec.title} · driving · ${spec.rules.win.kills} to win · ${spec.rules.lose.hits} hits lose`;
   }catch(e){$("info").textContent="Error: "+e.message}finally{$("go").disabled=false}}
 $("go").onclick=make; const m=/#p=(.*)/.exec(location.hash); if(m){$("p").value=decodeURIComponent(m[1]);make();}
