@@ -30,7 +30,8 @@ const $=id=>document.getElementById(id), b64=s=>Uint8Array.from(atob(s),c=>c.cha
 const fail=(t,s)=>{$("t").textContent=t;$("sub").textContent=s||"";$("bar").style.display="none";$("msg").classList.remove("hide")};
 // A parent page (the Sailor app) can send {sailorGame: "<json string>"} before start.
 const T0=performance.now(), step=async n=>{$("sub").textContent=n+" ("+((performance.now()-T0)/1000).toFixed(1)+"s)";await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)))};
-addEventListener("error",e=>fail("Page error",String(e.message||e.error)));addEventListener("unhandledrejection",e=>fail("Startup error",String(e.reason&&e.reason.message||e.reason)));
+let started=false;const late=(w,m,st)=>{window.__sailorReport(w+": "+m+(st?"\n"+String(st).split("\n").slice(0,4).join("\n"):""))};
+addEventListener("error",e=>{const m=String(e.message||e.error);if(started)late("page error",m,e.error&&e.error.stack);else fail("Page error",m)});addEventListener("unhandledrejection",e=>{const r=e.reason,m=String(r&&r.message||r);if(started)late("async error",m,r&&r.stack);else fail("Startup error",m)});
 const dbgLines=[];window.__sailorReport=t=>{if(dbgLines.length<40&&!dbgLines.includes(t)){dbgLines.push(t);const d=$("dbg");d.textContent=dbgLines.join("\n");d.style.display="block"}};
 let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sailorGame==="string"){parentGame=e.data.sailorGame;}});
 (async()=>{
@@ -56,7 +57,7 @@ let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sai
     const rel=e=>{if(e.pointerId===sid){sid=null;kn.style.left="50px";kn.style.top="50px";p.set_stick(NaN,NaN)}};st.addEventListener("pointerup",rel);st.addEventListener("pointercancel",rel);
     $("bj").onclick=()=>p.jump();$("ba").onclick=()=>p.action();
     $("again").onclick=()=>{p.restart();$("end").style.display="none"};
-    $("msg").classList.add("hide");
+    $("msg").classList.add("hide");started=true;
     let last=performance.now(),ended=false;
     let frames=0;const loop=now=>{const dt=Math.min((now-last)/1000,0.25);last=now;try{p.frame(dt);if(++frames===3)window.__sailorReport("frames running: 3 ok")}catch(e){window.__sailorReport("frame crashed: "+(e&&e.message||e));return}
       const o=p.outcome();if(o!=="playing"&&!ended){ended=true;$("et").textContent=o==="won"?"YOU WIN!":"YOU LOSE";$("end").style.display="flex"}if(o==="playing")ended=false;

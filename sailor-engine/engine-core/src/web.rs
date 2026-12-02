@@ -24,6 +24,7 @@ fn camera_mode(m: game::CameraMode) -> camera::Mode {
 #[wasm_bindgen]
 pub async fn start(canvas: web_sys::HtmlCanvasElement, game_json: String) -> Result<Player, JsValue> {
     console_error_panic_hook::set_once();
+    std::panic::set_hook(Box::new(|info| { report(&format!("PANIC: {info}")); }));
     let (s, project, _) = gamerules::load(&game_json).map_err(|issues| JsValue::from_str(&serde_json::to_string(&issues).unwrap_or_default()))?;
     let renderer = renderer::Renderer::from_canvas(canvas).await.map_err(|e| JsValue::from_str(&e))?;
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
