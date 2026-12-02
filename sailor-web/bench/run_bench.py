@@ -19,14 +19,8 @@ from spec_from_prompt import spec_from_prompt
 from spec_schema import validate
 from playwright.sync_api import sync_playwright
 
-CHASSIS = os.path.join(ROOT, "chassis"); GAME = os.path.join(ROOT, "games", "monkey-road-rage")
-THREE = os.environ.get("SAILOR_THREE", os.path.join(ROOT, "..", "engine", "library", "vendor", "three.iife.js"))
-
-def build(spec, path):
-    sh = open(os.path.join(GAME, "shell.html")).read(); three = open(THREE).read()
-    game = "\n".join(open(os.path.join(p)).read() for p in (os.path.join(CHASSIS, "postfx.js"), os.path.join(CHASSIS, "models.js"), os.path.join(GAME, "game.js")))
-    html = sh.replace("/*SPEC*/", json.dumps(spec, ensure_ascii=False)).replace("/*THREE*/", three.replace("</script", "<\\/script")).replace("/*GAME*/", game.replace("</script", "<\\/script"))
-    open(path, "w").write(html); return len(html.encode())
+sys.path.insert(0, ROOT)
+from buildlib import build
 
 def stats(png):
     try:
@@ -64,7 +58,7 @@ def main():
             try:
                 pg.goto("file://" + html + "#still"); pg.wait_for_function("window.__mrr&&window.__mrr.state.state==='playing'", timeout=30000); r["checks"]["starts"] = True
                 st, log, t_end = play(pg, a.sim_seconds, True); r["final"] = st
-                r["checks"]["progress"] = st["squashed"] >= 3
+                r["checks"]["progress"] = st.get("progress", st["squashed"]) >= (60 if spec["kit"] == "runner" else 3)
                 calls = max([l["calls"] for l in log] + [st["calls"]]); tris = max([l["tris"] for l in log] + [st["tris"]]); r["calls"], r["tris"] = calls, tris
                 r["checks"]["budget_calls"] = calls <= 150; r["checks"]["budget_tris"] = tris <= 200000
                 png = base64.b64decode(pg.evaluate("__mrr.shot()").split(",")[1]); open(os.path.join(a.out, f"g{i+1:02d}.png"), "wb").write(png)

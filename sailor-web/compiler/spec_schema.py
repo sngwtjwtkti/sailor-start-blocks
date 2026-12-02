@@ -3,7 +3,8 @@ VEHICLES = {"sportscar", "pickup", "taxi"}
 ENEMIES = {"monkey", "penguin", "alien"}
 PROJECTILES = {"banana", "snowball", "tomato", "rock"}
 THEMES = {"meadow", "snow", "desert"}
-KITS = {"drive-arena"}
+KITS = {"drive-arena", "runner"}
+OBSTACLES = {"low", "tall", "bar"}
 
 def validate(spec):
     """Returns a list of human-readable problems ([] = valid)."""
@@ -24,6 +25,7 @@ def validate(spec):
             elif len(cur) > 120: p.append(f"{path} too long")
         return cur
     need("kit", "str", choices=KITS); need("title", "str")
+    if spec.get("kit") == "runner": return _runner(spec, p, need)
     need("arena.half", "num", 14, 40); need("arena.theme", "str", choices=THEMES)
     need("player.vehicle", "str", choices=VEHICLES); need("player.color", "str"); need("player.maxSpeed", "num", 8, 28)
     need("enemy.model", "str", choices=ENEMIES); need("enemy.noun", "str"); need("enemy.nouns", "str"); need("enemy.verb", "str")
@@ -36,4 +38,14 @@ def validate(spec):
     for k in ("kill", "start", "win", "lose", "brake"): need("text." + k, "str")
     sp = spec.get("enemy", {}).get("splat")
     if not (isinstance(sp, list) and len(sp) == 2): p.append("enemy.splat must be two colors")
+    return p
+
+
+def _runner(spec, p, need):
+    need("arena.theme", "str", choices=THEMES); need("player.character", "str", choices=ENEMIES); need("player.speed", "num", 6, 16); need("player.maxSpeed", "num", 12, 30)
+    need("track.gap", "num", 12, 30); need("track.coinEvery", "num", 0, 12); need("track.coinEmoji", "str")
+    ob = spec.get("track", {}).get("obstacles")
+    if not (isinstance(ob, list) and ob and all(o in OBSTACLES for o in ob)): p.append("track.obstacles must be a non-empty list of " + str(sorted(OBSTACLES)))
+    need("rules.win.distance", "num", 150, 3000); need("rules.lose.lives", "num", 1, 8)
+    for k in ("start", "win", "lose"): need("text." + k, "str")
     return p

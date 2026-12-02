@@ -11,3 +11,8 @@ black sports car, crush aliens, they throw tomatoes, 2 hits lose
 pink car on a sandy canyon, drive into monkeys, they throw bananas
 white truck on ice, flatten penguins, 4 hits
 a taxi driving over monkeys who toss snowballs on a winter hill
+# runner kit
+run as a monkey through a meadow, dodge crates, jump and slide, collect bananas
+endless runner in the desert, an alien dodges obstacles and collects gems, 3 lives
+penguin running on ice, jump over barriers and slide under bars, collect fish, 500m
+sprint through a snowy forest, dodge everything, collect stars, 4 lives

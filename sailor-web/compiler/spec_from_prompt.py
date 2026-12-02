@@ -31,8 +31,29 @@ def num(text, patterns, default):
             v = m.group(1); return int(v) if v.isdigit() else NUMW.get(v, default)
     return default
 
+RUN_WORDS = r"\b(run|runs|running|runner|endless|dash|sprint|dodge|jump|jumping|slide|sliding|coins?|collect|escape|chase|flee|parkour|temple)\b"
+CHAR = [("penguin", ["penguin"]), ("alien", ["alien", "martian", "robot"]), ("monkey", ["monkey", "ape", "gorilla", "chimp"])]
+COINE = [("🍌", ["banana"]), ("⭐", ["star"]), ("💎", ["gem", "diamond", "crystal"]), ("🐟", ["fish"]), ("🍅", ["tomato"]), ("🪙", [])]
+
+def is_runner(t):
+    return bool(re.search(RUN_WORDS, t)) and not re.search(r"\b(drive|driving|car|truck|taxi)\b", t)
+
+def runner_spec(prompt, t):
+    ch = pick(t, CHAR, "monkey"); theme = pick(t, THE, "meadow")
+    dist = num(t, [r"(\d+) ?(?:m|meters|metres)\b"], 600); dist = max(200, min(dist, 2000))
+    lives = num(t, [r"(\d+|\w+) (?:lives|hits|strikes)"], 3); lives = max(1, min(lives, 8))
+    obs = ["low", "tall", "bar"]
+    if re.search(r"no slid|without slid", t): obs = ["low", "tall"]
+    title = " ".join(w.capitalize() for w in re.sub(r"[^a-z0-9 ]", " ", t).split()[:3]) or "Runner"
+    return {"kit": "runner", "title": title, "prompt": prompt.strip(), "arena": {"theme": theme},
+            "player": {"character": ch, "scale": 1.0, "speed": 11, "maxSpeed": 22},
+            "track": {"obstacles": obs, "gap": 16, "coinEvery": 5, "coinEmoji": pick(t, COINE, "🪙")},
+            "rules": {"win": {"distance": dist}, "lose": {"lives": lives}}, "hud": {"label": "Distance"},
+            "text": {"start": f"Run {dist}m! Swipe to dodge!", "win": "YOU MADE IT!", "lose": "GAME OVER"}}
+
 def spec_from_prompt(prompt):
     t = prompt.lower()
+    if is_runner(t): return runner_spec(prompt, t)
     enemy = pick(t, ENE, "monkey"); veh = pick(t, VEH, "sportscar")
     theme = pick(t, THE, "meadow") if enemy != "penguin" else "snow"
     # projectile: explicit mention beats default; ignore the word "snow" when it's only the setting
