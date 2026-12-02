@@ -876,7 +876,10 @@ impl Renderer {
         let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() }).await
             .ok_or("This browser has no WebGPU. Try Chrome or Safari 26 or newer.")?;
         let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_limits: adapter.limits(), ..Default::default() }, None).await.map_err(|e| format!("device: {e}"))?;
+        device.on_uncaptured_error(Box::new(|e| crate::web::report(&format!("GPU error: {e}"))));
+        { let i = adapter.get_info(); crate::web::report(&format!("gpu: {} / {:?} / {}", i.name, i.backend, i.driver)); }
         let mut config = surface.get_default_config(&adapter, w, h).ok_or("no surface config")?;
+        crate::web::report(&format!("surface format {:?}, {w}x{h}", config.format));
         config.present_mode = wgpu::PresentMode::AutoVsync;
         surface.configure(&device, &config);
         let scene = Scene::new(device, queue, config.format, w, h);

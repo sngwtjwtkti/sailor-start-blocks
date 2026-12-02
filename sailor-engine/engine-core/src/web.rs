@@ -6,6 +6,11 @@ use std::collections::HashSet;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+extern "C" { #[wasm_bindgen(js_name = __sailorReport)] fn js_report(s: &str); }
+/// Sends a diagnostic line to the hosting page (shown on screen when something goes wrong).
+pub fn report(s: &str) { js_report(s); }
+
+#[wasm_bindgen]
 pub struct Player {
     renderer: renderer::Renderer, clock: sim::Clock, sim: sim::Sim, project: game::Project, plants: Vec<terrain::Plant>,
     fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<String>, dash_held: bool, stick: Option<(f32, f32)>,
