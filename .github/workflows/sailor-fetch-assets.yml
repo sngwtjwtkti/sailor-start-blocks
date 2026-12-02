@@ -1,6 +1,8 @@
 name: sailor-fetch-assets
 on:
   workflow_dispatch:
+  push:
+    paths: ['.github/workflows/sailor-fetch-assets.yml']
 permissions:
   contents: write
 jobs:
