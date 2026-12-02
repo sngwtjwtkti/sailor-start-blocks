@@ -27,7 +27,7 @@ AI does not produce the final rig mesh. AI supplies likeness + textures; the rig
 - Art-director score >= 8/10 and side-by-side with real reference photos.
 
 ## GPU
-- Modal L40S about $1.95/h billed per second (his $30 free credit covers the build and tests). He creates the account and the `sailor-gpu` secret himself.
+- Modal A100-80GB about $2.50/h billed per second, 5 s idle tail (his $30 free credit covers the build and tests). He creates the account and the `sailor-gpu` secret himself.
 - Higgsfield L40S rental 71 credits/h (he has about 60): only with his go-ahead.
 
 ## Built in the Rust engine (tested)
