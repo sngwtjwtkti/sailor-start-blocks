@@ -302,6 +302,14 @@ fn main() {
             Err(e) => { println!("{}", serde_json::to_string_pretty(&e).unwrap_or_default()); std::process::exit(2); }
         }
     }
+    // --face-perf "<text>" [--emotion happy] [--fps 30] [--seed 1]: bake speech + emotion + blinks + saccades into 52-channel curves (JSON).
+    if let Some(text) = std::env::args().skip_while(|a| a != "--face-perf").nth(1) {
+        let arg = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);
+        let emo = arg("--emotion").map(|e| face_perf::Emotion::parse(&e).unwrap_or_else(|| { eprintln!("unknown emotion {e}"); std::process::exit(2) })).unwrap_or(face_perf::Emotion::Neutral);
+        let fps: f32 = arg("--fps").and_then(|v| v.parse().ok()).unwrap_or(30.0);
+        let seed: u64 = arg("--seed").and_then(|v| v.parse().ok()).unwrap_or(1);
+        println!("{}", face_perf::bake_json(&face_perf::Performance::speak(&text, emo, 0.8, seed), fps)); return;
+    }
     // --shop-test <file>: plays the game headlessly with a simulated host that buys every item and watches every ad; exit 0 only if every sale and reward changes the game and nothing breaks.
     if let Some(path) = std::env::args().skip_while(|a| a != "--shop-test").nth(1) {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });

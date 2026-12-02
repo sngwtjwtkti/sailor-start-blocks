@@ -98,6 +98,8 @@ pub mod face_cage;
 pub mod face_loops;
 pub mod facs;
 pub mod facial_channels;
+pub mod face_perf;
+pub mod rig_correctives;
 pub mod character_anatomy;
 pub mod character_face_rig;
 pub mod skin_micro;
