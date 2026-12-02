@@ -85,7 +85,7 @@ let spawnT = .6, spawned = 0, squashed = 0, hits = 0, state = "playing", time = 
 function spawnMonkey() {
   if (spawned >= CFG.totalMonkeys || monkeys.filter(k => !k.dead).length >= CFG.maxMonkeys) return;
   let x, z, tries = 0; do { x = rnd(-H + 3, H - 3); z = rnd(-H + 3, H - 3); tries++; } while (Math.hypot(x - S.x, z - S.z) < 9 && tries < 12);
-  const g = SailorModels.enemy(SPEC.enemy.model); g.position.set(x, 0, z); g.scale.setScalar(.01); scene.add(g);
+  const g = SailorModels.enemy(SPEC.enemy.model); { const u = g.userData; [u.head, u.arms[0], u.arms[1], u.tail].forEach(n => n.traverse(c => { c.castShadow = false; })); } g.position.set(x, 0, z); g.scale.setScalar(.01); scene.add(g);
   monkeys.push({ g, x, z, vx: 0, vz: 0, dir: rnd(0, 6.28), t: Math.random() * 9, throwT: rnd(1.2, CFG.throwEvery), dead: 0, pop: 0, windup: 0, hop: 0 }); spawned++;
 }
 

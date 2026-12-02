@@ -1,0 +1,547 @@
+{
+ "total": 12,
+ "passed": 12,
+ "rate": 1.0,
+ "results": [
+  {
+   "id": 1,
+   "prompt": "drive a car, drive on monkeys, they throw bananas, 4 hits lose",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 80,
+    "tris": 41546,
+    "geos": 71,
+    "tex": 9,
+    "state": "won",
+    "squashed": 12,
+    "hits": 0,
+    "monkeys": 7,
+    "bananas": 1,
+    "fps": 20,
+    "x": 12.5,
+    "z": -7.6,
+    "speed": 15.9
+   },
+   "calls": 80,
+   "tris": 41546,
+   "shot": {
+    "mean": [
+     163,
+     207,
+     102
+    ],
+    "var": 2471
+   },
+   "ended_state": "won",
+   "seconds": 37,
+   "pass": true
+  },
+  {
+   "id": 2,
+   "prompt": "drive a pickup truck through an ice rink, run over penguins, they throw snowballs, 5 hits and you lose",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 68,
+    "tris": 30254,
+    "geos": 85,
+    "tex": 9,
+    "state": "won",
+    "squashed": 12,
+    "hits": 0,
+    "monkeys": 7,
+    "bananas": 4,
+    "fps": 20,
+    "x": 7.3,
+    "z": -17.9,
+    "speed": 15.8
+   },
+   "calls": 89,
+   "tris": 35166,
+   "shot": {
+    "mean": [
+     232,
+     226,
+     215
+    ],
+    "var": 842
+   },
+   "ended_state": "won",
+   "seconds": 54,
+   "pass": true
+  },
+  {
+   "id": 3,
+   "prompt": "blue taxi in the desert, flatten aliens, they throw rocks, 3 hits you lose",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 58,
+    "tris": 44362,
+    "geos": 99,
+    "tex": 9,
+    "state": "lost",
+    "squashed": 6,
+    "hits": 3,
+    "monkeys": 7,
+    "bananas": 3,
+    "fps": 20,
+    "x": 6.7,
+    "z": -21.3,
+    "speed": -0.3
+   },
+   "calls": 73,
+   "tris": 48262,
+   "shot": {
+    "mean": [
+     183,
+     182,
+     127
+    ],
+    "var": 3917
+   },
+   "ended_state": "lost",
+   "seconds": 36,
+   "pass": true
+  },
+  {
+   "id": 4,
+   "prompt": "red sports car in a meadow, squash 15 monkeys, they throw tomatoes",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 66,
+    "tris": 36582,
+    "geos": 76,
+    "tex": 9,
+    "state": "won",
+    "squashed": 15,
+    "hits": 0,
+    "monkeys": 7,
+    "bananas": 2,
+    "fps": 20,
+    "x": 1,
+    "z": 9.5,
+    "speed": 15.8
+   },
+   "calls": 109,
+   "tris": 50266,
+   "shot": {
+    "mean": [
+     170,
+     209,
+     109
+    ],
+    "var": 2264
+   },
+   "ended_state": "won",
+   "seconds": 91,
+   "pass": true
+  },
+  {
+   "id": 5,
+   "prompt": "yellow truck on snow, hit 10 penguins, they throw rocks",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 89,
+    "tris": 36162,
+    "geos": 83,
+    "tex": 9,
+    "state": "won",
+    "squashed": 10,
+    "hits": 1,
+    "monkeys": 7,
+    "bananas": 2,
+    "fps": 20,
+    "x": 4,
+    "z": -7,
+    "speed": 14.9
+   },
+   "calls": 101,
+   "tris": 38590,
+   "shot": {
+    "mean": [
+     229,
+     228,
+     213
+    ],
+    "var": 1066
+   },
+   "ended_state": "won",
+   "seconds": 42,
+   "pass": true
+  },
+  {
+   "id": 6,
+   "prompt": "purple car vs aliens in the desert, zap 12 aliens",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 86,
+    "tris": 50878,
+    "geos": 96,
+    "tex": 9,
+    "state": "won",
+    "squashed": 12,
+    "hits": 0,
+    "monkeys": 7,
+    "bananas": 1,
+    "fps": 20,
+    "x": 14,
+    "z": -14.8,
+    "speed": 13.5
+   },
+   "calls": 86,
+   "tris": 50878,
+   "shot": {
+    "mean": [
+     226,
+     210,
+     154
+    ],
+    "var": 1476
+   },
+   "ended_state": "won",
+   "seconds": 56,
+   "pass": true
+  },
+  {
+   "id": 7,
+   "prompt": "green pickup, squash twenty monkeys, six hits and you lose",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 76,
+    "tris": 41078,
+    "geos": 80,
+    "tex": 9,
+    "state": "won",
+    "squashed": 20,
+    "hits": 2,
+    "monkeys": 8,
+    "bananas": 1,
+    "fps": 20,
+    "x": 17.4,
+    "z": -4.5,
+    "speed": 15.1
+   },
+   "calls": 95,
+   "tris": 46038,
+   "shot": {
+    "mean": [
+     151,
+     208,
+     98
+    ],
+    "var": 2602
+   },
+   "ended_state": "won",
+   "seconds": 68,
+   "pass": true
+  },
+  {
+   "id": 8,
+   "prompt": "orange taxi in a frozen arena, run over penguins, they throw snowballs",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 97,
+    "tris": 36982,
+    "geos": 81,
+    "tex": 9,
+    "state": "won",
+    "squashed": 12,
+    "hits": 0,
+    "monkeys": 7,
+    "bananas": 3,
+    "fps": 20,
+    "x": -2.9,
+    "z": 8.7,
+    "speed": 15.8
+   },
+   "calls": 97,
+   "tris": 36982,
+   "shot": {
+    "mean": [
+     233,
+     229,
+     216
+    ],
+    "var": 743
+   },
+   "ended_state": "won",
+   "seconds": 41,
+   "pass": true
+  },
+  {
+   "id": 9,
+   "prompt": "black sports car, crush aliens, they throw tomatoes, 2 hits lose",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 59,
+    "tris": 32874,
+    "geos": 88,
+    "tex": 9,
+    "state": "won",
+    "squashed": 12,
+    "hits": 0,
+    "monkeys": 7,
+    "bananas": 2,
+    "fps": 20,
+    "x": 18.3,
+    "z": 12.5,
+    "speed": 16
+   },
+   "calls": 66,
+   "tris": 34594,
+   "shot": {
+    "mean": [
+     156,
+     204,
+     105
+    ],
+    "var": 2813
+   },
+   "ended_state": "won",
+   "seconds": 42,
+   "pass": true
+  },
+  {
+   "id": 10,
+   "prompt": "pink car on a sandy canyon, drive into monkeys, they throw bananas",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 88,
+    "tris": 55846,
+    "geos": 79,
+    "tex": 9,
+    "state": "won",
+    "squashed": 12,
+    "hits": 0,
+    "monkeys": 7,
+    "bananas": 2,
+    "fps": 20,
+    "x": 3.7,
+    "z": 11.4,
+    "speed": 15.8
+   },
+   "calls": 88,
+   "tris": 55846,
+   "shot": {
+    "mean": [
+     229,
+     209,
+     152
+    ],
+    "var": 1296
+   },
+   "ended_state": "won",
+   "seconds": 56,
+   "pass": true
+  },
+  {
+   "id": 11,
+   "prompt": "white truck on ice, flatten penguins, 4 hits",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 95,
+    "tris": 37686,
+    "geos": 84,
+    "tex": 9,
+    "state": "won",
+    "squashed": 12,
+    "hits": 2,
+    "monkeys": 7,
+    "bananas": 3,
+    "fps": 20,
+    "x": 3.8,
+    "z": 14.5,
+    "speed": 13.5
+   },
+   "calls": 95,
+   "tris": 37686,
+   "shot": {
+    "mean": [
+     227,
+     227,
+     216
+    ],
+    "var": 977
+   },
+   "ended_state": "won",
+   "seconds": 53,
+   "pass": true
+  },
+  {
+   "id": 12,
+   "prompt": "a taxi driving over monkeys who toss snowballs on a winter hill",
+   "checks": {
+    "valid_spec": true,
+    "size_ok": true,
+    "starts": true,
+    "progress": true,
+    "budget_calls": true,
+    "budget_tris": true,
+    "not_blank": true,
+    "can_end": true,
+    "no_errors": true
+   },
+   "notes": [],
+   "size_kb": 732,
+   "final": {
+    "calls": 94,
+    "tris": 40310,
+    "geos": 69,
+    "tex": 9,
+    "state": "won",
+    "squashed": 12,
+    "hits": 1,
+    "monkeys": 6,
+    "bananas": 2,
+    "fps": 20,
+    "x": -12.6,
+    "z": -0.2,
+    "speed": 14.4
+   },
+   "calls": 120,
+   "tris": 51238,
+   "shot": {
+    "mean": [
+     230,
+     228,
+     214
+    ],
+    "var": 913
+   },
+   "ended_state": "won",
+   "seconds": 55,
+   "pass": true
+  }
+ ]
+}

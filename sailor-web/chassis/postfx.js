@@ -15,7 +15,8 @@ const fsGeo = new T.BufferGeometry(); fsGeo.setAttribute("position", new T.Float
 const fsCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), fsScene = new T.Scene(), fsMesh = new T.Mesh(fsGeo); fsMesh.frustumCulled = false; fsScene.add(fsMesh);
 const VS = "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}";
 const matBright = new T.ShaderMaterial({ uniforms: { t: { value: null }, thr: { value: 1.0 } }, vertexShader: VS, depthTest: false, depthWrite: false, fragmentShader: "uniform sampler2D t;uniform float thr;varying vec2 vUv;void main(){vec3 c=texture2D(t,vUv).rgb;float l=max(c.r,max(c.g,c.b));float k=smoothstep(thr,thr+.8,l);gl_FragColor=vec4(c*k,1.);}" });
-const matBlur = new T.ShaderMaterial({ uniforms: { t: { value: null }, dir: { value: new T.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false, fragmentShader: "uniform sampler2D t;uniform vec2 dir;varying vec2 vUv;void main(){vec3 c=texture2D(t,vUv).rgb*.2270;c+=(texture2D(t,vUv+dir*1.3846).rgb+texture2D(t,vUv-dir*1.3846).rgb)*.3162;c+=(texture2D(t,vUv+dir*3.2308).rgb+texture2D(t,vUv-dir*3.2308).rgb)*.0702;gl_FragColor=vec4(c,1.);}" });
+const matCopy = new T.ShaderMaterial({ uniforms: { t: { value: null } }, vertexShader: VS, depthTest: false, depthWrite: false, fragmentShader: "uniform sampler2D t;varying vec2 vUv;void main(){gl_FragColor=vec4(texture2D(t,vUv).rgb,1.);}" });
+    const matBlur = new T.ShaderMaterial({ uniforms: { t: { value: null }, dir: { value: new T.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false, fragmentShader: "uniform sampler2D t;uniform vec2 dir;varying vec2 vUv;void main(){vec3 c=texture2D(t,vUv).rgb*.2270;c+=(texture2D(t,vUv+dir*1.3846).rgb+texture2D(t,vUv-dir*1.3846).rgb)*.3162;c+=(texture2D(t,vUv+dir*3.2308).rgb+texture2D(t,vUv-dir*3.2308).rgb)*.0702;gl_FragColor=vec4(c,1.);}" });
 const matComp = new T.ShaderMaterial({ uniforms: { scene: { value: null }, b1: { value: null }, b2: { value: null }, b3: { value: null }, time: { value: 0 }, speed: { value: 0 }, shake: { value: 0 }, flash: { value: 0 }, bloom: { value: .55 }, aspect: { value: 1 }, pulse: { value: 0 } }, vertexShader: VS, depthTest: false, depthWrite: false,
   fragmentShader: `uniform sampler2D scene,b1,b2,b3;uniform float time,speed,shake,flash,bloom,aspect,pulse;varying vec2 vUv;
   vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
@@ -48,7 +49,7 @@ function renderPost() {
   renderer.setRenderTarget(rtScene); renderer.render(scene, camera);
   matBright.uniforms.t.value = rtScene.texture; fsPass(matBright, bloomA[0]);
   for (let i = 0; i < 3; i++) {
-    if (i > 0) { matBlur.uniforms.t.value = bloomA[i - 1].texture; matBlur.uniforms.dir.value.set(0, 0); fsMesh.material = new T.MeshBasicMaterial({ map: bloomA[i - 1].texture, depthTest: false }); fsPass(fsMesh.material, bloomA[i]); }
+    if (i > 0) { matBlur.uniforms.t.value = bloomA[i - 1].texture; matBlur.uniforms.dir.value.set(0, 0); matCopy.uniforms.t.value = bloomA[i - 1].texture; fsPass(matCopy, bloomA[i]); }
     const w = bloomA[i].width, h = bloomA[i].height;
     matBlur.uniforms.t.value = bloomA[i].texture; matBlur.uniforms.dir.value.set(1 / w, 0); fsPass(matBlur, bloomB[i]);
     matBlur.uniforms.t.value = bloomB[i].texture; matBlur.uniforms.dir.value.set(0, 1 / h); fsPass(matBlur, bloomA[i]);

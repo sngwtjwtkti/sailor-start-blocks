@@ -70,7 +70,7 @@ function buildCar(P) {
       car.userData.wheels.forEach(function (w) { w.spin.scale.setScalar(1.18); w.pivot.position.y = .5; });
     }
     bake(car.userData.body, true); car.userData.wheels.forEach(function (w) { bake(w.spin, true); });
-    shadowed(car); return car;
+    shadowed(car); car.traverse(function (c) { if (c.isMesh && (c.material.transparent || c.material.emissiveIntensity > 0)) c.castShadow = false; }); return car;
   }
   // ----- enemies (same rig interface: userData {m, head, arms[2], legs[2], tail}) -----
 const fur = mat("#8a5a34", { roughness: .95 }), furDark = mat("#5e3b1f", { roughness: .95 }), face = mat("#e9c49a", { roughness: .8 }), eyeM = mat("#101010"), whiteM = mat("#ffffff");
