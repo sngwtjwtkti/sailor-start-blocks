@@ -2,7 +2,9 @@
 (() => {
 "use strict";
 const T = THREE, $ = id => document.getElementById(id);
-const CFG = { half: 24, win: 12, maxHits: 4, maxMonkeys: 7, totalMonkeys: 30, spawnEvery: 1.5, throwEvery: 2.8, bananaHitR: 1.7 };
+const SPEC = window.__SPEC;
+const CFG = { half: SPEC.arena.half, win: SPEC.rules.win.kills, maxHits: SPEC.rules.lose.hits, maxMonkeys: SPEC.enemy.maxAlive, totalMonkeys: SPEC.enemy.total, spawnEvery: SPEC.enemy.spawnEvery, throwEvery: SPEC.enemy.throw.every, bananaHitR: SPEC.projectile.hitRadius, throwRange: SPEC.enemy.throw.range, maxSpeed: SPEC.player.maxSpeed };
+document.title = SPEC.title; document.getElementById("hudlabel").textContent = SPEC.enemy.nouns + " " + SPEC.enemy.verb; document.getElementById("brake").textContent = SPEC.text.brake;
 const hash = location.hash, LOW = /low/.test(hash) || (matchMedia("(pointer:coarse)").matches);
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -172,12 +174,12 @@ const brake = $("brake"); brake.addEventListener("touchstart", e => { e.preventD
 
 // ---------- HUD ----------
 const hudSq = $("sq"), hudBar = $("sqbar"), hudHearts = $("hearts"), hudSpd = $("spd"), hudCombo = $("combo");
-function hud() { hudSq.textContent = `${squashed}/${CFG.win}`; hudBar.style.width = (squashed / CFG.win * 100) + "%"; let h = ""; for (let i = 0; i < CFG.maxHits; i++) h += `<span class="${i < CFG.maxHits - hits ? "on" : "off"}">🍌</span>`; hudHearts.innerHTML = h; }
+function hud() { hudSq.textContent = `${squashed}/${CFG.win}`; hudBar.style.width = (squashed / CFG.win * 100) + "%"; let h = ""; for (let i = 0; i < CFG.maxHits; i++) h += `<span class="${i < CFG.maxHits - hits ? "on" : "off"}">${SPEC.projectile.emoji}</span>`; hudHearts.innerHTML = h; }
 function showMsg(t) { const m = $("msg"); m.textContent = t; m.classList.remove("show"); void m.offsetWidth; m.classList.add("show"); }
 function reset() {
   monkeys.splice(0).forEach(k => scene.remove(k.g)); bananas.splice(0).forEach(b => { scene.remove(b.g); scene.remove(b.mk); }); fx.splice(0).forEach(p => scene.remove(p.m)); texts.splice(0).forEach(t => t.el.remove());
   Object.assign(S, { x: 0, z: 14, heading: Math.PI, speed: 0, lat: 0, steer: 0, spin: 0, spinT: 0, tilt: 0, boost: 1 }); spawnT = .4; spawned = 0; squashed = 0; hits = 0; state = "playing"; time = 0; shake = 0; flash = 0; combo = 0;
-  $("end").classList.remove("show"); hud(); showMsg("Squash 12 monkeys! Dodge the bananas!");
+  $("end").classList.remove("show"); hud(); showMsg(SPEC.text.start);
 }
 $("again").addEventListener("click", () => { audioInit(); reset(); });
 addEventListener("keydown", e => { if (state !== "playing" && (e.code === "Enter" || e.code === "KeyR")) reset(); });
@@ -196,7 +198,7 @@ function step(dt) {
       const d = angDiff(S.heading, want); str = clamp(d * 2.2, -1, 1); thr = mag > .85 ? 1 : mag; if (Math.abs(d) > 2.4) thr = -.4; }
   }
   const spinning = S.spin > 0; if (spinning) { S.spin -= dt; thr = 0; str = 0; }
-  const maxSp = 17 * S.boost, acc = 24;
+  const maxSp = CFG.maxSpeed * S.boost, acc = 24;
   if (thr > 0) S.speed += acc * thr * dt * (1 - Math.max(0, S.speed) / (maxSp + 2)); else if (thr < 0) S.speed += (S.speed > 0 ? -40 : -12) * -thr * dt; else S.speed -= Math.sign(S.speed) * Math.min(Math.abs(S.speed), 6 * dt);
   if (br) S.speed -= Math.sign(S.speed) * Math.min(Math.abs(S.speed), 36 * dt);
   S.speed = clamp(S.speed, -6, maxSp);
@@ -210,12 +212,12 @@ function step(dt) {
   const lim = H - 1.7; let wall = false;
   if (S.x > lim) { S.x = lim; wall = true; } if (S.x < -lim) { S.x = -lim; wall = true; } if (S.z > lim) { S.z = lim; wall = true; } if (S.z < -lim) { S.z = -lim; wall = true; }
   if (wall && Math.abs(S.speed) > 5) { S.speed *= -.35; S.lat *= -.4; shake = Math.max(shake, .45); sfx("wall"); }
-  S.tilt = lerp(S.tilt, -S.steer * clamp(S.speed / 17, 0, 1) * .12 + clamp(S.lat * .02, -.12, .12), 1 - Math.exp(-8 * dt));
+  S.tilt = lerp(S.tilt, -S.steer * clamp(S.speed / CFG.maxSpeed, 0, 1) * .12 + clamp(S.lat * .02, -.12, .12), 1 - Math.exp(-8 * dt));
   if ((Math.abs(S.lat) > 2.5 || (br && S.speed > 6)) && Math.random() < dt * 40) dust(S.x - fx_ * 1.3, S.z - fz * 1.3, 1);
   // transforms
-  car.position.set(S.x, 0, S.z); car.rotation.y = S.heading; const bd = car.userData.body; bd.rotation.z = S.tilt; bd.rotation.x = clamp(-(thr) * .025 + (br ? .03 : 0), -.06, .06); bd.position.y = Math.sin(time * 28) * .012 * clamp(S.speed / 17, 0, 1);
+  car.position.set(S.x, 0, S.z); car.rotation.y = S.heading; const bd = car.userData.body; bd.rotation.z = S.tilt; bd.rotation.x = clamp(-(thr) * .025 + (br ? .03 : 0), -.06, .06); bd.position.y = Math.sin(time * 28) * .012 * clamp(S.speed / CFG.maxSpeed, 0, 1);
   for (const w of car.userData.wheels) { w.spin.rotation.x += S.speed * dt / .42; if (w.front) w.pivot.rotation.y = S.steer * .5; }
-  if (engine && AC) { const sp = Math.abs(S.speed) / 17; engine.o.frequency.setTargetAtTime(55 + sp * 130, AC.currentTime, .05); engine.o2.frequency.setTargetAtTime(110 + sp * 262, AC.currentTime, .05); engine.g.gain.setTargetAtTime(state === "playing" ? .035 + sp * .05 : 0, AC.currentTime, .08); engine.f.frequency.setTargetAtTime(500 + sp * 900, AC.currentTime, .05); }
+  if (engine && AC) { const sp = Math.abs(S.speed) / CFG.maxSpeed; engine.o.frequency.setTargetAtTime(55 + sp * 130, AC.currentTime, .05); engine.o2.frequency.setTargetAtTime(110 + sp * 262, AC.currentTime, .05); engine.g.gain.setTargetAtTime(state === "playing" ? .035 + sp * .05 : 0, AC.currentTime, .08); engine.f.frequency.setTargetAtTime(500 + sp * 900, AC.currentTime, .05); }
   // --- monkeys ---
   spawnT -= dt; if (spawnT <= 0 && state === "playing") { spawnMonkey(); spawnT = CFG.spawnEvery; }
   for (let i = monkeys.length - 1; i >= 0; i--) {
@@ -226,7 +228,7 @@ function step(dt) {
     let sp = 0;
     if (k.windup > 0) { k.windup -= dt; sp = 0; k.dir = Math.atan2(-dx, -dz) + Math.PI * 0; u.arms[0].rotation.x = u.arms[1].rotation.x = -2.6 + Math.sin(k.windup * 30) * .2; if (k.windup <= 0) { throwBanana(k); u.arms[0].rotation.x = u.arms[1].rotation.x = 1.2; } }
     else {
-      k.throwT -= dt; if (k.throwT <= 0 && state === "playing" && dist < 34) { k.windup = .55; k.throwT = rnd(CFG.throwEvery * .8, CFG.throwEvery * 1.5); }
+      k.throwT -= dt; if (k.throwT <= 0 && state === "playing" && dist < CFG.throwRange) { k.windup = .55; k.throwT = rnd(CFG.throwEvery * .8, CFG.throwEvery * 1.5); }
       if (dist < 8) { k.dir = Math.atan2(dx, dz); sp = 4.8; } // panic: run away from the car
       else { if (Math.random() < dt * .6) k.dir += rnd(-1.4, 1.4); sp = 2.4; }
       u.arms[0].rotation.x = Math.sin(k.t * 9) * .7; u.arms[1].rotation.x = -Math.sin(k.t * 9) * .7;
@@ -238,7 +240,7 @@ function step(dt) {
     // squash!
     if (state === "playing" && Math.hypot(k.x - S.x, k.z - S.z) < 1.9 && Math.abs(S.speed) > 3 && S.spin <= 0) {
       k.dead = .001; squashed++; combo++; comboT = 2.2; sfx("splat"); burst(k.x, 1, k.z, "#8a5a34", 12, 6, 6); burst(k.x, 1.2, k.z, "#ffd21f", 8, 5, 7, .9); burst(k.x, 1, k.z, "#ffffff", 5, 4, 5, .6, .6);
-      shake = Math.max(shake, .3); S.speed *= .93; hitStop = .07; pulseT = 1; camera.fov += 5; camera.updateProjectionMatrix(); floatText(combo > 1 ? `SPLAT x${combo}!` : "SPLAT!", k.x, 2.4, k.z, combo > 1 ? "big" : ""); hud();
+      shake = Math.max(shake, .3); S.speed *= .93; hitStop = .07; pulseT = 1; camera.fov += 5; camera.updateProjectionMatrix(); floatText(combo > 1 ? `${SPEC.text.kill.replace("!", "")} x${combo}!` : SPEC.text.kill, k.x, 2.4, k.z, combo > 1 ? "big" : ""); hud();
       if (squashed >= CFG.win) endGame(true);
     }
   }
@@ -248,25 +250,25 @@ function step(dt) {
     b.g.position.set(x, Math.max(.3, y), z); b.g.rotation.set(b.t * b.rot, b.t * b.rot * .7, 0); const pulse = .85 + Math.sin(b.t * 14) * .15; b.mk.scale.setScalar(.6 + .4 * u * pulse); b.mk.material.opacity = .35 + .5 * u;
     if (u >= 1) {
       const d = Math.hypot(b.tx - S.x, b.tz - S.z); scene.remove(b.g); scene.remove(b.mk); bananas.splice(i, 1);
-      if (d < CFG.bananaHitR && state === "playing") { hits++; S.spin = .9; S.spinT = Math.random() < .5 ? 1 : -1; S.speed *= .35; shake = 1; flash = 1; combo = 0; sfx("hit"); burst(S.x, 1.2, S.z, "#ffd21f", 16, 6, 6); burst(S.x, 1.2, S.z, "#ff5a3c", 8, 5, 6); floatText("BANANA!", S.x, 2.8, S.z, "bad"); hud(); if (hits >= CFG.maxHits) endGame(false); }
+      if (d < CFG.bananaHitR && state === "playing") { hits++; S.spin = .9; S.spinT = Math.random() < .5 ? 1 : -1; S.speed *= .35; shake = 1; flash = 1; combo = 0; sfx("hit"); burst(S.x, 1.2, S.z, "#ffd21f", 16, 6, 6); burst(S.x, 1.2, S.z, "#ff5a3c", 8, 5, 6); floatText(SPEC.projectile.hitLabel, S.x, 2.8, S.z, "bad"); hud(); if (hits >= CFG.maxHits) endGame(false); }
       else { burst(b.tx, .3, b.tz, "#ffd21f", 6, 3, 3, .5); }
     }
   }
   // --- fx ---
   for (let i = fx.length - 1; i >= 0; i--) { const p = fx[i]; p.life -= dt; if (p.life <= 0) { scene.remove(p.m); fx.splice(i, 1); continue; } p.vy -= p.g * dt; p.m.position.x += p.vx * dt; p.m.position.y = Math.max(.05, p.m.position.y + p.vy * dt); p.m.position.z += p.vz * dt; const f = p.life / p.max; if (p.grow) p.m.scale.multiplyScalar(1 + p.grow * dt); else p.m.scale.setScalar(Math.max(.01, p.s0 * (.3 + .7 * f))); if (p.m.material.transparent) p.m.material.opacity = Math.min(.55, f); }
   // --- camera ---
-  const cd = 9.5 + clamp(S.speed / 17, 0, 1) * 2.2, tx = S.x - Math.sin(S.heading) * cd, tz = S.z - Math.cos(S.heading) * cd; const kf = 1 - Math.exp(-5 * dt);
-  camPos.x = lerp(camPos.x, tx, kf); camPos.z = lerp(camPos.z, tz, kf); camPos.y = lerp(camPos.y, 6.2 + clamp(S.speed / 17, 0, 1) * 1.3, kf);
+  const cd = 9.5 + clamp(S.speed / CFG.maxSpeed, 0, 1) * 2.2, tx = S.x - Math.sin(S.heading) * cd, tz = S.z - Math.cos(S.heading) * cd; const kf = 1 - Math.exp(-5 * dt);
+  camPos.x = lerp(camPos.x, tx, kf); camPos.z = lerp(camPos.z, tz, kf); camPos.y = lerp(camPos.y, 6.2 + clamp(S.speed / CFG.maxSpeed, 0, 1) * 1.3, kf);
   shake = Math.max(0, shake - dt * 2.2); const sh = shake * shake * .6; camera.position.set(camPos.x + rnd(-sh, sh), camPos.y + rnd(-sh, sh), camPos.z + rnd(-sh, sh));
   camLook.x = lerp(camLook.x, S.x + Math.sin(S.heading) * 4, kf); camLook.z = lerp(camLook.z, S.z + Math.cos(S.heading) * 4, kf); camera.lookAt(camLook.x, 1.1, camLook.z);
-  const wantFov = 58 + clamp(S.speed / 17, 0, 1) * 10; if (Math.abs(camera.fov - wantFov) > .05) { camera.fov = lerp(camera.fov, wantFov, 1 - Math.exp(-4 * dt)); camera.updateProjectionMatrix(); }
+  const wantFov = 58 + clamp(S.speed / CFG.maxSpeed, 0, 1) * 10; if (Math.abs(camera.fov - wantFov) > .05) { camera.fov = lerp(camera.fov, wantFov, 1 - Math.exp(-4 * dt)); camera.updateProjectionMatrix(); }
   sun.position.set(S.x + 18, 30, S.z + 12); sun.target.position.set(S.x, 0, S.z); sun.target.updateMatrixWorld();
   flash = Math.max(0, flash - dt * 2.5); $("flash").style.opacity = flash * .55; hudSpd.textContent = Math.round(Math.abs(S.speed) * 6.5) + " km/h";
   hudCombo.textContent = combo > 1 ? `Combo x${combo}` : ""; hudCombo.style.opacity = combo > 1 ? 1 : 0;
 }
 const camPos = new T.Vector3(0, 7, 24), camLook = new T.Vector3(0, 1, 14); function camYaw() { return Math.atan2(camLook.x - camPos.x, camLook.z - camPos.z); }
 function lerpAng(a, b, t) { return a + angDiff(a, b) * t; }
-function endGame(win) { state = win ? "won" : "lost"; sfx(win ? "win" : "lose"); $("endt").textContent = win ? "YOU WIN!" : "GAME OVER"; $("ends").textContent = win ? `You squashed all ${CFG.win} monkeys!` : `Monkeys squashed: ${squashed}/${CFG.win}`; $("end").className = "show " + (win ? "win" : "lose"); if (win) burst(S.x, 3, S.z, "#ffd21f", 40, 9, 10, 1.6, 1.4); }
+function endGame(win) { state = win ? "won" : "lost"; sfx(win ? "win" : "lose"); $("endt").textContent = win ? SPEC.text.win : SPEC.text.lose; $("ends").textContent = win ? `You ${SPEC.enemy.verb} all ${CFG.win} ${SPEC.enemy.nouns}!` : `${SPEC.enemy.nouns[0].toUpperCase() + SPEC.enemy.nouns.slice(1)} ${SPEC.enemy.verb}: ${squashed}/${CFG.win}`; $("end").className = "show " + (win ? "win" : "lose"); if (win) burst(S.x, 3, S.z, "#ffd21f", 40, 9, 10, 1.6, 1.4); }
 // text labels follow world positions
 const vtmp = new T.Vector3();
 function updateTexts(dt) { for (let i = texts.length - 1; i >= 0; i--) { const t = texts[i]; t.t += dt; t.wy += dt * 1.6; vtmp.set(t.wx, t.wy, t.wz).project(camera); const x = (vtmp.x * .5 + .5) * innerWidth, y = (-vtmp.y * .5 + .5) * innerHeight; t.el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%) scale(${1 + Math.min(.3, t.t * 2)})`; t.el.style.opacity = clamp(1.6 - t.t, 0, 1); if (t.t > 1.4) { t.el.remove(); texts.splice(i, 1); } } }
@@ -280,12 +282,12 @@ function frame(now) {
   let dt = (now - last) / 1000; last = now; if (!isFinite(dt) || dt < 0) dt = 1 / 60; dt = Math.min(dt, 1 / 20);
   fpsAcc += dt; fpsN++; if (fpsAcc > 1) { fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; if (/fps/.test(hash)) $("fps").textContent = fps + " fps"; }
   if (state === "playing" || true) step(state === "playing" ? dt : dt * .35);
-  updateTexts(dt); FX.update({ time, speed01: clamp(Math.abs(S.speed) / 17, 0, 1) ** 1.5, shake, flash, pulse: Math.max(0, pulseT) }); pulseT = Math.max(0, pulseT - dt * 4); FX.render();
+  updateTexts(dt); FX.update({ time, speed01: clamp(Math.abs(S.speed) / CFG.maxSpeed, 0, 1) ** 1.5, shake, flash, pulse: Math.max(0, pulseT) }); pulseT = Math.max(0, pulseT - dt * 4); FX.render();
   if (!started) { started = true; $("loading").style.display = "none"; }
 }
 // ---------- test hooks (autopilot + snapshot) ----------
 window.__mrr = { pilot: () => { const alive = monkeys.filter(k => !k.dead); if (!alive.length) { stick.on = false; return; } alive.sort((a, b) => Math.hypot(a.x - S.x, a.z - S.z) - Math.hypot(b.x - S.x, b.z - S.z)); const k = alive[0], w = Math.atan2(k.x - S.x, k.z - S.z), a = camYaw() - w; stick.on = true; stick.x = Math.sin(a); stick.y = Math.cos(a); }, get state() { return { state, squashed, hits, monkeys: monkeys.length, bananas: bananas.length, fps, x: +S.x.toFixed(1), z: +S.z.toFixed(1), speed: +S.speed.toFixed(1) }; },
-  step: n => { for (let i = 0; i < n; i++) step(1 / 60); FX.update({ time, speed01: clamp(Math.abs(S.speed) / 17, 0, 1) ** 1.5, shake, flash }); FX.render(); }, auto: on => { window.__auto = on; }, setStick: (x, y) => { stick.on = !!(x || y); stick.x = x; stick.y = y; }, shot: () => cv.toDataURL("image/png") };
+  step: n => { for (let i = 0; i < n; i++) step(1 / 60); FX.update({ time, speed01: clamp(Math.abs(S.speed) / CFG.maxSpeed, 0, 1) ** 1.5, shake, flash }); FX.render(); }, auto: on => { window.__auto = on; }, setStick: (x, y) => { stick.on = !!(x || y); stick.x = x; stick.y = y; }, shot: () => cv.toDataURL("image/png") };
 reset(); hud(); camPos.set(0, 7, 24); camLook.set(0, 1, 14);
 requestAnimationFrame(frame);
 })();

@@ -1,0 +1,12 @@
+{
+  "kit": "drive-arena",
+  "title": "Monkey Road Rage",
+  "prompt": "drive a car, drive on monkeys, they throw bananas, 4 hits lose",
+  "arena": { "half": 24 },
+  "player": { "vehicle": "sportscar", "maxSpeed": 17 },
+  "enemy": { "model": "monkey", "noun": "monkey", "nouns": "monkeys", "verb": "squashed", "maxAlive": 7, "total": 30, "spawnEvery": 1.5,
+             "throw": { "projectile": "banana", "every": 2.8, "range": 34 } },
+  "projectile": { "model": "banana", "hitRadius": 1.7, "emoji": "🍌", "hitLabel": "BANANA!" },
+  "rules": { "win": { "kills": 12 }, "lose": { "hits": 4 } },
+  "text": { "kill": "SPLAT!", "start": "Squash 12 monkeys! Dodge the bananas!", "win": "YOU WIN!", "lose": "GAME OVER", "brake": "DRIFT" }
+}
