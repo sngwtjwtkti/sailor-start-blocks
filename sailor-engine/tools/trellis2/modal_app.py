@@ -101,23 +101,26 @@ class Trellis:
         }
 
 
-@app.function(image=modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]"),
-              secrets=[modal.Secret.from_name("sailor-gpu")], timeout=900)
-@modal.fastapi_endpoint(method="POST")
-async def image_to_3d(request: "fastapi.Request", resolution: int = 512):
-    """POST PNG bytes with `Authorization: Bearer <SAILOR_GPU_TOKEN>`; returns the GLB. Needs Modal secret `sailor-gpu`."""
-    import hmac
-    from fastapi import Response
-    tok = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-    want = os.environ.get("SAILOR_GPU_TOKEN", "")
-    if not want or not hmac.compare_digest(tok, want):
-        return Response("unauthorized", status_code=401)
-    png = await request.body()
-    if not (0 < len(png) <= 20_000_000) or resolution not in (512, 1024, 1536):
-        return Response("bad request", status_code=400)
-    r = await Trellis().generate.remote.aio(png, resolution)
-    return Response(r["glb"], media_type="model/gltf-binary",
-                    headers={"x-gen-seconds": str(r["gen_seconds"]), "x-total-seconds": str(r["total_seconds"])})
+# The token-gated web endpoint needs the Modal secret `sailor-gpu` (SAILOR_GPU_TOKEN). It is only registered when SAILOR_DEPLOY_ENDPOINT=1,
+# so benchmarks run without creating any secret in your Modal account.
+if os.environ.get("SAILOR_DEPLOY_ENDPOINT") == "1":
+    @app.function(image=modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]"),
+                  secrets=[modal.Secret.from_name("sailor-gpu")], timeout=900)
+    @modal.fastapi_endpoint(method="POST")
+    async def image_to_3d(request: "fastapi.Request", resolution: int = 512):
+        """POST PNG bytes with `Authorization: Bearer <SAILOR_GPU_TOKEN>`; returns the GLB. Needs Modal secret `sailor-gpu`."""
+        import hmac
+        from fastapi import Response
+        tok = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        want = os.environ.get("SAILOR_GPU_TOKEN", "")
+        if not want or not hmac.compare_digest(tok, want):
+            return Response("unauthorized", status_code=401)
+        png = await request.body()
+        if not (0 < len(png) <= 20_000_000) or resolution not in (512, 1024, 1536):
+            return Response("bad request", status_code=400)
+        r = await Trellis().generate.remote.aio(png, resolution)
+        return Response(r["glb"], media_type="model/gltf-binary",
+                        headers={"x-gen-seconds": str(r["gen_seconds"]), "x-total-seconds": str(r["total_seconds"])})
 
 
 @app.local_entrypoint()

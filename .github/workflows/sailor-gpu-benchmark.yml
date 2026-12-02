@@ -43,6 +43,8 @@ jobs:
       - name: Deploy endpoint
         if: ${{ steps.req.outputs.deploy == 'true' }}
         shell: bash
+        env:
+          SAILOR_DEPLOY_ENDPOINT: "1"
         run: |
           set -o pipefail
           modal deploy sailor-engine/tools/trellis2/modal_app.py 2>&1 | tee out/deploy.log
