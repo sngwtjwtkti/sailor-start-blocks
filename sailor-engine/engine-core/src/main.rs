@@ -310,6 +310,14 @@ fn main() {
         let seed: u64 = arg("--seed").and_then(|v| v.parse().ok()).unwrap_or(1);
         println!("{}", face_perf::bake_json(&face_perf::Performance::speak(&text, emo, 0.8, seed), fps)); return;
     }
+    // --accept-character <file.json> [--tier hero|mobile]: runs the pass/fail rig acceptance suite; exit 0 only if every check passes.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--accept-character").nth(1) {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
+        let c: char_accept::CharacterData = serde_json::from_str(&text).unwrap_or_else(|e| { eprintln!("bad character json: {e}"); std::process::exit(2) });
+        let tier = if std::env::args().skip_while(|a| a != "--tier").nth(1).as_deref() == Some("mobile") { char_accept::Tier::Mobile } else { char_accept::Tier::Hero };
+        let r = char_accept::accept(&c, tier); println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+        std::process::exit(if char_accept::passed(&r) { 0 } else { 1 });
+    }
     // --shop-test <file>: plays the game headlessly with a simulated host that buys every item and watches every ad; exit 0 only if every sale and reward changes the game and nothing breaks.
     if let Some(path) = std::env::args().skip_while(|a| a != "--shop-test").nth(1) {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });

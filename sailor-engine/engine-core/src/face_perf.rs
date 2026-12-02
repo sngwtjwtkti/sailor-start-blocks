@@ -26,9 +26,9 @@ pub fn viseme_controls(v: Viseme) -> Controls {
         Viseme::NN => { set(&mut c, "jawOpen", 0.15); }
         Viseme::RR => { set(&mut c, "mouthPucker", 0.4); set(&mut c, "mouthFunnel", 0.2); set(&mut c, "jawOpen", 0.2); }
         Viseme::AA => { set(&mut c, "jawOpen", 0.7); set2(&mut c, "mouthLowerDown", 0.3); }
-        Viseme::E => { set(&mut c, "jawOpen", 0.3); set2(&mut c, "mouthSmile", 0.4); set2(&mut c, "mouthStretch", 0.3); }
-        Viseme::I => { set(&mut c, "jawOpen", 0.2); set2(&mut c, "mouthSmile", 0.5); set2(&mut c, "mouthStretch", 0.4); }
-        Viseme::O => { set(&mut c, "jawOpen", 0.35); set(&mut c, "mouthFunnel", 0.7); set(&mut c, "mouthPucker", 0.2); }
+        Viseme::E => { set(&mut c, "jawOpen", 0.38); set2(&mut c, "mouthSmile", 0.4); set2(&mut c, "mouthStretch", 0.3); }
+        Viseme::I => { set(&mut c, "jawOpen", 0.3); set2(&mut c, "mouthSmile", 0.5); set2(&mut c, "mouthStretch", 0.4); }
+        Viseme::O => { set(&mut c, "jawOpen", 0.45); set(&mut c, "mouthFunnel", 0.7); set(&mut c, "mouthPucker", 0.2); }
         Viseme::U => { set(&mut c, "jawOpen", 0.15); set(&mut c, "mouthPucker", 0.8); set(&mut c, "mouthFunnel", 0.3); }
     }
     c
@@ -60,7 +60,7 @@ pub fn text_to_keys(text: &str, rate: f32) -> Vec<Key> {
             ('.', _) | ('!', _) | ('?', _) => (Viseme::Sil, 1), (',', _) | (';', _) | (':', _) => (Viseme::Sil, 1),
             (' ', _) => (Viseme::Sil, 1), _ => { i += 1; continue; }
         };
-        let d = match c { '.' | '!' | '?' => 0.28, ',' | ';' | ':' => 0.16, ' ' => 0.05, _ if is_vowel(v) => 0.12, _ => 0.07 };
+        let d = match c { '.' | '!' | '?' => 0.28, ',' | ';' | ':' => 0.16, ' ' => 0.05, _ if is_vowel(v) => 0.12, _ if v == Viseme::PP => 0.10, _ => 0.07 };
         push(v, d, &mut t, &mut out);
         i += adv;
     }
@@ -76,13 +76,13 @@ pub fn mouth_at(keys: &[Key], t: f32) -> Controls {
     for k in keys {
         let c = k.t + k.dur * 0.5;
         let tau = (k.dur * if is_vowel(k.v) { 1.3 } else { 0.9 }).max(0.03);
-        let strength = match k.v { Viseme::PP => 3.0, Viseme::FF => 2.2, Viseme::Sil => 0.35, _ if is_vowel(k.v) => 1.0, _ => 1.4 };
+        let strength = match k.v { Viseme::PP => 3.0, Viseme::FF => 2.2, Viseme::Sil => 0.35, _ if is_vowel(k.v) => 1.5, _ => 1.4 };
         let d = strength * (-((t - c).abs() / tau)).exp();
         if d < 1e-4 { continue; }
         let tgt = viseme_controls(k.v);
         for j in 0..52 { acc[j] += d * tgt.0[j]; }
         wsum += d;
-        if k.v == Viseme::PP { closure = closure.max((1.0 - (t - c).abs() / (k.dur * 0.6)).clamp(0.0, 1.0) * 0.95); }
+        if k.v == Viseme::PP { { let a = (t - c).abs(); let ramp = (1.0 - (a - 0.02).max(0.0) / 0.045).clamp(0.0, 1.0); closure = closure.max(ramp * 0.95); } }
     }
     let mut out = Controls::default();
     if wsum > 0.0 { for j in 0..52 { out.0[j] = (acc[j] / wsum).clamp(0.0, 1.0); } }

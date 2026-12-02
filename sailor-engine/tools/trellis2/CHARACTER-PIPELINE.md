@@ -36,3 +36,8 @@ AI does not produce the final rig mesh. AI supplies likeness + textures; the rig
 - Existing: 52 ARKit controls (`facial_channels.rs`), two-bone IK/FABRIK, swing/twist, dual-quaternion skinning, motion matching.
 ## Still missing (honest)
 Audio-driven lip-sync (forced aligner), video face capture solver, wrinkle-map blending, sculpted correctives data, mocap retarget from BVH/FBX, the photoreal base head/body, and any GPU run.
+
+## Added: acceptance suite
+`char_accept.rs` + `engine-core --accept-character <file.json> [--tier hero|mobile]`: triangle and texture budgets, finite numbers, skin-weight validity, all 52 morphs present/non-trivial/bounded/left-right balanced, and 5 fixed lip-sync sentences (jaw opens, lips close on p/b/m at 30 fps, deformation bounded). It found and fixed two real lip-sync defects (closures missed at 30 fps, weak jaw on ee/sh). It cannot judge beauty.
+## Reference policy
+The supplied photos (another studio's watermarked work, resembling an existing game character) are NOT copied or fed to the generator. They set the quality bar only; the test character is an original adventurer.
