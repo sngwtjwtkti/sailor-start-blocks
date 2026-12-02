@@ -40,7 +40,16 @@ pub struct Sim {
     pub game: Option<Box<crate::gamerules::GameRuntime>>, pub pending_actions: Vec<String>,
     /// Haptic requests raised by game rules (`cue` with channel "haptic"); the platform layer drains them.
     pub haptic_cues: Vec<String>,
+    /// Arcade car when the project declares `player.vehicle`; parts that ride along with their parent (car body, monkey limbs).
+    pub car: Option<Car>, pub followers: Vec<Follow>,
 }
+
+/// Arcade vehicle state. Heading 0 faces -z; positive heading turns left.
+#[derive(Copy, Clone, Debug)]
+pub struct Car { pub heading: f32, pub speed: f32, pub slip: f32, pub max_speed: f32, pub accel: f32, pub turn: f32, pub grip: f32, pub radius: f32 }
+/// A drawn piece attached to a parent entity: offset in the parent's heading frame, measured from the parent's feet.
+#[derive(Copy, Clone, Debug)]
+pub struct Follow { pub e: EntityId, pub parent: EntityId, pub off: Vec3, pub base: f32, pub swing: f32, pub phase: f32 }
 pub const MAX_HEALTH: f32 = 100.0;
 pub const MAX_STAMINA: f32 = 100.0;
 
@@ -81,11 +90,74 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new() }
+            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new() }
+    }
+
+    /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
+    pub fn attach_part(&mut self, parent: EntityId, base: f32, part: &crate::game::Part) -> EntityId {
+        let e = self.ecs.spawn();
+        let (mesh, mat) = match part.shape { crate::game::Shape::Box => (0, 1), crate::game::Shape::Sphere => (2, 2) };
+        let s = Vec3::from_array(part.size) * 2.0;
+        self.ecs.transforms.insert(e, Transform::at(Vec3::ZERO).scaled(s));
+        self.ecs.renderables.insert(e, Renderable { mesh_id: mesh, material_id: mat, color: part.color });
+        self.followers.push(Follow { e, parent, off: Vec3::from_array(part.at), base, swing: part.swing, phase: (self.followers.len() as f32) * 1.7 });
+        e
+    }
+    /// Hide the parent's own mesh (its collider and gameplay stay) once a part model stands in for it.
+    pub fn hide_base(&mut self, e: EntityId) { if let Some(t) = self.ecs.transforms.get_mut(e) { t.scale = Vec3::splat(0.001); } }
+    /// Switch the player to an arcade car with the given parts.
+    pub fn make_car(&mut self, spec: &crate::game::VehicleSpec) {
+        let Some(pl) = self.player else { return };
+        let radius = 1.05;
+        self.rigs.remove(pl);
+        self.ecs.colliders.insert(pl, Collider::Sphere { radius });
+        if let Some(t) = self.ecs.transforms.get_mut(pl) { t.position.y = radius + 0.02; }
+        self.hide_base(pl);
+        self.car = Some(Car { heading: std::f32::consts::PI * 0.0, speed: 0.0, slip: 0.0, max_speed: spec.max_speed, accel: spec.accel, turn: spec.turn, grip: spec.grip, radius });
+        for p in crate::carmodels::parts(spec.kind, spec.color) { self.attach_part(pl, radius, &p); }
+    }
+    /// Horizontal speed of the player (the car, or the walker).
+    pub fn player_speed(&self) -> f32 { self.player.and_then(|p| self.ecs.velocities.get(p)).map(|v| Vec2::new(v.linear.x, v.linear.z).length()).unwrap_or(0.0) }
+    fn drive(&mut self, e: EntityId, dt: f32, inp: Input) {
+        let Some(mut c) = self.car else { return };
+        let Some(v) = self.ecs.velocities.get_mut(e) else { return };
+        let throttle = inp.move_input.y.clamp(-1.0, 1.0); let steer = inp.move_input.x.clamp(-1.0, 1.0);
+        let fwd = Vec3::new(-c.heading.sin(), 0.0, -c.heading.cos()); let right = Vec3::new(c.heading.cos(), 0.0, -c.heading.sin());
+        let mut vf = v.linear.dot(fwd); let mut vl = v.linear.dot(right);
+        let target = if throttle >= 0.0 { throttle * c.max_speed } else { throttle * c.max_speed * 0.35 };
+        let braking = throttle.abs() > 0.05 && vf * throttle < 0.0;
+        let rate = if throttle.abs() < 0.05 { 3.0 } else if braking { c.accel * 2.4 } else { c.accel * (1.0 - 0.55 * (vf.abs() / c.max_speed).min(1.0)) };
+        vf += (target - vf).clamp(-rate * dt, rate * dt);
+        let sp = vf.abs();
+        let authority = (sp / 4.5).min(1.0) * (1.0 - 0.4 * (sp / c.max_speed).min(1.0));
+        c.heading += steer * -1.0 * c.turn * authority * vf.signum() * dt;
+        let drift = inp.sprint; let grip = if drift { c.grip * 0.28 } else { c.grip };
+        let fwd2 = Vec3::new(-c.heading.sin(), 0.0, -c.heading.cos()); let right2 = Vec3::new(c.heading.cos(), 0.0, -c.heading.sin());
+        // Sideways slip: the car's velocity rotates toward the new heading with the lateral part decaying by grip.
+        vl *= (1.0 - grip * dt).max(0.0);
+        let old_fwd_part = fwd * vf; let _ = old_fwd_part;
+        v.linear.x = fwd2.x * vf + right2.x * vl; v.linear.z = fwd2.z * vf + right2.z * vl;
+        c.speed = vf; c.slip = vl;
+        if let Some(t) = self.ecs.transforms.get_mut(e) { t.rotation = Quat::from_rotation_y(c.heading); }
+        self.car = Some(c);
+    }
+    fn update_followers(&mut self) {
+        let time = self.tick as f32 * STEP as f32;
+        for f in &self.followers {
+            let Some((pp, pr)) = self.ecs.transforms.get(f.parent).map(|t| (t.position, t.rotation)) else { continue };
+            let moving = self.ecs.velocities.get(f.parent).map(|v| (Vec2::new(v.linear.x, v.linear.z).length() / 3.0).min(1.0)).unwrap_or(0.0);
+            let Some(t) = self.ecs.transforms.get_mut(f.e) else { continue };
+            let sw = if f.swing != 0.0 { (time * 9.0 + f.phase).sin() * f.swing * moving } else { 0.0 };
+            t.rotation = pr * Quat::from_rotation_x(sw);
+            t.position = pp - Vec3::new(0.0, f.base, 0.0) + pr * f.off;
+        }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
         self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
         if self.player == Some(e) { self.player = None; }
+        let kids: Vec<EntityId> = self.followers.iter().filter(|f| f.parent == e).map(|f| f.e).collect();
+        self.followers.retain(|f| f.parent != e && f.e != e);
+        for k in kids { self.ecs.despawn(k); }
         self.ecs.despawn(e)
     }
     /// Entities assigned to a chunk outside the active radius are parked: no simulation, no drawing.
@@ -247,6 +319,7 @@ impl Sim {
         self.step_core();
         self.react(from, dt);
         if let Some(mut g) = self.game.take() { g.step(self, dt, from); self.game = Some(g); }
+        self.update_followers();
     }
 
     fn step_core(&mut self) {
@@ -275,6 +348,7 @@ impl Sim {
         // Player control: camera-relative movement and jump.
         let inp = self.input;
         for &e in &ids {
+            if self.car.is_some() && self.player == Some(e) { self.drive(e, dt, inp); continue; }
             let (Some(pc), Some(b)) = (self.ecs.players.get(e).copied(), self.ecs.bodies.get(e).copied()) else { continue };
             let Some(v) = self.ecs.velocities.get_mut(e) else { continue };
             let fwd = Vec3::new(-inp.cam_yaw.sin(), 0.0, -inp.cam_yaw.cos());

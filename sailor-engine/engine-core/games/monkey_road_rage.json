@@ -1,0 +1,540 @@
+{
+ "sailor": 1,
+ "name": "Monkey Road Rage",
+ "description": "Drive the car. Squash 8 monkeys. Dodge the bananas they throw - four hits and you lose.",
+ "seed": 7,
+ "world": {
+  "half": [
+   24,
+   24
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   16
+  ],
+  "speed": 6,
+  "health": 100,
+  "show_vitals": false,
+  "vehicle": {
+   "kind": "sportscar",
+   "color": [
+    0.9,
+    0.2,
+    0.17,
+    1
+   ],
+   "max_speed": 17,
+   "accel": 14,
+   "turn": 2.3,
+   "grip": 7
+  },
+  "camera": {
+   "mode": "follow",
+   "distance": 8
+  }
+ },
+ "vars": {
+  "kills": 0,
+  "hits": 0
+ },
+ "templates": {
+  "monkey": {
+   "shape": "sphere",
+   "size": [
+    0.8,
+    0.8,
+    0.8
+   ],
+   "color": [
+    0.45,
+    0.28,
+    0.14,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "monkey"
+   ],
+   "health": 1,
+   "parts": [
+    {
+     "shape": "sphere",
+     "at": [
+      0,
+      0.78,
+      0
+     ],
+     "size": [
+      0.42,
+      0.5,
+      0.36
+     ],
+     "color": [
+      0.45,
+      0.28,
+      0.14,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0,
+      0.78,
+      -0.14
+     ],
+     "size": [
+      0.28,
+      0.36,
+      0.2
+     ],
+     "color": [
+      0.85,
+      0.68,
+      0.48,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0,
+      1.42,
+      -0.04
+     ],
+     "size": [
+      0.34,
+      0.32,
+      0.32
+     ],
+     "color": [
+      0.45,
+      0.28,
+      0.14,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0,
+      1.36,
+      -0.26
+     ],
+     "size": [
+      0.2,
+      0.17,
+      0.12
+     ],
+     "color": [
+      0.85,
+      0.68,
+      0.48,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      -0.11,
+      1.47,
+      -0.33
+     ],
+     "size": [
+      0.05,
+      0.05,
+      0.04
+     ],
+     "color": [
+      0.05,
+      0.05,
+      0.05,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0.11,
+      1.47,
+      -0.33
+     ],
+     "size": [
+      0.05,
+      0.05,
+      0.04
+     ],
+     "color": [
+      0.05,
+      0.05,
+      0.05,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      -0.38,
+      1.5,
+      0
+     ],
+     "size": [
+      0.13,
+      0.13,
+      0.06
+     ],
+     "color": [
+      0.85,
+      0.68,
+      0.48,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0.38,
+      1.5,
+      0
+     ],
+     "size": [
+      0.13,
+      0.13,
+      0.06
+     ],
+     "color": [
+      0.85,
+      0.68,
+      0.48,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      -0.5,
+      0.95,
+      -0.05
+     ],
+     "size": [
+      0.12,
+      0.4,
+      0.12
+     ],
+     "color": [
+      0.3,
+      0.18,
+      0.09,
+      1
+     ],
+     "swing": 0.9
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0.5,
+      0.95,
+      -0.05
+     ],
+     "size": [
+      0.12,
+      0.4,
+      0.12
+     ],
+     "color": [
+      0.3,
+      0.18,
+      0.09,
+      1
+     ],
+     "swing": -0.9
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      -0.2,
+      0.28,
+      0
+     ],
+     "size": [
+      0.14,
+      0.3,
+      0.14
+     ],
+     "color": [
+      0.3,
+      0.18,
+      0.09,
+      1
+     ],
+     "swing": -0.8
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0.2,
+      0.28,
+      0
+     ],
+     "size": [
+      0.14,
+      0.3,
+      0.14
+     ],
+     "color": [
+      0.3,
+      0.18,
+      0.09,
+      1
+     ],
+     "swing": 0.8
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0,
+      0.6,
+      0.5
+     ],
+     "size": [
+      0.07,
+      0.07,
+      0.38
+     ],
+     "color": [
+      0.3,
+      0.18,
+      0.09,
+      1
+     ],
+     "swing": 0.5
+    }
+   ],
+   "behavior": {
+    "kind": "flee",
+    "speed": 3.6,
+    "sight": 9
+   },
+   "throws": {
+    "template": "banana",
+    "every": 12,
+    "range": 26,
+    "speed": 9,
+    "spread": 0.3
+   }
+  },
+  "banana": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    1,
+    0.85,
+    0.1,
+    1
+   ],
+   "tags": [
+    "banana"
+   ],
+   "lifetime": 3.5,
+   "parts": [
+    {
+     "shape": "sphere",
+     "at": [
+      0,
+      0.3,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.36
+     ],
+     "color": [
+      1,
+      0.85,
+      0.1,
+      1
+     ]
+    },
+    {
+     "shape": "sphere",
+     "at": [
+      0,
+      0.3,
+      -0.3
+     ],
+     "size": [
+      0.07,
+      0.07,
+      0.1
+     ],
+     "color": [
+      0.4,
+      0.3,
+      0.1,
+      1
+     ]
+    }
+   ],
+   "behavior": {
+    "kind": "projectile",
+    "velocity": [
+     0,
+     0,
+     0
+    ]
+   },
+   "on_touch": [
+    {
+     "act": "damage_player",
+     "amount": 25
+    },
+    {
+     "act": "add",
+     "var": "hits",
+     "value": 1
+    },
+    {
+     "act": "shake",
+     "amount": 0.6
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "hit"
+    },
+    {
+     "act": "message",
+     "text": "BANANA!",
+     "seconds": 1
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "spawners": [
+  {
+   "template": "monkey",
+   "every": 1.5,
+   "min": [
+    -20,
+    0.8,
+    -20
+   ],
+   "max": [
+    20,
+    0.8,
+    20
+   ],
+   "max_alive": 4,
+   "total": 30,
+   "avoid_player": 10
+  }
+ ],
+ "rules": [
+  {
+   "id": "run_over",
+   "when": {
+    "on": "every",
+    "seconds": 0.1
+   },
+   "if": {
+    "test": "all",
+    "of": [
+     {
+      "test": "near",
+      "tag": "enemy",
+      "within": 2.3
+     },
+     {
+      "test": "speed",
+      "op": ">",
+      "value": 3
+     }
+    ]
+   },
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 2.3,
+     "amount": 10
+    }
+   ]
+  },
+  {
+   "id": "splat",
+   "when": {
+    "on": "removed",
+    "tag": "monkey"
+   },
+   "do": [
+    {
+     "act": "add",
+     "var": "kills",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 100
+    },
+    {
+     "act": "shake",
+     "amount": 0.35
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "pop"
+    },
+    {
+     "act": "message",
+     "text": "SPLAT!",
+     "seconds": 0.8
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "kills",
+  "op": ">=",
+  "value": 8
+ },
+ "hud": [
+  {
+   "text": "SQUASHED {kills}/8"
+  },
+  {
+   "text": "HITS {hits}/4"
+  },
+  {
+   "text": "MONKEYS {#monkey}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "DRIVE INTO MONKEYS - DODGE THE BANANAS"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "monkey"
+  ],
+  "avoid": [
+   "banana"
+  ],
+  "give_up": 240
+ }
+}

@@ -64,7 +64,7 @@ impl ApplicationHandler for App {
                     self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP);
                 }
                 if let Some(r) = &mut self.renderer {
-                    let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; let vel = if self.fx.driving { self.fx.car_velocity() } else { self.sim.player_velocity() }; self.follow.update_moving(focus, vel, dt as f32, &mut r.camera);
+                    if let Some(c) = self.sim.car { self.follow.chase(c.heading, dt as f32); } let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; let vel = if self.fx.driving { self.fx.car_velocity() } else { self.sim.player_velocity() }; self.follow.update_moving(focus, vel, dt as f32, &mut r.camera);
                     r.camera.eye += self.sim.shake_offset();
                     let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
                     let mut items = self.sim.draw_list(); if self.fx.ragdolled() || self.fx.driving { items.retain(|d| d.mesh_id != 3); } items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
@@ -96,9 +96,10 @@ fn headless(path: &str) {
     let ticks = std::env::args().skip_while(|s| s != "--ticks").nth(1).and_then(|s| s.parse().ok()).unwrap_or(85);
     for i in 0..ticks {
         s.input.cam_yaw = follow.yaw;
-        s.input.move_input = if i < 110 { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
-        if i == 70 { s.input.jump_queued = true; }
+        s.input.move_input = if s.car.is_some() { Vec2::new(0.45 * (i as f32 * 0.035).sin(), 1.0) } else if i < 110 { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
+        if i == 70 && s.car.is_none() { s.input.jump_queued = true; }
         s.step(); mixer.consume(&s.events); mixer.render(sim::STEP);
+        if let Some(c) = s.car { follow.chase(c.heading, sim::STEP as f32); }
         follow.update(s.player_pos(), sim::STEP as f32, &mut cam);
     }
     // SAILOR_CAM="ex,ey,ez,tx,ty,tz" overrides the screenshot camera (used to inspect distant terrain).

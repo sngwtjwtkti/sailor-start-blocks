@@ -14,7 +14,7 @@ enum Who { Player, Ent(u32, u32) }
 fn who(e: EntityId) -> Who { Who::Ent(e.index, e.generation) }
 
 struct Ent { id: EntityId, template: String, tags: Vec<String>, home: Vec3, age: f32, radius: f32, hy: f32, health: Option<f32>, life: Option<f32>,
-    wp: usize, phase: f32, goal: Vec3, regoal: f32, vel: Vec3, moves: bool }
+    wp: usize, phase: f32, goal: Vec3, regoal: f32, vel: Vec3, moves: bool, throw_t: f32 }
 
 #[derive(Clone, Copy, Default)]
 struct Cx { me: Option<Who>, other: Option<Who>, me_pos: Vec3, other_pos: Vec3 }
@@ -84,6 +84,7 @@ impl GameRuntime {
             Cond::All { of } => of.iter().all(|c| self.cond(sim, c)),
             Cond::Any { of } => of.iter().any(|c| self.cond(sim, c)),
             Cond::Not { of } => !self.cond(sim, of),
+            Cond::Speed { op, value } => op.test(sim.player_speed() as f64, *value as f64),
             Cond::Chance { p } => self.rnd() < *p,
         }
     }
@@ -128,7 +129,12 @@ impl GameRuntime {
         let radius = match t.shape { Shape::Sphere => t.size[0], Shape::Box => t.size[0].max(t.size[2]) } + t.reach.unwrap_or(0.3);
         let pv = match (&t.behavior, vel) { (Behavior::Projectile { .. }, Some(v)) => v, (Behavior::Projectile { velocity }, None) => v3(*velocity), _ => Vec3::ZERO };
         self.ents.push(Ent { id: e, template: name.to_string(), tags: t.tags.clone(), home: pos, age: 0.0, radius, hy: pos.y, health: t.health, life: t.lifetime,
-            wp: 0, phase: self.rnd() * 6.28, goal: pos, regoal: 0.0, vel: pv, moves: t.physics.is_none() });
+            wp: 0, phase: self.rnd() * 6.28, goal: pos, regoal: 0.0, vel: pv, moves: t.physics.is_none(), throw_t: 1.0 + self.rnd() * 2.0 });
+        if !t.parts.is_empty() {
+            let base = match t.shape { Shape::Sphere => t.size[0], Shape::Box => t.size[1] };
+            sim.hide_base(e);
+            for part in &t.parts { sim.attach_part(e, base, part); }
+        }
         self.peak = self.peak.max(self.ents.len());
         let cx = Cx { me: Some(who(e)), me_pos: pos, ..Default::default() };
         self.run(sim, &t.on_spawn, &cx, 1);
@@ -266,7 +272,7 @@ impl GameRuntime {
                    if let Some(t) = sel.strip_prefix("tag:") { tags.iter().any(|x| x == t) } else if let Some(t) = sel.strip_prefix("template:") { tm == t } else { false } } }
     }
     fn who_info(&self, sim: &Sim, w: Who) -> Option<(Vec3, f32, f32)> {
-        match w { Who::Player => Some((sim.player_pos(), 0.5, 0.9)),
+        match w { Who::Player => Some((sim.player_pos(), sim.car.map_or(0.5, |c| c.radius + 0.45), sim.car.map_or(0.9, |c| c.radius))),
             Who::Ent(i, g) => self.ents.iter().find(|e| e.id.index == i && e.id.generation == g).map(|e| (self.ent_pos(sim, e), e.radius, e.hy.min(1.0).max(0.5))) }
     }
     fn touches(&self, sim: &Sim, a: Who, b: Who) -> Option<(Vec3, Vec3)> {
@@ -394,6 +400,21 @@ impl GameRuntime {
             let Some(t) = p.templates.get(&tname) else { continue };
             self.ents[k].age += dt;
             if self.ents[k].life.is_some_and(|l| self.ents[k].age >= l) { expire.push(id); continue; }
+            if let Some(th) = &t.throws {
+                self.ents[k].throw_t -= dt;
+                if self.ents[k].throw_t <= 0.0 {
+                    let from = sim.ecs.transforms.get(id).map(|t| t.position + Vec3::new(0.0, 1.3, 0.0));
+                    if let Some(from) = from { if flat(pp - from).length() < th.range {
+                        let pv = sim.player.and_then(|p| sim.ecs.velocities.get(p)).map(|v| v.linear).unwrap_or(Vec3::ZERO);
+                        let mut aim = pp + Vec3::new(0.0, 0.6, 0.0);
+                        for _ in 0..2 { let tt = (aim - from).length() / th.speed; aim = pp + Vec3::new(pv.x, 0.0, pv.z) * tt + Vec3::new(0.0, 0.6, 0.0); }
+                        let mut vel = (aim - from).normalize_or_zero() * th.speed;
+                        let ang = (self.rnd() - 0.5) * 2.0 * th.spread.clamp(0.0, 0.6); vel = Quat::from_rotation_y(ang) * vel;
+                        self.spawn_template(sim, &th.template, from, Some(vel));
+                        self.ents[k].throw_t = th.every * (0.8 + self.rnd() * 0.4);
+                    } else { self.ents[k].throw_t = 0.3; } }
+                }
+            }
             if !self.ents[k].moves { continue; }
             let Some(pos) = sim.ecs.transforms.get(id).map(|t| t.position) else { continue };
             let (home_y, age) = (self.ents[k].hy, self.ents[k].age);
@@ -524,6 +545,7 @@ pub fn instantiate(p: Project) -> Sim {
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
     s.player = Some(pl);
     s.health = p.player.health;
+    if let Some(v) = &p.player.vehicle { s.make_car(v); }
     let mut rt = GameRuntime::new(p);
     rt.populate(&mut s);
     s.game = Some(Box::new(rt));
@@ -553,14 +575,27 @@ pub fn playtest(p: &Project, max_seconds: f32) -> Report {
         if g.status != Status::Playing { break; }
         let nearest = |tags: &[String]| -> Option<(f32, Vec3)> { tags.iter().filter_map(|t| g.positions(&s, t).into_iter().map(|q| (flat(q - pos).length(), q)).min_by(|a, b| a.0.total_cmp(&b.0))).next() };
         let mut target: Option<Vec3> = None; let mut press = false;
-        if let Some((d, q)) = nearest(&bot.fight) { if d < 14.0 { target = Some(q); press = d < 2.4; } }
+        if let Some((d, q)) = nearest(&bot.fight) { if d < 14.0 || s.car.is_some() { target = Some(q); press = d < 2.4; } }
         if target.is_none() { for t in &bot.seek { if let Some((_, q)) = nearest(std::slice::from_ref(t)) { target = Some(q); break; } } }
         if target.is_none() { target = bot.goal.map(v3); }
+        if target.is_none() && s.car.is_some() { target = Some(Vec3::new(0.0, pos.y, 0.0)); }
         let mut dir = target.map(|q| { let d = flat(q - pos); if d.length() > 0.3 { d.normalize() } else { Vec3::ZERO } }).unwrap_or(Vec3::ZERO);
-        for t in &bot.avoid { for q in g.positions(&s, t) { let a = flat(pos - q); let d = a.length(); if d < 4.5 { dir += a.normalize_or(Vec3::X) * (4.5 - d) / 4.5 * 2.5; } } }
+        for t in &bot.avoid { for q in g.positions(&s, t) { let a = flat(pos - q); let d = a.length(); let r = if s.car.is_some() { 9.0 } else { 4.5 }; if d < r { dir += a.normalize_or(Vec3::X) * (r - d) / r * 2.5; } } }
         let dir = dir.clamp_length_max(1.0);
-        s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, ..Input::default() };
-        if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
+        if let Some(car) = s.car {
+            // Driving bot: turn toward the wanted direction, back out when pinned against something.
+            let mut mv = Vec2::ZERO;
+            if dir.length() > 0.05 {
+                let want = (-dir.x).atan2(-dir.z);
+                let mut diff = (want - car.heading) % std::f32::consts::TAU; if diff > std::f32::consts::PI { diff -= std::f32::consts::TAU; } if diff < -std::f32::consts::PI { diff += std::f32::consts::TAU; }
+                mv = Vec2::new((-diff * 1.8).clamp(-1.0, 1.0), if diff.abs() < 1.2 { 1.0 } else { 0.55 });
+            } else { mv.y = 0.3; }
+            if car.speed.abs() < 1.5 && n > 120 { if n % 120 < 50 { mv = Vec2::new(if n % 240 < 120 { 1.0 } else { -1.0 }, -1.0); } }
+            s.input = Input { move_input: mv, cam_yaw: 0.0, ..Input::default() };
+        } else {
+            s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, ..Input::default() };
+            if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
+        }
         s.step();
     }
     let g = s.game.as_ref().unwrap();

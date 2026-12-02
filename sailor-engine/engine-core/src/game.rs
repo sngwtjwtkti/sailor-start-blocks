@@ -82,7 +82,49 @@ pub struct PlayerSpec {
     #[serde(default)] pub dash: Option<DashSpec>,
     /// How the camera follows the player.
     #[serde(default)] pub camera: CameraSpec,
+    /// Drive a vehicle instead of walking: up/down = throttle/brake, left/right = steer, sprint = drift.
+    #[serde(default)] pub vehicle: Option<VehicleSpec>,
 }
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum VehicleKind { #[default] Sportscar, Pickup, Taxi }
+/// Arcade car. max_speed 8..28 m/s, accel 4..40, turn 0.8..4 rad/s, grip 1..20 (how fast sideways slip dies; drift lowers it).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VehicleSpec {
+    #[serde(default)] pub kind: VehicleKind,
+    #[serde(default = "d_car_color")] pub color: [f32; 4],
+    #[serde(default = "d_car_max")] pub max_speed: f32,
+    #[serde(default = "d_car_accel")] pub accel: f32,
+    #[serde(default = "d_car_turn")] pub turn: f32,
+    #[serde(default = "d_car_grip")] pub grip: f32,
+}
+fn d_car_color() -> [f32; 4] { [0.91, 0.2, 0.17, 1.0] }
+fn d_car_max() -> f32 { 17.0 }
+fn d_car_accel() -> f32 { 14.0 }
+fn d_car_turn() -> f32 { 2.3 }
+fn d_car_grip() -> f32 { 7.0 }
+
+/// One piece of a multi-part model. `at` is relative to the thing's feet and heading (forward is -z); `size` is half-extents (a sphere part is an ellipsoid with these radii).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    #[serde(default = "d_shape")] pub shape: Shape,
+    pub at: [f32; 3],
+    #[serde(default = "d_half")] pub size: [f32; 3],
+    #[serde(default = "d_color")] pub color: [f32; 4],
+    /// Swing about the x axis in radians while the thing moves (arms, legs, tails).
+    #[serde(default)] pub swing: f32,
+}
+/// The thing throws `template` at the player every `every` seconds while within `range`, aimed with lead.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Throw { pub template: String, pub every: f32, pub range: f32, #[serde(default = "d_throw_speed")] pub speed: f32,
+    /// Aim error in radians, 0..0.6 (default 0.12): how often a thrown projectile misses a moving target.
+    #[serde(default = "d_throw_spread")] pub spread: f32 }
+fn d_throw_speed() -> f32 { 14.0 }
+fn d_throw_spread() -> f32 { 0.12 }
 /// speed 8..40 m/s, secs 0.05..0.6, cooldown 0..5 s.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -127,6 +169,9 @@ pub struct Template {
     #[serde(default)] pub reach: Option<f32>,
     #[serde(default)] pub spin: f32,
     #[serde(default)] pub bob: f32,
+    /// Visible model made of parts; when present the base shape is only the hit volume and is not drawn.
+    #[serde(default)] pub parts: Vec<Part>,
+    #[serde(default)] pub throws: Option<Throw>,
     #[serde(default)] pub health: Option<f32>,
     /// Seconds until it disappears on its own (fires `on_expire`).
     #[serde(default)] pub lifetime: Option<f32>,
@@ -242,6 +287,8 @@ pub enum Cond {
     State { machine: String, is: String },
     /// The player is within `within` metres of something with this tag.
     Near { tag: String, within: f32 },
+    /// The player's ground speed in m/s (a car being driven, or a runner).
+    Speed { op: Op, value: f32 },
     All { of: Vec<Cond> },
     Any { of: Vec<Cond> },
     Not { of: Box<Cond> },
@@ -378,6 +425,10 @@ impl Project {
         if let Some(d) = self.player.dash { if !(8.0..=40.0).contains(&d.speed) || !(0.05..=0.6).contains(&d.secs) || !(0.0..=5.0).contains(&d.cooldown) { v.push(Issue::err("player.dash", "dash needs speed 8..40, secs 0.05..0.6, cooldown 0..5")); } }
         if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
         if !(1.0..=20.0).contains(&self.player.speed) { v.push(Issue::err("player.speed", "speed must be between 1 and 20")); }
+        if let Some(c) = &self.player.vehicle {
+            if !(8.0..=28.0).contains(&c.max_speed) || !(4.0..=40.0).contains(&c.accel) || !(0.8..=4.0).contains(&c.turn) || !(1.0..=20.0).contains(&c.grip) { v.push(Issue::err("player.vehicle", "vehicle needs max_speed 8..28, accel 4..40, turn 0.8..4, grip 1..20")); }
+            if c.color.iter().any(|x| !fin(*x)) { v.push(Issue::err("player.vehicle.color", "color must be four numbers")); }
+        }
         let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).collect();
         let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
         let ctx = Ctx { strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
@@ -385,6 +436,12 @@ impl Project {
             let p = format!("templates.{name}");
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }
             if t.tags.is_empty() && t.on_touch.is_empty() && t.behavior_is_static() && t.physics.is_none() { v.push(Issue::warn(&p, "has no tags, no on_touch and does nothing: nothing can refer to it")); }
+            if t.parts.len() > 16 { v.push(Issue::err(format!("{p}.parts"), "at most 16 parts per template")); }
+            for (pi, pt) in t.parts.iter().enumerate() { if pt.size.iter().chain(pt.at.iter()).any(|s| !fin(*s)) || pt.size.iter().any(|s| *s <= 0.0 || *s > 10.0) { v.push(Issue::err(format!("{p}.parts[{pi}]"), "part size must be positive numbers up to 10 and positions finite")); } }
+            if let Some(th) = &t.throws {
+                if !self.templates.contains_key(&th.template) { v.push(Issue::err(format!("{p}.throws.template"), format!("unknown template '{}'. Defined templates: {}", th.template, names(self.templates.keys())))); }
+                if !(0.5..=20.0).contains(&th.every) || !(3.0..=80.0).contains(&th.range) || !(4.0..=40.0).contains(&th.speed) || !(0.0..=0.6).contains(&th.spread) { v.push(Issue::err(format!("{p}.throws"), "throws needs every 0.5..20 s, range 3..80 m, speed 4..40 m/s, spread 0..0.6 rad")); }
+            }
             match &t.behavior {
                 Behavior::Patrol { points, speed } => { if points.len() < 2 { v.push(Issue::err(format!("{p}.behavior.points"), "patrol needs at least 2 points")); } speed_check(&mut v, &p, *speed); }
                 Behavior::Chase { speed, .. } | Behavior::Wander { speed, .. } | Behavior::Flee { speed, .. } | Behavior::Fall { speed } => speed_check(&mut v, &p, *speed),
@@ -512,6 +569,7 @@ impl Ctx<'_> {
             Cond::Var { name, value, .. } => { self.var(v, &format!("{path}.name"), name); self.val(v, &format!("{path}.value"), value); }
             Cond::Count { tag, value, .. } => { if !self.tags.contains(tag.as_str()) { v.push(Issue::err(format!("{path}.tag"), format!("no template has the tag '{tag}'. Tags in use: {}", names(self.tags.iter())))); } self.val(v, &format!("{path}.value"), value); }
             Cond::State { machine, is } => self.state_ref(v, path, &format!("{machine}.{is}")),
+            Cond::Speed { value, .. } => { if !(0.0..=60.0).contains(value) { v.push(Issue::err(format!("{path}.value"), "speed must be 0 to 60 m/s")); } }
             Cond::Near { tag, within } => { if !self.tags.contains(tag.as_str()) { v.push(Issue::err(format!("{path}.tag"), format!("no template has the tag '{tag}'"))); } if *within <= 0.0 { v.push(Issue::err(format!("{path}.within"), "must be positive")); } }
             Cond::All { of } | Cond::Any { of } => { if of.is_empty() { v.push(Issue::err(format!("{path}.of"), "needs at least one condition")); } for (i, x) in of.iter().enumerate() { self.cond(v, &format!("{path}.of[{i}]"), x); } }
             Cond::Not { of } => self.cond(v, &format!("{path}.of"), of),

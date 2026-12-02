@@ -25,6 +25,11 @@ impl FollowCamera {
         self.yaw = yaw; self.pitch = pitch; self.distance = distance.unwrap_or(d);
     }
     /// Whether the player may turn the camera (Q/E).
+    /// Swing the view behind a vehicle's heading (smoothly); used while driving.
+    pub fn chase(&mut self, heading: f32, dt: f32) {
+        let mut d = (heading - self.yaw) % std::f32::consts::TAU; if d > std::f32::consts::PI { d -= std::f32::consts::TAU; } if d < -std::f32::consts::PI { d += std::f32::consts::TAU; }
+        self.yaw += d * (3.5 * dt).min(1.0);
+    }
     pub fn turnable(&self) -> bool { matches!(self.mode, Mode::Follow | Mode::FirstPerson) }
     /// Follow with feel: the camera leads the motion a little, pulls back and widens the lens with speed (a sense of velocity).
     pub fn update_moving(&mut self, target: Vec3, velocity: Vec3, dt: f32, cam: &mut Camera) {
