@@ -2,6 +2,8 @@ name: sailor-gpu-benchmark
 # Runs the TRELLIS.2 Modal benchmark from CI so the session can read real seconds/cost/GLB without a local terminal.
 # One-time: add repo secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET (modal.com/settings/tokens). Set a Modal budget first.
 on:
+  push:
+    paths: ["sailor-engine/tools/trellis2/bench-request.json"]
   workflow_dispatch:
     inputs:
       image:
@@ -25,12 +27,19 @@ jobs:
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then echo "::error::MODAL_TOKEN_ID / MODAL_TOKEN_SECRET repo secrets are missing"; exit 1; fi
       - run: pip install modal
+      - name: Read request
+        id: req
+        run: |
+          IMG=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/trellis2/bench-request.json'))['image'])")
+          DEP=$(python3 -c "import json;print(str(json.load(open('sailor-engine/tools/trellis2/bench-request.json')).get('deploy',False)).lower())")
+          [ -n "${{ github.event.inputs.image }}" ] && IMG="${{ github.event.inputs.image }}" && DEP="${{ github.event.inputs.deploy }}"
+          echo "image=$IMG" >> $GITHUB_OUTPUT; echo "deploy=$DEP" >> $GITHUB_OUTPUT
       - name: Benchmark (512 draft + 1024 final)
         run: |
           mkdir -p out
-          modal run sailor-engine/tools/trellis2/modal_app.py --images "${{ github.event.inputs.image }}" --out-dir out 2>&1 | tee out/benchmark.log
+          modal run sailor-engine/tools/trellis2/modal_app.py --images "${{ steps.req.outputs.image }}" --out-dir out 2>&1 | tee out/benchmark.log
       - name: Deploy endpoint
-        if: ${{ github.event.inputs.deploy == 'true' }}
+        if: ${{ steps.req.outputs.deploy == 'true' }}
         run: modal deploy sailor-engine/tools/trellis2/modal_app.py 2>&1 | tee out/deploy.log
       - uses: actions/upload-artifact@v4
         if: always()
