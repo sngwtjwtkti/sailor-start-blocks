@@ -77,6 +77,7 @@ impl Player {
             self.fx.step(&mut self.sim, &mut self.renderer.scene.vfx, fi);
         }
         let focus = self.sim.player_pos(); let vel = self.sim.player_velocity();
+        if self.frames <= 3 || self.frames == 60 { report(&format!("sim f{} ticks {} player {:?} vel {:?} entities {}", self.frames, self.clock.ticks, focus, vel, self.sim.draw_list().len())); }
         self.follow.update_moving(focus, vel, dt as f32, &mut self.renderer.camera);
         self.renderer.camera.eye += self.sim.shake_offset();
         let t = self.clock.ticks as f32 * sim::STEP as f32;
