@@ -23,7 +23,7 @@ app = modal.App("sailor-kimodo")
 cache = modal.Volume.from_name("sailor-kimodo-cache", create_if_missing=True)
 
 image = (
-    modal.Image.debian_slim(python_version="3.10")
+    modal.Image.debian_slim(python_version="3.11")
     .apt_install("git")
     .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
     .pip_install("git+https://github.com/nv-tlabs/kimodo.git", "fastapi[standard]")

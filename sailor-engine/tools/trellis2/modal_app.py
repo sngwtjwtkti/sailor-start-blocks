@@ -28,7 +28,7 @@ app = modal.App("sailor-trellis2")
 weights = modal.Volume.from_name("sailor-trellis2-weights", create_if_missing=True)
 
 image = (
-    modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.10")
+    modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11")
     .apt_install("git", "wget", "build-essential", "ninja-build", "libgl1", "libglib2.0-0")
     .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
     .run_commands("git clone -b main https://github.com/microsoft/TRELLIS.2.git --recursive /opt/TRELLIS.2")

@@ -26,7 +26,7 @@ jobs:
       - name: Check secrets
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then echo "::error::MODAL_TOKEN_ID / MODAL_TOKEN_SECRET repo secrets are missing"; exit 1; fi
-      - run: pip install "modal<1.7.0"   # 1.7+ dropped Python 3.10 images, which TRELLIS.2 uses
+      - run: pip install modal
       - name: Read request
         id: req
         run: |
