@@ -52,6 +52,12 @@ image = (
         "python -c 'import cumesh, o_voxel, flex_gemm, nvdiffrast, flash_attn; print(\"extensions import ok\")'",
         gpu=GPU,
     )
+    # The released pipeline.json asks for briaai/RMBG-2.0 as background remover: gated AND CC BY-NC (not usable commercially).
+    # Use ZhengPeng7/BiRefNet (MIT, same architecture, the class default) instead. Last layer so earlier layers stay cached.
+    .run_commands(
+        r"""sed -i 's|model_name, trust_remote_code=True|"ZhengPeng7/BiRefNet", trust_remote_code=True|' /opt/TRELLIS.2/trellis2/pipelines/rembg/BiRefNet.py""",
+        r"""grep -q '"ZhengPeng7/BiRefNet", trust_remote_code=True' /opt/TRELLIS.2/trellis2/pipelines/rembg/BiRefNet.py""",
+    )
     .env({
         "HF_HOME": "/weights/hf",
         "OPENCV_IO_ENABLE_OPENEXR": "1",
