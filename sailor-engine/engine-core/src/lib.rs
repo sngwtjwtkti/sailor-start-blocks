@@ -109,6 +109,7 @@ pub mod anny_import;
 pub mod body_rig;
 pub mod char_fit;
 pub mod hero_render;
+pub mod head_swap;
 pub mod fbx_export;
 pub mod character_anatomy;
 pub mod character_face_rig;

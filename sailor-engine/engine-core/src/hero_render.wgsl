@@ -12,8 +12,8 @@ struct U {
 @group(0) @binding(3) var sh: texture_depth_2d_array;
 @group(0) @binding(4) var shs: sampler_comparison;
 
-struct VI { @location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32 };
-struct VO { @builtin(position) cp: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32 };
+struct VI { @location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) mat: f32 };
+struct VO { @builtin(position) cp: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) @interpolate(flat) mat: f32 };
 
 const PI: f32 = 3.14159265;
 
@@ -21,7 +21,7 @@ const PI: f32 = 3.14159265;
     var o: VO;
     let c = u.vp * vec4<f32>(v.pos, 1.0);
     o.cp = vec4<f32>(c.xy + u.p.xy * c.w, c.zw);
-    o.wp = v.pos; o.n = v.n; o.uv = v.uv; o.skin = v.skin; o.ao = v.ao;
+    o.wp = v.pos; o.n = v.n; o.uv = v.uv; o.skin = v.skin; o.ao = v.ao; o.col = v.col; o.mat = v.mat;
     return o;
 }
 
@@ -55,6 +55,35 @@ fn shadow(i: u32, wp: vec3<f32>, n: vec3<f32>) -> f32 {
     return s / 16.0;
 }
 
+fn hash3(p: vec3<f32>) -> f32 { return fract(sin(dot(p, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453); }
+fn vnoise(p: vec3<f32>) -> f32 {
+    let i = floor(p); let f = fract(p); let w = f * f * (3.0 - 2.0 * f);
+    let a = mix(mix(hash3(i), hash3(i + vec3<f32>(1.0, 0.0, 0.0)), w.x), mix(hash3(i + vec3<f32>(0.0, 1.0, 0.0)), hash3(i + vec3<f32>(1.0, 1.0, 0.0)), w.x), w.y);
+    let b = mix(mix(hash3(i + vec3<f32>(0.0, 0.0, 1.0)), hash3(i + vec3<f32>(1.0, 0.0, 1.0)), w.x), mix(hash3(i + vec3<f32>(0.0, 1.0, 1.0)), hash3(i + vec3<f32>(1.0, 1.0, 1.0)), w.x), w.y);
+    return mix(a, b, w.z);
+}
+fn pore_normal(n: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
+    let f = 2600.0; let e = 0.25 / f; let q = wp * f;
+    let h = vnoise(q) + 0.5 * vnoise(q * 2.7);
+    let g = vec3<f32>(vnoise(q + vec3<f32>(e * f, 0.0, 0.0)) - vnoise(q), vnoise(q + vec3<f32>(0.0, e * f, 0.0)) - vnoise(q), vnoise(q + vec3<f32>(0.0, 0.0, e * f)) - vnoise(q)) * 4.0;
+    _ = h; return normalize(n - (g - n * dot(g, n)) * 0.12);
+}
+fn iris(uv: vec2<f32>) -> vec3<f32> {
+    let r = uv.x; let a = uv.y;
+    let pupil = 0.19; let ir = 0.56;
+    if (r < pupil) { return vec3<f32>(0.004, 0.004, 0.005); }
+    if (r < ir) {
+        let t = (r - pupil) / (ir - pupil);
+        let fib = 0.55 + 0.45 * vnoise(vec3<f32>(a * 18.0, t * 3.0, 0.0)) * vnoise(vec3<f32>(a * 41.0, t * 9.0, 2.0));
+        var c = mix(vec3<f32>(0.10, 0.055, 0.025), vec3<f32>(0.24, 0.14, 0.06), fib) * mix(1.0, 0.45, smoothstep(0.75, 1.0, t));
+        c = mix(c * 0.7, c, smoothstep(0.0, 0.15, t));
+        return c;
+    }
+    let s = smoothstep(ir, ir + 0.04, r);
+    let vein = smoothstep(0.85, 1.0, vnoise(vec3<f32>(a * 25.0, r * 12.0, 5.0))) * smoothstep(0.9, 1.5, r);
+    let edge = 1.0 - 0.45 * smoothstep(0.8, 1.5, r);
+    return mix(vec3<f32>(0.05, 0.03, 0.02), mix(vec3<f32>(0.58, 0.54, 0.51), vec3<f32>(0.6, 0.3, 0.26), vein * 0.5) * edge, s);
+}
 fn lum(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)); }
 fn d_ggx(nh: f32, a: f32) -> f32 { let a2 = a * a; let d = nh * nh * (a2 - 1.0) + 1.0; return a2 / (PI * d * d); }
 fn v_smith(nl: f32, nv: f32, a: f32) -> f32 {
@@ -80,8 +109,16 @@ fn skin_mask(c: vec3<f32>) -> f32 {
     let v = normalize(u.eye.xyz - in.wp);
     var albedo = vec3<f32>(0.085, 0.082, 0.08);
     var skin = 0.0;
-    if (!floor) {
-        let base = textureSample(tex, samp, in.uv).rgb;
+    let m = i32(round(in.mat));
+    var rough_skin = 0.52; var spec_scale = 1.0;
+    let tsample = textureSample(tex, samp, in.uv).rgb;
+    if (m == 1) { albedo = in.col; skin = 1.0; n = pore_normal(n, in.wp); }
+    else if (m == 2) { albedo = iris(in.uv); }
+    else if (m == 3) { albedo = vec3<f32>(0.72, 0.68, 0.60); skin = 0.3; }
+    else if (m == 4) { albedo = vec3<f32>(0.18, 0.05, 0.05); skin = 0.6; }
+    else if (m == 5) { albedo = vec3<f32>(0.02, 0.014, 0.01); spec_scale = 0.3; if (fract(in.uv.y * 95.0 + sin(in.uv.y * 700.0) * 0.2) > select(0.42, 0.12, in.uv.x < 0.0)) { discard; } }
+    if (!floor && m == 0) {
+        let base = tsample;
         albedo = base;
         skin = clamp(in.skin, 0.0, 1.0) * skin_mask(base);
         // Micro-normal from the texture's luminance relief (cloth weave, seams, pores), in a derivative-built tangent frame.
@@ -115,10 +152,12 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         let nl = max(ndl, 0.0);
         if (nl > 0.0) {
             let h = normalize(l + v); let nh = max(dot(n, h), 0.0); let vh = max(dot(v, h), 0.0);
-            let skin_spec = 0.85 * spec_lobe(nh, nl, nv, vh, 0.52, 0.028) + 0.15 * spec_lobe(nh, nl, nv, vh, 0.3, 0.028);
+            let skin_spec = 0.85 * spec_lobe(nh, nl, nv, vh, rough_skin, 0.028) + 0.15 * spec_lobe(nh, nl, nv, vh, 0.3, 0.028);
             let cloth_spec = 0.35 * spec_lobe(nh, nl, nv, vh, 0.78, 0.04);
             let sheen = d_charlie(nh, 0.55) / (4.0 * (nl + nv - nl * nv)) * (albedo * 0.45 + vec3<f32>(0.03));
-            let sp = mix(vec3<f32>(cloth_spec) + sheen, vec3<f32>(skin_spec), skin);
+            var sp = mix(vec3<f32>(cloth_spec) + sheen, vec3<f32>(skin_spec), skin);
+            if (m == 2) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.12, 0.03)); } else if (m == 3) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.25, 0.04)); }
+            sp *= spec_scale;
             specular += col * sp * nl * s;
         }
     }
@@ -139,3 +178,16 @@ fn skin_mask(c: vec3<f32>) -> f32 {
 
 @group(0) @binding(0) var<uniform> sm: mat4x4<f32>;
 @vertex fn vs_shadow(@location(0) p: vec3<f32>) -> @builtin(position) vec4<f32> { return sm * vec4<f32>(p, 1.0); }
+
+@fragment fn fs_glass(in: VO) -> @location(0) vec4<f32> {
+    let n = normalize(in.n); let v = normalize(u.eye.xyz - in.wp); let nv = max(dot(n, v), 1e-3);
+    var spec = vec3<f32>(0.0);
+    for (var i = 0u; i < 3u; i++) {
+        let l = normalize(u.ldir[i].xyz); let nl = max(dot(n, l), 0.0);
+        if (nl > 0.0) { let h = normalize(l + v); spec += u.lcol[i].rgb * spec_lobe(max(dot(n, h), 0.0), nl, nv, max(dot(v, h), 0.0), 0.06, 0.025) * nl * shadow(i, in.wp, n); }
+    }
+    let r = reflect(-v, n);
+    let env = mix(vec3<f32>(0.16, 0.13, 0.11), vec3<f32>(0.30, 0.34, 0.40), r.y * 0.5 + 0.5) * 0.9;
+    let f = 0.025 + 0.975 * pow(1.0 - nv, 5.0);
+    return vec4<f32>(spec + env * f, 0.0);
+}

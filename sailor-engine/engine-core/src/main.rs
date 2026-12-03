@@ -359,6 +359,18 @@ fn main() {
         let (fb, sets) = body_rig::add_twist_bones(&fit.body);
         let rig = char_fit::transfer_weights(&fb, &target);
         let mesh = anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
+        let region = hero_render::skin_region(&mesh.bones, &mesh.skin);
+        // --ict <FaceXModel dir>: replace the generated face with the fitted ICT head (eyes, teeth, lashes, 52-shape rig base)
+        let (mut mesh, uv, mats, cols, region, eyes) = match arg("--ict") {
+            Some(ict_dir) => {
+                let ict = head_swap::load(&ict_dir).unwrap_or_else(|e| fail(e));
+                let rest0 = body_rig::rest_positions(&mesh);
+                let a = head_swap::assemble(&rest0, &rig.uv, &rig.idx, &mesh.bones, &mesh.skin, &region, &tex, &ict);
+                eprintln!("head swap: {} face points, fit rms {:.2} mm, {} generated face triangles removed", a.target_points, a.fit_rms_mm, a.removed_tris);
+                (anny_import::BodyData { positions: a.pos.iter().map(|p| p.to_array()).collect(), indices: a.idx.clone(), bones: mesh.bones.clone(), skin: a.skin.clone() }, a.uv, a.mats, a.cols, a.region, a.eyes)
+            }
+            None => { let n = mesh.positions.len(); (mesh, rig.uv.clone(), vec![0.0; n], vec![[1.0; 3]; n], region, vec![]) }
+        };
         let rest = body_rig::rest_positions(&mesh);
         let mut pose = body_rig::Pose::rest(&mesh);
         if arg("--pose").as_deref() != Some("rest") {
@@ -370,14 +382,15 @@ fn main() {
         }
         let posed = body_rig::lbs(&mesh, &rest, &body_rig::skin_mats(&mesh, &pose));
         let studio = hero_render::to_studio(&posed, 1.72);
-        let region = hero_render::skin_region(&mesh.bones, &mesh.skin);
-        let hm = hero_render::build_mesh(&studio, &rig.uv, &rig.idx, &region, tex);
+        mesh.positions.clear();
+        let hm = hero_render::build_mesh_ex(&studio, &uv, &mesh.indices, &region, &mats, &cols, tex);
         let head_y = studio.iter().map(|p| p.y).fold(0.0f32, f32::max);
-        let face = glam::Vec3::new(0.0, head_y - 0.13, 0.02);
+        let face = if eyes.is_empty() { glam::Vec3::new(0.0, head_y - 0.13, 0.02) } else { eyes.iter().fold(glam::Vec3::ZERO, |a, &i| a + studio[i]) / eyes.len() as f32 - glam::Vec3::new(0.0, 0.03, 0.0) };
         let shots = vec![
             hero_render::Shot { name: "body_front".into(), eye: glam::Vec3::new(0.0, 1.05, 5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1200, h: 1500 },
             hero_render::Shot { name: "body_three_quarter".into(), eye: glam::Vec3::new(-2.6, 1.15, 4.5), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1200, h: 1500 },
-            hero_render::Shot { name: "face".into(), eye: face + glam::Vec3::new(-0.45, 0.02, 1.55), target: face - glam::Vec3::new(0.0, 0.08, 0.0), fov_deg: 18.0, w: 1200, h: 1500 },
+            hero_render::Shot { name: "face".into(), eye: face + glam::Vec3::new(-0.30, 0.03, 1.05), target: face - glam::Vec3::new(0.0, 0.04, 0.0), fov_deg: 18.0, w: 1200, h: 1500 },
+            hero_render::Shot { name: "face_close".into(), eye: face + glam::Vec3::new(-0.16, 0.02, 0.52), target: face, fov_deg: 18.0, w: 1200, h: 1200 },
         ];
         match hero_render::render(&hm, &shots, samples, &out) { Ok(p) => println!("{}", p.join("\n")), Err(e) => fail(e) }
         return;

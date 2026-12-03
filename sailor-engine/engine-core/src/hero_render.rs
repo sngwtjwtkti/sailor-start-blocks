@@ -7,12 +7,12 @@ use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 #[repr(C)] #[derive(Copy, Clone, Pod, Zeroable)]
-pub struct HVertex { pub pos: [f32; 3], pub n: [f32; 3], pub uv: [f32; 2], pub skin: f32, pub ao: f32 }
+pub struct HVertex { pub pos: [f32; 3], pub n: [f32; 3], pub uv: [f32; 2], pub skin: f32, pub ao: f32, pub col: [f32; 3], pub mat: f32 }
 
 #[repr(C)] #[derive(Copy, Clone, Pod, Zeroable)]
 struct U { vp: [[f32; 4]; 4], eye: [f32; 4], lvp: [[[f32; 4]; 4]; 3], ldir: [[f32; 4]; 3], lcol: [[f32; 4]; 3], p: [f32; 4], r: [f32; 4] }
 
-pub struct HeroMesh { pub verts: Vec<HVertex>, pub idx: Vec<u32>, pub texture: image::RgbaImage }
+pub struct HeroMesh { pub verts: Vec<HVertex>, pub idx: Vec<u32>, pub glass: Vec<u32>, pub texture: image::RgbaImage }
 
 /// Area-weighted normals accumulated across UV-seam duplicates so seams don't show as lighting creases.
 pub fn welded_normals(pos: &[Vec3], idx: &[u32]) -> Vec<Vec3> {
@@ -80,12 +80,22 @@ pub fn to_studio(pos: &[Vec3], height: f32) -> Vec<Vec3> {
 }
 
 pub fn build_mesh(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], region: &[f32], texture: image::RgbaImage) -> HeroMesh {
+    build_mesh_ex(pos, uv, idx, region, &vec![0.0; pos.len()], &vec![[1.0; 3]; pos.len()], texture)
+}
+
+/// `mats` per vertex (head_swap::mat ids); triangles made only of cornea vertices go to the glass pass and never occlude AO.
+pub fn build_mesh_ex(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], region: &[f32], mats: &[f32], cols: &[[f32; 3]], texture: image::RgbaImage) -> HeroMesh {
+    let (mut opaque, mut glass, mut occl) = (vec![], vec![], vec![]);
+    for t in idx.chunks(3) {
+        let m = mats[t[0] as usize];
+        if m == 6.0 { glass.extend_from_slice(t); } else { opaque.extend_from_slice(t); if m != 5.0 { occl.extend_from_slice(t); } }
+    }
     let n = welded_normals(pos, idx);
     let t0 = std::time::Instant::now();
-    let ao = vertex_ao(pos, &n, idx, 320, 64, 0.35);
+    let ao = vertex_ao(pos, &n, &occl, 320, 64, 0.35);
     eprintln!("hero: ambient occlusion for {} vertices in {:.1}s", pos.len(), t0.elapsed().as_secs_f32());
-    let verts = (0..pos.len()).map(|i| HVertex { pos: pos[i].into(), n: n[i].into(), uv: uv[i], skin: region[i], ao: ao[i] }).collect();
-    HeroMesh { verts, idx: idx.to_vec(), texture }
+    let verts = (0..pos.len()).map(|i| HVertex { pos: pos[i].into(), n: n[i].into(), uv: uv[i], skin: region[i], ao: ao[i], col: cols[i], mat: mats[i] }).collect();
+    HeroMesh { verts, idx: opaque, glass, texture }
 }
 
 pub struct Shot { pub name: String, pub eye: Vec3, pub target: Vec3, pub fov_deg: f32, pub w: u32, pub h: u32 }
@@ -112,12 +122,13 @@ pub fn render(mesh: &HeroMesh, shots: &[Shot], samples: u32, out_dir: &str) -> R
     let post = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("hero post"), source: wgpu::ShaderSource::Wgsl(POST.into()) });
 
     // geometry: character + floor disc (skin = -1 marks the floor)
-    let mut verts = mesh.verts.clone(); let mut idx = mesh.idx.clone();
+    let mut verts = mesh.verts.clone(); let mut idx = mesh.idx.clone(); let glass_start = idx.len() as u32;
     let base = verts.len() as u32; let seg = 96; let rad = 8.0f32;
-    verts.push(HVertex { pos: [0.0, 0.0, 0.0], n: [0.0, 1.0, 0.0], uv: [0.0, 0.0], skin: -1.0, ao: 1.0 });
-    for k in 0..seg { let a = k as f32 / seg as f32 * std::f32::consts::TAU; verts.push(HVertex { pos: [rad * a.cos(), 0.0, rad * a.sin()], n: [0.0, 1.0, 0.0], uv: [0.0, 0.0], skin: -1.0, ao: 1.0 }); }
+    verts.push(HVertex { pos: [0.0, 0.0, 0.0], n: [0.0, 1.0, 0.0], uv: [0.0, 0.0], skin: -1.0, ao: 1.0, col: [1.0; 3], mat: -1.0 });
+    for k in 0..seg { let a = k as f32 / seg as f32 * std::f32::consts::TAU; verts.push(HVertex { pos: [rad * a.cos(), 0.0, rad * a.sin()], n: [0.0, 1.0, 0.0], uv: [0.0, 0.0], skin: -1.0, ao: 1.0, col: [1.0; 3], mat: -1.0 }); }
     for k in 0..seg as u32 { idx.extend([base, base + 1 + (k + 1) % seg as u32, base + 1 + k]); }
     let char_tris = mesh.idx.len() as u32;
+    let opaque_count = idx.len() as u32; idx.extend_from_slice(&mesh.glass); let _ = glass_start;
     let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("hero verts"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX });
     let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("hero idx"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX });
 
@@ -188,7 +199,7 @@ pub fn render(mesh: &HeroMesh, shots: &[Shot], samples: u32, out_dir: &str) -> R
     let main_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&main_layout], push_constant_ranges: &[] });
     let hdr_fmt = wgpu::TextureFormat::Rgba16Float;
     let vlayout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<HVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex,
-        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32] };
+        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32, 5 => Float32x3, 6 => Float32] };
     let main_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("hero main"), layout: Some(&main_pl),
         vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[vlayout] },
         fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(hdr_fmt.into())] }),
@@ -200,6 +211,14 @@ pub fn render(mesh: &HeroMesh, shots: &[Shot], samples: u32, out_dir: &str) -> R
         fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_bg"), compilation_options: Default::default(), targets: &[Some(hdr_fmt.into())] }),
         primitive: Default::default(),
         depth_stencil: Some(wgpu::DepthStencilState { format: wgpu::TextureFormat::Depth32Float, depth_write_enabled: false, depth_compare: wgpu::CompareFunction::Always, stencil: Default::default(), bias: Default::default() }),
+        multisample: Default::default(), multiview: None, cache: None });
+    let glass_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("hero glass"), layout: Some(&main_pl),
+        vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<HVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32, 5 => Float32x3, 6 => Float32] }] },
+        fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_glass"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format: hdr_fmt,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
+        primitive: wgpu::PrimitiveState { cull_mode: Some(wgpu::Face::Back), ..Default::default() },
+        depth_stencil: Some(wgpu::DepthStencilState { format: wgpu::TextureFormat::Depth32Float, depth_write_enabled: false, depth_compare: wgpu::CompareFunction::LessEqual, stencil: Default::default(), bias: Default::default() }),
         multisample: Default::default(), multiview: None, cache: None });
     let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[
         wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
@@ -248,7 +267,8 @@ pub fn render(mesh: &HeroMesh, shots: &[Shot], samples: u32, out_dir: &str) -> R
               rp.set_bind_group(0, &main_bg, &[]);
               rp.set_pipeline(&bg_pipe); rp.draw(0..3, 0..1);
               rp.set_pipeline(&main_pipe); rp.set_vertex_buffer(0, vb.slice(..)); rp.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-              rp.draw_indexed(0..idx.len() as u32, 0, 0..1); }
+              rp.draw_indexed(0..opaque_count, 0, 0..1);
+              if idx.len() as u32 > opaque_count { rp.set_pipeline(&glass_pipe); rp.draw_indexed(opaque_count..idx.len() as u32, 0, 0..1); } }
             { let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &av, resolve_target: None, ops: wgpu::Operations { load: if s == 0 { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store } })],
                 depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None });
