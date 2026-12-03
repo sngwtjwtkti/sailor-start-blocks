@@ -65,6 +65,8 @@ image = (
     image=image,
     gpu=GPU,
     volumes={"/weights": weights},
+    # TRELLIS.2 loads Meta DINOv3 (gated on Hugging Face). Modal secret `hf-token` must hold HF_TOKEN from an account that accepted the licence.
+    secrets=[modal.Secret.from_name("hf-token")],
     scaledown_window=5,  # default is 60 s of billed idle; we keep 5 s
     timeout=900,
     max_containers=2,    # hard ceiling on parallel spend
