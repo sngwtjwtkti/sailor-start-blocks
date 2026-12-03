@@ -119,16 +119,53 @@ pub fn transfer_weights(fitted: &BodyData, t: &Target) -> Rigged {
     let bp: Vec<Vec3> = fitted.positions.iter().map(|p| Vec3::from(*p)).collect();
     let (lo, hi) = t.pos.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |a, p| (a.0.min(*p), a.1.max(*p)));
     let grid = Grid::new(&bp, ((hi - lo).max_element() / 60.0).max(1e-4));
+    let dists = std::cell::RefCell::new(Vec::<f32>::with_capacity(t.pos.len()));
     let skin = t.pos.iter().map(|p| {
         let nn = grid.knn(&bp, *p, 6, 20, &|_| true);
+        dists.borrow_mut().push(nn.first().map_or(9.0, |x| x.1));
         let mut m: HashMap<u16, f32> = HashMap::new();
         for (i, d) in &nn { let w = 1.0 / (d * d + 1e-6); for (j, x) in fitted.skin[*i as usize] { if x > 0.0 { *m.entry(j).or_insert(0.0) += x * w; } } }
         let mut l: Vec<(u16, f32)> = m.into_iter().collect(); l.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0))); l.truncate(4);
         let tot: f32 = l.iter().map(|x| x.1).sum(); let mut o = [(0u16, 0.0f32); 4];
         for (k, x) in l.iter().enumerate() { o[k] = (x.0, x.1 / tot); } o
     }).collect();
-    let skin = smooth_weights(&t.pos, &t.idx, skin, 24);
+    let dists = dists.into_inner();
+    let skin = harmonic_weights(&t.pos, &t.idx, skin, &dists, fitted.bones.len(), std::env::var("HS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.003), std::env::var("HI").ok().and_then(|v| v.parse().ok()).unwrap_or(300));
+    let skin = smooth_weights(&t.pos, &t.idx, skin, 4);
     Rigged { pos: t.pos.clone(), uv: t.uv.clone(), idx: t.idx.clone(), bones: fitted.bones.clone(), skin }
+}
+
+/// Keeps transferred weights only where the generated surface lies within `seed_dist` of the fitted body (confident), and solves
+/// every other vertex as the harmonic (graph-Laplacian) interpolation of its neighbours. Clothing, straps and bags that float
+/// off the body therefore get smooth weights from the mesh connectivity instead of a noisy nearest-vertex guess.
+pub fn harmonic_weights(pos: &[Vec3], idx: &[u32], skin: Vec<[(u16, f32); 4]>, dist: &[f32], nb: usize, seed_dist: f32, iters: usize) -> Vec<[(u16, f32); 4]> {
+    let q = |p: Vec3| ((p.x * 20000.0).round() as i64, (p.y * 20000.0).round() as i64, (p.z * 20000.0).round() as i64);
+    let mut weld: HashMap<(i64, i64, i64), u32> = HashMap::new();
+    let rep: Vec<u32> = pos.iter().enumerate().map(|(i, p)| *weld.entry(q(*p)).or_insert(i as u32)).collect();
+    let mut adj: Vec<Vec<u32>> = vec![vec![]; pos.len()];
+    for t in idx.chunks(3) { for k in 0..3 { let (a, b) = (rep[t[k] as usize], rep[t[(k + 1) % 3] as usize]); if a != b { adj[a as usize].push(b); adj[b as usize].push(a); } } }
+    for a in adj.iter_mut() { a.sort_unstable(); a.dedup(); }
+    // a welded vertex is a seed if any of its coincident copies is close to the body
+    let mut near = vec![f32::MAX; pos.len()]; for i in 0..pos.len() { let r = rep[i] as usize; near[r] = near[r].min(dist[i]); }
+    let seed: Vec<bool> = (0..pos.len()).map(|i| rep[i] as usize == i && near[i] < seed_dist).collect();
+    let mut w = vec![0.0f32; pos.len() * nb];
+    for i in 0..pos.len() { if rep[i] as usize == i && seed[i] { for (j, x) in skin[i] { w[i * nb + j as usize] += x; } } }
+    // initialise free vertices from their own transfer so isolated components keep something sensible
+    for i in 0..pos.len() { if rep[i] as usize == i && !seed[i] { for (j, x) in skin[i] { w[i * nb + j as usize] += x; } } }
+    for _ in 0..iters {
+        for i in 0..pos.len() {
+            if rep[i] as usize != i || seed[i] || adj[i].is_empty() { continue; }
+            let k = 1.0 / adj[i].len() as f32;
+            for b in 0..nb { let mut a = 0.0; for &n in &adj[i] { a += w[n as usize * nb + b]; } w[i * nb + b] = a * k; }
+        }
+    }
+    (0..pos.len()).map(|i| {
+        let r = rep[i] as usize; let row = &w[r * nb..(r + 1) * nb];
+        let mut l: Vec<(u16, f32)> = row.iter().enumerate().filter(|(_, x)| **x > 1e-4).map(|(j, x)| (j as u16, *x)).collect();
+        l.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0))); l.truncate(4);
+        let tot: f32 = l.iter().map(|x| x.1).sum(); let mut o = [(0u16, 0.0f32); 4];
+        if tot > 0.0 { for (k, x) in l.iter().enumerate() { o[k] = (x.0, x.1 / tot); } } else { o = skin[i]; } o
+    }).collect()
 }
 
 /// Weld-average weights over coincident vertices (UV seams) and diffuse them over mesh edges, so neighbouring vertices
@@ -216,6 +253,6 @@ mod pose_tests {
         let bin: Vec<u8> = posed.iter().flat_map(|v| v.to_array().into_iter().flat_map(|x| x.to_le_bytes())).collect(); std::fs::write("/tmp/posed.bin", bin).ok(); let dom: Vec<u8> = mesh.skin.iter().map(|s| s[0].0 as u8).collect(); std::fs::write("/tmp/dom.bin", dom).ok(); let rb: Vec<u8> = rest.iter().flat_map(|v| v.to_array().into_iter().flat_map(|x| x.to_le_bytes())).collect(); std::fs::write("/tmp/rest.bin", rb).ok();
         // Regression guard, not a quality claim: raw nearest-vertex weights + smoothing still leave ~0.6% of edges >4x under this extreme pose
         // (jacket/strap/satchel areas), about 7x the base body. Proper skin solving (bounded biharmonic weights) is the open fix.
-        assert!(f2 < 0.03 && f4 < 0.01, "stretch regressed: >2x {f2}, >4x {f4} (base {bf2}/{bf4})");
+        assert!(f2 < 0.01 && f4 < 0.0012, "stretch regressed: >2x {f2}, >4x {f4} (base {bf2}/{bf4})");
     }
 }
