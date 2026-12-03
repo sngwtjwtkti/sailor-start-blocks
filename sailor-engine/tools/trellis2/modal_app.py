@@ -58,6 +58,8 @@ image = (
         r"""sed -i 's|model_name, trust_remote_code=True|"ZhengPeng7/BiRefNet", trust_remote_code=True, torch_dtype="float32"|' /opt/TRELLIS.2/trellis2/pipelines/rembg/BiRefNet.py""",
         r"""grep -q 'torch_dtype="float32"' /opt/TRELLIS.2/trellis2/pipelines/rembg/BiRefNet.py""",
     )
+    # transformers 5.x restructured DINOv3ViTModel (no `.layer`); TRELLIS.2's DINOv3 wrapper expects the 4.x layout. Own layer so the CUDA builds stay cached.
+    .pip_install("transformers>=4.56,<5")
     .env({
         "HF_HOME": "/weights/hf",
         "OPENCV_IO_ENABLE_OPENEXR": "1",
