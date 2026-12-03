@@ -12,6 +12,8 @@ on:
       deploy:
         description: "Also deploy the token-gated endpoint after a passing benchmark"
         default: "false"
+permissions:
+  contents: write
 jobs:
   bench:
     runs-on: ubuntu-latest
@@ -48,6 +50,18 @@ jobs:
         run: |
           set -o pipefail
           modal deploy sailor-engine/tools/trellis2/modal_app.py 2>&1 | tee out/deploy.log
+      - name: Analyze GLBs and publish results to branch gpu-results
+        if: always()
+        shell: bash
+        run: |
+          pip install trimesh numpy pillow networkx >/dev/null 2>&1 || true
+          python3 sailor-engine/tools/trellis2/analyze_glb.py out || true
+          git config user.name "sailor-ci"; git config user.email "ci@sailor.invalid"
+          RUN=run-${{ github.run_number }}; mkdir -p /tmp/pub/$RUN
+          cp out/*.png out/*.json out/*.log out/*.glb /tmp/pub/$RUN/ 2>/dev/null || true
+          if git fetch origin gpu-results 2>/dev/null; then git checkout -q -B gpu-results FETCH_HEAD; else git checkout -q --orphan gpu-results; git rm -rf . -q || true; fi
+          mkdir -p $RUN && cp /tmp/pub/$RUN/* $RUN/ 2>/dev/null || true
+          git add $RUN && git commit -qm "GPU results $RUN" && git push -q origin gpu-results
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: gpu-benchmark, path: out/ }
