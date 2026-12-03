@@ -34,6 +34,8 @@ jobs:
         run: |
           IMG=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/trellis2/bench-request.json'))['image'])")
           DEP=$(python3 -c "import json;print(str(json.load(open('sailor-engine/tools/trellis2/bench-request.json')).get('deploy',False)).lower())")
+          URL=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/trellis2/bench-request.json')).get('image_url',''))")
+          if [ -n "$URL" ]; then mkdir -p out; curl -fsSL -m 120 -o out/input.png "$URL" && IMG=out/input.png; fi
           [ -n "${{ github.event.inputs.image }}" ] && IMG="${{ github.event.inputs.image }}" && DEP="${{ github.event.inputs.deploy }}"
           echo "image=$IMG" >> $GITHUB_OUTPUT; echo "deploy=$DEP" >> $GITHUB_OUTPUT
       - name: Benchmark (512 draft + 1024 final)
