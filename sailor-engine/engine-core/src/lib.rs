@@ -105,6 +105,7 @@ pub mod mocap_import;
 pub mod wrinkles;
 pub mod face_autorig;
 pub mod ict_import;
+pub mod anny_import;
 pub mod character_anatomy;
 pub mod character_face_rig;
 pub mod skin_micro;
