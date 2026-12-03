@@ -36,10 +36,20 @@ image = (
                  "transformers", "tensorboard", "pandas", "lpips", "zstandard", "kornia", "timm", "pillow", "numpy",
                  "huggingface_hub", "scipy", "einops", "safetensors")
     .run_commands("git clone -b main https://github.com/microsoft/TRELLIS.2.git --recursive /opt/TRELLIS.2")
-    # Flags are from the official README. Several extensions compile CUDA code, so build on a GPU.
-    # If setup.sh insists on conda, this step is where the first deploy will fail; fix here.
+    # setup.sh printed its usage text and installed nothing in the image (cumesh etc. were missing at startup),
+    # so run the same install commands it contains, directly. Any failure fails the build.
+    .env({"TORCH_CUDA_ARCH_LIST": "8.0;9.0", "MAX_JOBS": "8"})
     .run_commands(
-        "cd /opt/TRELLIS.2 && . ./setup.sh --basic --flash-attn --nvdiffrast --nvdiffrec --cumesh --o-voxel --flexgemm",
+        "mkdir -p /tmp/extensions",
+        "pip install ninja packaging wheel setuptools",
+        "pip install flash-attn==2.7.3 --no-build-isolation",
+        "git clone -b v0.4.0 https://github.com/NVlabs/nvdiffrast.git /tmp/extensions/nvdiffrast && pip install /tmp/extensions/nvdiffrast --no-build-isolation",
+        "git clone -b renderutils https://github.com/JeffreyXiang/nvdiffrec.git /tmp/extensions/nvdiffrec && pip install /tmp/extensions/nvdiffrec --no-build-isolation",
+        "git clone https://github.com/JeffreyXiang/CuMesh.git /tmp/extensions/CuMesh --recursive && pip install /tmp/extensions/CuMesh --no-build-isolation",
+        "git clone https://github.com/JeffreyXiang/FlexGEMM.git /tmp/extensions/FlexGEMM --recursive && pip install /tmp/extensions/FlexGEMM --no-build-isolation",
+        "cp -r /opt/TRELLIS.2/o-voxel /tmp/extensions/o-voxel && pip install /tmp/extensions/o-voxel --no-build-isolation",
+        "pip install git+https://github.com/EasternJournalist/utils3d.git",
+        "python -c 'import cumesh, o_voxel, flex_gemm, nvdiffrast, flash_attn; print(\"extensions import ok\")'",
         gpu=GPU,
     )
     .env({
