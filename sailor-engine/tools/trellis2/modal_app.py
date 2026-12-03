@@ -83,7 +83,8 @@ class Trellis:
         t0 = time.time()
         from trellis2.pipelines import Trellis2ImageTo3DPipeline  # per README
 
-        self.pipe = Trellis2ImageTo3DPipeline.from_pretrained(MODEL).cuda()
+        self.pipe = Trellis2ImageTo3DPipeline.from_pretrained(MODEL)
+        self.pipe.cuda()  # moves in place and returns None in this codebase; do not chain
         weights.commit()  # persist downloaded weights for the next cold start
         self.load_seconds = round(time.time() - t0, 1)
 
