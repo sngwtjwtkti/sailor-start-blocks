@@ -325,6 +325,25 @@ fn main() {
             Err(e) => { eprintln!("{e}"); std::process::exit(2); }
         }
     }
+    // --export-body-fbx <mpfb2 dir> [--bvh clip.bvh] [--out body.fbx]: imports the CC0 body, adds twist bones, retargets an optional BVH
+    // (with foot planting) and writes an ASCII FBX (cm, Y up) with skeleton, skin and animation.
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--export-body-fbx").nth(1) {
+        let fail = |e: String| -> ! { eprintln!("{e}"); std::process::exit(2) };
+        let (b0, out) = (anny_import::load_dir(&dir).unwrap_or_else(|e| fail(e)), std::env::args().skip_while(|a| a != "--out").nth(1).unwrap_or("body.fbx".into()));
+        let (b, sets) = body_rig::add_twist_bones(&b0);
+        let clip = std::env::args().skip_while(|a| a != "--bvh").nth(1).map(|f| {
+            let src = mocap_import::parse_bvh(&std::fs::read_to_string(&f).unwrap_or_else(|e| fail(format!("{f}: {e}")))).unwrap_or_else(|e| fail(e));
+            let mut rt = body_rig::retarget_to_body(&src, &b);
+            let ground = b.bones.iter().find(|x| x.name == "foot_l").map_or(0.0, |x| x.head[1]);
+            for p in rt.poses.iter_mut() { p.root.y += 0.0; }
+            body_rig::drive_twist_all(&b, &sets, &mut rt.poses);
+            let r = body_rig::plant_feet(&b, &mut rt.poses, ground, 0.05);
+            eprintln!("mapped {} bones, {} unmapped, foot contact frames {}, slide {:.3} -> {:.3} m", rt.mapped, rt.unmapped_bones.len(), r.contact_frames, r.slide_before, r.slide_after);
+            (rt.poses, rt.fps)
+        });
+        let text = fbx_export::export(&b, "SailorBody", clip.as_ref().map(|(p, f)| (p.as_slice(), *f)));
+        std::fs::write(&out, text).unwrap_or_else(|e| fail(format!("{out}: {e}"))); println!("wrote {out}"); std::process::exit(0);
+    }
     // --shop-test <file>: plays the game headlessly with a simulated host that buys every item and watches every ad; exit 0 only if every sale and reward changes the game and nothing breaks.
     if let Some(path) = std::env::args().skip_while(|a| a != "--shop-test").nth(1) {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });

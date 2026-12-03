@@ -332,6 +332,8 @@ pub fn drive_twist(b: &BodyData, sets: &[TwistSet], p: &mut Pose) {
     }
 }
 
+pub fn drive_twist_all(b: &BodyData, sets: &[TwistSet], poses: &mut [Pose]) { for p in poses { drive_twist(b, sets, p); } }
+
 #[cfg(test)]
 mod twist_tests {
     use super::*;
