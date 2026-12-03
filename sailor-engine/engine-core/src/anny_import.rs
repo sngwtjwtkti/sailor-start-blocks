@@ -16,12 +16,6 @@ pub struct BodyData {
     pub skin: Vec<[(u16, f32); 4]>,
 }
 
-fn mean(v: &[[f32; 3]], idx: &[usize]) -> [f32; 3] {
-    let mut s = [0.0; 3];
-    for &i in idx { for k in 0..3 { s[k] += v[i][k]; } }
-    let n = idx.len().max(1) as f32; [s[0] / n, s[1] / n, s[2] / n]
-}
-
 pub fn build(obj: &str, rig_json: &str, weights_json: &str) -> Result<BodyData, String> {
     let mut all: Vec<[f32; 3]> = vec![];
     let mut faces: Vec<Vec<usize>> = vec![];
@@ -60,11 +54,12 @@ pub fn build(obj: &str, rig_json: &str, weights_json: &str) -> Result<BodyData, 
     }
     names.sort_by_key(|n| (depth(obj_, n), (*n).clone()));
     let index: HashMap<&str, usize> = names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+    // Rig JSON positions are metres in Blender axes (Z up, -Y forward); the mesh is Y up. mesh = (x, z, -y).
+    // (The `vertex_indices` fields index a different vertex numbering and are not used.)
     let point = |b: &serde_json::Value, key: &str| -> [f32; 3] {
         let d = &b[key]["default_position"];
-        let p = [d[0].as_f64().unwrap_or(0.0) as f32, d[1].as_f64().unwrap_or(0.0) as f32, d[2].as_f64().unwrap_or(0.0) as f32];
-        let vi: Vec<usize> = b[key]["vertex_indices"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect()).unwrap_or_default();
-        if !vi.is_empty() && vi.iter().all(|&i| i < all.len()) { let m = mean(&all, &vi); [m[0] * s, m[1] * s, m[2] * s] } else { [p[0] * s, p[1] * s, p[2] * s] }
+        let g = |k: usize| d[k].as_f64().unwrap_or(0.0) as f32;
+        [g(0), g(2), -g(1)]
     };
     let bones: Vec<Bone> = names.iter().map(|n| {
         let b = &obj_[n.as_str()];
@@ -117,7 +112,13 @@ pub fn check(b: &BodyData) -> Vec<(String, bool, String)> {
         if let Some(y) = b.bones.iter().find(|y| y.name == format!("{base}_r")) {
             pairs += 1; worst = worst.max((x.head[0] + y.head[0]).abs()).max((x.head[1] - y.head[1]).abs()).max((x.head[2] - y.head[2]).abs());
         } } }
-    r.push(("bones_left_right_symmetric".into(), pairs >= 10 && worst < 0.01, format!("{pairs} pairs, worst {worst:.4} m")));
+    r.push(("bones_left_right_symmetric".into(), pairs >= 10 && worst < 0.005, format!("{pairs} pairs, worst {worst:.4} m")));
+    let (mut mlo, mut mhi) = (lo, hi); for k in 0..3 { mlo[k] -= 0.05; mhi[k] += 0.05; }
+    let outside = b.bones.iter().filter(|x| (0..3).any(|k| x.head[k] < mlo[k] || x.head[k] > mhi[k])).map(|x| x.name.clone()).collect::<Vec<_>>();
+    r.push(("bones_inside_body_bounds".into(), outside.is_empty(), format!("{outside:?}")));
+    let foot = b.bones.iter().find(|x| x.name == "foot_l").map(|x| x.head[1] - lo[1]).unwrap_or(9.0);
+    let head_h = b.bones.iter().find(|x| x.name == "head").map(|x| (x.head[1] - lo[1]) / h.max(1e-6)).unwrap_or(0.0);
+    r.push(("skeleton_proportions".into(), foot < 0.25 && (0.8..0.95).contains(&head_h), format!("ankle {foot:.2} m above sole, head joint at {:.0}% of height", head_h * 100.0)));
     let mut leaf_inside = true; for x in &b.bones { if x.head.iter().any(|v| !v.is_finite()) { leaf_inside = false; } }
     r.push(("finite_bones".into(), leaf_inside, String::new()));
     r

@@ -206,3 +206,73 @@ mod retarget_tests {
         assert!(source_names("pelvis").contains(&"hips".to_string()));
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Foot planting: removes foot sliding. Contact = foot near the ground; during a contact run the ankle is pinned where it
+// landed and each leg is re-solved with analytic two-bone IK (`rig::solve::two_bone`). Bone lengths are preserved.
+use crate::rig::solve::two_bone;
+
+fn world_rt(b: &BodyData, p: &Pose) -> (Vec<Quat>, Vec<Vec3>) {
+    let w = world(b, p);
+    (w.iter().map(|m| Quat::from_mat4(m)).collect(), w.iter().map(|m| m.w_axis.truncate()).collect())
+}
+/// Rotate bone `i` by the world-space swing `q`, keeping the local rotations of its children's world orientation.
+fn swing_bone(b: &BodyData, p: &mut Pose, i: usize, q: Quat) {
+    let (wr, _) = world_rt(b, p);
+    let parent_w = b.bones[i].parent.map_or(Quat::IDENTITY, |pa| wr[pa]);
+    p.rots[i] = (parent_w.inverse() * (q * wr[i])).normalize();
+}
+
+pub struct FootReport { pub contact_frames: usize, pub slide_before: f32, pub slide_after: f32 }
+
+/// `ground_y`: world height of the ankle when planted. `tol`: contact height threshold above it.
+pub fn plant_feet(b: &BodyData, poses: &mut [Pose], ground_y: f32, tol: f32) -> FootReport {
+    let (mut contact_frames, mut slide_before, mut slide_after) = (0usize, 0.0f32, 0.0f32);
+    for side in ["l", "r"] {
+        let (Some(th), Some(ca), Some(ft)) = (bone_index(b, &format!("thigh_{side}")), bone_index(b, &format!("calf_{side}")), bone_index(b, &format!("foot_{side}"))) else { continue };
+        let mut pin: Option<Vec3> = None; let mut run_start: Option<Vec3> = None;
+        for f in 0..poses.len() {
+            let (_, pos) = world_rt(b, &poses[f]);
+            let foot = pos[ft];
+            let on_ground = foot.y < ground_y + tol;
+            if !on_ground { pin = None; run_start = None; continue; }
+            contact_frames += 1;
+            let target = *pin.get_or_insert(Vec3::new(foot.x, ground_y.max(foot.y.min(ground_y + tol)), foot.z));
+            let r0 = *run_start.get_or_insert(foot);
+            slide_before += Vec3::new(foot.x - r0.x, 0.0, foot.z - r0.z).length();
+            // knee pole: the knee's current offset from the thigh->foot line keeps the bend direction stable
+            let (a, m, c) = (pos[th], pos[ca], pos[ft]);
+            let pole = m + (m - (a + c) * 0.5) * 2.0 + Vec3::Z * 0.05;
+            let (m2, c2, _) = two_bone(a, m, c, target, pole);
+            let q1 = Quat::from_rotation_arc((m - a).normalize_or_zero(), (m2 - a).normalize_or_zero());
+            swing_bone(b, &mut poses[f], th, q1);
+            let (_, pos2) = world_rt(b, &poses[f]);
+            let q2 = Quat::from_rotation_arc((pos2[ft] - pos2[ca]).normalize_or_zero(), (c2 - pos2[ca]).normalize_or_zero());
+            swing_bone(b, &mut poses[f], ca, q2);
+            let (_, pos3) = world_rt(b, &poses[f]);
+            slide_after += Vec3::new(pos3[ft].x - target.x, 0.0, pos3[ft].z - target.z).length();
+        }
+    }
+    FootReport { contact_frames, slide_before, slide_after }
+}
+
+#[cfg(test)]
+mod foot_tests {
+    use super::*;
+    #[test] fn planting_removes_sliding_and_keeps_bone_lengths() {
+        let Ok(d) = std::env::var("SAILOR_ANNY_DIR") else { return };
+        let b = crate::anny_import::load_dir(&d).unwrap();
+        let ft = bone_index(&b, "foot_l").unwrap(); let (th, ca) = (bone_index(&b, "thigh_l").unwrap(), bone_index(&b, "calf_l").unwrap());
+        let ground = world_rt(&b, &Pose::rest(&b)).1[ft].y;
+        // standing, hips drift sideways 8 cm over 20 frames: the feet are dragged along (sliding)
+        let mut poses: Vec<Pose> = (0..20).map(|f| { let mut p = Pose::rest(&b); p.root = Vec3::new(0.0, 0.0, 0.08 * f as f32 / 19.0); p }).collect();
+        let len = |p: &Pose| { let (_, w) = world_rt(&b, p); ((w[ca] - w[th]).length(), (w[ft] - w[ca]).length()) };
+        let l0 = len(&poses[0]);
+        let rep = plant_feet(&b, &mut poses, ground, 0.05);
+        eprintln!("contact {} slide before {:.4} after {:.4}", rep.contact_frames, rep.slide_before, rep.slide_after);
+        assert!(rep.contact_frames >= 30, "feet should be in contact");
+        assert!(rep.slide_before > 0.05, "test must start with sliding, got {}", rep.slide_before);
+        assert!(rep.slide_after < rep.slide_before * 0.05 + 1e-3, "after {}", rep.slide_after);
+        for p in &poses { let l = len(p); assert!((l.0 - l0.0).abs() < 1e-3 && (l.1 - l0.1).abs() < 1e-3, "bone lengths changed {l:?} vs {l0:?}"); }
+    }
+}
