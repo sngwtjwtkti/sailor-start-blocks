@@ -1,0 +1,120 @@
+✓ Initialized. View run at 
+https://modal.com/apps/david054401/main/ap-lsDCZA1DKZ2ccgon2X8CVq
+✓ Created objects.
+├── ✓ Uploaded 
+│   /home/runner/work/sailor-start-blocks/sailor-start-blocks/sailor-engine/tool
+│   s/trellis2/modal_app.py
+└── ✓ Created Function Trellis.*.
+
+==========
+== CUDA ==
+==========
+
+CUDA Version 12.4.1
+
+Container image Copyright (c) 2016-2023, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
+This container image and its contents are governed by the NVIDIA Deep Learning Container License.
+By pulling and using the container, you accept the terms and conditions of this license:
+https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license
+
+A copy of this license is made available in this container at /NGC-DL-CONTAINER-LICENSE for your convenience.
+
+[SPARSE] Conv backend: flex_gemm; Attention backend: flash_attn
+[ATTENTION] Using backend: flash_attn
+`torch_dtype` is deprecated! Use `dtype` instead!
+
+[1ASampling sparse structure:   0%|          | 0/12 [00:00<?, ?it/s]
+[1ASampling sparse structure:   8%|▊         | 1/12 [00:00<00:02,  4.02it/s]
+[1ASampling sparse structure:  17%|█▋        | 2/12 [00:00<00:02,  4.41it/s]
+[1ASampling sparse structure:  25%|██▌       | 3/12 [00:00<00:01,  4.56it/s]
+[1ASampling sparse structure:  33%|███▎      | 4/12 [00:00<00:01,  4.63it/s]
+[1ASampling sparse structure:  42%|████▏     | 5/12 [00:01<00:01,  4.67it/s]
+[1ASampling sparse structure:  50%|█████     | 6/12 [00:01<00:01,  4.69it/s]
+[1ASampling sparse structure:  58%|█████▊    | 7/12 [00:01<00:01,  4.71it/s]
+[1ASampling sparse structure:  67%|██████▋   | 8/12 [00:01<00:00,  4.71it/s]
+[1ASampling sparse structure:  75%|███████▌  | 9/12 [00:01<00:00,  4.72it/s]
+[1ASampling sparse structure:  83%|████████▎ | 10/12 [00:02<00:00,  4.73it/s]
+[1ASampling sparse structure:  92%|█████████▏| 11/12 [00:02<00:00,  5.59it/s]
+[1ASampling sparse structure: 100%|██████████| 12/12 [00:02<00:00,  6.39it/s]
+[1ASampling sparse structure: 100%|██████████| 12/12 [00:02<00:00,  5.09it/s]
+
+[1ASampling shape SLat:   0%|          | 0/12 [00:00<?, ?it/s]
+[1ASampling shape SLat:   8%|▊         | 1/12 [00:00<00:02,  5.02it/s]
+[1ASampling shape SLat:  17%|█▋        | 2/12 [00:00<00:01,  5.69it/s]
+[1ASampling shape SLat:  25%|██▌       | 3/12 [00:00<00:01,  6.02it/s]
+[1ASampling shape SLat:  33%|███▎      | 4/12 [00:00<00:01,  6.17it/s]
+[1ASampling shape SLat:  42%|████▏     | 5/12 [00:00<00:01,  6.20it/s]
+[1ASampling shape SLat:  50%|█████     | 6/12 [00:00<00:00,  6.27it/s]
+[1ASampling shape SLat:  58%|█████▊    | 7/12 [00:01<00:00,  6.32it/s]
+[1ASampling shape SLat:  67%|██████▋   | 8/12 [00:01<00:00,  6.35it/s]
+[1ASampling shape SLat:  75%|███████▌  | 9/12 [00:01<00:00,  6.36it/s]
+[1ASampling shape SLat:  92%|█████████▏| 11/12 [00:01<00:00,  8.37it/s]
+[1ASampling shape SLat: 100%|██████████| 12/12 [00:01<00:00,  7.12it/s]
+
+[1ASampling texture SLat:   0%|          | 0/12 [00:00<?, ?it/s]
+[1ASampling texture SLat:  17%|█▋        | 2/12 [00:00<00:00, 12.84it/s]
+[1ASampling texture SLat:  33%|███▎      | 4/12 [00:00<00:00, 12.96it/s]
+[1ASampling texture SLat:  50%|█████     | 6/12 [00:00<00:00, 12.97it/s]
+[1ASampling texture SLat:  67%|██████▋   | 8/12 [00:00<00:00, 12.99it/s]
+[1ASampling texture SLat:  83%|████████▎ | 10/12 [00:00<00:00, 13.00it/s]
+[1ASampling texture SLat: 100%|██████████| 12/12 [00:00<00:00, 12.92it/s]
+[1ASampling texture SLat: 100%|██████████| 12/12 [00:00<00:00, 12.94it/s]
+/usr/local/lib/python3.11/site-packages/cumesh/remeshing.py:220: UserWarning: Using torch.cross without specifying the dim arg is deprecated.
+Please either pass the dim explicitly or simply use torch.linalg.cross.
+The default value of dim will change to agree with that of linalg.cross in a future release. (Triggered internally at /pytorch/aten/src/ATen/native/Cross.cpp:62.)
+  normals0 = torch.cross(mesh_vertices[atempt_triangles_0[:, 1]] - mesh_vertices[atempt_triangles_0[:, 0]], mesh_vertices[atempt_triangles_0[:, 2]] - mesh_vertices[atempt_triangles_0[:, 0]])
+{"resolution": 512, "note": "", "gen_seconds": 190.6, "total_seconds": 239.7, "load_seconds": 110.8, "image": "out/input.png", "wall_seconds": 363.5, "est_usd_compute_only": 0.1664}
+
+[1ASampling sparse structure:   0%|          | 0/12 [00:00<?, ?it/s]
+[1ASampling sparse structure:   8%|▊         | 1/12 [00:00<00:01,  6.26it/s]
+[1ASampling sparse structure:  17%|█▋        | 2/12 [00:00<00:01,  5.26it/s]
+[1ASampling sparse structure:  25%|██▌       | 3/12 [00:00<00:01,  5.00it/s]
+[1ASampling sparse structure:  33%|███▎      | 4/12 [00:00<00:01,  4.89it/s]
+[1ASampling sparse structure:  42%|████▏     | 5/12 [00:01<00:01,  4.83it/s]
+[1ASampling sparse structure:  50%|█████     | 6/12 [00:01<00:01,  4.80it/s]
+[1ASampling sparse structure:  58%|█████▊    | 7/12 [00:01<00:01,  4.77it/s]
+[1ASampling sparse structure:  67%|██████▋   | 8/12 [00:01<00:00,  4.76it/s]
+[1ASampling sparse structure:  75%|███████▌  | 9/12 [00:01<00:00,  4.75it/s]
+[1ASampling sparse structure:  83%|████████▎ | 10/12 [00:02<00:00,  4.75it/s]
+[1ASampling sparse structure:  92%|█████████▏| 11/12 [00:02<00:00,  5.62it/s]
+[1ASampling sparse structure: 100%|██████████| 12/12 [00:02<00:00,  6.41it/s]
+[1ASampling sparse structure: 100%|██████████| 12/12 [00:02<00:00,  5.28it/s]
+
+[1ASampling shape SLat:   0%|          | 0/12 [00:00<?, ?it/s]
+[1ASampling shape SLat:   8%|▊         | 1/12 [00:00<00:03,  3.57it/s]
+[1ASampling shape SLat:  17%|█▋        | 2/12 [00:00<00:02,  3.58it/s]
+[1ASampling shape SLat:  25%|██▌       | 3/12 [00:00<00:02,  3.59it/s]
+[1ASampling shape SLat:  33%|███▎      | 4/12 [00:01<00:02,  3.59it/s]
+[1ASampling shape SLat:  42%|████▏     | 5/12 [00:01<00:01,  3.59it/s]
+[1ASampling shape SLat:  50%|█████     | 6/12 [00:01<00:01,  3.59it/s]
+[1ASampling shape SLat:  58%|█████▊    | 7/12 [00:01<00:01,  3.59it/s]
+[1ASampling shape SLat:  67%|██████▋   | 8/12 [00:02<00:01,  3.59it/s]
+[1ASampling shape SLat:  75%|███████▌  | 9/12 [00:02<00:00,  3.59it/s]
+[1ASampling shape SLat:  83%|████████▎ | 10/12 [00:02<00:00,  4.26it/s]
+[1ASampling shape SLat:  92%|█████████▏| 11/12 [00:02<00:00,  4.85it/s]
+[1ASampling shape SLat: 100%|██████████| 12/12 [00:02<00:00,  5.38it/s]
+[1ASampling shape SLat: 100%|██████████| 12/12 [00:02<00:00,  4.10it/s]
+
+[1ASampling texture SLat:   0%|          | 0/12 [00:00<?, ?it/s]
+[1ASampling texture SLat:   8%|▊         | 1/12 [00:00<00:01,  7.23it/s]
+[1ASampling texture SLat:  17%|█▋        | 2/12 [00:00<00:01,  7.22it/s]
+[1ASampling texture SLat:  25%|██▌       | 3/12 [00:00<00:01,  7.22it/s]
+[1ASampling texture SLat:  33%|███▎      | 4/12 [00:00<00:01,  7.22it/s]
+[1ASampling texture SLat:  42%|████▏     | 5/12 [00:00<00:00,  7.22it/s]
+[1ASampling texture SLat:  50%|█████     | 6/12 [00:00<00:00,  7.21it/s]
+[1ASampling texture SLat:  58%|█████▊    | 7/12 [00:00<00:00,  7.20it/s]
+[1ASampling texture SLat:  67%|██████▋   | 8/12 [00:01<00:00,  7.19it/s]
+[1ASampling texture SLat:  75%|███████▌  | 9/12 [00:01<00:00,  7.16it/s]
+[1ASampling texture SLat:  83%|████████▎ | 10/12 [00:01<00:00,  7.17it/s]
+[1ASampling texture SLat:  92%|█████████▏| 11/12 [00:01<00:00,  7.13it/s]
+[1ASampling texture SLat: 100%|██████████| 12/12 [00:01<00:00,  7.15it/s]
+[1ASampling texture SLat: 100%|██████████| 12/12 [00:01<00:00,  7.18it/s]
+{"resolution": 1024, "note": "", "gen_seconds": 50.0, "total_seconds": 100.5, "load_seconds": 110.8, "image": "out/input.png", "wall_seconds": 107.8, "est_usd_compute_only": 0.0697}
+
+TARGETS: draft <= $0.02, final <= $0.05. est_usd_compute_only excludes cold-start load_seconds;
+add load_seconds * rate when a job hits a cold container: 0.000694 USD/s on A100-80GB
+Stopping app - local entrypoint completed.
+Runner terminated.
+✓ App completed. View run at 
+https://modal.com/apps/david054401/main/ap-lsDCZA1DKZ2ccgon2X8CVq
