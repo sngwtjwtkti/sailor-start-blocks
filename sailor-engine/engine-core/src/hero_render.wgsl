@@ -11,6 +11,8 @@ struct U {
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var sh: texture_depth_2d_array;
 @group(0) @binding(4) var shs: sampler_comparison;
+@group(0) @binding(5) var skin_alb: texture_2d<f32>;
+@group(0) @binding(6) var skin_det: texture_2d<f32>;
 
 struct VI { @location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) mat: f32 };
 struct VO { @builtin(position) cp: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) @interpolate(flat) mat: f32 };
@@ -112,11 +114,28 @@ fn skin_mask(c: vec3<f32>) -> f32 {
     let m = i32(round(in.mat));
     var rough_skin = 0.52; var spec_scale = 1.0;
     let tsample = textureSample(tex, samp, in.uv).rgb;
-    if (m == 1) { albedo = in.col; skin = 1.0; n = pore_normal(n, in.wp); }
+    let sk_a = textureSample(skin_alb, samp, in.uv).rgb;
+    let sk_d = textureSample(skin_det, samp, in.uv);
+    let sdim = vec2<f32>(textureDimensions(skin_det));
+    let sk_hx = textureSample(skin_det, samp, in.uv + vec2<f32>(1.0 / sdim.x, 0.0)).r;
+    let sk_hy = textureSample(skin_det, samp, in.uv + vec2<f32>(0.0, 1.0 / sdim.y)).r;
+    var cavity = 1.0;
+    if (m == 1) {
+        albedo = sk_a; skin = 1.0; rough_skin = mix(0.3, 0.75, sk_d.g); cavity = mix(0.55, 1.15, sk_d.b);
+        let dp1 = dpdx(in.wp); let dp2 = dpdy(in.wp); let du1 = dpdx(in.uv); let du2 = dpdy(in.uv);
+        let p2 = cross(dp2, n); let p1 = cross(n, dp1);
+        let t = p2 * du1.x + p1 * du2.x; let b = p2 * du1.y + p1 * du2.y;
+        let im = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+        let g = vec2<f32>(sk_hx - sk_d.r, sk_hy - sk_d.r) * 7.0;
+        let tn = normalize(vec3<f32>(-g.x, -g.y, 1.0));
+        let bumped = normalize(t * im * tn.x + b * im * tn.y + n * tn.z);
+        if (all(bumped == bumped)) { n = bumped; }
+        albedo *= clamp(cavity, 0.7, 1.0);
+    }
     else if (m == 2) { albedo = iris(in.uv); }
     else if (m == 3) { albedo = vec3<f32>(0.72, 0.68, 0.60); skin = 0.3; }
     else if (m == 4) { albedo = vec3<f32>(0.18, 0.05, 0.05); skin = 0.6; }
-    else if (m == 5) { albedo = vec3<f32>(0.02, 0.014, 0.01); spec_scale = 0.3; if (fract(in.uv.y * 95.0 + sin(in.uv.y * 700.0) * 0.2) > select(0.42, 0.12, in.uv.x < 0.0)) { discard; } }
+    else if (m == 5) { albedo = vec3<f32>(0.02, 0.014, 0.01); spec_scale = 0.3; if (fract(in.uv.y * 95.0 + sin(in.uv.y * 700.0) * 0.2) > select(0.42, 0.05, in.uv.x < 0.0)) { discard; } }
     if (!floor && m == 0) {
         let base = tsample;
         albedo = base;
@@ -157,7 +176,7 @@ fn skin_mask(c: vec3<f32>) -> f32 {
             let sheen = d_charlie(nh, 0.55) / (4.0 * (nl + nv - nl * nv)) * (albedo * 0.45 + vec3<f32>(0.03));
             var sp = mix(vec3<f32>(cloth_spec) + sheen, vec3<f32>(skin_spec), skin);
             if (m == 2) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.12, 0.03)); } else if (m == 3) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.25, 0.04)); }
-            sp *= spec_scale;
+            sp *= spec_scale * clamp(cavity, 0.4, 1.0);
             specular += col * sp * nl * s;
         }
     }

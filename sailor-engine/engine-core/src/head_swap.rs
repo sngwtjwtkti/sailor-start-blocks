@@ -16,17 +16,19 @@ pub const LASHES: std::ops::Range<usize> = 25_351..26_719;
 /// Material ids carried per vertex into the hero renderer.
 pub mod mat { pub const GENERATED: f32 = 0.0; pub const SKIN: f32 = 1.0; pub const EYE: f32 = 2.0; pub const TEETH: f32 = 3.0; pub const MOUTH: f32 = 4.0; pub const LASH: f32 = 5.0; pub const CORNEA: f32 = 6.0; }
 
-pub struct Ict { pub neutral: Vec<Vec3>, pub ids: Vec<Vec<Vec3>>, pub tris: Vec<u32> }
+pub struct Ict { pub neutral: Vec<Vec3>, pub ids: Vec<Vec<Vec3>>, pub tris: Vec<u32>, pub uv_tris: Vec<[(u32, [f32; 2]); 3]> }
 
 pub fn load(dir: &str) -> Result<Ict, String> {
     let rd = |s: &str| std::fs::read_to_string(format!("{dir}/{s}.obj")).map_err(|e| format!("{s}: {e}"));
     let neutral_txt = rd("generic_neutral_mesh")?;
     let conv = |v: Vec<[f32; 3]>| v.into_iter().map(|p| Vec3::from(p) * 0.01).collect::<Vec<Vec3>>();
     let neutral = conv(crate::ict_import::parse_obj_vertices(&neutral_txt));
-    let mut tris = vec![];
+    let mut tris = vec![]; let mut uv_tris = vec![];
+    let vts: Vec<[f32; 2]> = neutral_txt.lines().filter(|l| l.starts_with("vt ")).map(|l| { let v: Vec<f32> = l.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect(); [v[0], v[1]] }).collect();
     for l in neutral_txt.lines().filter(|l| l.starts_with("f ")) {
-        let f: Vec<u32> = l.split_whitespace().skip(1).filter_map(|t| t.split('/').next()?.parse::<u32>().ok().map(|x| x - 1)).collect();
-        for k in 1..f.len().saturating_sub(1) { tris.extend([f[0], f[k], f[k + 1]]); }
+        let c: Vec<(u32, u32)> = l.split_whitespace().skip(1).filter_map(|t| { let mut it = t.split('/'); Some((it.next()?.parse::<u32>().ok()? - 1, it.next()?.parse::<u32>().ok()? - 1)) }).collect();
+        for k in 1..c.len().saturating_sub(1) { tris.extend([c[0].0, c[k].0, c[k + 1].0]);
+            uv_tris.push([(c[0].0, vts[c[0].1 as usize]), (c[k].0, vts[c[k].1 as usize]), (c[k + 1].0, vts[c[k + 1].1 as usize])]); }
     }
     let mut ids = vec![];
     for k in 0..100 {
@@ -34,7 +36,7 @@ pub fn load(dir: &str) -> Result<Ict, String> {
         if v.len() != neutral.len() { return Err(format!("identity{k:03}: vertex count mismatch")); }
         ids.push(v.iter().zip(&neutral).map(|(a, b)| *a - *b).collect());
     }
-    Ok(Ict { neutral, ids, tris })
+    Ok(Ict { neutral, ids, tris, uv_tris })
 }
 
 struct Grid { cell: f32, map: HashMap<(i32, i32, i32), Vec<u32>> }
@@ -172,7 +174,7 @@ pub fn is_skin(s: [f32; 3]) -> bool {
 }
 
 pub struct Assembled { pub pos: Vec<Vec3>, pub uv: Vec<[f32; 2]>, pub idx: Vec<u32>, pub region: Vec<f32>, pub mats: Vec<f32>, pub cols: Vec<[f32; 3]>,
-    pub skin: Vec<[(u16, f32); 4]>, pub eyes: Vec<usize>, pub fit_rms_mm: f32, pub removed_tris: usize, pub target_points: usize }
+    pub skin: Vec<[(u16, f32); 4]>, pub eyes: Vec<usize>, pub fit_rms_mm: f32, pub removed_tris: usize, pub target_points: usize, pub maps: crate::skin_maps::Maps }
 
 /// Swap the generated face for a fitted ICT head. Inputs are the rigged generated mesh in its own (rest) units.
 pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny_import::Bone], skin: &[[(u16, f32); 4]], region: &[f32],
@@ -254,7 +256,7 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
         let d = near_ict(pos[i]).map_or(f32::MAX, |x| x.1);
         if pos[i].y < neck_cut + 0.01 * upm { return false; }
         if pos[i].y < jaw_y { return d < 0.006 * upm; }
-        if pos[i].y < brow_y && (l > 0.24 || (pos[i].x - eye_cx).abs() < 0.045 * upm) { return d < 0.028 * upm; }
+        if pos[i].y < brow_y && (l > 0.24 || (pos[i].x - eye_cx).abs() < 0.045 * upm) { return d < 0.045 * upm; }
         d < 0.012 * upm && (l > 0.24 || d < 0.004 * upm)
     }).collect();
     let mut out_idx = vec![]; let mut removed = 0;
@@ -264,13 +266,23 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
         let cy = t.iter().map(|&k| pos[k as usize].y).sum::<f32>() / 3.0;
         if ict_only || all || (any && cy > jaw_y) { removed += 1; } else { out_idx.extend_from_slice(t); } }
     let base = pos.len() as u32;
-    for t in ict.tris.chunks(3) { if t.iter().all(|&k| keep_ict[k as usize]) { out_idx.extend(t.iter().map(|k| k + base)); } }
+    // non-skin parts index the per-vertex copies; skin triangles get UV-split duplicates appended after them
+    for t in ict.tris.chunks(3) { if t.iter().all(|&k| keep_ict[k as usize] && !SKIN.contains(&(k as usize))) { out_idx.extend(t.iter().map(|k| k + base)); } }
     let ecoord = eye_coords(&f.pos, Vec3::Z);
     let mut a = Assembled { pos: pos.to_vec(), uv: uv.to_vec(), idx: out_idx, region: region.to_vec(), mats: vec![mat::GENERATED; pos.len()], cols: vec![[1.0; 3]; pos.len()],
-        skin: skin.to_vec(), eyes: vec![], fit_rms_mm: f.rms / upm * 1000.0, removed_tris: removed, target_points: target.len() };
+        skin: skin.to_vec(), eyes: vec![], fit_rms_mm: f.rms / upm * 1000.0, removed_tris: removed, target_points: target.len(),
+        maps: { let l = median.dot(Vec3::new(0.2126, 0.7152, 0.0722)); let tone = Vec3::splat(l).lerp(median, 0.75) * 1.05;
+            let t0 = std::time::Instant::now(); let m = crate::skin_maps::bake(&ict.neutral, &ict.uv_tris.iter().filter(|t| t.iter().all(|c| SKIN.contains(&(c.0 as usize)))).cloned().collect::<Vec<_>>(), tone, 7, 2048);
+            eprintln!("skin maps baked 4096x2048 in {:.1}s", t0.elapsed().as_secs_f32()); m } };
     for i in 0..n_ict {
         a.pos.push(f.pos[i]); a.uv.push(ecoord[i]); a.region.push(0.0); a.mats.push(mats_ict[i]); a.cols.push(cols_ict[i]); a.skin.push(ict_skin[i]);
         if EYEBALLS.iter().any(|r| r.contains(&i)) { a.eyes.push(base as usize + i); }
     }
+    let mut dup: HashMap<(u32, u32, u32), u32> = HashMap::new();
+    for t in &ict.uv_tris { if !t.iter().all(|c| SKIN.contains(&(c.0 as usize)) && keep_ict[c.0 as usize]) { continue; }
+        for c in t { let key = (c.0, (c.1[0] * 1e6) as u32, (c.1[1] * 1e6) as u32);
+            let id = *dup.entry(key).or_insert_with(|| { let i = c.0 as usize; a.pos.push(f.pos[i]); a.uv.push([c.1[0] * 0.5, 1.0 - c.1[1]]); a.region.push(1.0);
+                a.mats.push(mat::SKIN); a.cols.push(cols_ict[i]); a.skin.push(ict_skin[i]); (a.pos.len() - 1) as u32 });
+            a.idx.push(id); } }
     a
 }
