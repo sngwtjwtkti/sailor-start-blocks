@@ -356,3 +356,43 @@ mod twist_tests {
         let m = skin_mats(&b, &Pose::rest(&b)); for (a, c) in lbs(&b, &rest, &m).iter().zip(&rest) { assert!((*a - *c).length() < 1e-4); }
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+/// Joints that get automatically baked correctives, with the sampled rotation angles (degrees) about each local axis.
+pub const CORRECTIVE_JOINTS: [&str; 6] = ["upperarm", "lowerarm", "thigh", "calf", "clavicle", "hand"];
+
+/// Bake correctives for the main joints on both sides plus the spine and neck. Exemplars: +/-(40,80,120) deg on each axis.
+pub fn bake_standard_correctives(b: &BodyData, rest: &[Vec3]) -> Vec<Correctives> {
+    let mut names: Vec<String> = vec!["spine_01".into(), "spine_02".into(), "spine_03".into(), "neck_01".into()];
+    for s in ["l", "r"] { for j in CORRECTIVE_JOINTS { names.push(format!("{j}_{s}")); } }
+    names.iter().filter_map(|n| {
+        let j = bone_index(b, n)?;
+        let mut rots = vec![];
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] { for a in [-120.0f32, -80.0, -40.0, 40.0, 80.0, 120.0] { rots.push(Quat::from_axis_angle(axis, a.to_radians())); } }
+        let ex = bake_exemplars(b, rest, j, &rots);
+        Some(Correctives { joint: j, psd: Psd::solve(&ex, 1.0).ok()? })
+    }).collect()
+}
+
+#[cfg(test)]
+mod bake_tests {
+    use super::*;
+    #[test] fn standard_correctives_reduce_error_vs_dqs_on_held_out_poses() {
+        let Ok(d) = std::env::var("SAILOR_ANNY_DIR") else { return };
+        let b = crate::anny_import::load_dir(&d).unwrap(); let rest = rest_positions(&b);
+        let cs = bake_standard_correctives(&b, &rest);
+        assert!(cs.len() >= 16, "baked {}", cs.len());
+        let mut worse = 0; let mut total = 0;
+        for name in ["lowerarm_l", "calf_r", "upperarm_l", "thigh_r", "neck_01", "spine_02"] {
+            let j = bone_index(&b, name).unwrap();
+            for (axis, a) in [(Vec3::X, 100.0f32), (Vec3::Z, -60.0), (Vec3::Y, 100.0)] {
+                let mut p = Pose::rest(&b); p.rots[j] = Quat::from_axis_angle(axis, a.to_radians()); // none of these is an exemplar
+                let m = skin_mats(&b, &p); let (l, q) = (lbs(&b, &rest, &m), dqs(&b, &rest, &m)); let c = skin_corrected(&b, &rest, &p, &cs);
+                let err = |x: &[Vec3]| x.iter().zip(&q).map(|(u, v)| (*u - *v).length()).sum::<f32>() / x.len() as f32;
+                let (e0, e1) = (err(&l), err(&c)); total += 1; if e1 > e0 * 1.05 { worse += 1; }
+                eprintln!("{name} {axis:?} {a}: mean dist to DQS target  lbs {e0:.5}  corrected {e1:.5}");
+            }
+        }
+        assert!(worse == 0, "{worse}/{total} held-out poses got worse");
+    }
+}
