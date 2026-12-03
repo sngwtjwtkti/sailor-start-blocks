@@ -23,7 +23,7 @@ def analyze(path):
     m = trimesh.util.concatenate(meshes) if len(meshes) > 1 else meshes[0]
     st = {"file": os.path.basename(path), "vertices": int(len(m.vertices)), "triangles": int(len(m.faces)), "watertight": bool(m.is_watertight),
           "bbox_min": [round(float(v), 3) for v in m.bounds[0]], "bbox_max": [round(float(v), 3) for v in m.bounds[1]],
-          "size_mb": round(os.path.getsize(path) / 1e6, 1), "components": int(len(m.split(only_watertight=False))) if len(m.faces) < 600000 else None}
+          "size_mb": round(os.path.getsize(path) / 1e6, 1)}
     tex = None
     mat = getattr(m.visual, "material", None)
     for name in ("baseColorTexture", "image"):
