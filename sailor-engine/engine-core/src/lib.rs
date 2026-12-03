@@ -107,6 +107,7 @@ pub mod face_autorig;
 pub mod ict_import;
 pub mod anny_import;
 pub mod body_rig;
+pub mod char_fit;
 pub mod fbx_export;
 pub mod character_anatomy;
 pub mod character_face_rig;

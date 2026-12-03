@@ -1,0 +1,159 @@
+//! Fits the licence-clean rigged base body to an AI-generated character mesh (TRELLIS.2 GLB) and transfers skin weights,
+//! so the generated geometry and texture become a skinned, animatable character. The AI mesh supplies likeness (shape, clothing,
+//! texture); the skeleton and weights come from the base body. Steps: similarity alignment -> normal-aware non-rigid fit with
+//! smoothed displacement field -> skeleton follows its vertices -> weight transfer by nearest fitted-body vertices.
+use crate::anny_import::{Bone, BodyData};
+use glam::Vec3;
+use std::collections::HashMap;
+
+pub struct Target { pub pos: Vec<Vec3>, pub uv: Vec<[f32; 2]>, pub idx: Vec<u32>, pub texture: Option<image::RgbaImage> }
+
+pub fn load_glb(path: &str) -> Result<Target, String> {
+    let (doc, bufs, imgs) = gltf::import(path).map_err(|e| e.to_string())?;
+    let (mut pos, mut uv, mut idx) = (vec![], vec![], vec![]);
+    for m in doc.meshes() { for p in m.primitives() {
+        let r = p.reader(|b| Some(&bufs[b.index()]));
+        let base = pos.len() as u32;
+        let ps: Vec<[f32; 3]> = r.read_positions().ok_or("no positions")?.collect();
+        let n = ps.len();
+        pos.extend(ps.into_iter().map(Vec3::from));
+        match r.read_tex_coords(0) { Some(t) => uv.extend(t.into_f32()), None => uv.extend(std::iter::repeat([0.0, 0.0]).take(n)) }
+        match r.read_indices() { Some(i) => idx.extend(i.into_u32().map(|x| x + base)), None => idx.extend((0..n as u32).map(|x| x + base)) }
+    } }
+    let texture = doc.materials().next().and_then(|m| m.pbr_metallic_roughness().base_color_texture()).and_then(|t| imgs.get(t.texture().source().index())).and_then(|im| {
+        let rgba: Vec<u8> = match im.format {
+            gltf::image::Format::R8G8B8A8 => im.pixels.clone(),
+            gltf::image::Format::R8G8B8 => im.pixels.chunks(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+            _ => return None };
+        image::RgbaImage::from_raw(im.width, im.height, rgba) });
+    if pos.is_empty() { return Err("empty mesh".into()); }
+    Ok(Target { pos, uv, idx, texture })
+}
+
+struct Grid { cell: f32, o: Vec3, map: HashMap<(i32, i32, i32), Vec<u32>> }
+impl Grid {
+    fn new(pts: &[Vec3], cell: f32) -> Self {
+        let o = pts.iter().fold(Vec3::splat(f32::MAX), |a, p| a.min(*p));
+        let mut map: HashMap<(i32, i32, i32), Vec<u32>> = HashMap::new();
+        for (i, p) in pts.iter().enumerate() { map.entry(Self::key(o, cell, *p)).or_default().push(i as u32); }
+        Grid { cell, o, map }
+    }
+    fn key(o: Vec3, c: f32, p: Vec3) -> (i32, i32, i32) { let q = (p - o) / c; (q.x.floor() as i32, q.y.floor() as i32, q.z.floor() as i32) }
+    /// k nearest (index, dist) among points passing `ok`, searching rings up to `max_ring`.
+    fn knn(&self, pts: &[Vec3], p: Vec3, k: usize, max_ring: i32, ok: &dyn Fn(u32) -> bool) -> Vec<(u32, f32)> {
+        let c = Self::key(self.o, self.cell, p); let mut found: Vec<(u32, f32)> = vec![];
+        for ring in 0..=max_ring {
+            for dx in -ring..=ring { for dy in -ring..=ring { for dz in -ring..=ring {
+                if dx.abs().max(dy.abs()).max(dz.abs()) != ring { continue; }
+                if let Some(v) = self.map.get(&(c.0 + dx, c.1 + dy, c.2 + dz)) { for &i in v { if ok(i) { found.push((i, pts[i as usize].distance(p))); } } }
+            } } }
+            if found.len() >= k && ring >= 1 { break; }
+        }
+        found.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap()); found.truncate(k); found
+    }
+}
+
+pub fn normals(pos: &[Vec3], idx: &[u32]) -> Vec<Vec3> {
+    let mut n = vec![Vec3::ZERO; pos.len()];
+    for t in idx.chunks(3) { let (a, b, c) = (pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]); let f = (b - a).cross(c - a); for &i in t { n[i as usize] += f; } }
+    n.into_iter().map(|v| v.normalize_or_zero()).collect()
+}
+
+pub struct Fit { pub body: BodyData, pub err_before: (f32, f32), pub err_after: (f32, f32) }
+
+/// (mean, 95th percentile) distance from body vertices to the nearest target vertex.
+fn error(grid: &Grid, tpos: &[Vec3], pts: &[Vec3]) -> (f32, f32) {
+    let mut d: Vec<f32> = pts.iter().map(|p| grid.knn(tpos, *p, 1, 12, &|_| true).first().map_or(1.0, |x| x.1)).collect();
+    d.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    (d.iter().sum::<f32>() / d.len() as f32, d[(d.len() as f32 * 0.95) as usize])
+}
+
+pub fn fit_body(body: &BodyData, t: &Target, iters: usize) -> Fit {
+    let mut pts: Vec<Vec3> = body.positions.iter().map(|p| Vec3::from(*p)).collect();
+    let (blo, bhi) = pts.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |a, p| (a.0.min(*p), a.1.max(*p)));
+    let (tlo, thi) = t.pos.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |a, p| (a.0.min(*p), a.1.max(*p)));
+    let s = (thi.y - tlo.y) / (bhi.y - blo.y);
+    let (bc, tc) = ((blo + bhi) * 0.5, (tlo + thi) * 0.5);
+    let tr = |p: Vec3| Vec3::new((p.x - bc.x) * s + tc.x, (p.y - blo.y) * s + tlo.y, (p.z - bc.z) * s + tc.z);
+    for p in pts.iter_mut() { *p = tr(*p); }
+    let scaled = pts.clone();
+    let tgrid = Grid::new(&t.pos, ((thi - tlo).max_element() / 90.0).max(1e-4));
+    let tn = normals(&t.pos, &t.idx);
+    let err_before = error(&tgrid, &t.pos, &pts);
+    // adjacency for displacement smoothing
+    let mut adj: Vec<Vec<u32>> = vec![vec![]; pts.len()];
+    for tri in body.indices.chunks(3) { for k in 0..3 { let (a, b) = (tri[k], tri[(k + 1) % 3]); adj[a as usize].push(b); adj[b as usize].push(a); } }
+    for a in adj.iter_mut() { a.sort_unstable(); a.dedup(); }
+    for it in 0..iters {
+        let bn = normals(&pts, &body.indices);
+        let mut d = vec![Vec3::ZERO; pts.len()];
+        for i in 0..pts.len() {
+            let ok = |j: u32| bn[i].dot(tn[j as usize]) > 0.3;
+            if let Some((j, _)) = tgrid.knn(&t.pos, pts[i], 1, 6, &ok).first() { d[i] = t.pos[*j as usize] - pts[i]; }
+        }
+        for _ in 0..(3 + (iters - it) / 2) { // smooth the displacement field (more at the start)
+            let prev = d.clone();
+            for i in 0..d.len() { if adj[i].is_empty() { continue; } let avg = adj[i].iter().map(|&j| prev[j as usize]).sum::<Vec3>() / adj[i].len() as f32; d[i] = prev[i] * 0.4 + avg * 0.6; }
+        }
+        for i in 0..pts.len() { pts[i] += d[i] * 0.6; }
+    }
+    let err_after = error(&tgrid, &t.pos, &pts);
+    // skeleton follows: head/tail move by the weighted mean displacement of the vertices a bone dominates
+    let nb = body.bones.len();
+    let (mut acc, mut wsum) = (vec![Vec3::ZERO; nb], vec![0.0f32; nb]);
+    for (v, infl) in body.skin.iter().enumerate() { for (j, w) in infl { if *w > 0.0 { acc[*j as usize] += (pts[v] - scaled[v]) * *w; wsum[*j as usize] += *w; } } }
+    let mut out = body.clone();
+    out.positions = pts.iter().map(|p| p.to_array()).collect();
+    for (i, b) in out.bones.iter_mut().enumerate() {
+        let off = if wsum[i] > 0.0 { acc[i] / wsum[i] } else { Vec3::ZERO };
+        let (h, tl) = (tr(Vec3::from(body.bones[i].head)), tr(Vec3::from(body.bones[i].tail)));
+        *b = Bone { name: b.name.clone(), parent: b.parent, head: (h + off).to_array(), tail: (tl + off).to_array() };
+    }
+    Fit { body: out, err_before, err_after }
+}
+
+pub struct Rigged { pub pos: Vec<Vec3>, pub uv: Vec<[f32; 2]>, pub idx: Vec<u32>, pub bones: Vec<Bone>, pub skin: Vec<[(u16, f32); 4]> }
+
+/// Skin weights for every target vertex from the 3 nearest fitted-body vertices (inverse-distance blend, top 4 kept).
+pub fn transfer_weights(fitted: &BodyData, t: &Target) -> Rigged {
+    let bp: Vec<Vec3> = fitted.positions.iter().map(|p| Vec3::from(*p)).collect();
+    let (lo, hi) = t.pos.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |a, p| (a.0.min(*p), a.1.max(*p)));
+    let grid = Grid::new(&bp, ((hi - lo).max_element() / 60.0).max(1e-4));
+    let skin = t.pos.iter().map(|p| {
+        let nn = grid.knn(&bp, *p, 3, 20, &|_| true);
+        let mut m: HashMap<u16, f32> = HashMap::new();
+        for (i, d) in &nn { let w = 1.0 / (d + 1e-4); for (j, x) in fitted.skin[*i as usize] { if x > 0.0 { *m.entry(j).or_insert(0.0) += x * w; } } }
+        let mut l: Vec<(u16, f32)> = m.into_iter().collect(); l.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0))); l.truncate(4);
+        let tot: f32 = l.iter().map(|x| x.1).sum(); let mut o = [(0u16, 0.0f32); 4];
+        for (k, x) in l.iter().enumerate() { o[k] = (x.0, x.1 / tot); } o
+    }).collect();
+    Rigged { pos: t.pos.clone(), uv: t.uv.clone(), idx: t.idx.clone(), bones: fitted.bones.clone(), skin }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn body() -> Option<BodyData> { Some(crate::anny_import::load_dir(&std::env::var("SAILOR_ANNY_DIR").ok()?).unwrap()) }
+    /// Target = the same body, larger and non-uniformly bulked: the fit must recover it and keep every weight valid.
+    #[test] fn fit_recovers_scaled_and_bulked_body_and_weights_are_valid() {
+        let Some(b) = body() else { return };
+        let pos: Vec<Vec3> = b.positions.iter().map(|p| { let v = Vec3::from(*p); Vec3::new(v.x * 1.15, v.y * 1.1 + 0.2, v.z * 1.25) }).collect();
+        let t = Target { pos, uv: vec![[0.0; 2]; b.positions.len()], idx: b.indices.clone(), texture: None };
+        let f = fit_body(&b, &t, 10);
+        eprintln!("fit error mean/p95: before {:?} after {:?}", f.err_before, f.err_after);
+        assert!(f.err_after.0 < f.err_before.0 * 0.5 + 1e-4 && f.err_after.0 < 0.006, "{:?} -> {:?}", f.err_before, f.err_after);
+        let r = transfer_weights(&f.body, &t);
+        for s in &r.skin { assert!((s.iter().map(|x| x.1).sum::<f32>() - 1.0).abs() < 1e-3); }
+        assert!(f.body.bones.iter().all(|x| x.head.iter().all(|v| v.is_finite())));
+    }
+    /// Real generated character: set SAILOR_GLB to a TRELLIS GLB.
+    #[test] fn real_generated_character_fits_and_rigs() {
+        let (Some(b), Ok(g)) = (body(), std::env::var("SAILOR_GLB")) else { return };
+        let t = load_glb(&g).unwrap(); eprintln!("target {} verts {} tris tex {:?}", t.pos.len(), t.idx.len() / 3, t.texture.as_ref().map(|x| x.dimensions()));
+        let f = fit_body(&b, &t, 12);
+        eprintln!("fit error mean/p95: before {:?} after {:?}", f.err_before, f.err_after);
+        assert!(f.err_after.0 < f.err_before.0);
+        let r = transfer_weights(&f.body, &t);
+        assert_eq!(r.skin.len(), t.pos.len());
+    }
+}

@@ -91,7 +91,7 @@ class Trellis:
         self.load_seconds = round(time.time() - t0, 1)
 
     @modal.method()
-    def generate(self, image_bytes: bytes, resolution: int = 512) -> dict:
+    def generate(self, image_bytes: bytes, resolution: int = 512, triangles: int = 150_000) -> dict:
         import o_voxel
         from PIL import Image
 
@@ -111,11 +111,11 @@ class Trellis:
             vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs, coords=mesh.coords,
             attr_layout=mesh.layout, voxel_size=mesh.voxel_size,
             aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
-            decimation_target=1_000_000, texture_size=4096,
+            decimation_target=triangles, texture_size=4096,
             remesh=True, remesh_band=1, remesh_project=0, verbose=False,
         )
         out = "/tmp/out.glb"
-        glb.export(out, extension_webp=True)
+        glb.export(out, extension_webp=False)  # plain PNG textures: readable by the Rust engine's glTF loader
         t_total = time.time() - t0
         with open(out, "rb") as f:
             data = f.read()
