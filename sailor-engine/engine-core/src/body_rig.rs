@@ -2,7 +2,7 @@
 //! baked corrective shapes (pose-space deformation, `rig_correctives`), and rig quality metrics.
 //! Correctives here are baked automatically: the target shape is the dual-quaternion result (no candy-wrapper collapse),
 //! the corrective is its difference from linear blending, expressed in rest space and interpolated by RBF over the joint pose.
-use crate::anny_import::BodyData;
+use crate::anny_import::{Bone, BodyData};
 use crate::rig_correctives::{pose_of, Psd};
 use glam::{Mat3, Mat4, Quat, Vec3};
 
@@ -274,5 +274,85 @@ mod foot_tests {
         assert!(rep.slide_before > 0.05, "test must start with sliding, got {}", rep.slide_before);
         assert!(rep.slide_after < rep.slide_before * 0.05 + 1e-3, "after {}", rep.slide_after);
         for p in &poses { let l = len(p); assert!((l.0 - l0.0).abs() < 1e-3 && (l.1 - l0.1).abs() < 1e-3, "bone lengths changed {l:?} vs {l0:?}"); }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Twist bones. Each limb segment (upperarm, lowerarm, thigh, calf) gets three twist bones at 1/4, 1/2 and 3/4 of its length.
+// Skin weight the segment held is redistributed along its axis; at runtime each twist bone takes a fraction of the child
+// joint's twist about the segment axis (0.25/0.5/0.75), so twisting the wrist spreads over the forearm instead of pinching.
+use crate::rig::solve::twist as swing_twist;
+
+pub const TWIST_FRACTIONS: [f32; 3] = [0.25, 0.5, 0.75];
+/// (segment, child that supplies the twist)
+pub const TWIST_LIMBS: [(&str, &str); 4] = [("upperarm", "lowerarm"), ("lowerarm", "hand"), ("thigh", "calf"), ("calf", "foot")];
+
+pub struct TwistSet { pub bone: usize, pub driver: usize, pub fraction: f32 }
+
+pub fn add_twist_bones(b: &BodyData) -> (BodyData, Vec<TwistSet>) {
+    let mut out = b.clone(); let mut sets = vec![];
+    let rest = rest_positions(b);
+    for side in ["l", "r"] { for (seg, child) in TWIST_LIMBS {
+        let (Some(si), Some(ci)) = (bone_index(b, &format!("{seg}_{side}")), bone_index(b, &format!("{child}_{side}"))) else { continue };
+        let (h, t) = (Vec3::from(b.bones[si].head), Vec3::from(b.bones[ci].head));
+        let len = (t - h).length(); if len < 1e-4 { continue; }
+        let dir = (t - h) / len;
+        let ids: Vec<usize> = TWIST_FRACTIONS.iter().map(|f| {
+            let id = out.bones.len(); let p = h + dir * (len * f);
+            out.bones.push(Bone { name: format!("{seg}_twist_{}_{side}", (f * 4.0) as u32), parent: Some(si), head: p.to_array(), tail: (p + dir * (len * 0.25)).to_array() });
+            sets.push(TwistSet { bone: id, driver: ci, fraction: *f }); id
+        }).collect();
+        // nodes along the segment: the segment itself (t=0) then the three twist bones
+        let nodes = [(0.0, si), (TWIST_FRACTIONS[0], ids[0]), (TWIST_FRACTIONS[1], ids[1]), (TWIST_FRACTIONS[2], ids[2])];
+        for (vi, infl) in b.skin.iter().enumerate() {
+            let w_seg: f32 = infl.iter().filter(|x| x.0 as usize == si).map(|x| x.1).sum();
+            if w_seg <= 0.0 { continue; }
+            let t = ((rest[vi] - h).dot(dir) / len).clamp(0.0, 1.0);
+            let mut list: Vec<(u16, f32)> = infl.iter().filter(|x| x.0 as usize != si && x.1 > 0.0).copied().collect();
+            let k = nodes.iter().rposition(|n| n.0 <= t).unwrap_or(0);
+            if k + 1 < nodes.len() {
+                let a = (t - nodes[k].0) / (nodes[k + 1].0 - nodes[k].0);
+                list.push((nodes[k].1 as u16, w_seg * (1.0 - a))); list.push((nodes[k + 1].1 as u16, w_seg * a));
+            } else { list.push((nodes[k].1 as u16, w_seg)); }
+            list.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap()); list.truncate(4);
+            let tot: f32 = list.iter().map(|x| x.1).sum();
+            let mut o = [(0u16, 0.0f32); 4]; for (j, x) in list.iter().enumerate() { o[j] = (x.0, x.1 / tot); }
+            out.skin[vi] = o;
+        }
+    } }
+    (out, sets)
+}
+
+/// Set every twist bone's rotation from its driver's twist about the segment axis.
+pub fn drive_twist(b: &BodyData, sets: &[TwistSet], p: &mut Pose) {
+    for s in sets {
+        let parent = b.bones[s.bone].parent.unwrap();
+        let tw = swing_twist(p.rots[s.driver], bone_dir(b, parent));
+        p.rots[s.bone] = Quat::IDENTITY.slerp(tw, s.fraction);
+    }
+}
+
+#[cfg(test)]
+mod twist_tests {
+    use super::*;
+    #[test] fn twist_bones_spread_wrist_twist_and_keep_weights_valid() {
+        let Ok(d) = std::env::var("SAILOR_ANNY_DIR") else { return };
+        let b0 = crate::anny_import::load_dir(&d).unwrap();
+        let (b, sets) = add_twist_bones(&b0);
+        assert_eq!(b.bones.len(), b0.bones.len() + 24); assert_eq!(sets.len(), 24);
+        assert!(b.bones.iter().enumerate().all(|(i, x)| x.parent.map_or(true, |p| p < i)));
+        for s in &b.skin { assert!((s.iter().map(|x| x.1).sum::<f32>() - 1.0).abs() < 1e-3); }
+        let rest = rest_positions(&b);
+        let hand = bone_index(&b, "hand_l").unwrap(); let axis = bone_dir(&b, bone_index(&b, "lowerarm_l").unwrap());
+        let seam = seam_vertices(&b0, hand); let o = Vec3::from(b.bones[hand].head);
+        let r0 = mean_radius(&rest, &seam, o, axis);
+        let mut p = Pose::rest(&b); p.rots[hand] = Quat::from_axis_angle(axis, 150f32.to_radians());
+        let plain = mean_radius(&lbs(&b0, &rest_positions(&b0), &skin_mats(&b0, &{ let mut q = Pose::rest(&b0); q.rots[hand] = p.rots[hand]; q })), &seam, o, axis) / r0;
+        drive_twist(&b, &sets, &mut p);
+        let driven = mean_radius(&lbs(&b, &rest, &skin_mats(&b, &p)), &seam, o, axis) / r0;
+        eprintln!("wrist twist 150: plain LBS {plain:.3}, twist bones {driven:.3}");
+        assert!(driven > plain + 0.1 && driven > 0.93, "plain {plain} driven {driven}");
+        // rest pose is still identity
+        let m = skin_mats(&b, &Pose::rest(&b)); for (a, c) in lbs(&b, &rest, &m).iter().zip(&rest) { assert!((*a - *c).length() < 1e-4); }
     }
 }
