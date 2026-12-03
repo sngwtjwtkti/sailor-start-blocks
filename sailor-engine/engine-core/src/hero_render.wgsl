@@ -13,6 +13,9 @@ struct U {
 @group(0) @binding(4) var shs: sampler_comparison;
 @group(0) @binding(5) var skin_alb: texture_2d<f32>;
 @group(0) @binding(6) var skin_det: texture_2d<f32>;
+@group(0) @binding(7) var eye_tex: texture_2d<f32>;
+@group(0) @binding(8) var hair_tex: texture_2d<f32>;
+@group(0) @binding(9) var mat_tex: texture_2d<f32>;
 
 struct VI { @location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) mat: f32 };
 struct VO { @builtin(position) cp: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) @interpolate(flat) mat: f32 };
@@ -101,8 +104,8 @@ fn d_charlie(nh: f32, rough: f32) -> f32 {
 fn skin_mask(c: vec3<f32>) -> f32 {
     let s = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
     let chroma = (s.r - s.b) / max(s.r, 1e-3);
-    let ok = s.r > 0.28 && s.r >= s.g && s.g >= s.b * 0.92 && (s.r - s.g) > 0.035;
-    return select(0.0, smoothstep(0.08, 0.16, chroma) * (1.0 - smoothstep(0.48, 0.58, chroma)), ok);
+    let ok = s.r > 0.28 && s.r >= s.g && s.g >= s.b * 0.92 && (s.r - s.g) > 0.035 && s.b / s.r > 0.41;
+    return select(0.0, smoothstep(0.08, 0.16, chroma) * (1.0 - smoothstep(0.6, 0.66, chroma)), ok);
 }
 
 @fragment fn fs(in: VO, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
@@ -120,8 +123,30 @@ fn skin_mask(c: vec3<f32>) -> f32 {
     let sk_hx = textureSample(skin_det, samp, in.uv + vec2<f32>(1.0 / sdim.x, 0.0)).r;
     let sk_hy = textureSample(skin_det, samp, in.uv + vec2<f32>(0.0, 1.0 / sdim.y)).r;
     var cavity = 1.0;
+    var rough_gen = 0.78; var sheen_amt = 1.0; var leather = 0.0;
+    if (m == 8) {
+        // hair card: stochastic coverage (resolved by the jittered accumulation), anisotropic two-lobe shading
+        let hs = textureSampleLevel(hair_tex, samp, in.uv, 0.0);
+        let rnd = fract(sin(dot(in.cp.xy + vec2<f32>(u.r.w * 17.31, u.r.w * 31.7), vec2<f32>(12.9898, 78.233))) * 43758.5453);
+        if (rnd > hs.a) { discard; }
+        let tg = normalize(in.col); let ha = hs.rgb;
+        var c = vec3<f32>(0.0);
+        for (var i = 0u; i < 3u; i++) {
+            let l = normalize(u.ldir[i].xyz); let s = shadow(i, in.wp, n);
+            let tl = dot(tg, l); let diff = sqrt(max(1.0 - tl * tl, 0.0)) * (0.5 + 0.5 * max(dot(n, l), 0.0) + 0.25);
+            let h = normalize(l + v);
+            let t1 = dot(normalize(tg + n * 0.1), h); let s1 = pow(sqrt(max(1.0 - t1 * t1, 0.0)), 140.0) * 0.06;
+            let t2 = dot(normalize(tg - n * 0.15), h); let s2 = pow(sqrt(max(1.0 - t2 * t2, 0.0)), 28.0) * 0.25;
+            c += u.lcol[i].rgb * s * (ha * diff * 0.6 + vec3<f32>(s1) + ha * s2);
+        }
+        let hao = clamp(in.ao, 0.0, 1.0) * (0.35 + 0.65 * in.uv.y / 0.98);
+        c += ha * mix(vec3<f32>(0.16, 0.13, 0.11), vec3<f32>(0.30, 0.34, 0.40), 0.6) * 0.5 * hao;
+        return vec4<f32>(c, 1.0);
+    }
     if (m == 1) {
-        albedo = sk_a; skin = 1.0; rough_skin = mix(0.3, 0.75, sk_d.g); cavity = mix(0.55, 1.15, sk_d.b);
+        let fade_r = fract(sin(dot(in.cp.xy + vec2<f32>(u.r.w * 23.1, u.r.w * 7.7), vec2<f32>(39.346, 11.135))) * 43758.5453);
+        if (fade_r > in.col.g) { discard; }
+        let scalp = clamp(in.col.r, 0.0, 1.0); albedo = mix(sk_a, vec3<f32>(0.012, 0.008, 0.006), scalp * 0.92); skin = 1.0 - scalp; rough_skin = mix(mix(0.3, 0.75, sk_d.g), 0.9, scalp); spec_scale = 1.0 - 0.85 * scalp; cavity = mix(0.55, 1.15, sk_d.b);
         let dp1 = dpdx(in.wp); let dp2 = dpdy(in.wp); let du1 = dpdx(in.uv); let du2 = dpdy(in.uv);
         let p2 = cross(dp2, n); let p1 = cross(n, dp1);
         let t = p2 * du1.x + p1 * du2.x; let b = p2 * du1.y + p1 * du2.y;
@@ -132,26 +157,35 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         if (all(bumped == bumped)) { n = bumped; }
         albedo *= clamp(cavity, 0.7, 1.0);
     }
-    else if (m == 2) { albedo = iris(in.uv); }
+    else if (m == 2) {
+        let az = in.uv.y; let th = in.uv.x;
+        albedo = textureSampleLevel(eye_tex, samp, vec2<f32>(az / 6.28318 + 0.5, th / 3.14159), 0.0).rgb;
+        let lid = smoothstep(0.38, 1.0, th) * (0.6 + 0.4 * sin(az));
+        albedo *= 1.0 - 0.62 * lid;
+    }
     else if (m == 3) { albedo = vec3<f32>(0.72, 0.68, 0.60); skin = 0.3; }
     else if (m == 4) { albedo = vec3<f32>(0.18, 0.05, 0.05); skin = 0.6; }
     else if (m == 5) { albedo = vec3<f32>(0.02, 0.014, 0.01); spec_scale = 0.3; if (fract(in.uv.y * 95.0 + sin(in.uv.y * 700.0) * 0.2) > select(0.42, 0.05, in.uv.x < 0.0)) { discard; } }
     if (!floor && m == 0) {
-        let base = tsample;
-        albedo = base;
-        skin = clamp(in.skin, 0.0, 1.0) * skin_mask(base);
-        // Micro-normal from the texture's luminance relief (cloth weave, seams, pores), in a derivative-built tangent frame.
-        let dims = vec2<f32>(textureDimensions(tex));
-        let e = 1.0 / dims;
-        let h0 = lum(base);
-        let hx = lum(textureSample(tex, samp, in.uv + vec2<f32>(e.x * 1.5, 0.0)).rgb);
-        let hy = lum(textureSample(tex, samp, in.uv + vec2<f32>(0.0, e.y * 1.5)).rgb);
+        let mm = textureSample(mat_tex, samp, in.uv);
+        let cls = mm.b; let bare = select(0.0, 1.0, any(abs(in.col - vec3<f32>(1.0)) > vec3<f32>(0.002)));
+        let px_skin = max(select(0.0, 1.0, cls > 0.5 && cls < 0.8), bare * skin_mask(tsample)); leather = select(0.0, 1.0, cls > 0.2 && cls < 0.5) * (1.0 - px_skin);
+        albedo = tsample * clamp(in.skin, 0.7, 1.4);
+        albedo = mix(albedo, albedo * in.col, px_skin);
+        skin = px_skin; rough_gen = mm.g; sheen_amt = mm.a;
+        // relief from the material map plus a fine procedural weave on fabric, in a derivative-built tangent frame
+        let dims = vec2<f32>(textureDimensions(mat_tex)); let e = 1.0 / dims;
+        let hx = textureSample(mat_tex, samp, in.uv + vec2<f32>(e.x, 0.0)).r; let hy = textureSample(mat_tex, samp, in.uv + vec2<f32>(0.0, e.y)).r;
         let dp1 = dpdx(in.wp); let dp2 = dpdy(in.wp); let du1 = dpdx(in.uv); let du2 = dpdy(in.uv);
         let p2 = cross(dp2, n); let p1 = cross(n, dp1);
         let t = p2 * du1.x + p1 * du2.x; let b = p2 * du1.y + p1 * du2.y;
         let im = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
-        let strength = mix(5.0, 0.0, skin);
-        let g = vec2<f32>(hx - h0, hy - h0) * strength;
+        let fabric = (1.0 - px_skin) * (1.0 - leather);
+        let strength = mix(mix(4.0, 2.5, leather), 0.6, px_skin);
+        var g = vec2<f32>(hx - mm.r, hy - mm.r) * strength;
+        let W = 6.28318 * 1800.0; let fw = length(fwidth(in.uv)) * 1800.0;
+        let weave_fade = 1.0 - smoothstep(0.25, 0.6, fw);
+        g += vec2<f32>(cos(in.uv.x * W) * sin(in.uv.y * W * 0.97), sin(in.uv.x * W) * cos(in.uv.y * W * 0.97)) * 0.12 * fabric * weave_fade;
         let tn = normalize(vec3<f32>(-g.x, -g.y, 1.0));
         let bumped = normalize(t * im * tn.x + b * im * tn.y + n * tn.z);
         if (all(bumped == bumped) && length(du1) + length(du2) < 0.05) { n = bumped; }
@@ -172,8 +206,8 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         if (nl > 0.0) {
             let h = normalize(l + v); let nh = max(dot(n, h), 0.0); let vh = max(dot(v, h), 0.0);
             let skin_spec = 0.85 * spec_lobe(nh, nl, nv, vh, rough_skin, 0.028) + 0.15 * spec_lobe(nh, nl, nv, vh, 0.3, 0.028);
-            let cloth_spec = 0.35 * spec_lobe(nh, nl, nv, vh, 0.78, 0.04);
-            let sheen = d_charlie(nh, 0.55) / (4.0 * (nl + nv - nl * nv)) * (albedo * 0.45 + vec3<f32>(0.03));
+            let cloth_spec = mix(0.35 * spec_lobe(nh, nl, nv, vh, rough_gen, 0.04), 1.1 * spec_lobe(nh, nl, nv, vh, clamp(rough_gen, 0.3, 0.7), 0.045), leather);
+            let sheen = d_charlie(nh, 0.55) / (4.0 * (nl + nv - nl * nv)) * (albedo * 0.45 + vec3<f32>(0.03)) * sheen_amt;
             var sp = mix(vec3<f32>(cloth_spec) + sheen, vec3<f32>(skin_spec), skin);
             if (m == 2) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.12, 0.03)); } else if (m == 3) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.25, 0.04)); }
             sp *= spec_scale * clamp(cavity, 0.4, 1.0);

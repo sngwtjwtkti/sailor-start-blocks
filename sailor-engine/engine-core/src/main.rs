@@ -361,7 +361,15 @@ fn main() {
         let mesh = anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
         let region = hero_render::skin_region(&mesh.bones, &mesh.skin);
         // --ict <FaceXModel dir>: replace the generated face with the fitted ICT head (eyes, teeth, lashes, 52-shape rig base)
-        let mut skin_maps = None;
+        let mut skin_maps = None; let mut hair_map = None; let mut eye_map = None; let mut gate: Vec<(String, bool, String)> = vec![];
+        let n_gen = mesh.positions.len();
+        let (gcols, glum) = material_maps::vertex_lum(&rig.uv, &tex);
+        let ghw = material_maps::head_weights(&mesh.bones, &mesh.skin);
+        let bare = hero_render::skin_region(&mesh.bones, &mesh.skin); let vclass = material_maps::vertex_class(&mesh.bones, &mesh.skin, &gcols, &ghw, &bare);
+        let delit = material_maps::delight(&rig.pos, &rig.idx, &glum);
+        let t0 = std::time::Instant::now(); let mat_map = material_maps::bake(&rig.uv, &rig.idx, &vclass, &tex, 2048);
+        eprintln!("material map baked in {:.1}s", t0.elapsed().as_secs_f32()); mat_map.save(format!("{out}/material_map.png")).ok();
+        let mut tone_ratio = glam::Vec3::ONE;
         let (mut mesh, uv, mats, cols, region, eyes) = match arg("--ict") {
             Some(ict_dir) => {
                 let ict = head_swap::load(&ict_dir).unwrap_or_else(|e| fail(e));
@@ -370,6 +378,15 @@ fn main() {
                 eprintln!("head swap: {} face points, fit rms {:.2} mm, {} generated face triangles removed", a.target_points, a.fit_rms_mm, a.removed_tris);
                 a.maps.albedo.save(format!("{out}/skin_albedo.png")).ok(); a.maps.detail.save(format!("{out}/skin_detail.png")).ok();
                 skin_maps = Some((a.maps.albedo.clone(), a.maps.detail.clone()));
+                tone_ratio = a.tone_ratio;
+                let ha = hair_cards::atlas(a.hair_color, 1024, 5); ha.save(format!("{out}/hair_atlas.png")).ok(); hair_map = Some(ha);
+                let em = eye_maps::bake(glam::Vec3::new(0.16, 0.09, 0.035), 3, 1024); em.save(format!("{out}/eye_map.png")).ok(); eye_map = Some(em);
+                eprintln!("hair: {} cards, skin tone ratio {:?}", a.hair_cards, a.tone_ratio);
+                gate.push(("face_replaced_by_rigged_head".into(), a.removed_tris > 500, format!("{} generated face triangles replaced", a.removed_tris)));
+                gate.push(("head_fit_rms_under_3mm".into(), a.fit_rms_mm < 3.0, format!("{:.2} mm", a.fit_rms_mm)));
+                gate.push(("face_samples_over_20k".into(), a.target_points > 20_000, format!("{}", a.target_points)));
+                gate.push(("hair_cards_over_3000".into(), a.hair_cards >= 3000, format!("{}", a.hair_cards)));
+                gate.push(("skin_maps_4k".into(), a.maps.albedo.width() >= 4096, format!("{}x{}", a.maps.albedo.width(), a.maps.albedo.height())));
                 (anny_import::BodyData { positions: a.pos.iter().map(|p| p.to_array()).collect(), indices: a.idx.clone(), bones: mesh.bones.clone(), skin: a.skin.clone() }, a.uv, a.mats, a.cols, a.region, a.eyes)
             }
             None => { let n = mesh.positions.len(); (mesh, rig.uv.clone(), vec![0.0; n], vec![[1.0; 3]; n], region, vec![]) }
@@ -385,8 +402,22 @@ fn main() {
         }
         let posed = body_rig::lbs(&mesh, &rest, &body_rig::skin_mats(&mesh, &pose));
         let studio = hero_render::to_studio(&posed, 1.72);
+        {   // deformation gate: stretched edges under the showcase pose (generated body only)
+            let (mut n2, mut n4, mut tot) = (0usize, 0usize, 0usize);
+            for t in mesh.indices.chunks(3) { if t.iter().any(|&k| k as usize >= n_gen) { continue; }
+                for k in 0..3 { let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize); let e0 = rest[a].distance(rest[b]); if e0 > 1e-5 { tot += 1; let r = posed[a].distance(posed[b]) / e0; if r > 2.0 { n2 += 1; } if r > 4.0 { n4 += 1; } } } }
+            let f4 = n4 as f32 / tot.max(1) as f32;
+            gate.push(("deformation_edges_over_4x_under_0.2pct".into(), f4 < 0.002, format!("{:.3}% (>2x {:.3}%)", f4 * 100.0, n2 as f32 / tot.max(1) as f32 * 100.0)));
+            let bad = mesh.skin.iter().filter(|w| (w.iter().map(|x| x.1).sum::<f32>() - 1.0).abs() > 1e-3).count();
+            gate.push(("all_skin_weights_normalised".into(), bad == 0, format!("{bad} bad")));
+            if arg("--ict").is_none() { gate.push(("face_replaced_by_rigged_head".into(), false, "no --ict head: raw generated face is never accepted".into())); }
+        }
         mesh.positions.clear();
-        let mut hm = hero_render::build_mesh_ex(&studio, &uv, &mesh.indices, &region, &mats, &cols, tex); hm.skin_maps = skin_maps;
+        // generated vertices: `skin` attribute carries the de-lighting factor, colour the skin tone transfer
+        let mut region = region; let mut cols = cols;
+        for i in 0..n_gen { region[i] = delit[i]; cols[i] = if bare[i] > 0.6 { tone_ratio.into() } else { [1.0; 3] }; }
+        let mut hm = hero_render::build_mesh_ex(&studio, &uv, &mesh.indices, &region, &mats, &cols, tex);
+        hm.skin_maps = skin_maps; hm.hair_map = hair_map; hm.eye_map = eye_map; hm.mat_map = Some(mat_map);
         let head_y = studio.iter().map(|p| p.y).fold(0.0f32, f32::max);
         let face = if eyes.is_empty() { glam::Vec3::new(0.0, head_y - 0.13, 0.02) } else { eyes.iter().fold(glam::Vec3::ZERO, |a, &i| a + studio[i]) / eyes.len() as f32 - glam::Vec3::new(0.0, 0.03, 0.0) };
         let shots = vec![
@@ -396,6 +427,12 @@ fn main() {
             hero_render::Shot { name: "face_close".into(), eye: face + glam::Vec3::new(-0.16, 0.02, 0.52), target: face, fov_deg: 18.0, w: 1200, h: 1200 },
         ];
         match hero_render::render(&hm, &shots, samples, &out) { Ok(p) => println!("{}", p.join("\n")), Err(e) => fail(e) }
+        gate.push(("material_maps".into(), hm.mat_map.is_some() && hm.eye_map.is_some() && hm.hair_map.is_some(), "material, eye and hair maps baked".into()));
+        let pass = gate.iter().all(|g| g.1);
+        let rep = serde_json::json!({"pass": pass, "checks": gate.iter().map(|g| serde_json::json!({"check": g.0, "pass": g.1, "value": g.2})).collect::<Vec<_>>()});
+        std::fs::write(format!("{out}/quality.json"), serde_json::to_string_pretty(&rep).unwrap_or_default()).ok();
+        for g in &gate { eprintln!("gate {:<44} {} {}", g.0, if g.1 { "PASS" } else { "FAIL" }, g.2); }
+        if !pass { eprintln!("quality gate FAILED: this character is not accepted"); std::process::exit(1); }
         return;
     }
     // --fit-character <mpfb2 dir> <generated.glb> [--bvh clip.bvh] [--out dir]: fits the rigged base body to the generated character,

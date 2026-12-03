@@ -17,7 +17,7 @@ permissions:
 jobs:
   bench:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -44,6 +44,19 @@ jobs:
           set -o pipefail
           mkdir -p out
           timeout 40m modal run sailor-engine/tools/trellis2/modal_app.py --images "${{ steps.req.outputs.image }}" --out-dir out 2>&1 | tee out/benchmark.log
+      - name: Sailor Engine character pipeline + quality gate
+        # Every generated character goes through the engine: rig fit, rigged ICT head (eyes, teeth, lashes), 4K skin maps,
+        # eye/hair/material maps, hair cards, studio renders. quality.json fails the job if any gate misses: raw AI output is never accepted.
+        shell: bash
+        run: |
+          set -o pipefail
+          GLB=$(ls out/*.1024.glb 2>/dev/null | head -1); [ -z "$GLB" ] && GLB=$(ls out/*.glb | head -1)
+          sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers >/dev/null
+          git clone -q --depth 1 https://github.com/naver/anny.git /tmp/anny
+          git clone -q --depth 1 https://github.com/ICT-VGL/ICT-FaceKit.git /tmp/ict
+          cd sailor-engine/engine-core && cargo build --release -q 2>&1 | tail -5 && cd -
+          mkdir -p out/hero
+          sailor-engine/engine-core/target/release/engine-core --hero-render /tmp/anny/src/anny/data/mpfb2 "$GLB" --ict /tmp/ict/FaceXModel --out out/hero --samples 32 2>&1 | tee out/hero/pipeline.log
       - name: Deploy endpoint
         if: ${{ steps.req.outputs.deploy == 'true' }}
         shell: bash
@@ -61,6 +74,7 @@ jobs:
           git config user.name "sailor-ci"; git config user.email "ci@sailor.invalid"
           RUN=run-${{ github.run_number }}; mkdir -p /tmp/pub/$RUN
           cp out/*.png out/*.json out/*.log out/*.glb /tmp/pub/$RUN/ 2>/dev/null || true
+          for f in out/hero/*; do cp "$f" "/tmp/pub/$RUN/hero_$(basename $f)" 2>/dev/null || true; done
           if git fetch origin gpu-results 2>/dev/null; then git checkout -q -B gpu-results FETCH_HEAD; else git checkout -q --orphan gpu-results; git rm -rf . -q || true; fi
           mkdir -p $RUN && cp /tmp/pub/$RUN/* $RUN/ 2>/dev/null || true
           git add $RUN && git commit -qm "GPU results $RUN" && git push -q origin gpu-results
