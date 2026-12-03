@@ -113,3 +113,96 @@ mod tests {
         assert!(rc.is_finite() && rc < 1.2);
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Animation retargeting onto the body rig (T-pose BVH such as Kimodo's `--bvh_standard_tpose`, Mixamo, CMU).
+// World-space method: for each mapped bone the animated source bone direction is reproduced on the target, after
+// aligning the target's bind direction (this body is in an A-pose) with the source's bind direction. Limits: twist about
+// the bone axis is carried from the source rotation, not solved; no foot-contact IK here (see `plant_feet`).
+use crate::mocap_import::{canon, Bvh};
+
+/// Candidate canonical source names for a target bone (Anny/UE naming -> Mixamo/CMU/SOMA-style names).
+pub fn source_names(bone: &str) -> Vec<String> {
+    let (stem, side) = match bone.strip_suffix("_l") { Some(s) => (s, "l"), None => match bone.strip_suffix("_r") { Some(s) => (s, "r"), None => (bone, "") } };
+    let s: Vec<&str> = match stem {
+        "Root" | "pelvis" => vec!["hips"],
+        "spine_01" => vec!["spine", "spine1"], "spine_02" => vec!["spine1", "spine2", "chest"], "spine_03" => vec!["spine2", "chest", "upperchest"],
+        "neck_01" => vec!["neck", "neck1"], "head" => vec!["head"],
+        "clavicle" => vec!["clavicle", "shoulder"], "upperarm" => vec!["upperarm", "arm"], "lowerarm" => vec!["forearm", "lowerarm"], "hand" => vec!["hand"],
+        "thigh" => vec!["thigh", "upleg", "upperleg"], "calf" => vec!["shin", "leg", "lowerleg", "calf"], "foot" => vec!["foot"], "ball" => vec!["toe", "toebase", "ball"],
+        f if f.contains('_') => { let (name, n) = f.split_once('_').unwrap(); let n = n.trim_start_matches('0'); return vec![canon(&format!("{side}hand{name}{n}"))]; }
+        o => vec![o],
+    };
+    s.into_iter().map(|n| if side.is_empty() { canon(n) } else { canon(&format!("{}{}", if side == "l" { "left" } else { "right" }, n)) }).collect()
+}
+
+fn src_world(src: &Bvh, frame: usize) -> Vec<Quat> {
+    let mut w: Vec<Quat> = Vec::with_capacity(src.names.len());
+    for i in 0..src.names.len() { let l = src.rots[frame][i]; w.push(match src.parent[i] { Some(p) => w[p] * l, None => l }); }
+    w
+}
+/// Bind direction of a source joint: toward its first child (world == local offsets, zero-rotation bind).
+fn src_bind_world_dir(src: &Bvh) -> Vec<Vec3> {
+    let n = src.names.len(); let mut wp = vec![Vec3::ZERO; n];
+    for i in 0..n { wp[i] = src.parent[i].map_or(Vec3::ZERO, |p| wp[p]) + src.offset[i]; }
+    (0..n).map(|i| (0..n).find(|&c| src.parent[c] == Some(i)).map_or(Vec3::ZERO, |c| (wp[c] - wp[i]).normalize_or_zero())).collect()
+}
+
+pub struct Retargeted { pub poses: Vec<Pose>, pub fps: f32, pub mapped: usize, pub unmapped_bones: Vec<String> }
+
+pub fn retarget_to_body(src: &Bvh, body: &BodyData) -> Retargeted {
+    let sn: Vec<String> = src.names.iter().map(|n| canon(n)).collect();
+    let map: Vec<Option<usize>> = body.bones.iter().map(|b| source_names(&b.name).iter().find_map(|c| sn.iter().position(|s| s == c))).collect();
+    let (sd, scale) = (src_bind_world_dir(src), {
+        let hip_src = src.root.first().map_or(1.0, |r| r.y.abs()).max(1e-3);
+        let hip_tgt = bone_index(body, "pelvis").map_or(1.0, |i| body.bones[i].head[1]).max(1e-3);
+        hip_tgt / hip_src
+    });
+    let mut poses = Vec::with_capacity(src.rots.len());
+    for f in 0..src.rots.len() {
+        let sw = src_world(src, f);
+        let mut wrot: Vec<Quat> = Vec::with_capacity(body.bones.len()); let mut p = Pose::rest(body);
+        for (i, bone) in body.bones.iter().enumerate() {
+            let parent_w = bone.parent.map_or(Quat::IDENTITY, |pa| wrot[pa]);
+            let w = match map[i] {
+                Some(j) if sd[j].length() > 0.5 && bone_dir(body, i).length() > 0.5 => sw[j] * Quat::from_rotation_arc(bone_dir(body, i), sd[j]),
+                Some(j) => sw[j],
+                None => parent_w,
+            };
+            p.rots[i] = (parent_w.inverse() * w).normalize(); wrot.push(w);
+        }
+        let r0 = src.root.first().copied().unwrap_or(Vec3::ZERO);
+        p.root = (src.root.get(f).copied().unwrap_or(Vec3::ZERO) - r0) * scale;
+        poses.push(p);
+    }
+    Retargeted { poses, fps: src.fps, mapped: map.iter().flatten().count(), unmapped_bones: body.bones.iter().zip(&map).filter(|(_, m)| m.is_none()).map(|(b, _)| b.name.clone()).collect() }
+}
+
+#[cfg(test)]
+mod retarget_tests {
+    use super::*;
+    /// A Mixamo-style T-pose chain with the left arm raised 90 degrees in the second frame.
+    fn bvh() -> Bvh {
+        let names: Vec<String> = ["Hips", "Spine", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand"].iter().map(|s| s.to_string()).collect();
+        let parent = vec![None, Some(0), Some(1), Some(2), Some(3), Some(4)];
+        let offset = vec![Vec3::ZERO, Vec3::new(0.0, 0.2, 0.0), Vec3::new(0.05, 0.3, 0.0), Vec3::new(0.1, 0.0, 0.0), Vec3::new(0.28, 0.0, 0.0), Vec3::new(0.25, 0.0, 0.0)];
+        let id = vec![Quat::IDENTITY; 6]; let mut f1 = id.clone(); f1[3] = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        Bvh { names, parent, offset, fps: 30.0, root: vec![Vec3::new(0.0, 1.0, 0.0); 2], rots: vec![id, f1] }
+    }
+    #[test] fn arm_direction_follows_source_after_ab_pose_alignment() {
+        let Ok(d) = std::env::var("SAILOR_ANNY_DIR") else { return };
+        let b = crate::anny_import::load_dir(&d).unwrap();
+        let rt = retarget_to_body(&bvh(), &b);
+        assert!(rt.mapped >= 5, "mapped {} unmapped {:?}", rt.mapped, rt.unmapped_bones);
+        let ua = bone_index(&b, "upperarm_l").unwrap();
+        let dir_at = |p: &Pose| { let w = world(&b, p); let rot = Quat::from_mat4(&w[ua]); rot * bone_dir(&b, ua) };
+        let d0 = dir_at(&rt.poses[0]); let d1 = dir_at(&rt.poses[1]);
+        assert!(d0.dot(Vec3::X) > 0.99, "frame 0 should be T-pose along +X, got {d0:?}");
+        assert!(d1.dot(Vec3::Y) > 0.99, "frame 1 should point up (+Y), got {d1:?}");
+    }
+    #[test] fn name_table_covers_fingers_and_legs() {
+        assert!(source_names("index_02_l").contains(&canon("LeftHandIndex2")));
+        assert!(source_names("thigh_r").contains(&canon("RightUpLeg")));
+        assert!(source_names("pelvis").contains(&"hips".to_string()));
+    }
+}
