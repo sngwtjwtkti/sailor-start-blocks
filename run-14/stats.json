@@ -1,0 +1,48 @@
+[
+ {
+  "file": "stylizedhumanoid_hero.png.1024.glb",
+  "vertices": 639842,
+  "triangles": 922636,
+  "watertight": false,
+  "bbox_min": [
+   -0.239,
+   -0.501,
+   -0.103
+  ],
+  "bbox_max": [
+   0.239,
+   0.501,
+   0.101
+  ],
+  "size_mb": 32.2,
+  "components": null,
+  "texture_px": [
+   4096,
+   4096
+  ],
+  "up_axis": "y"
+ },
+ {
+  "file": "stylizedhumanoid_hero.png.512.glb",
+  "vertices": 581593,
+  "triangles": 936204,
+  "watertight": false,
+  "bbox_min": [
+   -0.244,
+   -0.5,
+   -0.105
+  ],
+  "bbox_max": [
+   0.244,
+   0.502,
+   0.102
+  ],
+  "size_mb": 31.3,
+  "components": null,
+  "texture_px": [
+   4096,
+   4096
+  ],
+  "up_axis": "y"
+ }
+]
