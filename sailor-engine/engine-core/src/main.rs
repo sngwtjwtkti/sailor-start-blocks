@@ -375,7 +375,7 @@ fn main() {
                 let ict = head_swap::load(&ict_dir).unwrap_or_else(|e| fail(e));
                 let rest0 = body_rig::rest_positions(&mesh);
                 // ---- layered character: garments from the generated mesh, the real body underneath, the rigged head on its neck
-                let lo = rest0.iter().fold(f32::MAX, |a, p| a.min(p.y)); let hi = rest0.iter().fold(f32::MIN, |a, p| a.max(p.y)); let upm = (hi - lo) / 1.72;
+                let lo = rest0.iter().fold(f32::MAX, |a, p| a.min(p.y)); let hi = rest0.iter().fold(f32::MIN, |a, p| a.max(p.y)); let upm = (hi - lo) / 1.72; eprintln!("units per metre: {upm:.3}");
                 let grp = |keys: &[&str]| -> Vec<f32> { let on: Vec<bool> = mesh.bones.iter().map(|b| keys.iter().any(|k| b.name.contains(k))).collect();
                     mesh.skin.iter().map(|s| s.iter().map(|(j, w)| if on[*j as usize] { *w } else { 0.0 }).sum()).collect() };
                 let hands = grp(&["hand", "index", "middle", "ring", "pinky", "thumb"]); let arms_neck = grp(&["lowerarm", "neck"]);
@@ -383,9 +383,9 @@ fn main() {
                 let near_body = head_swap::nearest_index(&fbp, &fbi, 0.01 * upm);
                 let skin_like: Vec<bool> = gcols.iter().enumerate().map(|(i, c)| { let br = c[2] / c[0].max(1e-3);
                     let on_body = near_body(rest0[i]).map_or(false, |x| x.1 < 0.009 * upm);
-                    let _ = on_body; head_swap::is_skin(*c) && (hands[i] > 0.5 || arms_neck[i] > 0.5 && (br > 0.40 || hands[i] > 0.15)) }).collect();
+                    let _ = on_body; head_swap::is_skin(*c) && (hands[i] > 0.5 || arms_neck[i] > 0.5 && (br > 0.40 || hands[i] > 0.15) || arms_neck[i] > 0.12 && br > 0.55) }).collect();
                 let garment: Vec<bool> = (0..n_gen).map(|i| !skin_like[i] && ghw[i] < 0.5).collect();
-                let gidx: Vec<u32> = rig.idx.chunks(3).filter(|t| t.iter().all(|&k| garment[k as usize])).flatten().copied().collect();
+                                let (gidx0, g_islands): (Vec<u32>, usize) = body_layer::prune_islands(&rig.idx.chunks(3).filter(|t| t.iter().all(|&k| garment[k as usize])).flatten().copied().collect::<Vec<u32>>(), &rest0, 300); let gidx = gidx0.clone(); eprintln!("garment cleanup: {g_islands} triangles in floating islands removed");
                 let mut gn = hero_render::welded_normals(&rest0, &rig.idx);
                 { // orient outward: signed volume of the generated surface
                   let vol: f32 = rig.idx.chunks(3).map(|t| rest0[t[0] as usize].dot(rest0[t[1] as usize].cross(rest0[t[2] as usize]))).sum();
@@ -396,7 +396,8 @@ fn main() {
                 let natural = body_layer::retarget_body(&body0, &fit.body.bones);
                 let hw0: Vec<f32> = { let on: Vec<bool> = fb.bones.iter().map(|b| ["hand", "index", "middle", "ring", "pinky", "thumb", "lowerarm"].iter().any(|k| b.name.contains(k))).collect();
                     fb.skin.iter().map(|s| s.iter().map(|(j, w)| if on[*j as usize] { *w } else { 0.0 }).sum()).collect() };
-                let bpos0: Vec<glam::Vec3> = fb.positions.iter().enumerate().map(|(i, p)| glam::Vec3::from(*p).lerp(natural[i], (hw0[i] * 1.3).min(1.0))).collect();
+                // the anatomical body is kept whole: no blending toward the garment-fitted shape
+                let bpos0: Vec<glam::Vec3> = body_layer::align_to_garments(&natural, &fb.bones, &fb.skin, &rest0, &garment);
                 let near_gen_ids: Vec<u32> = (0..n_gen as u32).collect(); let near_gen = head_swap::nearest_index(&rest0, &near_gen_ids, 0.01 * upm);
                 let bgrp = |keys: &[&str]| -> Vec<f32> { let on: Vec<bool> = fb.bones.iter().map(|b| keys.iter().any(|k| b.name.contains(k))).collect();
                     fb.skin.iter().map(|s| s.iter().map(|(j, w)| if on[*j as usize] { *w } else { 0.0 }).sum()).collect() };
@@ -405,9 +406,13 @@ fn main() {
                     near_gen(*p).map_or(0.0, |(j, _)| if garment[j as usize] { 1.0 } else { 0.0 }) }).collect();
                 let (bfore, blegs, bfeet) = (bgrp(&["lowerarm"]), bgrp(&["thigh", "calf", "pelvis"]), bgrp(&["foot", "ball"]));
                 let depth: Vec<f32> = (0..bpos0.len()).map(|i| upm * if bhands[i] > 0.02 { 0.0 } else { 0.025 * (1.0 - bfore[i]) * (1.0 - bfeet[i]) + 0.0 * bfore[i] + 0.015 * bfeet[i] + 0.0 * blegs[i] }).collect();
-                let bpos = body_layer::sink_to_bones(&bpos0, &fb.indices, &fb.bones, &fb.skin, &clothed, &depth); let _ = (&gn, &gids);
+                let _ = (&gn, &gids, &clothed, &depth, &bfore, &blegs, &bfeet);
+                let bpos_a = bpos0.clone();
                 let bhw = material_maps::head_weights(&fb.bones, &fb.skin);
-                let (mut lpos, mut luv, mut lskin, mut lreg, mut lidx) = (rest0.clone(), rig.uv.clone(), mesh.skin.clone(), region.clone(), if std::env::var("SAILOR_DEBUG").as_deref() == Ok("bodyonly") { vec![] } else { gidx.clone() });
+                let (bpos, b_adj, b_still) = body_layer::fit_body_inside(&bpos_a, &fb.indices, &fb.bones, &fb.skin, &rest0, &gidx0, 0.004 * upm);
+                let fitted_g = rest0.clone(); let gidx = gidx0.clone();
+                gate.push(("body_inside_garments".into(), (b_still as f32) < 0.08 * bpos.len() as f32, format!("{b_adj} body vertices compressed under cloth, {b_still} still outside")));
+                let (mut lpos, mut luv, mut lskin, mut lreg, mut lidx) = (fitted_g.clone(), rig.uv.clone(), mesh.skin.clone(), region.clone(), if std::env::var("SAILOR_DEBUG").as_deref() == Ok("bodyonly") { vec![] } else { gidx.clone() });
                 let body_base = lpos.len(); let mut dup: std::collections::HashMap<(u32, u32, u32), u32> = std::collections::HashMap::new();
                 let no_body = std::env::var("SAILOR_DEBUG").as_deref() == Ok("nobody");
                 for t in &btris { if no_body || t.iter().any(|c| bhw[c.0 as usize] > 0.5) { continue; }
