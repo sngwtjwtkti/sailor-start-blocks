@@ -344,6 +344,44 @@ fn main() {
         let text = fbx_export::export(&b, "SailorBody", clip.as_ref().map(|(p, f)| (p.as_slice(), *f)));
         std::fs::write(&out, text).unwrap_or_else(|e| fail(format!("{out}: {e}"))); println!("wrote {out}"); std::process::exit(0);
     }
+    // --hero-render <mpfb2 dir> <generated.glb> [--out dir] [--samples N] [--pose rest|relaxed]: rigs the generated character exactly
+    // like --fit-character, poses it, and renders full-body, three-quarter and face shots through the hero studio renderer.
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--hero-render").nth(1) {
+        let fail = |e: String| -> ! { eprintln!("{e}"); std::process::exit(2) };
+        let arg = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);
+        let glb = std::env::args().skip_while(|a| a != "--hero-render").nth(2).unwrap_or_else(|| fail("usage: --hero-render <mpfb2 dir> <glb>".into()));
+        let out = arg("--out").unwrap_or("hero_out".into()); std::fs::create_dir_all(&out).unwrap_or_else(|e| fail(e.to_string()));
+        let samples: u32 = arg("--samples").and_then(|s| s.parse().ok()).unwrap_or(16);
+        let body0 = anny_import::load_dir(&dir).unwrap_or_else(|e| fail(e));
+        let target = char_fit::load_glb(&glb).unwrap_or_else(|e| fail(e));
+        let tex = target.texture.clone().unwrap_or_else(|| fail("generated character has no base-colour texture".into()));
+        let fit = char_fit::fit_body(&body0, &target, 12);
+        let (fb, sets) = body_rig::add_twist_bones(&fit.body);
+        let rig = char_fit::transfer_weights(&fb, &target);
+        let mesh = anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
+        let rest = body_rig::rest_positions(&mesh);
+        let mut pose = body_rig::Pose::rest(&mesh);
+        if arg("--pose").as_deref() != Some("rest") {
+            let mut set = |n: &str, q: glam::Quat| if let Some(i) = body_rig::bone_index(&mesh, n) { pose.rots[i] = q; };
+            set("upperarm_l", glam::Quat::from_rotation_z(-0.22)); set("upperarm_r", glam::Quat::from_rotation_z(0.22));
+            set("lowerarm_l", glam::Quat::from_rotation_x(0.35)); set("lowerarm_r", glam::Quat::from_rotation_x(0.35));
+            set("head", glam::Quat::from_rotation_y(0.18) * glam::Quat::from_rotation_x(-0.05));
+            body_rig::drive_twist(&mesh, &sets, &mut pose);
+        }
+        let posed = body_rig::lbs(&mesh, &rest, &body_rig::skin_mats(&mesh, &pose));
+        let studio = hero_render::to_studio(&posed, 1.72);
+        let region = hero_render::skin_region(&mesh.bones, &mesh.skin);
+        let hm = hero_render::build_mesh(&studio, &rig.uv, &rig.idx, &region, tex);
+        let head_y = studio.iter().map(|p| p.y).fold(0.0f32, f32::max);
+        let face = glam::Vec3::new(0.0, head_y - 0.13, 0.02);
+        let shots = vec![
+            hero_render::Shot { name: "body_front".into(), eye: glam::Vec3::new(0.0, 1.05, 5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1200, h: 1500 },
+            hero_render::Shot { name: "body_three_quarter".into(), eye: glam::Vec3::new(-2.6, 1.15, 4.5), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1200, h: 1500 },
+            hero_render::Shot { name: "face".into(), eye: face + glam::Vec3::new(-0.45, 0.02, 1.55), target: face - glam::Vec3::new(0.0, 0.08, 0.0), fov_deg: 18.0, w: 1200, h: 1500 },
+        ];
+        match hero_render::render(&hm, &shots, samples, &out) { Ok(p) => println!("{}", p.join("\n")), Err(e) => fail(e) }
+        return;
+    }
     // --fit-character <mpfb2 dir> <generated.glb> [--bvh clip.bvh] [--out dir]: fits the rigged base body to the generated character,
     // adds twist bones, transfers skin weights onto the generated mesh, retargets an optional clip with foot planting, and writes
     // character.fbx (+ texture.png, report.json).
