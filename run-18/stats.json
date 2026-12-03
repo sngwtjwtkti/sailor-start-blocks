@@ -1,0 +1,46 @@
+[
+ {
+  "file": "input.png.1024.glb",
+  "vertices": 111507,
+  "triangles": 141828,
+  "watertight": false,
+  "bbox_min": [
+   -0.222,
+   -0.5,
+   -0.093
+  ],
+  "bbox_max": [
+   0.221,
+   0.5,
+   0.094
+  ],
+  "size_mb": 31.9,
+  "texture_px": [
+   4096,
+   4096
+  ],
+  "up_axis": "y"
+ },
+ {
+  "file": "input.png.512.glb",
+  "vertices": 111974,
+  "triangles": 149734,
+  "watertight": false,
+  "bbox_min": [
+   -0.223,
+   -0.502,
+   -0.092
+  ],
+  "bbox_max": [
+   0.223,
+   0.499,
+   0.09
+  ],
+  "size_mb": 27.5,
+  "texture_px": [
+   4096,
+   4096
+  ],
+  "up_axis": "y"
+ }
+]
