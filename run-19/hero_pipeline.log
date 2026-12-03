@@ -1,0 +1,26 @@
+material map baked in 0.4s
+head target: 129659 samples, extent (m) Vec3(0.16251968, 0.17981488, 0.18124636), head bone y 0.4059
+head target bbox Vec3(-0.040188096, 0.36070332, -0.04083675)..Vec3(0.054298956, 0.4652456, 0.06453778)
+head init: target nose Vec3(3.979617e-5, 0.41158372, 0.06453778), ict nose Vec3(0.0, 0.0009096, 0.130882), fit set 10141
+head fit: scale 0.5068 (units/m), offset Vec3(0.0019656334, 0.4092227, 0.000494346), rms 0.0010, init spread target 0.0256
+skin maps baked 4096x2048 in 6.4s
+head swap: 129659 face points, fit rms 1.68 mm, 21356 generated face triangles removed
+hair: 6500 cards, skin tone ratio Vec3(1.0318768, 1.0965604, 1.3171681)
+hero: ambient occlusion for 301510 vertices in 4.6s
+hero: rendering on llvmpipe (LLVM 22.1.2, 256 bits)
+hero: body_front 1200x1500 x32 samples in 28.4s
+hero: body_three_quarter 1200x1500 x32 samples in 26.1s
+hero: face 1200x1500 x32 samples in 165.1s
+hero: face_close 1200x1200 x32 samples in 69.0s
+out/hero/body_front.png
+out/hero/body_three_quarter.png
+out/hero/face.png
+out/hero/face_close.png
+gate face_replaced_by_rigged_head                 PASS 21356 generated face triangles replaced
+gate head_fit_rms_under_3mm                       PASS 1.68 mm
+gate face_samples_over_20k                        PASS 129659
+gate hair_cards_over_3000                         PASS 6500
+gate skin_maps_4k                                 PASS 4096x2048
+gate deformation_edges_over_4x_under_0.2pct       PASS 0.000% (>2x 0.008%)
+gate all_skin_weights_normalised                  PASS 0 bad
+gate material_maps                                PASS material, eye and hair maps baked
