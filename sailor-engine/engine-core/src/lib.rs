@@ -114,6 +114,7 @@ pub mod skin_maps;
 pub mod eye_maps;
 pub mod material_maps;
 pub mod hair_cards;
+pub mod body_layer;
 pub mod fbx_export;
 pub mod character_anatomy;
 pub mod character_face_rig;

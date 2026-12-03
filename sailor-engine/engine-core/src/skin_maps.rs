@@ -128,10 +128,16 @@ pub struct Maps { pub albedo: image::RgbaImage, pub detail: image::RgbaImage }
 
 /// Bake the maps over the skin triangles. `uv_tris` gives (vertex, uv) per corner; uv u spans two tiles [0,2).
 pub fn bake(neutral: &[Vec3], tris: &[[(u32, [f32; 2]); 3]], tone: Vec3, seed: u32, h: u32) -> Maps {
-    let w = h * 2; let lm = landmarks(neutral);
+    let lm = landmarks(neutral);
+    bake_with(neutral, tris, 2, h, tone, &move |p| shade(p, &lm, tone, seed))
+}
+
+/// Bake any shading function over UV triangles; `tiles` = horizontal UV tiles packed side by side.
+pub fn bake_with(neutral: &[Vec3], tris: &[[(u32, [f32; 2]); 3]], tiles: u32, h: u32, tone: Vec3, shade_fn: &(dyn Fn(Vec3) -> Texel + Sync)) -> Maps {
+    let w = h * tiles;
     let mut pos = vec![Vec3::NAN; (w * h) as usize];
     for t in tris {
-        let px: Vec<Vec2> = t.iter().map(|(_, uv)| Vec2::new(uv[0] * 0.5 * w as f32, (1.0 - uv[1]) * h as f32)).collect();
+        let px: Vec<Vec2> = t.iter().map(|(_, uv)| Vec2::new(uv[0] / tiles as f32 * w as f32, (1.0 - uv[1]) * h as f32)).collect();
         let (x0, x1) = (px.iter().map(|p| p.x).fold(f32::MAX, f32::min).floor().max(0.0) as u32, px.iter().map(|p| p.x).fold(f32::MIN, f32::max).ceil().min(w as f32 - 1.0) as u32);
         let (y0, y1) = (px.iter().map(|p| p.y).fold(f32::MAX, f32::min).floor().max(0.0) as u32, px.iter().map(|p| p.y).fold(f32::MIN, f32::max).ceil().min(h as f32 - 1.0) as u32);
         let d = (px[1] - px[0]).perp_dot(px[2] - px[0]); if d.abs() < 1e-12 { continue; }
@@ -149,9 +155,9 @@ pub fn bake(neutral: &[Vec3], tris: &[[(u32, [f32; 2]); 3]], tone: Vec3, seed: u
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let rows = (h as usize).div_ceil(threads);
     let texels: Vec<Option<Texel>> = std::thread::scope(|s| {
-        let hs: Vec<_> = (0..threads).map(|t| { let (pos, lm) = (&pos, &lm); s.spawn(move || {
+        let hs: Vec<_> = (0..threads).map(|t| { let pos = &pos; s.spawn(move || {
             let r0 = t * rows; let r1 = ((t + 1) * rows).min(h as usize);
-            (r0 * w as usize..r1 * w as usize).map(|i| if pos[i].is_nan() { None } else { Some(shade(pos[i], lm, tone, seed)) }).collect::<Vec<_>>() }) }).collect();
+            (r0 * w as usize..r1 * w as usize).map(|i| if pos[i].is_nan() { None } else { Some(shade_fn(pos[i])) }).collect::<Vec<_>>() }) }).collect();
         hs.into_iter().flat_map(|x| x.join().unwrap()).collect()
     });
     let mut albedo = image::RgbaImage::new(w, h); let mut detail = image::RgbaImage::new(w, h);
@@ -175,4 +181,39 @@ pub fn bake(neutral: &[Vec3], tris: &[[(u32, [f32; 2]); 3]], tone: Vec3, seed: u
         }
     }
     Maps { albedo, detail }
+}
+
+/// Body landmarks (metres, same frame as the shaded positions).
+pub struct BodyMarks { pub elbows: [Vec3; 2], pub knees: [Vec3; 2], pub knuckles: Vec<Vec3>, pub navel: Vec3, pub chest: [Vec3; 2], pub shoulders: [Vec3; 2], pub tips: Vec<Vec3> }
+
+/// Full-body skin: same tone and skin model as the face, finer pores, cross-hatched micro relief, knee/elbow/knuckle
+/// redness and creases, navel dimple, subtle areolae, shoulder freckles, mottling and faint veins on forearms and hands.
+pub fn shade_body(p: Vec3, bm: &BodyMarks, tone: Vec3, seed: u32) -> Texel {
+    let near = |c: Vec3, r: f32| gauss((p - c).length(), r);
+    let joints = bm.elbows.iter().chain(bm.knees.iter()).map(|c| near(*c, 0.035)).fold(0.0f32, f32::max);
+    let knuck = bm.knuckles.iter().map(|c| near(*c, 0.009)).fold(0.0f32, f32::max);
+    let tips = bm.tips.iter().map(|c| near(*c, 0.008)).fold(0.0f32, f32::max);
+    let navel = near(bm.navel, 0.006);
+    let areola = bm.chest.iter().map(|c| near(*c, 0.013)).fold(0.0f32, f32::max);
+    let shoulder = bm.shoulders.iter().map(|c| near(*c, 0.08)).fold(0.0f32, f32::max);
+    let (d1, id1) = worley(p, 0.0006, seed + 20);
+    let pore = (1.0 - smooth(0.0, 0.00018, d1)) * (0.5 + 0.5 * id1);
+    let mut h = -pore * 0.55;
+    h += (vnoise(p * 7000.0, seed + 21) - 0.5) * 0.3 + (vnoise(Vec3::new(p.x * 2500.0, p.y * 9000.0, p.z * 2500.0), seed + 22) - 0.5) * 0.2;
+    // joint creases (horizontal folds across elbows/knees/knuckles)
+    let crease = (1.0 - smooth(0.0, 0.25, (std::f32::consts::PI * p.y / 0.0035 + 2.0 * fbm(p * 90.0, seed + 23)).sin().abs())) * (joints * 0.8 + knuck);
+    h -= crease * 0.7; h -= navel * 2.5;
+    let mottle = fbm(p * 60.0, seed + 24) - 0.5;
+    let mut a = tone * (1.0 + mottle * 0.09) * (1.0 + (fbm(p * 500.0, seed + 25) - 0.5) * 0.05);
+    a = a.lerp(a * Vec3::new(1.12, 0.80, 0.80), (joints * 0.45 + knuck * 0.5 + tips * 0.45).min(1.0));
+    a = a.lerp(a * Vec3::new(0.78, 0.6, 0.55), areola * 0.5);
+    a *= 1.0 - navel * 0.4;
+    let vein = (1.0 - smooth(0.0, 0.04, (fbm(p * 70.0, seed + 26) - 0.5).abs())) * 0.25;
+    a = a.lerp(a * Vec3::new(0.85, 0.9, 1.08), vein * (1.0 - joints));
+    let (fd, fid) = worley(p, 0.004, seed + 27);
+    let fr = (1.0 - smooth(0.0003, 0.0009, fd)) * (fid > 0.6) as i32 as f32 * shoulder;
+    a = a.lerp(a * Vec3::new(0.75, 0.6, 0.5), fr * 0.45);
+    a *= 1.0 - 0.05 * pore;
+    let rough = (0.55 + 0.06 * pore - 0.1 * tips + (fbm(p * 150.0, seed + 28) - 0.5) * 0.06).clamp(0.3, 0.8);
+    Texel { albedo: a, height: h, rough }
 }

@@ -16,6 +16,8 @@ struct U {
 @group(0) @binding(7) var eye_tex: texture_2d<f32>;
 @group(0) @binding(8) var hair_tex: texture_2d<f32>;
 @group(0) @binding(9) var mat_tex: texture_2d<f32>;
+@group(0) @binding(10) var body_alb: texture_2d<f32>;
+@group(0) @binding(11) var body_det: texture_2d<f32>;
 
 struct VI { @location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) mat: f32 };
 struct VO { @builtin(position) cp: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) @interpolate(flat) mat: f32 };
@@ -117,11 +119,15 @@ fn skin_mask(c: vec3<f32>) -> f32 {
     let m = i32(round(in.mat));
     var rough_skin = 0.52; var spec_scale = 1.0;
     let tsample = textureSample(tex, samp, in.uv).rgb;
-    let sk_a = textureSample(skin_alb, samp, in.uv).rgb;
-    let sk_d = textureSample(skin_det, samp, in.uv);
+    let is_body = m == 9;
+    let ba_ = textureSample(body_alb, samp, in.uv).rgb; let bd_ = textureSample(body_det, samp, in.uv);
+    let bdim = vec2<f32>(textureDimensions(body_det));
+    let bhx = textureSample(body_det, samp, in.uv + vec2<f32>(1.0 / bdim.x, 0.0)).r; let bhy = textureSample(body_det, samp, in.uv + vec2<f32>(0.0, 1.0 / bdim.y)).r;
+    let sa_ = textureSample(skin_alb, samp, in.uv).rgb; let sd_ = textureSample(skin_det, samp, in.uv);
     let sdim = vec2<f32>(textureDimensions(skin_det));
-    let sk_hx = textureSample(skin_det, samp, in.uv + vec2<f32>(1.0 / sdim.x, 0.0)).r;
-    let sk_hy = textureSample(skin_det, samp, in.uv + vec2<f32>(0.0, 1.0 / sdim.y)).r;
+    let shx = textureSample(skin_det, samp, in.uv + vec2<f32>(1.0 / sdim.x, 0.0)).r; let shy = textureSample(skin_det, samp, in.uv + vec2<f32>(0.0, 1.0 / sdim.y)).r;
+    let sk_a = select(sa_, ba_, is_body); let sk_d = select(sd_, bd_, is_body);
+    let sk_hx = select(shx, bhx, is_body); let sk_hy = select(shy, bhy, is_body);
     var cavity = 1.0;
     var rough_gen = 0.78; var sheen_amt = 1.0; var leather = 0.0;
     if (m == 8) {
@@ -143,7 +149,7 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         c += ha * mix(vec3<f32>(0.16, 0.13, 0.11), vec3<f32>(0.30, 0.34, 0.40), 0.6) * 0.5 * hao;
         return vec4<f32>(c, 1.0);
     }
-    if (m == 1) {
+    if (m == 1 || m == 9) {
         let fade_r = fract(sin(dot(in.cp.xy + vec2<f32>(u.r.w * 23.1, u.r.w * 7.7), vec2<f32>(39.346, 11.135))) * 43758.5453);
         if (fade_r > in.col.g) { discard; }
         let scalp = clamp(in.col.r, 0.0, 1.0); albedo = mix(sk_a, vec3<f32>(0.012, 0.008, 0.006), scalp * 0.92); skin = 1.0 - scalp; rough_skin = mix(mix(0.3, 0.75, sk_d.g), 0.9, scalp); spec_scale = 1.0 - 0.85 * scalp; cavity = mix(0.55, 1.15, sk_d.b);

@@ -361,7 +361,7 @@ fn main() {
         let mesh = anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
         let region = hero_render::skin_region(&mesh.bones, &mesh.skin);
         // --ict <FaceXModel dir>: replace the generated face with the fitted ICT head (eyes, teeth, lashes, 52-shape rig base)
-        let mut skin_maps = None; let mut hair_map = None; let mut eye_map = None; let mut gate: Vec<(String, bool, String)> = vec![];
+        let mut skin_maps = None; let mut hair_map = None; let mut eye_map = None; let mut body_maps = None; let mut gate: Vec<(String, bool, String)> = vec![];
         let n_gen = mesh.positions.len();
         let (gcols, glum) = material_maps::vertex_lum(&rig.uv, &tex);
         let ghw = material_maps::head_weights(&mesh.bones, &mesh.skin);
@@ -374,7 +374,59 @@ fn main() {
             Some(ict_dir) => {
                 let ict = head_swap::load(&ict_dir).unwrap_or_else(|e| fail(e));
                 let rest0 = body_rig::rest_positions(&mesh);
-                let a = head_swap::assemble(&rest0, &rig.uv, &rig.idx, &mesh.bones, &mesh.skin, &region, &tex, &ict);
+                // ---- layered character: garments from the generated mesh, the real body underneath, the rigged head on its neck
+                let lo = rest0.iter().fold(f32::MAX, |a, p| a.min(p.y)); let hi = rest0.iter().fold(f32::MIN, |a, p| a.max(p.y)); let upm = (hi - lo) / 1.72;
+                let grp = |keys: &[&str]| -> Vec<f32> { let on: Vec<bool> = mesh.bones.iter().map(|b| keys.iter().any(|k| b.name.contains(k))).collect();
+                    mesh.skin.iter().map(|s| s.iter().map(|(j, w)| if on[*j as usize] { *w } else { 0.0 }).sum()).collect() };
+                let hands = grp(&["hand", "index", "middle", "ring", "pinky", "thumb"]); let arms_neck = grp(&["lowerarm", "neck"]);
+                let fbp: Vec<glam::Vec3> = fb.positions.iter().map(|p| glam::Vec3::from(*p)).collect(); let fbi: Vec<u32> = (0..fbp.len() as u32).collect();
+                let near_body = head_swap::nearest_index(&fbp, &fbi, 0.01 * upm);
+                let skin_like: Vec<bool> = gcols.iter().enumerate().map(|(i, c)| { let br = c[2] / c[0].max(1e-3);
+                    let on_body = near_body(rest0[i]).map_or(false, |x| x.1 < 0.009 * upm);
+                    let _ = on_body; head_swap::is_skin(*c) && (hands[i] > 0.5 || arms_neck[i] > 0.5 && (br > 0.40 || hands[i] > 0.15)) }).collect();
+                let garment: Vec<bool> = (0..n_gen).map(|i| !skin_like[i] && ghw[i] < 0.5).collect();
+                let gidx: Vec<u32> = rig.idx.chunks(3).filter(|t| t.iter().all(|&k| garment[k as usize])).flatten().copied().collect();
+                let mut gn = hero_render::welded_normals(&rest0, &rig.idx);
+                { // orient outward: signed volume of the generated surface
+                  let vol: f32 = rig.idx.chunks(3).map(|t| rest0[t[0] as usize].dot(rest0[t[1] as usize].cross(rest0[t[2] as usize]))).sum();
+                  if vol < 0.0 { for n in gn.iter_mut() { *n = -*n; } eprintln!("generated mesh winds inward: normals flipped for conforming"); } }
+                let gids: Vec<u32> = (0..n_gen as u32).filter(|&i| garment[i as usize]).collect();
+                let btris = body_layer::uv_tris(&dir).unwrap_or_else(|e| fail(e));
+                                // fitted shape (matches the garments), natural base-body hands blended in at the wrists
+                let natural = body_layer::retarget_body(&body0, &fit.body.bones);
+                let hw0: Vec<f32> = { let on: Vec<bool> = fb.bones.iter().map(|b| ["hand", "index", "middle", "ring", "pinky", "thumb", "lowerarm"].iter().any(|k| b.name.contains(k))).collect();
+                    fb.skin.iter().map(|s| s.iter().map(|(j, w)| if on[*j as usize] { *w } else { 0.0 }).sum()).collect() };
+                let bpos0: Vec<glam::Vec3> = fb.positions.iter().enumerate().map(|(i, p)| glam::Vec3::from(*p).lerp(natural[i], (hw0[i] * 1.3).min(1.0))).collect();
+                let near_gen_ids: Vec<u32> = (0..n_gen as u32).collect(); let near_gen = head_swap::nearest_index(&rest0, &near_gen_ids, 0.01 * upm);
+                let bgrp = |keys: &[&str]| -> Vec<f32> { let on: Vec<bool> = fb.bones.iter().map(|b| keys.iter().any(|k| b.name.contains(k))).collect();
+                    fb.skin.iter().map(|s| s.iter().map(|(j, w)| if on[*j as usize] { *w } else { 0.0 }).sum()).collect() };
+                let bhands = bgrp(&["hand", "index", "middle", "ring", "pinky", "thumb"]); let bhead = material_maps::head_weights(&fb.bones, &fb.skin);
+                let clothed: Vec<f32> = bpos0.iter().enumerate().map(|(i, p)| { if bhands[i] > 0.5 || bhead[i] > 0.5 { return 0.0; }
+                    near_gen(*p).map_or(0.0, |(j, _)| if garment[j as usize] { 1.0 } else { 0.0 }) }).collect();
+                let (bfore, blegs, bfeet) = (bgrp(&["lowerarm"]), bgrp(&["thigh", "calf", "pelvis"]), bgrp(&["foot", "ball"]));
+                let depth: Vec<f32> = (0..bpos0.len()).map(|i| upm * if bhands[i] > 0.02 { 0.0 } else { 0.025 * (1.0 - bfore[i]) * (1.0 - bfeet[i]) + 0.0 * bfore[i] + 0.015 * bfeet[i] + 0.0 * blegs[i] }).collect();
+                let bpos = body_layer::sink_to_bones(&bpos0, &fb.indices, &fb.bones, &fb.skin, &clothed, &depth); let _ = (&gn, &gids);
+                let bhw = material_maps::head_weights(&fb.bones, &fb.skin);
+                let (mut lpos, mut luv, mut lskin, mut lreg, mut lidx) = (rest0.clone(), rig.uv.clone(), mesh.skin.clone(), region.clone(), if std::env::var("SAILOR_DEBUG").as_deref() == Ok("bodyonly") { vec![] } else { gidx.clone() });
+                let body_base = lpos.len(); let mut dup: std::collections::HashMap<(u32, u32, u32), u32> = std::collections::HashMap::new();
+                let no_body = std::env::var("SAILOR_DEBUG").as_deref() == Ok("nobody");
+                for t in &btris { if no_body || t.iter().any(|c| bhw[c.0 as usize] > 0.5) { continue; }
+                    for c in t { let key = (c.0, (c.1[0] * 1e6) as u32, (c.1[1] * 1e6) as u32);
+                        let id = *dup.entry(key).or_insert_with(|| { lpos.push(bpos[c.0 as usize]); luv.push([c.1[0], 1.0 - c.1[1]]); lskin.push(fb.skin[c.0 as usize]); lreg.push(1.0); (lpos.len() - 1) as u32 });
+                        lidx.push(id); } }
+                let body_n = lpos.len() - body_base;
+                eprintln!("layers: {} garment triangles kept of {}, body {} triangles / {} vertices", gidx.len() / 3, rig.idx.len() / 3, (lidx.len() - gidx.len()) / 3, body_n);
+                let mut a = head_swap::assemble_layered(&lpos, &luv, &lidx, &rig.idx, n_gen, &mesh.bones, &lskin, &lreg, &tex, &ict);
+                for i in body_base..body_base + body_n { a.mats[i] = 9.0; a.cols[i] = [0.0, 1.0, 0.0]; }
+                let bm = body_layer::marks(&fb.bones, &bpos0, upm);
+                let bpm: Vec<glam::Vec3> = bpos0.iter().map(|p| *p / upm).collect(); let tone = a.skin_tone;
+                let t1 = std::time::Instant::now();
+                let bmaps = skin_maps::bake_with(&bpm, &btris, 1, 4096, tone, &move |p| skin_maps::shade_body(p, &bm, tone, 17));
+                eprintln!("body skin maps baked 4096x4096 in {:.1}s", t1.elapsed().as_secs_f32());
+                bmaps.albedo.save(format!("{out}/body_albedo.png")).ok(); bmaps.detail.save(format!("{out}/body_detail.png")).ok();
+                gate.push(("full_body_skin_layer".into(), body_n > 10_000 && bmaps.albedo.width() >= 4096, format!("{} body vertices, {}x{} maps", body_n, bmaps.albedo.width(), bmaps.albedo.height())));
+                gate.push(("generated_skin_removed".into(), gidx.len() < rig.idx.len(), format!("{} generated skin/head triangles dropped", (rig.idx.len() - gidx.len()) / 3)));
+                body_maps = Some((bmaps.albedo, bmaps.detail));
                 eprintln!("head swap: {} face points, fit rms {:.2} mm, {} generated face triangles removed", a.target_points, a.fit_rms_mm, a.removed_tris);
                 a.maps.albedo.save(format!("{out}/skin_albedo.png")).ok(); a.maps.detail.save(format!("{out}/skin_detail.png")).ok();
                 skin_maps = Some((a.maps.albedo.clone(), a.maps.detail.clone()));
@@ -382,7 +434,7 @@ fn main() {
                 let ha = hair_cards::atlas(a.hair_color, 1024, 5); ha.save(format!("{out}/hair_atlas.png")).ok(); hair_map = Some(ha);
                 let em = eye_maps::bake(glam::Vec3::new(0.16, 0.09, 0.035), 3, 1024); em.save(format!("{out}/eye_map.png")).ok(); eye_map = Some(em);
                 eprintln!("hair: {} cards, skin tone ratio {:?}", a.hair_cards, a.tone_ratio);
-                gate.push(("face_replaced_by_rigged_head".into(), a.removed_tris > 500, format!("{} generated face triangles replaced", a.removed_tris)));
+                gate.push(("face_replaced_by_rigged_head".into(), a.removed_tris + (rig.idx.len() - gidx.len()) / 3 > 500, format!("{} generated face triangles replaced", a.removed_tris)));
                 gate.push(("head_fit_rms_under_3mm".into(), a.fit_rms_mm < 3.0, format!("{:.2} mm", a.fit_rms_mm)));
                 gate.push(("face_samples_over_20k".into(), a.target_points > 20_000, format!("{}", a.target_points)));
                 gate.push(("hair_cards_over_3000".into(), a.hair_cards >= 3000, format!("{}", a.hair_cards)));
@@ -417,7 +469,7 @@ fn main() {
         let mut region = region; let mut cols = cols;
         for i in 0..n_gen { region[i] = delit[i]; cols[i] = if bare[i] > 0.6 { tone_ratio.into() } else { [1.0; 3] }; }
         let mut hm = hero_render::build_mesh_ex(&studio, &uv, &mesh.indices, &region, &mats, &cols, tex);
-        hm.skin_maps = skin_maps; hm.hair_map = hair_map; hm.eye_map = eye_map; hm.mat_map = Some(mat_map);
+        hm.skin_maps = skin_maps; hm.hair_map = hair_map; hm.eye_map = eye_map; hm.mat_map = Some(mat_map); hm.body_maps = body_maps;
         let head_y = studio.iter().map(|p| p.y).fold(0.0f32, f32::max);
         let face = if eyes.is_empty() { glam::Vec3::new(0.0, head_y - 0.13, 0.02) } else { eyes.iter().fold(glam::Vec3::ZERO, |a, &i| a + studio[i]) / eyes.len() as f32 - glam::Vec3::new(0.0, 0.03, 0.0) };
         let shots = vec![

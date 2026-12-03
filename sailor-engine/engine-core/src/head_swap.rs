@@ -182,10 +182,16 @@ pub fn is_skin(s: [f32; 3]) -> bool {
 
 pub struct Assembled { pub pos: Vec<Vec3>, pub uv: Vec<[f32; 2]>, pub idx: Vec<u32>, pub region: Vec<f32>, pub mats: Vec<f32>, pub cols: Vec<[f32; 3]>,
     pub skin: Vec<[(u16, f32); 4]>, pub eyes: Vec<usize>, pub fit_rms_mm: f32, pub removed_tris: usize, pub target_points: usize, pub maps: crate::skin_maps::Maps,
-    pub hair_cards: usize, pub tone_ratio: Vec3, pub hair_color: Vec3 }
+    pub hair_cards: usize, pub tone_ratio: Vec3, pub hair_color: Vec3, pub skin_tone: Vec3 }
 
 /// Swap the generated face for a fitted ICT head. Inputs are the rigged generated mesh in its own (rest) units.
 pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny_import::Bone], skin: &[[(u16, f32); 4]], region: &[f32],
+                tex: &image::RgbaImage, ict: &Ict) -> Assembled { assemble_layered(pos, uv, idx, idx, pos.len(), bones, skin, region, tex, ict) }
+
+/// `idx`: triangles to keep (garments + body); `sample_idx`: the full generated mesh, used to measure the face/hair;
+/// vertices at or after `gen_n` belong to the real body layer: never cut, and preferred for the neck join and head weights.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_layered(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], sample_idx: &[u32], gen_n: usize, bones: &[crate::anny_import::Bone], skin: &[[(u16, f32); 4]], region: &[f32],
                 tex: &image::RgbaImage, ict: &Ict) -> Assembled {
     let head = bones.iter().position(|b| b.name == "head").unwrap_or(0);
     let in_head: Vec<bool> = (0..bones.len()).map(|mut i| loop { if i == head { break true; } match bones[i].parent { Some(p) => i = p, None => break false } }).collect();
@@ -200,7 +206,7 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
     // dense surface samples (~1.5 mm) over head-region triangles, kept where the texture is skin
     let mut target: Vec<Vec3> = vec![]; let mut tcol: Vec<Vec3> = vec![];
     let step = 0.0015 * upm;
-    for t in idx.chunks(3) {
+    for t in sample_idx.chunks(3) {
         let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
         if !(in_reg(a) || in_reg(b) || in_reg(c)) { continue; }
         let e = (pos[b] - pos[a]).length().max((pos[c] - pos[a]).length()).max((pos[c] - pos[b]).length());
@@ -216,10 +222,10 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
     let mut xs: Vec<f32> = target.iter().map(|p| p.x).collect(); xs.sort_by(|a, b| a.partial_cmp(b).unwrap()); let hx = xs[xs.len() / 2];
     let nose = target.iter().filter(|p| (p.x - hx).abs() < 0.02 * upm).fold(Vec3::new(0.0, 0.0, f32::MIN), |a, p| if p.z > a.z { *p } else { a });
     { let l = target.iter().fold(Vec3::splat(f32::MAX), |a, p| a.min(*p)); let h = target.iter().fold(Vec3::splat(f32::MIN), |a, p| a.max(*p)); eprintln!("head target bbox {l:?}..{h:?}"); }
-    let tids: Vec<u32> = (0..pos.len() as u32).filter(|&i| in_reg(i as usize) && is_skin(srgb[i as usize])).collect();
+    let tids: Vec<u32> = (0..gen_n as u32).filter(|&i| in_reg(i as usize) && is_skin(srgb[i as usize])).collect();
     let mut f = fit(ict, &target, upm, nose);
     // blend the lower ICT neck onto the generated neck so the seam has no step
-    { let nk: Vec<u32> = (0..pos.len() as u32).filter(|&i| hw[i as usize] + nw[i as usize] > 0.2 && pos[i as usize].y < hy + 0.02 * upm).collect();
+    { let nk: Vec<u32> = (if gen_n < pos.len() { gen_n as u32..pos.len() as u32 } else { 0..pos.len() as u32 }).filter(|&i| hw[i as usize] + nw[i as usize] > 0.2 && pos[i as usize].y < hy + 0.02 * upm).collect();
       let near = nearest_index(pos, &nk, 0.01 * upm);
       let mut d = vec![Vec3::ZERO; f.pos.len()];
       for i in SKIN { let y = ict.neutral[i].y; if y < -0.07 { if let Some((j, _)) = near(f.pos[i]) { let w = ((-0.07 - y) / 0.04).clamp(0.0, 1.0); d[i] = (pos[j as usize] - f.pos[i]) * w; } } }
@@ -232,7 +238,7 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
     let n_ict = ict.neutral.len();
     let mats_ict = materials(n_ict);
     // carry rig weights from the nearest generated vertex (head/neck area)
-    let hn: Vec<u32> = (0..pos.len() as u32).filter(|&i| hw[i as usize] + nw[i as usize] > 0.3).collect();
+    let hn: Vec<u32> = (if gen_n < pos.len() { gen_n as u32..pos.len() as u32 } else { 0..pos.len() as u32 }).filter(|&i| hw[i as usize] + nw[i as usize] > 0.3).collect();
     let near_hn = nearest_index(pos, &hn, 0.01 * upm);
     let near_all_ids: Vec<u32> = (0..pos.len() as u32).collect(); let near_all = nearest_index(pos, &near_all_ids, 0.02 * upm);
     let ict_skin: Vec<[(u16, f32); 4]> = f.pos.iter().map(|p| near_hn(*p).filter(|x| x.1 < 0.03 * upm).or_else(|| near_all(*p)).map(|(j, _)| skin[j as usize]).unwrap_or(skin[0])).collect();
@@ -253,7 +259,7 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
     // ICT parts kept: everything but the wet shells, lash cards (need alpha) and the neck below ~9 cm under the eye line
     let keep_ict: Vec<bool> = (0..n_ict).map(|i| mats_ict[i] > -1.5 && true).collect();
     let brow_y = EYEBALLS.iter().flat_map(|r| r.clone()).fold(0.0, |a, i| a + f.pos[i].y) / (EYEBALLS[0].len() + EYEBALLS[1].len()) as f32 + 0.015 * upm;
-    let hair_ids: Vec<u32> = (0..pos.len() as u32).filter(|&i| { let c = srgb[i as usize]; hw[i as usize] > 0.5 && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.22 && pos[i as usize].y > hy }).collect();
+    let hair_ids: Vec<u32> = (0..gen_n as u32).filter(|&i| { let c = srgb[i as usize]; hw[i as usize] > 0.5 && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.22 && pos[i as usize].y > hy }).collect();
     let near_hair = nearest_index(pos, &hair_ids, 0.01 * upm);
     let under_hair = |p: Vec3| -> Option<f32> { near_hair(p).filter(|x| x.1 < 0.055 * upm).map(|x| x.1 + 0.006 * upm) };
     // cut the generated face where the kept ICT skin now covers it (keep hair: dark texels above the brows)
@@ -263,6 +269,7 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
     let neck_cut = skin_ids.iter().fold(f32::MAX, |a, &i| a.min(f.pos[i as usize].y));
     let near_ict = nearest_index(&f.pos, &skin_ids, 0.01 * upm);
     let covered: Vec<bool> = (0..pos.len()).map(|i| {
+        if i >= gen_n { return false; }
         if hw[i] + nw[i] < 0.3 { return false; }
         let l = 0.2126 * srgb[i][0] + 0.7152 * srgb[i][1] + 0.0722 * srgb[i][2];
         let d = near_ict(pos[i]).map_or(f32::MAX, |x| x.1);
@@ -284,7 +291,7 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
     let ecoord = eye_coords(&f.pos, Vec3::Z);
     let mut a = Assembled { pos: pos.to_vec(), uv: uv.to_vec(), idx: out_idx, region: region.to_vec(), mats: vec![mat::GENERATED; pos.len()], cols: vec![[1.0; 3]; pos.len()],
         skin: skin.to_vec(), eyes: vec![], fit_rms_mm: f.rms / upm * 1000.0, removed_tris: removed, target_points: target.len(),
-        hair_cards: 0, tone_ratio: Vec3::ONE, hair_color: Vec3::ZERO,
+        hair_cards: 0, tone_ratio: Vec3::ONE, hair_color: Vec3::ZERO, skin_tone: Vec3::splat(0.4),
         maps: { let l = median.dot(Vec3::new(0.2126, 0.7152, 0.0722)); let tone = Vec3::splat(l).lerp(median, 0.75) * 1.05;
             let t0 = std::time::Instant::now(); let m = crate::skin_maps::bake(&ict.neutral, &ict.uv_tris.iter().filter(|t| t.iter().all(|c| SKIN.contains(&(c.0 as usize)))).cloned().collect::<Vec<_>>(), tone, 7, 2048);
             eprintln!("skin maps baked 4096x2048 in {:.1}s", t0.elapsed().as_secs_f32()); m } };
@@ -299,8 +306,9 @@ pub fn assemble(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], bones: &[crate::anny
                 a.mats.push(mat::SKIN); a.cols.push([scalp_weight(ict.neutral[i]), 1.0, 0.0]); a.skin.push(ict_skin[i]); (a.pos.len() - 1) as u32 });
             a.idx.push(id); } }
     { let l = median.dot(Vec3::new(0.2126, 0.7152, 0.0722)); let tone = Vec3::splat(l).lerp(median, 0.75) * 1.05;
-      let mut body: Vec<Vec3> = (0..pos.len()).filter(|&i| hw[i] < 0.3 && region[i] > 0.6 && is_skin(srgb[i])).map(|i| lin(srgb[i])).collect();
+      let mut body: Vec<Vec3> = (0..gen_n).filter(|&i| hw[i] < 0.3 && region[i] > 0.6 && is_skin(srgb[i])).map(|i| lin(srgb[i])).collect();
       body.sort_by(|a, b| a.length().partial_cmp(&b.length()).unwrap());
+      a.skin_tone = tone;
       if !body.is_empty() { let bm = body[body.len() / 2]; a.tone_ratio = (tone / bm.max(Vec3::splat(1e-3))).clamp(Vec3::splat(0.5), Vec3::splat(1.8)); } }
     // hair cards from the scalp under the generated hair volume
     let eye_y = brow_y - 0.015 * upm;

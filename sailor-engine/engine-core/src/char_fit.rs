@@ -104,10 +104,32 @@ pub fn fit_body(body: &BodyData, t: &Target, iters: usize) -> Fit {
     for (v, infl) in body.skin.iter().enumerate() { for (j, w) in infl { if *w > 0.0 { acc[*j as usize] += (pts[v] - scaled[v]) * *w; wsum[*j as usize] += *w; } } }
     let mut out = body.clone();
     out.positions = pts.iter().map(|p| p.to_array()).collect();
+    // Joints are rebuilt from the fitted surface: a joint keeps its offset from the ring of skin shared by the bone and its
+    // parent, so bones rotate with the limbs (arms that hang lower in the target get lower arm bones), not just translate.
+    let mut ring_acc = vec![(Vec3::ZERO, Vec3::ZERO, 0.0f32); nb];
+    for (v, infl) in body.skin.iter().enumerate() {
+        for (j, w) in infl { let j = *j as usize; if *w < 0.15 { continue; }
+            if let Some(pa) = body.bones[j].parent { if infl.iter().any(|(k, x)| *k as usize == pa && *x > 0.15) {
+                let m = w.min(infl.iter().find(|(k, _)| *k as usize == pa).map_or(0.0, |x| x.1));
+                ring_acc[j].0 += pts[v] * m; ring_acc[j].1 += scaled[v] * m; ring_acc[j].2 += m; } } }
+    }
+    let heads: Vec<Vec3> = (0..nb).map(|i| { let h = tr(Vec3::from(body.bones[i].head));
+        let (a, b, w) = ring_acc[i]; if w > 1.0 { h + (a / w - b / w) } else if wsum[i] > 0.0 { h + acc[i] / wsum[i] } else { h } }).collect();
     for (i, b) in out.bones.iter_mut().enumerate() {
-        let off = if wsum[i] > 0.0 { acc[i] / wsum[i] } else { Vec3::ZERO };
-        let (h, tl) = (tr(Vec3::from(body.bones[i].head)), tr(Vec3::from(body.bones[i].tail)));
-        *b = Bone { name: b.name.clone(), parent: b.parent, head: (h + off).to_array(), tail: (tl + off).to_array() };
+        let child = body.bones.iter().position(|c| c.parent == Some(i) && (Vec3::from(c.head) - Vec3::from(body.bones[i].tail)).length() < 1e-3);
+        let tail = match child { Some(c) => heads[c], None => { let off = if wsum[i] > 0.0 { acc[i] / wsum[i] } else { Vec3::ZERO }; tr(Vec3::from(body.bones[i].tail)) + off } };
+        *b = Bone { name: b.name.clone(), parent: b.parent, head: heads[i].to_array(), tail: tail.to_array() };
+    }
+    // Fingers cannot be measured on a generated mitten: carry the anatomical finger skeleton rigidly with each hand.
+    let finger = |n: &str| ["index", "middle", "ring", "pinky", "thumb"].iter().any(|k| n.contains(k));
+    for side in ["_l", "_r"] {
+        let Some(h) = body.bones.iter().position(|b| b.name == format!("hand{side}")) else { continue };
+        let (bh, bt) = (tr(Vec3::from(body.bones[h].head)), tr(Vec3::from(body.bones[h].tail)));
+        let (fh, ft) = (Vec3::from(out.bones[h].head), Vec3::from(out.bones[h].tail));
+        let rot = glam::Quat::from_rotation_arc((bt - bh).normalize_or(Vec3::Y), (ft - fh).normalize_or(Vec3::Y));
+        let map = |p: Vec3| fh + rot * (tr(p) - bh);
+        for i in 0..nb { if finger(&body.bones[i].name) && body.bones[i].name.ends_with(side) {
+            out.bones[i].head = map(Vec3::from(body.bones[i].head)).to_array(); out.bones[i].tail = map(Vec3::from(body.bones[i].tail)).to_array(); } }
     }
     Fit { body: out, err_before, err_after }
 }
