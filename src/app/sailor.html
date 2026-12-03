@@ -712,6 +712,134 @@ body.view-play .swipe-edge{display:block}
 .mo-wave2 path{fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;animation:mo-wv 2.4s linear infinite}
 .mo-del input{text-transform:none}
 .prow.danger{color:var(--ink)}
+/* ===== Motion system: the 12 principles of animation, in action =====
+   1 squash & stretch   2 anticipation   3 staging   4 straight ahead + pose to pose   5 follow through & overlap
+   6 slow in / slow out 7 arcs           8 secondary action   9 timing   10 exaggeration   11 solid drawing   12 appeal
+   Only transform, scale, translate and opacity move. The reduced-motion rule above switches all of this off,
+   and the motion director script near the end of the page checks the same setting before it does anything. */
+:root{
+  --m-out:cubic-bezier(.22,1,.36,1);            /* 6 slow out: quick start, soft landing */
+  --m-inout:cubic-bezier(.65,0,.35,1);          /* 6 slow in and slow out */
+  --m-over:cubic-bezier(.34,1.56,.64,1);        /* 5 follow through: overshoots, then settles */
+  --m-soft:cubic-bezier(.3,1.2,.45,1);          /* 5 a gentler overshoot for big, heavy things */
+  --m-back:cubic-bezier(.6,-.28,.735,.045);     /* 2 anticipation: pulls back before it leaves */
+}
+@keyframes m-rise{from{opacity:0;translate:var(--dx,0px) 14px;scale:.985}to{opacity:1;translate:0 0;scale:1}}
+@keyframes m-pop{0%{scale:.5;opacity:0}45%{scale:1.16 .9;opacity:1}70%{scale:.95 1.07}100%{scale:1;opacity:1}}
+@keyframes m-shake{0%,100%{transform:none}15%{transform:translateX(-8px) rotate(-.6deg)}30%{transform:translateX(7px) rotate(.5deg)}45%{transform:translateX(-5px)}60%{transform:translateX(4px)}75%{transform:translateX(-2px)}}
+@keyframes m-breathe{0%,100%{opacity:.25;scale:.7}50%{opacity:1;scale:1.15}}
+@keyframes m-wiggle{0%,14%,100%{rotate:0deg}3%{rotate:-6deg}6%{rotate:5deg}9%{rotate:-3deg}12%{rotate:1.5deg}}
+@keyframes m-glint{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@keyframes m-tilt{from{rotate:-40deg;scale:.4}to{rotate:0deg;scale:1}}
+@keyframes m-menu{from{opacity:0;scale:.92 .78}to{opacity:1;scale:1}}
+@keyframes m-ok{0%{scale:.9;opacity:.4}60%{scale:1.06}100%{scale:1;opacity:1}}
+@keyframes m-send-ready{0%{scale:.82}55%{scale:1.1 .95}100%{scale:1}}
+
+/* 1 squash & stretch: controls compress when pressed and spring back past their resting size */
+.btn,.chip,.pill:not(.homeup),.ibtn,.prow,.send,.cback,.gmanage,.details-link,.mmore{transform-origin:50% 100%;transition:transform .36s var(--m-over),background .2s var(--m-out),border-color .2s var(--m-out),color .2s,opacity .2s}
+.btn:active,.chip:active,.pill:not(.homeup):active,.prow:active,.cback:active,.details-link:active{transform:scale(1.04,.92);transition-duration:.07s}
+.ibtn:active,.gmanage:active,.mmore:active{transform:scale(1.1,.88);transition-duration:.07s}
+.send:not(:disabled):active{transform:scale(1.12,.84);transition-duration:.07s}
+.send:not(:disabled){animation:m-send-ready .5s var(--m-over)}
+.switch::after{transition:transform .36s var(--m-over),background .2s,width .14s var(--m-out)}
+.switch:active::after{width:25px}
+.switch[aria-checked="true"]:active::after{transform:translateX(12px)}
+.navbar a svg{transition:transform .36s var(--m-over)}
+.navbar a:active svg{transform:scale(1.14,.84)}
+.navbar a.m-pop svg{animation:m-pop .55s var(--m-over)}
+
+/* 11 solid drawing: cards are paper with weight. They lift toward the light and press flat into the page. */
+.grow,.pack,.connector-row,.gcap,.autotop,.prompt,.composer-in{transition:transform .34s var(--m-over),box-shadow .22s var(--m-out),border-color .2s,background .2s}
+@media (hover:hover){.grow:hover,.pack:hover,.connector-row:hover{transform:translate(-1px,-2px);box-shadow:3px 4px 0 var(--ink)}}
+.grow:active,.pack:active,.connector-row:active{transform:translate(2px,3px);box-shadow:0 0 0 var(--ink);transition-duration:.08s}
+.prompt:focus-within,.composer-in:focus-within{transform:translateY(-2px);box-shadow:0 4px 0 var(--ink)}
+
+/* 6 slow in / slow out: replaces the plain ease and linear curves on moving parts */
+.lbar i{transition:width .7s var(--m-soft);position:relative;overflow:hidden}
+.lbar i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--bg) 70%,transparent),transparent);animation:m-glint 1.7s var(--m-inout) infinite}   /* 8 secondary action: a glint rides the progress bar */
+.auth-reveal{transition:grid-template-rows .45s var(--m-out),opacity .3s var(--m-out),transform .45s var(--m-out)}
+.thumb img{transform:scale(1.08);transition:opacity .3s var(--m-out),transform .5s var(--m-over)}.thumb img.in{transform:none}
+.apphdr-in{transition:border-color .3s var(--m-out)}
+#credVal{display:inline-block}
+
+/* 2 anticipation + 5 follow through: sheets rise with a soft overshoot and pull back before they leave */
+.sheet .card{transition:transform .5s var(--m-soft);box-shadow:0 90px 0 0 var(--bg)}
+.sheet.closing .card{transition:transform .34s var(--m-back)}
+.sheet .scrim{transition:opacity .3s var(--m-out)}
+.sheet:not(.opening):not(.closing) .sheet-content>*{animation:m-rise .5s var(--m-out) both;animation-delay:calc(var(--i,8)*42ms + 90ms)}   /* 3 staging + 5 overlap: content arrives top to bottom */
+.sheet-content>:nth-child(1){--i:0}.sheet-content>:nth-child(2){--i:1}.sheet-content>:nth-child(3){--i:2}.sheet-content>:nth-child(4){--i:3}.sheet-content>:nth-child(5){--i:4}.sheet-content>:nth-child(6){--i:5}.sheet-content>:nth-child(7){--i:6}.sheet-content>:nth-child(8){--i:7}
+.sheet:not(.opening):not(.closing) :is(.sicon,.crown){animation:m-pop .62s var(--m-over) .16s both}
+.sheet:not(.opening):not(.closing) .sub-hero svg{animation:m-pop .62s var(--m-over) .16s both}
+.sheet-feedback[role="alert"]{animation:m-shake .5s var(--m-out)}                          /* 10 exaggeration: errors shake */
+.sheet-feedback[role="status"]{animation:m-rise .35s var(--m-out) both}
+.address-status.bad{animation:m-shake .5s var(--m-out)}
+.address-status.ok{animation:m-ok .4s var(--m-over);transform-origin:0 50%}
+
+/* menus and the preview switch */
+.menu{transform-origin:0 0}
+.menu:not([hidden]){animation:m-menu .24s var(--m-out) both}
+#modeBtn svg{transition:transform .3s var(--m-over)}
+#modeBtn[aria-expanded="true"] svg{transform:rotate(180deg)}
+.paneswitch svg{animation:m-tilt .45s var(--m-over)}
+
+/* toast: stretches up from below, squashes on arrival (1), and shakes when something went wrong (10) */
+.toast{transition:opacity .25s var(--m-out),transform .3s var(--m-out)}
+.toast.show{animation:m-toast .55s var(--m-out) both}
+.toast.bad.show{animation:m-toast-bad .5s var(--m-out) both}
+@keyframes m-toast{0%{transform:translateX(-50%) translateY(22px) scale(.92,1.14)}55%{transform:translateX(-50%) translateY(-5px) scale(1.03,.95)}80%{transform:translateX(-50%) translateY(1px) scale(.995,1.01)}100%{transform:translateX(-50%) translateY(0) scale(1)}}
+@keyframes m-toast-bad{0%{transform:translateX(-50%) translateY(14px)}25%{transform:translateX(calc(-50% - 9px))}45%{transform:translateX(calc(-50% + 8px))}65%{transform:translateX(calc(-50% - 5px))}85%{transform:translateX(calc(-50% + 2px))}100%{transform:translateX(-50%)}}
+
+/* 3 staging: screens introduce their parts one at a time, in reading order (set by the director) */
+.m-item{animation:m-rise .5s var(--m-out) both;animation-delay:calc(var(--i,0)*45ms)}
+
+/* 7 arcs + 1 squash & stretch + 5 follow through: a sent message flies in on a curve, stretches, then lands with a squash.
+   x and y use different curves, so the path bends instead of running straight. */
+.bubble.m-send{transform-origin:100% 100%;animation:m-by .42s var(--m-out) both,m-bx .6s var(--m-inout) both,m-bs .62s var(--m-out) both}
+@keyframes m-by{from{transform:translateY(30px);opacity:0}25%{opacity:1}to{transform:none;opacity:1}}
+@keyframes m-bx{from{translate:48px 0}to{translate:0 0}}
+@keyframes m-bs{0%{scale:.78 .86}30%{scale:1.1 .92}62%{scale:.97 1.04}100%{scale:1}}
+.sailor.m-new{transform-origin:0 0;animation:m-rise .55s var(--m-out) both}
+.sailor.m-shake{animation:m-shake .5s var(--m-out) .05s}
+/* 10 exaggeration: a finished game arrives bigger than any other message */
+.pcard.m-ready{animation:m-ready-card .75s var(--m-out) both}
+@keyframes m-ready-card{0%{opacity:0;scale:.9 .84;translate:0 26px}50%{opacity:1;scale:1.04 1.03;translate:0 -8px}72%{scale:.99 .99;translate:0 2px}100%{scale:1;translate:0 0}}
+
+/* 8 secondary action: a live dot breathes beside "Building", and a low balance wiggles to get noticed */
+.status.building::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:middle;animation:m-breathe 1.4s var(--m-inout) infinite}
+.cred.low{animation:m-wiggle 4.5s var(--m-inout) 1s infinite}
+
+/* 12 appeal + 4 pose to pose: the header boat has a personality. Its poses are keyed by hand: crouch, stretch, apex, squash, settle. */
+#hboat svg{transform-origin:50% 90%}
+#hboat .flag,#hboat .main,#hboat .jib{transform-box:fill-box}
+#hboat .flag{transform-origin:0 50%}
+#hboat .main{transform-origin:0 50%}
+#hboat .jib{transform-origin:100% 50%}
+#hboat .main,#hboat .jib{transition:transform .55s var(--m-over) .05s}                  /* 5 overlap: the sails lag behind the hull */
+#hboat.moving .main{transform:rotate(-3deg)}
+#hboat.moving .jib{transform:rotate(2.5deg)}
+#hboat.windup .heel{transform:rotate(7deg)}                                             /* 2 anticipation: lean back before sailing off */
+#hboat.gust .heel{transform:rotate(-5deg)}                                              /* 8 secondary action: a puff of wind while you type */
+#hboat.gust .main{animation:m-billow .6s var(--m-out)}
+#hboat.gust .flag,#hboat.flutter .flag,#hboat.hop .flag,#hboat.moving .flag{animation:m-flutter .7s var(--m-inout) .05s 2}
+#hboat.arrive svg{animation:m-settle .8s var(--m-out)}
+#hboat.hop svg{animation:m-hop .95s linear}
+#hboat.nod svg{animation:m-nod .6s linear}
+@keyframes m-hop{
+  0%{transform:none;animation-timing-function:ease-out}
+  20%{transform:translateY(2px) scale(1.1,.84);animation-timing-function:cubic-bezier(.2,.8,.3,1)}
+  44%{transform:translateY(-13px) scale(.9,1.17) rotate(-5deg);animation-timing-function:ease-in-out}
+  62%{transform:translateY(-6px) scale(.98,1.02) rotate(3deg);animation-timing-function:ease-in}
+  78%{transform:translateY(0) scale(1.1,.88);animation-timing-function:ease-out}
+  90%{transform:scale(.97,1.04) rotate(-1deg);animation-timing-function:ease-out}
+  100%{transform:none}}
+@keyframes m-nod{
+  0%{transform:none;animation-timing-function:ease-out}
+  30%{transform:translateY(1px) scale(1.05,.93);animation-timing-function:ease-out}
+  60%{transform:translateY(-4px) scale(.96,1.06);animation-timing-function:ease-in-out}
+  100%{transform:none}}
+@keyframes m-settle{0%{transform:rotate(5deg) scale(1.05,.95)}35%{transform:rotate(-3deg) scale(.99,1.02)}65%{transform:rotate(1.5deg)}100%{transform:none}}
+@keyframes m-billow{0%{transform:scaleX(1)}35%{transform:scaleX(1.1) skewY(-2deg)}70%{transform:scaleX(.97)}100%{transform:none}}
+@keyframes m-flutter{0%,100%{transform:none}25%{transform:skewY(-12deg) scaleX(.9)}60%{transform:skewY(8deg) scaleX(1.06)}}
 </style>
 </head>
 <body>
@@ -1110,11 +1238,13 @@ function setBoat(pos){
   if(pos===boatPos)return;
   boatPos=pos;
   if(firstRoute||reduceMotion){b.dataset.pos=pos;return}
-  var toSide=pos==='side',delay=toSide?230:0;
+  // Anticipation: the boat leans back for a beat before it sails, then settles with a little spray when it arrives.
+  var toSide=pos==='side',wind=140,delay=(toSide?230:0)+wind;
+  b.classList.add('windup');
   if(toSide)b.classList.add('turned');
-  b.classList.add('moving');
+  setTimeout(function(){b.classList.remove('windup');b.classList.add('moving')},wind);
   setTimeout(function(){b.dataset.pos=pos},delay);
-  setTimeout(function(){b.classList.remove('moving');b.classList.remove('turned')},delay+980);
+  setTimeout(function(){b.classList.remove('moving');b.classList.remove('turned');if(Motion)Motion.arrive()},delay+980);
 }
 
 /* ---------- Router ---------- */
@@ -2797,6 +2927,261 @@ function notificationSettings(){
   var ap=document.querySelector('[data-psheet="appearance"]');if(ap)ap.after(n);
   var d=document.createElement('button');d.className='prow danger';d.type='button';d.setAttribute('data-icon-l','trash');d.textContent='Delete account';d.addEventListener('click',deleteAccountSheet);lo.after(d);
   [n,d].forEach(function(el){el.insertAdjacentHTML('afterbegin',icon(el.getAttribute('data-icon-l')))});
+})();
+
+/* ---------- Motion director: the 12 principles of animation, in action ----------
+   The "Motion system" CSS animates presses, sheets, menus, toasts and entrances. This part adds what CSS cannot:
+   it watches what the app does and reacts, using the same tokens.
+   1 squash & stretch   the send button, the credit pill, the boat's landing and every bubble of foam
+   2 anticipation       the send arrow winds up before it flies; the boat leans back before it sails
+   3 staging            each screen introduces its parts in reading order, coming from the side you navigated toward
+   4 straight ahead     foam bubbles are simulated frame by frame (each frame grows from the last); the boat's hop is keyed pose to pose
+   5 follow through     sent messages overshoot and settle; the progress bar glides into each new step
+   6 slow in / slow out nothing here moves at constant speed
+   7 arcs               spent and earned credits travel on curves; sent messages fly in on a bent path
+   8 secondary action   wake spray when the boat lands, a puff of wind in the sails while you type
+   9 timing             small things take ~0.1 s, big things ~0.5 s, celebrations ~1 s
+   10 exaggeration      a finished or published game gets a far bigger reaction than normal feedback
+   11 solid drawing     (in the CSS) cards lift and press like paper with weight
+   12 appeal            the boat fidgets, hops and reacts to you, so the app feels alive */
+var Motion=(function(){
+  var mq=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):null;
+  function calm(){return !!(mq&&mq.matches)}
+  function play(el,frames,opts){if(!el||!el.animate||calm())return null;try{return el.animate(frames,opts)}catch(e){return null}}
+  function centre(el){var r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height}}
+
+  /* 4 straight ahead + 1 squash & stretch: bubbles of foam. Position and speed are advanced frame by frame by simple physics;
+     each bubble stretches along its direction of travel and squashes across it. */
+  function burst(x,y,o){
+    if(calm())return;o=o||{};
+    var n=Math.min(o.n||12,18),dir=o.dir==null?-Math.PI/2:o.dir,spread=o.spread==null?1.5:o.spread,power=o.power||300,list=[];
+    for(var i=0;i<n;i++){
+      var el=document.createElement('i'),s=5+Math.random()*6,a=dir+(Math.random()-.5)*spread,v=power*(.5+Math.random()*.7);
+      el.setAttribute('aria-hidden','true');
+      el.style.cssText='position:fixed;left:0;top:0;width:'+s+'px;height:'+s+'px;margin:'+(-s/2)+'px 0 0 '+(-s/2)+'px;border:2px solid var(--ink);border-radius:50%;pointer-events:none;z-index:95;will-change:transform,opacity';
+      document.body.appendChild(el);
+      list.push({el:el,x:x,y:y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:600+Math.random()*450,age:0});
+    }
+    var last=performance.now();
+    function frame(now){
+      var dt=Math.min(.034,(now-last)/1000),alive=0;last=now;
+      list.forEach(function(p){
+        if(p.dead)return;
+        p.age+=dt*1000;
+        if(p.age>=p.life){p.dead=true;p.el.remove();return}
+        var drag=Math.pow(.25,dt);
+        p.vy+=1100*dt;p.vx*=drag;p.vy*=drag;p.x+=p.vx*dt;p.y+=p.vy*dt;
+        var sp=Math.hypot(p.vx,p.vy),st=1+Math.min(sp/700,.7),k=p.age/p.life;
+        p.el.style.opacity=k>.6?String(1-(k-.6)/.4):'1';
+        p.el.style.transform='translate('+p.x.toFixed(1)+'px,'+p.y.toFixed(1)+'px) rotate('+Math.atan2(p.vy,p.vx).toFixed(2)+'rad) scale('+st.toFixed(2)+','+(2-st).toFixed(2)+')';
+        alive++;
+      });
+      if(alive)requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    setTimeout(function(){list.forEach(function(p){p.el.remove()})},2600);
+  }
+
+  /* 12 appeal: reactions of the header boat. Each one is a class that CSS turns into a keyed motion. */
+  function boat(cls,ms){
+    var b=$('#hboat');if(!b||calm())return;
+    b.classList.remove(cls);void b.offsetWidth;b.classList.add(cls);
+    clearTimeout(b['_m'+cls]);b['_m'+cls]=setTimeout(function(){b.classList.remove(cls)},ms);
+  }
+  function spray(n){var b=$('#hboat');if(!b||calm())return;var c=centre(b);if(!c.w)return;burst(c.x,c.y+c.h*.32,{n:n||6,power:170,spread:2.4})}
+  function arrive(){boat('arrive',900);setTimeout(spray,120)}   // 8 secondary action: spray as the boat lands
+
+  /* 2 anticipation + 1 squash & stretch + 7 arcs: the send button winds up (squashes), launches (stretches), and the arrow
+     leaves through the top and comes back from below. */
+  function launch(btn){
+    if(!btn||calm())return;
+    play(btn,[{transform:'scale(1,1)'},{transform:'scale(1.12,.82)',offset:.22},{transform:'scale(.88,1.18)',offset:.5},{transform:'scale(1.05,.96)',offset:.78},{transform:'scale(1,1)'}],{duration:540,easing:'cubic-bezier(.3,0,.3,1)'});
+    var s=btn.querySelector('svg');
+    play(s,[{transform:'translateY(0)',opacity:1},{transform:'translateY(3px)',opacity:1,offset:.2},{transform:'translateY(-34px)',opacity:0,offset:.52},{transform:'translateY(30px)',opacity:0,offset:.53},{transform:'translateY(0)',opacity:1}],{duration:540,easing:'ease-in-out'});
+    var c=centre(btn);if(c.w)setTimeout(function(){burst(c.x,c.y-10,{n:5,power:160,spread:1.1})},150);
+    boat('gust',700);
+  }
+
+  /* 7 arcs: a label that leaves the credit pill on a curve. x and y use different curves, so the path bends. */
+  function fly(text,x,y,up){
+    if(calm())return;
+    var el=document.createElement('span');el.textContent=text;el.setAttribute('aria-hidden','true');
+    el.style.cssText='position:fixed;left:'+(x-14)+'px;top:'+(y-10)+'px;font-family:var(--display);font-size:1.1rem;pointer-events:none;z-index:95;white-space:nowrap';
+    document.body.appendChild(el);
+    var dx=up?10:34;
+    el.animate([{translate:'0 0'},{translate:dx+'px 0'}],{duration:950,easing:'cubic-bezier(.2,.6,.4,1)',fill:'forwards'});
+    el.animate(up?[{transform:'translateY(0)',opacity:0},{transform:'translateY(-14px)',opacity:1,offset:.2},{transform:'translateY(-44px)',opacity:0}]:[{transform:'translateY(0)',opacity:1},{transform:'translateY(-16px)',opacity:1,offset:.3},{transform:'translateY(48px)',opacity:0}],{duration:950,easing:'ease-in-out',fill:'forwards'}).onfinish=function(){el.remove()};
+    setTimeout(function(){el.remove()},1500);
+  }
+  function creditMotion(delta){
+    var pill=$('#credBtn');if(!pill||pill.closest('[hidden]')||Math.abs(delta)<.005)return;
+    var c=centre(pill);if(!c.w)return;
+    play(pill,[{transform:'scale(1)'},{transform:'scale(1.12,.88)',offset:.25},{transform:'scale(.94,1.1)',offset:.55},{transform:'scale(1.02,.98)',offset:.8},{transform:'scale(1)'}],{duration:520,easing:'ease-out'});
+    play($('#credVal'),[{transform:'translateY('+(delta<0?'-':'')+'55%)',opacity:0},{transform:'none',opacity:1}],{duration:320,easing:'cubic-bezier(.22,1,.36,1)'});
+    fly((delta>0?'+':'−')+fmtCred(Math.abs(delta)),c.x,c.y+8,delta>0);
+    if(delta>0)burst(c.x,c.y,{n:8,power:220,spread:2.2});
+  }
+  var cbalTween=0,cbalLast=null;
+  function tweenCbal(to){   // 9 timing: the big balance counts to its new value instead of jumping
+    var el=$('#cbalNum');if(!el)return;
+    var from=cbalLast==null?to:cbalLast;cbalLast=to;
+    if(calm()||from===to)return;
+    cancelAnimationFrame(cbalTween);
+    var t0=performance.now();
+    (function f(now){var k=Math.min(1,(now-t0)/700),e=1-Math.pow(1-k,3);el.textContent=fmtCred(from+(to-from)*e);if(k<1)cbalTween=requestAnimationFrame(f)})(t0);
+  }
+
+  /* 10 exaggeration: the game is ready / the game is live */
+  function celebrate(el,big){
+    if(calm()||!el)return;
+    var c=centre(el);if(!c.w)return;
+    burst(c.x,c.y,{n:big?16:10,power:big?420:300,spread:big?2.8:2.2});
+    boat('hop',1000);
+  }
+  function readyBurst(card){
+    if(calm()||!card||!card.isConnected)return;
+    var r=card.getBoundingClientRect();
+    burst(r.left+24,r.top+8,{n:8,power:300,dir:-Math.PI*.7,spread:1.2});
+    burst(r.right-24,r.top+8,{n:8,power:300,dir:-Math.PI*.3,spread:1.2});
+    burst(r.left+r.width/2,r.top+4,{n:8,power:360,spread:1.4});
+    boat('hop',1000);
+  }
+  function bump(el){play(el,[{scale:'1'},{scale:'1.025 .97'},{scale:'.995 1.01'},{scale:'1'}],{duration:420,easing:'cubic-bezier(.34,1.56,.64,1)'})}
+
+  /* ---- hooks: wrap the app's own functions so the motion follows what really happens ---- */
+  var seenMsg={},threadReady={},liveRun={},celebrated={},failShook={},barMemo={},cur={initial:false};
+
+  var _renderChat=renderChat;
+  renderChat=function(){
+    var g=current();cur.initial=!!g&&!threadReady[g.id];
+    try{_renderChat()}finally{if(g&&(msgs[g.id]||[]).length)threadReady[g.id]=true;cur.initial=false}
+  };
+
+  var _renderMsg=renderMsg;
+  renderMsg=function(g,m,isLast){
+    var el=_renderMsg(g,m,isLast);
+    try{
+      var first=!seenMsg[m.id];seenMsg[m.id]=true;
+      // 5 follow through: when the progress bar's step changes, it glides from where it was instead of jumping
+      var bar=el.querySelector('.lbar i');
+      if(bar){
+        var prev=barMemo[m.id],target=bar.style.width;
+        if(prev!=null&&prev!==target&&!calm()){bar.style.width=prev;requestAnimationFrame(function(){requestAnimationFrame(function(){bar.style.width=target})})}
+        barMemo[m.id]=target;
+      }
+      if(el.querySelector('.live-status'))liveRun[m.id]=true;
+      if(m.state==='failed'&&!failShook[m.id]){failShook[m.id]=true;if(!cur.initial&&!calm())el.classList.add('m-shake')}
+      else if(first&&!cur.initial&&!calm()){
+        el.classList.add(m.role==='user'?'m-send':'m-new');
+        if(m.role!=='user')boat('nod',700);
+      }
+      var card=el.querySelector('.pcard');
+      if(card&&liveRun[m.id]&&!celebrated[m.id]&&!cur.initial&&!calm()){
+        celebrated[m.id]=true;card.classList.add('m-ready');
+        setTimeout(function(){readyBurst(card)},380);
+      }
+    }catch(e){}
+    return el;
+  };
+
+  var _paintWallet=paintWallet,lastAvail=null;
+  paintWallet=function(){
+    _paintWallet();
+    try{
+      var avail=wallet?Number(wallet.balance)-Number(wallet.held||0):null;
+      if(avail!=null&&lastAvail!=null&&avail!==lastAvail&&!calm())creditMotion(avail-lastAvail);
+      if(avail!=null){lastAvail=avail;if(route&&route.name==='credits')tweenCbal(avail)}
+    }catch(e){}
+  };
+
+  var _toast=toast;
+  toast=function(msg){
+    var t=$('#toast');
+    if(t){t.classList.remove('show','bad');void t.offsetWidth;t.classList.toggle('bad',/could not|couldn.t|failed|error|went wrong|denied|sign in again/i.test(String(msg)))}
+    _toast(msg);
+  };
+
+  /* ---- listeners ---- */
+  ['homeForm','chatForm'].forEach(function(id){
+    var f=document.getElementById(id);
+    if(f)f.addEventListener('submit',function(){var b=f.querySelector('.send');if(b&&!b.disabled&&b.type==='submit')launch(b)},true);
+  });
+  document.addEventListener('click',function(e){
+    var t=e.target&&e.target.closest?e.target.closest('[data-fill],[data-improve]'):null;
+    if(!t)return;
+    bump(t.hasAttribute('data-fill')?$('.prompt'):$('.composer-in'));   // 3 staging: the filled prompt answers the tap
+    boat('nod',700);
+  });
+  var gustAt=0;
+  document.addEventListener('input',function(e){
+    var t=e.target;
+    if(t&&(t.id==='homeInput'||t.id==='chatInput')&&performance.now()-gustAt>900){gustAt=performance.now();boat('gust',650)}
+  });
+  var hb=$('#hboat');
+  if(hb)hb.addEventListener('pointerdown',function(){boat('hop',1000)});
+
+  // 12 appeal: when nothing is happening, the boat fidgets every so often
+  (function idle(){
+    setTimeout(function(){
+      var h=$('#apphdr'),b=$('#hboat');
+      if(h&&!h.hidden&&b&&!document.hidden&&!$('#sheet')&&!b.classList.contains('moving'))boat(Math.random()<.5?'flutter':'nod',900);
+      idle();
+    },9000+Math.random()*7000);
+  })();
+
+  // 3 staging: when a screen appears, its parts arrive one by one from the direction of travel
+  var NAVI={home:0,games:1,profile:2},lastName=null,enterUntil=0;
+  var ENTER='h1,.prompt,.suggestion-rail,.pagetitle,.sub,.avatar,.planbadge,.plist>.prow,.cbal,.ch2,.packs>.pack,.autotop,.admin-tabs,.auth-card>*';
+  function viewEnter(v){
+    var name=v.getAttribute('data-view'),dir=(name in NAVI&&lastName in NAVI)?(NAVI[name]>NAVI[lastName]?1:-1):0;
+    lastName=name;enterUntil=performance.now()+1400;
+    var link=document.querySelector('[data-nav="'+name+'"]');
+    if(link&&!calm()){link.classList.remove('m-pop');void link.offsetWidth;link.classList.add('m-pop');setTimeout(function(){link.classList.remove('m-pop')},700)}
+    if(calm()||name==='chat'||name==='landing')return;
+    var all=[].slice.call(v.querySelectorAll(ENTER)).filter(function(el){return el.getClientRects().length});
+    var items=all.filter(function(el){return !all.some(function(o){return o!==el&&o.contains(el)})}).slice(0,10);
+    v.style.setProperty('--dx',dir*18+'px');
+    items.forEach(function(el,i){el.style.setProperty('--i',i);el.classList.add('m-item')});
+    setTimeout(function(){items.forEach(function(el){el.classList.remove('m-item');el.style.removeProperty('--i')})},1300);
+  }
+  new MutationObserver(function(list){
+    list.forEach(function(r){var v=r.target;if(v.hasAttribute('data-view')&&!v.hidden&&r.oldValue!==null)viewEnter(v)});
+  }).observe(document.body,{subtree:true,attributes:true,attributeFilter:['hidden'],attributeOldValue:true});
+  // lists that fill in after the screen appears (games, history, credit packs) stagger in too, once per visit
+  ['glist','ledger','historyList','packs'].forEach(function(id){
+    var ul=document.getElementById(id);if(!ul)return;
+    new MutationObserver(function(list){
+      if(calm()||performance.now()>enterUntil)return;
+      list.forEach(function(r){
+        var replaced=[].some.call(r.removedNodes,function(n){return n.nodeType===1&&!n.classList.contains('empty')});
+        if(replaced)return;
+        [].filter.call(r.addedNodes,function(n){return n.nodeType===1&&!n.classList.contains('empty')}).slice(0,10).forEach(function(el,i){
+          el.style.setProperty('--i',i);el.classList.add('m-item');
+          setTimeout(function(){el.classList.remove('m-item');el.style.removeProperty('--i')},1300);
+        });
+      });
+    }).observe(ul,{childList:true});
+  });
+
+  // 10 exaggeration: the publish sheet celebrates the moment the game goes live
+  new MutationObserver(function(list){
+    list.forEach(function(r){[].forEach.call(r.addedNodes,function(n){
+      if(!n||n.id!=='sheet')return;
+      var h=function(){var e=n.querySelector('h2');return e?e.textContent:''},was=h();
+      new MutationObserver(function(){
+        var now=h();
+        if(now!==was&&/is live/i.test(now)&&!/is live/i.test(was)){
+          var ic=n.querySelector('.sicon');
+          play(ic,[{transform:'scale(1)'},{transform:'scale(1.2,.8)',offset:.18},{transform:'translateY(-16px) scale(.86,1.2)',offset:.45},{transform:'translateY(0) scale(1.12,.9)',offset:.75},{transform:'scale(1)'}],{duration:760,easing:'cubic-bezier(.3,0,.3,1)'});
+          if(ic)celebrate(ic,true);
+        }
+        was=now;
+      }).observe(n,{subtree:true,childList:true,characterData:true});
+    })});
+  }).observe(document.body,{childList:true});
+
+  window.SailorMotion={burst:burst,boat:boat,calm:calm};
+  return {arrive:arrive,burst:burst,boat:boat,calm:calm};
 })();
 
 boot().catch(function(e){console.error('Boot failed',e);try{onRoute()}catch(_){}});
