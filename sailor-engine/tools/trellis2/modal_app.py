@@ -29,7 +29,7 @@ weights = modal.Volume.from_name("sailor-trellis2-weights", create_if_missing=Tr
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.4.1-devel-ubuntu22.04", add_python="3.11")
-    .apt_install("git", "wget", "build-essential", "ninja-build", "libgl1", "libglib2.0-0")
+    .apt_install("git", "wget", "build-essential", "ninja-build", "libgl1", "libglib2.0-0", "clang", "libjpeg-dev", "libeigen3-dev")
     .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
     # setup.sh --basic did not leave these importable in the image (tqdm was missing at startup), so install them explicitly.
     .pip_install("imageio", "imageio-ffmpeg", "tqdm", "easydict", "opencv-python-headless", "ninja", "trimesh",
