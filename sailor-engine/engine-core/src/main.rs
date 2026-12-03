@@ -344,6 +344,39 @@ fn main() {
         let text = fbx_export::export(&b, "SailorBody", clip.as_ref().map(|(p, f)| (p.as_slice(), *f)));
         std::fs::write(&out, text).unwrap_or_else(|e| fail(format!("{out}: {e}"))); println!("wrote {out}"); std::process::exit(0);
     }
+    // --fit-character <mpfb2 dir> <generated.glb> [--bvh clip.bvh] [--out dir]: fits the rigged base body to the generated character,
+    // adds twist bones, transfers skin weights onto the generated mesh, retargets an optional clip with foot planting, and writes
+    // character.fbx (+ texture.png, report.json).
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--fit-character").nth(1) {
+        let fail = |e: String| -> ! { eprintln!("{e}"); std::process::exit(2) };
+        let glb = std::env::args().skip_while(|a| a != "--fit-character").nth(2).unwrap_or_else(|| fail("usage: --fit-character <mpfb2 dir> <glb>".into()));
+        let out = std::env::args().skip_while(|a| a != "--out").nth(1).unwrap_or("character_out".into());
+        std::fs::create_dir_all(&out).unwrap_or_else(|e| fail(e.to_string()));
+        let body0 = anny_import::load_dir(&dir).unwrap_or_else(|e| fail(e));
+        let target = char_fit::load_glb(&glb).unwrap_or_else(|e| fail(e));
+        let fit = char_fit::fit_body(&body0, &target, 12);
+        let (fb, sets) = body_rig::add_twist_bones(&fit.body);
+        let rig = char_fit::transfer_weights(&fb, &target);
+        let mesh = anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
+        let clip = std::env::args().skip_while(|a| a != "--bvh").nth(1).map(|f| {
+            let src = mocap_import::parse_bvh(&std::fs::read_to_string(&f).unwrap_or_else(|e| fail(format!("{f}: {e}")))).unwrap_or_else(|e| fail(e));
+            let mut rt = body_rig::retarget_to_body(&src, &mesh);
+            body_rig::drive_twist_all(&mesh, &sets, &mut rt.poses);
+            let ground = mesh.bones.iter().find(|x| x.name == "foot_l").map_or(0.0, |x| x.head[1]);
+            let r = body_rig::plant_feet(&mesh, &mut rt.poses, ground, 0.05);
+            eprintln!("clip: {} bones mapped, foot slide {:.3} -> {:.3} m", rt.mapped, r.slide_before, r.slide_after);
+            (rt.poses, rt.fps)
+        });
+        if let Some(tex) = &target.texture { tex.save(format!("{out}/texture.png")).unwrap_or_else(|e| fail(e.to_string())); }
+        let fbx = fbx_export::export_ex(&mesh, "Character", clip.as_ref().map(|(p, f)| (p.as_slice(), *f)), Some(&rig.uv), target.texture.as_ref().map(|_| "texture.png"));
+        std::fs::write(format!("{out}/character.fbx"), &fbx).unwrap_or_else(|e| fail(e.to_string()));
+        let bad = mesh.skin.iter().filter(|s| (s.iter().map(|x| x.1).sum::<f32>() - 1.0).abs() > 1e-3).count();
+        let rep = serde_json::json!({"triangles": mesh.indices.len() / 3, "vertices": mesh.positions.len(), "bones": mesh.bones.len(), "twist_bones": sets.len(),
+            "fit_error_mean_m_before": fit.err_before.0, "fit_error_mean_m_after": fit.err_after.0, "fit_error_p95_m_before": fit.err_before.1, "fit_error_p95_m_after": fit.err_after.1,
+            "vertices_with_bad_weights": bad, "hero_triangle_budget_ok": mesh.indices.len() / 3 <= 150_000, "fbx_valid": fbx_export::validate(&fbx).is_ok()});
+        std::fs::write(format!("{out}/report.json"), serde_json::to_string_pretty(&rep).unwrap_or_default()).ok();
+        println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()); std::process::exit(if bad == 0 { 0 } else { 1 });
+    }
     // --shop-test <file>: plays the game headlessly with a simulated host that buys every item and watches every ad; exit 0 only if every sale and reward changes the game and nothing breaks.
     if let Some(path) = std::env::args().skip_while(|a| a != "--shop-test").nth(1) {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });

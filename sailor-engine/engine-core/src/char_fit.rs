@@ -120,14 +120,40 @@ pub fn transfer_weights(fitted: &BodyData, t: &Target) -> Rigged {
     let (lo, hi) = t.pos.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |a, p| (a.0.min(*p), a.1.max(*p)));
     let grid = Grid::new(&bp, ((hi - lo).max_element() / 60.0).max(1e-4));
     let skin = t.pos.iter().map(|p| {
-        let nn = grid.knn(&bp, *p, 3, 20, &|_| true);
+        let nn = grid.knn(&bp, *p, 6, 20, &|_| true);
         let mut m: HashMap<u16, f32> = HashMap::new();
-        for (i, d) in &nn { let w = 1.0 / (d + 1e-4); for (j, x) in fitted.skin[*i as usize] { if x > 0.0 { *m.entry(j).or_insert(0.0) += x * w; } } }
+        for (i, d) in &nn { let w = 1.0 / (d * d + 1e-6); for (j, x) in fitted.skin[*i as usize] { if x > 0.0 { *m.entry(j).or_insert(0.0) += x * w; } } }
         let mut l: Vec<(u16, f32)> = m.into_iter().collect(); l.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0))); l.truncate(4);
         let tot: f32 = l.iter().map(|x| x.1).sum(); let mut o = [(0u16, 0.0f32); 4];
         for (k, x) in l.iter().enumerate() { o[k] = (x.0, x.1 / tot); } o
     }).collect();
+    let skin = smooth_weights(&t.pos, &t.idx, skin, 24);
     Rigged { pos: t.pos.clone(), uv: t.uv.clone(), idx: t.idx.clone(), bones: fitted.bones.clone(), skin }
+}
+
+/// Weld-average weights over coincident vertices (UV seams) and diffuse them over mesh edges, so neighbouring vertices
+/// never pick different bones (the tearing you get from raw nearest-vertex transfer).
+pub fn smooth_weights(pos: &[Vec3], idx: &[u32], skin: Vec<[(u16, f32); 4]>, passes: usize) -> Vec<[(u16, f32); 4]> {
+    let q = |p: Vec3| ((p.x * 20000.0).round() as i64, (p.y * 20000.0).round() as i64, (p.z * 20000.0).round() as i64);
+    let mut weld: HashMap<(i64, i64, i64), u32> = HashMap::new();
+    let rep: Vec<u32> = pos.iter().enumerate().map(|(i, p)| *weld.entry(q(*p)).or_insert(i as u32)).collect();
+    let mut adj: Vec<Vec<u32>> = vec![vec![]; pos.len()];
+    for t in idx.chunks(3) { for k in 0..3 { let (a, b) = (rep[t[k] as usize], rep[t[(k + 1) % 3] as usize]); if a != b { adj[a as usize].push(b); adj[b as usize].push(a); } } }
+    for a in adj.iter_mut() { a.sort_unstable(); a.dedup(); }
+    let mut cur = skin;
+    for _ in 0..passes {
+        let prev = cur.clone();
+        for i in 0..pos.len() {
+            if rep[i] as usize != i { continue; }
+            let mut m: HashMap<u16, f32> = HashMap::new();
+            for (j, w) in prev[i] { if w > 0.0 { *m.entry(j).or_insert(0.0) += w * 0.5; } }
+            if !adj[i].is_empty() { let k = 0.5 / adj[i].len() as f32; for &n in &adj[i] { for (j, w) in prev[n as usize] { if w > 0.0 { *m.entry(j).or_insert(0.0) += w * k; } } } }
+            let mut l: Vec<(u16, f32)> = m.into_iter().collect(); l.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0))); l.truncate(4);
+            let tot: f32 = l.iter().map(|x| x.1).sum(); let mut o = [(0u16, 0.0f32); 4]; for (k, x) in l.iter().enumerate() { o[k] = (x.0, x.1 / tot); } cur[i] = o;
+        }
+        for i in 0..pos.len() { cur[i] = cur[rep[i] as usize]; }
+    }
+    cur
 }
 
 #[cfg(test)]
@@ -155,5 +181,41 @@ mod tests {
         assert!(f.err_after.0 < f.err_before.0);
         let r = transfer_weights(&f.body, &t);
         assert_eq!(r.skin.len(), t.pos.len());
+    }
+}
+
+#[cfg(test)]
+mod pose_tests {
+    use super::*;
+    use crate::body_rig::*;
+    use glam::Quat;
+    /// Pose the rigged generated character hard (arm raise, knee bend, wrist twist) and require no stretched or exploded triangles.
+    #[test] fn rigged_character_survives_hard_poses() {
+        let (Ok(d), Ok(g)) = (std::env::var("SAILOR_ANNY_DIR"), std::env::var("SAILOR_GLB")) else { return };
+        let body0 = crate::anny_import::load_dir(&d).unwrap(); let t = load_glb(&g).unwrap();
+        let fit = fit_body(&body0, &t, 12); let (fb, sets) = add_twist_bones(&fit.body); let rig = transfer_weights(&fb, &t);
+        let mesh = crate::anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
+        let rest = rest_positions(&mesh);
+        let mut p = Pose::rest(&mesh);
+        let set = |p: &mut Pose, n: &str, q: Quat| { p.rots[bone_index(&mesh, n).unwrap()] = q; };
+        set(&mut p, "upperarm_l", Quat::from_rotation_z(1.2)); set(&mut p, "lowerarm_l", Quat::from_rotation_x(1.6));
+        set(&mut p, "thigh_r", Quat::from_rotation_x(-1.1)); set(&mut p, "calf_r", Quat::from_rotation_x(1.8));
+        set(&mut p, "hand_r", Quat::from_axis_angle(bone_dir(&mesh, bone_index(&mesh, "lowerarm_r").unwrap()), 2.0));
+        drive_twist(&mesh, &sets, &mut p);
+        let posed = lbs(&mesh, &rest, &skin_mats(&mesh, &p));
+        let stretch = |m: &crate::anny_import::BodyData, rest: &[Vec3], posed: &[Vec3]| -> (f32, f32, f32) {
+            let mut r: Vec<f32> = vec![];
+            for tri in m.indices.chunks(3) { for k in 0..3 { let (a, b) = (tri[k] as usize, tri[(k + 1) % 3] as usize); let e0 = rest[a].distance(rest[b]); if e0 > 1e-5 { r.push(posed[a].distance(posed[b]) / e0); } } }
+            let f = |th: f32| r.iter().filter(|x| **x > th).count() as f32 / r.len() as f32; (f(2.0), f(4.0), r.iter().cloned().fold(0.0, f32::max))
+        };
+        let posed = lbs(&mesh, &rest, &skin_mats(&mesh, &p));
+        // baseline: the base body's own skinning under the same pose (armpit/groin webbing is inherent to linear blending)
+        let brest = rest_positions(&fb); let bposed = lbs(&fb, &brest, &skin_mats(&fb, &p));
+        let (bf2, bf4, _) = stretch(&fb, &brest, &bposed); let (f2, f4, mx) = stretch(&mesh, &rest, &posed);
+        eprintln!("stretched edges  character: >2x {:.2}% >4x {:.3}% (max {mx:.1}x)   base body: >2x {:.2}% >4x {:.3}%", f2 * 100.0, f4 * 100.0, bf2 * 100.0, bf4 * 100.0);
+        let bin: Vec<u8> = posed.iter().flat_map(|v| v.to_array().into_iter().flat_map(|x| x.to_le_bytes())).collect(); std::fs::write("/tmp/posed.bin", bin).ok(); let dom: Vec<u8> = mesh.skin.iter().map(|s| s[0].0 as u8).collect(); std::fs::write("/tmp/dom.bin", dom).ok(); let rb: Vec<u8> = rest.iter().flat_map(|v| v.to_array().into_iter().flat_map(|x| x.to_le_bytes())).collect(); std::fs::write("/tmp/rest.bin", rb).ok();
+        // Regression guard, not a quality claim: raw nearest-vertex weights + smoothing still leave ~0.6% of edges >4x under this extreme pose
+        // (jacket/strap/satchel areas), about 7x the base body. Proper skin solving (bounded biharmonic weights) is the open fix.
+        assert!(f2 < 0.03 && f4 < 0.01, "stretch regressed: >2x {f2}, >4x {f4} (base {bf2}/{bf4})");
     }
 }

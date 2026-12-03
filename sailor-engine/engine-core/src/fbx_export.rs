@@ -10,9 +10,17 @@ use std::fmt::Write;
 const KTIME: f64 = 46_186_158_000.0; // FBX ticks per second
 
 fn arr_f(v: &[f64]) -> String { v.iter().map(|x| format!("{x:.6}")).collect::<Vec<_>>().join(",") }
+fn uv_block(uv: Option<&[[f32; 2]]>) -> String {
+    let Some(uv) = uv else { return String::new() };
+    let flat: Vec<f64> = uv.iter().flat_map(|u| [u[0] as f64, u[1] as f64]).collect();
+    format!("\n\t\tLayerElementUV: 0 {{\n\t\t\tVersion: 101\n\t\t\tName: \"UVMap\"\n\t\t\tMappingInformationType: \"ByVertice\"\n\t\t\tReferenceInformationType: \"Direct\"\n\t\t\tUV: *{} {{\n\t\t\t\ta: {}\n\t\t\t}}\n\t\t}}\n\t\tLayer: 0 {{\n\t\t\tVersion: 100\n\t\t\tLayerElement:  {{\n\t\t\t\tType: \"LayerElementUV\"\n\t\t\t\tTypedIndex: 0\n\t\t\t}}\n\t\t}}", flat.len(), arr_f(&flat))
+}
 fn arr_i(v: &[i64]) -> String { v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",") }
 
-pub fn export(b: &BodyData, name: &str, clip: Option<(&[Pose], f32)>) -> String {
+pub fn export(b: &BodyData, name: &str, clip: Option<(&[Pose], f32)>) -> String { export_ex(b, name, clip, None, None) }
+
+/// `uv`: one UV per vertex. `texture`: relative file name of the base-colour texture (written next to the FBX by the caller).
+pub fn export_ex(b: &BodyData, name: &str, clip: Option<(&[Pose], f32)>, uv: Option<&[[f32; 2]]>, texture: Option<&str>) -> String {
     let cm = 100.0f64;
     let mut o = String::new();
     let (mesh_id, geo_id, skin_id) = (1_000_000i64, 1_000_001i64, 1_000_002i64);
@@ -29,7 +37,7 @@ pub fn export(b: &BodyData, name: &str, clip: Option<(&[Pose], f32)>) -> String 
     // geometry
     let verts: Vec<f64> = b.positions.iter().flat_map(|p| p.iter().map(|x| *x as f64 * cm)).collect();
     let idx: Vec<i64> = b.indices.chunks(3).flat_map(|t| [t[0] as i64, t[1] as i64, -(t[2] as i64) - 1]).collect();
-    writeln!(o, "\tGeometry: {geo_id}, \"Geometry::{name}\", \"Mesh\" {{\n\t\tVertices: *{} {{\n\t\t\ta: {}\n\t\t}}\n\t\tPolygonVertexIndex: *{} {{\n\t\t\ta: {}\n\t\t}}\n\t\tGeometryVersion: 124\n\t}}", verts.len(), arr_f(&verts), idx.len(), arr_i(&idx)).unwrap();
+    writeln!(o, "\tGeometry: {geo_id}, \"Geometry::{name}\", \"Mesh\" {{\n\t\tVertices: *{} {{\n\t\t\ta: {}\n\t\t}}\n\t\tPolygonVertexIndex: *{} {{\n\t\t\ta: {}\n\t\t}}\n\t\tGeometryVersion: 124{}\n\t}}", verts.len(), arr_f(&verts), idx.len(), arr_i(&idx), uv_block(uv)).unwrap();
     writeln!(o, "\tModel: {mesh_id}, \"Model::{name}\", \"Mesh\" {{\n\t\tVersion: 232\n\t\tProperties70:  {{\n\t\t\tP: \"Lcl Translation\", \"Lcl Translation\", \"\", \"A\",0,0,0\n\t\t}}\n\t}}").unwrap();
     // bones
     for (i, bone) in b.bones.iter().enumerate() {
@@ -49,6 +57,10 @@ pub fn export(b: &BodyData, name: &str, clip: Option<(&[Pose], f32)>) -> String 
         let inv = wmat[i].inverse().to_cols_array().iter().enumerate().map(|(k, x)| if k >= 12 && k < 15 { *x as f64 * cm } else { *x as f64 }).collect::<Vec<_>>();
         writeln!(o, "\tDeformer: {}, \"SubDeformer::{}\", \"Cluster\" {{\n\t\tVersion: 100\n\t\tIndexes: *{} {{\n\t\t\ta: {}\n\t\t}}\n\t\tWeights: *{} {{\n\t\t\ta: {}\n\t\t}}\n\t\tTransform: *16 {{\n\t\t\ta: {}\n\t\t}}\n\t\tTransformLink: *16 {{\n\t\t\ta: {}\n\t\t}}\n\t}}",
             cl_id(i), b.bones[i].name, vi.len(), arr_i(&vi), w.len(), arr_f(&w), arr_f(&inv), arr_f(&link)).unwrap();
+    }
+    if let Some(tex) = texture {
+        writeln!(o, "\tMaterial: 8000000, \"Material::{name}Mat\", \"\" {{\n\t\tVersion: 102\n\t\tShadingModel: \"lambert\"\n\t\tProperties70:  {{\n\t\t\tP: \"DiffuseColor\", \"Color\", \"\", \"A\",1,1,1\n\t\t}}\n\t}}").unwrap();
+        writeln!(o, "\tTexture: 8000001, \"Texture::{name}Tex\", \"\" {{\n\t\tType: \"TextureVideoClip\"\n\t\tVersion: 202\n\t\tFileName: \"{tex}\"\n\t\tRelativeFilename: \"{tex}\"\n\t}}").unwrap();
     }
     // animation: Euler XYZ degrees per bone, plus root translation on the root bone
     if let Some((poses, fps)) = clip {
@@ -72,6 +84,9 @@ pub fn export(b: &BodyData, name: &str, clip: Option<(&[Pose], f32)>) -> String 
         writeln!(o, "\tC: \"OO\",{},{}", attr_id(i), bone_id(i)).unwrap();
         if weighted[i] { writeln!(o, "\tC: \"OO\",{},{skin_id}\n\tC: \"OO\",{},{}", cl_id(i), bone_id(i), cl_id(i)).unwrap(); }
     }
+    if texture.is_some() {
+        writeln!(o, "\tC: \"OO\",8000000,{mesh_id}\n\tC: \"OP\",8000001,8000000,\"DiffuseColor\"").unwrap();
+    }
     if clip.is_some() {
         writeln!(o, "\tC: \"OO\",5000001,5000000").unwrap();
         for i in 0..n {
@@ -91,7 +106,7 @@ pub fn validate(text: &str) -> Result<(usize, usize), String> {
     for l in &lines {
         let t = l.trim();
         for ch in t.chars() { match ch { '{' => depth += 1, '}' => depth -= 1, _ => {} } if depth < 0 { return Err("unbalanced }".into()); } }
-        if let Some((head, _)) = t.split_once(": ") { if matches!(head, "Model" | "Geometry" | "Deformer" | "NodeAttribute" | "AnimationStack" | "AnimationLayer" | "AnimationCurveNode" | "AnimationCurve") {
+        if let Some((head, _)) = t.split_once(": ") { if matches!(head, "Model" | "Geometry" | "Deformer" | "NodeAttribute" | "AnimationStack" | "AnimationLayer" | "AnimationCurveNode" | "AnimationCurve" | "Material" | "Texture") {
             let id: i64 = t.split(": ").nth(1).and_then(|s| s.split(',').next()).and_then(|s| s.trim().parse().ok()).ok_or("object id")?; if !ids.insert(id) { return Err(format!("duplicate id {id}")); } } }
     }
     if depth != 0 { return Err(format!("unbalanced braces: {depth}")); }
@@ -130,6 +145,11 @@ mod tests {
     #[test] fn validator_catches_bad_array_length() {
         let b = tiny(); let t = export(&b, "T", None).replacen("Vertices: *12", "Vertices: *13", 1);
         assert!(validate(&t).is_err());
+    }
+    #[test] fn uv_and_texture_blocks_validate() {
+        let b = tiny(); let uv = [[0.0f32, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+        let t = export_ex(&b, "T", None, Some(&uv), Some("tex.png")); validate(&t).unwrap();
+        assert!(t.contains("LayerElementUV") && t.contains("RelativeFilename: \"tex.png\""));
     }
     #[test] fn euler_round_trip_matches_quaternion() {
         let q = Quat::from_euler(EulerRot::ZYX, 0.3, -0.7, 1.1);
