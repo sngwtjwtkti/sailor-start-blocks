@@ -110,9 +110,9 @@ fn lathe(profile: &[(f32, f32)], seg: u32) -> (Vec<Vertex>, Vec<u32>) {
     }
     (vs, is)
 }
-pub fn trunk_mesh() -> (Vec<Vertex>, Vec<u32>) { lathe(&[(1.0, 0.0), (0.7, 1.0)], 10) }
+pub fn trunk_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::tree_trunk() }
 /// Lobed, watertight foliage crown (replaces the old two-tier cone).
-pub fn canopy_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::canopy() }
+pub fn canopy_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::tree_crown() }
 pub fn rock_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::rock(5) }
 
 #[derive(Clone, Copy, Debug)]
@@ -210,7 +210,7 @@ mod tests {
     }
     #[test]
     fn lathe_faces_point_outward() {
-        for (vs, is) in [trunk_mesh()] {
+        for (vs, is) in [lathe(&[(1.0, 0.0), (0.7, 1.0)], 10)] {
             for t in is.chunks(3) {
                 let p = |k: usize| Vec3::from(vs[t[k] as usize].pos);
                 let face = (p(1) - p(0)).cross(p(2) - p(0));
