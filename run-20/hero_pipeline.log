@@ -1,0 +1,45 @@
+texture blotches repaired: 135490 texels
+material map baked in 0.5s
+units per metre: 0.581
+skin reference colour [0.4745098, 0.34509805, 0.24313726]
+garment cleanup: 1553 triangles in floating islands removed
+torso inner faces removed: 18608 of 55300 (flip=false)
+hole clusters filled: 25
+hole fill: 1107 triangles close torso gaps in the garments
+cuff/hem cleanup: 6963 boundary vertices smoothed
+align_to_garments: max body move 76.5 mm
+body fit inside cloth: 2026 rays hit cloth, 4790 vertices pulled back (max 60%), 905 still outside
+layers: 91956 garment triangles kept of 148072, body 18574 triangles / 10286 vertices
+head target: 108843 samples, extent (m) Vec3(0.16388275, 0.15877415, 0.16058043), head bone y 0.4140
+head target bbox Vec3(-0.041333552, 0.37052095, -0.026560128)..Vec3(0.053932652, 0.4628175, 0.066786416)
+head init: target nose Vec3(0.004225195, 0.41031656, 0.066786416), ict nose Vec3(0.0, 0.0009096, 0.130882), fit set 10141
+head fit: scale 0.5194 (units/m), offset Vec3(0.0043530813, 0.40896842, -0.0013376027), rms 0.0009, init spread target 0.0273
+skin maps baked 4096x2048 in 8.4s
+neck: 1044 ICT flange vertices collapsed to a tube of radius 37.8 mm
+neck: cut at 0.352, 306 triangles (ICT flange / body neck overlap) removed
+neck: 46 body rim vertices joined to the ICT neck base
+body skin maps baked 4096x4096 in 12.2s
+head swap: 108843 face points, fit rms 1.47 mm, 46 generated face triangles removed
+hair: 6500 cards, skin tone ratio Vec3(1.2302781, 1.2469494, 1.5749485)
+hero: ambient occlusion for 309515 vertices in 5.3s
+hero: rendering on llvmpipe (LLVM 22.1.2, 256 bits)
+hero: body_front 1200x1500 x32 samples in 41.7s
+hero: body_three_quarter 1200x1500 x32 samples in 38.7s
+hero: face 1200x1500 x32 samples in 239.9s
+hero: face_close 1200x1200 x32 samples in 96.7s
+out/hero/body_front.png
+out/hero/body_three_quarter.png
+out/hero/face.png
+out/hero/face_close.png
+gate body_inside_garments                         FAIL 4790 body vertices compressed under cloth, 905 still outside
+gate full_body_skin_layer                         PASS 10286 body vertices, 4096x4096 maps
+gate generated_skin_removed                       PASS 56116 generated skin/head triangles dropped
+gate face_replaced_by_rigged_head                 PASS 46 generated face triangles replaced
+gate head_fit_rms_under_3mm                       PASS 1.47 mm
+gate face_samples_over_20k                        PASS 108843
+gate hair_cards_over_3000                         PASS 6500
+gate skin_maps_4k                                 PASS 4096x2048
+gate deformation_edges_over_4x_under_0.2pct       PASS 0.007% (>2x 0.012%)
+gate all_skin_weights_normalised                  PASS 0 bad
+gate material_maps                                PASS material, eye and hair maps baked
+quality gate FAILED: this character is not accepted
