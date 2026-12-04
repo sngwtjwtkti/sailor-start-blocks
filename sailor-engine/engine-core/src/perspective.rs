@@ -179,6 +179,13 @@ mod tests {
         let n = fade_occluders(&mut items, Vec3::new(0.0, 1.0, 12.0), Vec3::new(0.0, 1.0, 0.0), &[a, b], FADE_ALPHA);
         assert_eq!(n, 1); assert_eq!(items[0].color[3], FADE_ALPHA); assert_eq!(items[1].color[3], 1.0);
     }
+    #[test]
+    fn blur_is_off_by_default_and_a_validated_choice() {
+        assert_eq!(spec("{}").dof, None); assert_eq!(spec("{}").motion_blur, None);
+        let mk = |c: &str| format!(r#"{{"sailor":1,"name":"t","world":{{"half":[16,16]}},"player":{{"start":[0,0,8],"camera":{c}}},"win_when":{{"test":"var","name":"x","op":">=","value":1}},"vars":{{"x":0}}}}"#);
+        assert!(Project::from_json(&mk(r#"{"dof":0.5,"motion_blur":0.3}"#)).is_ok());
+        assert!(Project::from_json(&mk(r#"{"dof":2.0}"#)).is_err() && Project::from_json(&mk(r#"{"motion_blur":-0.1}"#)).is_err());
+    }
     fn project(camera: &str, obstacles: &str) -> Project {
         let j = format!(r#"{{"sailor":1,"name":"t","world":{{"half":[16,16],"walls":false,"obstacles":[{obstacles}]}},"player":{{"start":[0,0,8],"camera":{camera}}},"win_when":{{"test":"var","name":"x","op":">=","value":1}},"vars":{{"x":0}}}}"#);
         Project::from_json(&j).unwrap_or_else(|e| panic!("{e:?}")).0
