@@ -7,8 +7,8 @@ self.addEventListener("push", (e) => {
   e.waitUntil(
     self.registration.showNotification(d.title || "Sailor", {
       body: d.body || "",
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      icon: "/notif-icon-192.png",
+      badge: "/notif-badge-96.png",
       tag: d.tag || d.game || "sailor",
       data: { url: d.url || "/" },
       vibrate: [60, 40, 60],

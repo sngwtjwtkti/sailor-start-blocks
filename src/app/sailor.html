@@ -3117,7 +3117,7 @@ function notificationsSheet(g){
 function moNotify(g,title,body,ev){
   if(!('Notification' in window)||Notification.permission!=='granted'||document.visibilityState==='visible')return;
   if(ev&&!notifOn(ev))return;
-  var url='/#/chat/'+g.id,opt={body:body,icon:'/icon-192.png',badge:'/icon-192.png',tag:(ev||'sailor')+':'+g.id,data:{url:url}};
+  var url='/#/chat/'+g.id,opt={body:body,icon:'/notif-icon-192.png',badge:'/notif-badge-96.png',tag:(ev||'sailor')+':'+g.id,data:{url:url}};
   moNotifyReg().then(function(reg){if(reg&&reg.showNotification)return reg.showNotification(title,opt);var n=new Notification(title,opt);n.onclick=function(){window.focus();go('#/chat/'+g.id);n.close()}}).catch(function(){});
 }
 
@@ -3420,7 +3420,7 @@ function notificationSettings(){
       var on=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',on);var o={};o[b.dataset.ev]=on;notifSave(o);track('notif_event',{event:b.dataset.ev,on:on});
     })});
     sh.querySelector('#nsTest').addEventListener('click',function(){
-      moNotifyReg().then(function(reg){var o={body:'This is what a Sailor notification looks like.',icon:'/icon-192.png',badge:'/icon-192.png',tag:'sailor-test',data:{url:'/'}};if(reg&&reg.showNotification)reg.showNotification('Sailor is on',o);else new Notification('Sailor is on',o)});
+      moNotifyReg().then(function(reg){var o={body:'This is what a Sailor notification looks like.',icon:'/notif-icon-192.png',badge:'/notif-badge-96.png',tag:'sailor-test',data:{url:'/'}};if(reg&&reg.showNotification)reg.showNotification('Sailor is on',o);else new Notification('Sailor is on',o)});
     });
   });
 }
