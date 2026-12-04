@@ -87,7 +87,7 @@ fn headless(path: &str) {
     let mut s = match std::env::args().skip_while(|a| a != "--load-scene").nth(1) {
         Some(f) => scene::SceneSpec::from_json(&std::fs::read_to_string(&f).expect("read scene")).and_then(|x| x.instantiate())
             .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) }),
-        None => game_from_args().map(|g| { cam_spec = Some((g.1.player.camera, perspective::occluders(&g.1))); renderer::set_blur(g.1.player.camera.dof.unwrap_or(0.0), g.1.player.camera.motion_blur.unwrap_or(0.0)); env_plants = scenedir::for_project(&g.1, scenedir::DeviceClass::from_env()); if let Some(e) = &g.1.environment { environment::apply_time_of_day(e); } g.0 }).unwrap_or_else(sim::Sim::demo),
+        None => game_from_args().map(|g| { cam_spec = Some((g.1.player.camera, perspective::occluders(&g.1))); renderer::set_blur(g.1.player.camera.dof.unwrap_or(0.0), g.1.player.camera.motion_blur.unwrap_or(0.0)); env_plants = scenedir::for_project(&g.1, scenedir::DeviceClass::from_env()); if let Some(e) = &g.1.environment { renderer::set_air(e.air); environment::apply_time_of_day(e); } g.0 }).unwrap_or_else(sim::Sim::demo),
     };
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
@@ -521,7 +521,7 @@ fn main() {
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
     if let Some(p) = &project { follow.configure(&perspective::resolve(&p.player.camera), perspective::occluders(p)); renderer::set_blur(p.player.camera.dof.unwrap_or(0.0), p.player.camera.motion_blur.unwrap_or(0.0)); }
     let plants = project.as_ref().and_then(|p| scenedir::for_project(p, scenedir::DeviceClass::from_env())).unwrap_or_else(terrain::scatter);
-    if let Some(e) = project.as_ref().and_then(|p| p.environment.as_ref()) { environment::apply_time_of_day(e); }
+    if let Some(e) = project.as_ref().and_then(|p| p.environment.as_ref()) { renderer::set_air(e.air); environment::apply_time_of_day(e); }
     let mut app = App { dash_held: false, window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants,
         fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");

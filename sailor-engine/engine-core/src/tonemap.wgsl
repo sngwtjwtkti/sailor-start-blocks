@@ -149,7 +149,7 @@ fn clouds(sky_c: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec3<f32> {
 }
 // Exponential height fog (analytic line integral) tinted by the sky toward the viewer; returns the foggy colour.
 fn height_fog(c: vec3<f32>, dir: vec3<f32>, dist: f32, l: vec3<f32>) -> vec3<f32> {
-    let d0 = 0.0009; let k = 0.012; let e = post.eye.y;
+    let d0 = 0.0009 * post.lens.w; let k = 0.012; let e = post.eye.y;
     let dy = dir.y; var od = 0.0;
     if (abs(dy * dist * k) < 1e-3) { od = d0 * exp(-k * e) * dist; } else { od = d0 * exp(-k * e) * (1.0 - exp(-k * dy * dist)) / (k * dy); }
     let T = exp(-max(od, 0.0));

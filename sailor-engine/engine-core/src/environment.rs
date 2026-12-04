@@ -36,13 +36,16 @@ pub struct EnvSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub hour: Option<f32>,
     /// 0.2..2.0 times the biome's natural density (1 = as authored).
     #[serde(default = "d_density")] pub density: f32,
+    /// Thickness of the air: haze, fog and mist, 0..4 (1 = today's clear look, 2-3 = misty morning, 0 = crystal clear).
+    #[serde(default = "d_air")] pub air: f32,
     #[serde(default = "d_seed")] pub seed: u32,
     /// Ground position `[x, z]` the scene is composed toward (default: straight ahead of the player start, down -Z).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub focal: Option<[f32; 2]>,
 }
 fn d_density() -> f32 { 1.0 }
+fn d_air() -> f32 { 1.0 }
 fn d_seed() -> u32 { 1 }
-impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, seed: 1, focal: None } } }
+impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, air: 1.0, seed: 1, focal: None } } }
 
 impl EnvSpec {
     /// The `SAILOR_TIME_OF_DAY` value for this environment (`day`, `dusk`, `night` or an hour), if it sets one.
@@ -54,6 +57,7 @@ impl EnvSpec {
     pub fn issues(&self) -> Vec<(&'static str, &'static str)> {
         let mut v = vec![];
         if !(0.2..=2.0).contains(&self.density) { v.push(("environment.density", "density must be 0.2 to 2.0")); }
+        if !(0.0..=4.0).contains(&self.air) { v.push(("environment.air", "air must be 0 to 4 (1 = clear day, 2-3 = mist)")); }
         if let Some(h) = self.hour { if !(0.0..24.0).contains(&h) { v.push(("environment.hour", "hour must be 0 to 24")); } }
         if let Some(f) = self.focal { if !f.iter().all(|x| x.is_finite() && x.abs() <= crate::terrain::EXTENT * 0.9) { v.push(("environment.focal", "focal point must lie inside the landscape (within 81 m of the centre)")); } }
         v
@@ -68,6 +72,12 @@ pub fn apply_time_of_day(env: &EnvSpec) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn air_defaults_to_clear_and_is_validated() {
+        assert_eq!(EnvSpec::default().air, 1.0);
+        let e: EnvSpec = serde_json::from_str(r#"{"air":2.5}"#).unwrap(); assert!(e.issues().is_empty());
+        let e: EnvSpec = serde_json::from_str(r#"{"air":9}"#).unwrap(); assert!(e.issues().iter().any(|(p, _)| *p == "environment.air"));
+    }
     #[test]
     fn parses_defaults_and_rejects_unknown_fields() {
         let e: EnvSpec = serde_json::from_str("{}").unwrap(); assert_eq!(e, EnvSpec::default());
