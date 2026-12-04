@@ -1376,6 +1376,21 @@ function track(ev,props){try{if(window.posthog&&posthog.capture)posthog.capture(
 "use strict";
 /* ---------- Config ---------- */
 var SUPABASE_URL='https://qsaowmxylvktzsnaaoeu.supabase.co';
+var NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+/* Google sign-in started inside the Sailor app finishes in the phone's browser. That browser never started it
+   (no PKCE verifier saved), so hand the code straight back to the app through its own link. */
+(function(){
+  try{
+    var q=new URLSearchParams(location.search),code=q.get('code'),err=q.get('error_description')||q.get('error');
+    if(NATIVE||!(code||err)||!/android/i.test(navigator.userAgent))return;
+    for(var i=0;i<localStorage.length;i++){if(/code-verifier$/.test(localStorage.key(i)||''))return}
+    var link='build.sailor.app://auth?'+location.search.slice(1);
+    document.title='Opening Sailor';
+    document.body.innerHTML='<div style="font-family:system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;background:#fff;color:#111"><h2 style="margin:0">Signed in. Opening Sailor…</h2><a href="'+link.replace(/"/g,'&quot;')+'" style="background:#111;color:#fff;padding:14px 28px;border-radius:999px;text-decoration:none;font-weight:600">Open Sailor</a><a href="/" style="color:#555;font-size:14px">Continue in the browser instead</a></div>';
+    location.replace(link);
+  }catch(e){return}
+  throw new Error('handoff-to-app');
+})();
 var gameDomainsReady="__GAME_DOMAINS_READY__"===true;
 var SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFzYW93bXh5bHZrdHpzbmFhb2V1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxNTA5OTgsImV4cCI6MjEwNzcyNjk5OH0.rvSwUNhJMUnGVKc4uaqQ-gzcE24Quj0qcoaRrLoXKa4';
 // No cross-tab lock: with many Sailor tabs open, the browser lock could wait forever and freeze startup.
@@ -1493,6 +1508,7 @@ function onRoute(){
   if(!{landing:1,auth:1,home:1,play:1,games:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
+  if(name==='auth'&&!user&&appGateWanted()){setTimeout(function(){appGate(function(){go('#/auth')})},0)}
   if(name==='auth'&&user)name='home';
   // Remember the game the person opened Credits from, so a back chevron can return them there (survives the Stripe round-trip).
   try{if(name==='credits'){if(route&&route.name==='chat'&&route.id)sessionStorage.setItem('sailor.credFrom',route.id)}else sessionStorage.removeItem('sailor.credFrom')}catch(e){}
@@ -1541,6 +1557,13 @@ function resetAuth(){$('#authMsg').hidden=true;$('#authMethods').hidden=false;$(
 $('#emailBtn').addEventListener('click',function(){var open=!$('#emailReveal').classList.contains('open');emailExpanded(open);if(open)$('#email').focus()});
 function showSignupCode(email){signupEmail=email;resendAt=Date.now()+60000;$('#authMethods').hidden=true;emailExpanded(false);$('#codeForm').hidden=false;$('#codeHint').textContent='Enter the six-digit code sent to '+email;$('#password').value='';$('#signupCode').value='';$('#signupCode').focus()}
 $('#googleBtn').addEventListener('click',async function(){
+  if(NATIVE){
+    /* Google blocks sign-in inside an app's own web view: use the phone's browser, which sends you back to the app. */
+    var nr=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:redirectURL(),skipBrowserRedirect:true}});
+    if(nr.error||!nr.data||!nr.data.url){toast('Google sign-in is not available yet: '+(nr.error?nr.error.message:'try again'));return}
+    try{await window.Capacitor.Plugins.Browser.open({url:nr.data.url})}catch(e){window.open(nr.data.url,'_system')}
+    return;
+  }
   var r=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:redirectURL()}});
   if(r.error)toast('Google sign-in is not available yet: '+r.error.message);
 });
@@ -3042,6 +3065,7 @@ async function boot(){
   sb.auth.onAuthStateChange(function(event,session){
     var had=!!user;user=session?session.user:null;
     setTimeout(function(){
+      if(user&&!had)moCheckHasApp();
       if(event==='SIGNED_IN'&&!had){loadProfile().catch(function(){}).then(function(){go('#/home')});return}
       if(user&&!had){loadProfile().catch(function(){}).then(function(){onRoute()});return}
       if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};connectorRequests={};thumbnailUrls={};imageUrls={};closeSheet(true);clearImages('home');clearImages('chat');go('#/')}
@@ -3210,6 +3234,23 @@ function shareGameSheet(g,u){
 
 /* ---------- Sign in: bottom sheet on the landing page ---------- */
 var DOCK_SVG='<svg class="mo-pier" viewBox="0 0 150 60" aria-hidden="true"><path d="M6 14H150" stroke-width="5"/><path d="M20 14V60M58 14V60M96 14V60M134 14V60" stroke-width="4"/></svg><svg class="mo-rope" viewBox="0 0 96 30" aria-hidden="true"><path d="M2 26Q40 34 92 4"/></svg>';
+/* Before the sign-in screen, people on the web who don't have the app see the app first. */
+function appGateWanted(){
+  if(NATIVE||user||moStandalone()||MO.get('hasApp')||MO.get('installed'))return false;
+  if(!(moIOS()||/android/i.test(navigator.userAgent)))return false;
+  try{if(sessionStorage.getItem('sailor.gateSeen'))return false}catch(e){}
+  return true;
+}
+function appGate(next){
+  try{sessionStorage.setItem('sailor.gateSeen','1')}catch(e){}
+  sheet('<div class="mo-scene mo-dock" aria-hidden="true">'+MO.wave+DOCK_SVG+MO.ship()+'</div><h2>Get the Sailor app</h2><p>Build games from your home screen and get an alert the moment a build is ready. Free.</p>'+
+    '<button class="btn btn-primary publish-action" id="gateGet" type="button">Get the app</button><button class="btn btn-ghost publish-action" id="gateWeb" type="button">Continue on the web</button>',
+  function(s){
+    s.querySelector('#gateGet').addEventListener('click',function(){track('app_gate_install');closeSheet(true);moInstallFlow()});
+    s.querySelector('#gateWeb').addEventListener('click',function(){track('app_gate_skip');closeSheet(true);next()});
+  });
+  track('app_gate_shown');
+}
 function authSheet(){
   var gm=$('#googleBtn')?$('#googleBtn').innerHTML:'Continue with Google';
   sheet('<div class="mo-scene mo-dock" aria-hidden="true">'+MO.wave+DOCK_SVG+MO.ship()+'</div><h2>Welcome aboard.</h2><p>Sign in to start building your dream game. It’s free to start.</p>'+
@@ -3223,7 +3264,7 @@ function authSheet(){
 document.addEventListener('click',function(e){
   var a=e.target.closest&&e.target.closest('a[href="#/auth"]');if(!a||user)return;
   var land=a.closest('[data-view="landing"]');if(!land)return;
-  e.preventDefault();authSheet();
+  e.preventDefault();if(appGateWanted())appGate(authSheet);else authSheet();
 },true);
 /* Full-screen sign in: the ship sails into the dock above the form */
 (function(){var lg=$('.auth-card .logo');if(!lg)return;var d=document.createElement('div');d.className='mo-scene mo-dock mo-arrive';d.setAttribute('aria-hidden','true');d.innerHTML=MO.wave+DOCK_SVG+MO.ship();lg.replaceWith(d)})();
@@ -3236,7 +3277,7 @@ function moStandalone(){return (window.matchMedia&&matchMedia('(display-mode: st
 function moIOS(){return /iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
 function moBannerHTML(where){return '<span class="mo-ic">'+MO.logo()+'</span><span class="mo-copy"><b>'+(where==='home'?'Sailor is better as an app':'Get the Sailor app')+'</b><span>'+(where==='home'?'Build alerts and one-tap access to your games.':'Build games from your home screen. Free.')+'</span></span><button class="mo-get" type="button">'+(where==='home'?'Install':'Get app')+'</button><button class="mo-x" type="button" aria-label="Close">'+icon('x')+'</button>'}
 function moBanners(){
-  var show=!moStandalone()&&MO.since('bannerClosed',21)&&!MO.get('installed')&&(!!moInstall||moIOS()||/android/i.test(navigator.userAgent));
+  var show=!NATIVE&&!moStandalone()&&!MO.get('hasApp')&&MO.since('bannerClosed',21)&&!MO.get('installed')&&(!!moInstall||moIOS()||/android/i.test(navigator.userAgent));
   [['landing','[data-view="landing"]'],['home','[data-view="home"]']].forEach(function(w){
     var host=$(w[1]);if(!host)return;var b=host.querySelector('.mo-banner');
     if(!show){if(b)b.hidden=true;return}
@@ -3245,6 +3286,11 @@ function moBanners(){
       b.querySelector('.mo-get').addEventListener('click',function(){track('app_banner_install',{where:w[0]});moInstallFlow()})}
     b.hidden=false;
   });
+}
+/* Signed-in people whose phone app has registered for notifications already have the app: stop offering it on the web. */
+function moCheckHasApp(){
+  if(NATIVE||!user||MO.get('hasApp'))return;
+  sb.from('user_fcm_tokens').select('id',{count:'exact',head:true}).then(function(r){if(!r.error&&r.count>0){MO.set('hasApp');moBanners()}}).catch(function(){});
 }
 function moInstallFlow(){
   if(moInstall){var p=moInstall;moInstall=null;p.prompt();p.userChoice.then(function(c){if(c&&c.outcome==='accepted'){MO.set('installed')}moBanners()}).catch(function(){});return}
@@ -3382,8 +3428,23 @@ async function notifSave(patch){
 }
 function b64u(b){var pad='='.repeat((4-b.length%4)%4),r=atob((b+pad).replace(/-/g,'+').replace(/_/g,'/')),o=new Uint8Array(r.length);for(var i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o}
 async function authTok(){var ss=await sb.auth.getSession();return ss.data.session&&ss.data.session.access_token}
-var NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 var fcmTok=null;
+/* Back from the browser after Google sign-in: finish the sign-in here, inside the app. */
+function nativeAuthReturn(url){
+  if(!url||String(url).indexOf('build.sailor.app://')!==0)return;
+  var q=new URLSearchParams(String(url).split('?')[1]||''),code=q.get('code');
+  try{window.Capacitor.Plugins.Browser.close()}catch(e){}
+  if(!code){var m=q.get('error_description')||q.get('error');if(m)toast('Google sign-in did not finish: '+m);return}
+  sb.auth.exchangeCodeForSession(code).then(function(r){
+    if(r.error){toast('Could not finish signing in: '+r.error.message);return}
+    if(!user||location.hash.indexOf('#/auth')===0||!location.hash||location.hash==='#/')go('#/home');
+  }).catch(function(e){toast('Could not finish signing in: '+e.message)});
+}
+if(NATIVE){try{
+  var APP=window.Capacitor.Plugins.App;
+  APP.addListener('appUrlOpen',function(e){nativeAuthReturn(e&&e.url)});
+  APP.getLaunchUrl().then(function(r){if(r&&r.url)nativeAuthReturn(r.url)}).catch(function(){});
+}catch(e){}}
 async function nativePush(ask){
   try{
     var PN=window.Capacitor.Plugins.PushNotifications;if(!PN)return false;
