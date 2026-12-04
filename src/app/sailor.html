@@ -2012,6 +2012,8 @@ async function renderPlay(){
     track('feed_share',{game:g.id});
   })});
 }
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){try{if(navigator.clearAppBadge)navigator.clearAppBadge()}catch(e){}}});
+try{if(navigator.clearAppBadge)navigator.clearAppBadge()}catch(e){}
 /* ---------- Daily challenge + streak ---------- */
 var DAILY=['A fishing game where every cast could snag treasure or trouble','A cozy bakery where customers have strange orders','A one-button runner through a neon city at night','A tiny dungeon where the walls move every turn','A pirate ship race against the tide','A garden idle game where plants grow into monsters','A penalty shootout with a goalkeeper that learns','A space station where you juggle falling cargo','A farm defence game: protect the crops from raccoons','A rhythm game where the beat is a heartbeat','A mini-golf course built on a moving train','A haunted hotel where you manage the ghosts'];
 function dayKey(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -3092,7 +3094,11 @@ function moWheel(el,list){var cards={},p=0,v=0,target=0,raf=0;
   return function(){target-=1;card(target-1,list[n++%list.length]);if(!raf)raf=requestAnimationFrame(tick)};
 }
 function moNotifyReg(){if(!('serviceWorker' in navigator))return Promise.resolve(null);return navigator.serviceWorker.register('/sw.js').then(function(){return navigator.serviceWorker.ready}).catch(function(){return null})}
+function moStandalone(){return !!(navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches))}
+function moDevice(){var u=navigator.userAgent;return /iphone|ipod/i.test(u)?'iPhone':/ipad/i.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/android/i.test(u)?'Android phone':'This computer'}
+function moNeedsInstall(){return moIOS()&&!moStandalone()}
 function notificationsSheet(g){
+  if(moNeedsInstall()){sheet('<div class="mo-stk" aria-hidden="true"></div><h2>Add Sailor to your home screen</h2><p>On iPhone and iPad, notifications work once Sailor is on your home screen. It takes ten seconds and costs nothing.</p><button class="btn btn-primary publish-action" id="moInst" type="button">'+icon('plus')+'Show me how</button><button class="btn btn-quiet" data-close type="button">Not now</button>',function(sh){sh.querySelector('#moInst').addEventListener('click',function(){closeSheet(true);moInstallFlow()})});return}
   if(!('Notification' in window)||Notification.permission!=='default')return;
   MO.set('notifAsked');
   var title=g&&g.title?g.title:'Your game';
@@ -3396,12 +3402,12 @@ function notificationSettings(){
   if(perm==='default'){notificationsSheet(current&&current()||null);return}
   if(perm!=='granted'){
     var ios=moIOS();
-    sheet('<h2>Notifications</h2><p>'+(perm==='denied'?'Blocked in your browser. To turn them on, open this site’s settings in your browser and allow notifications.':ios?'On iPhone, notifications work once Sailor is on your home screen. Tap Share, then “Add to Home Screen”, and open Sailor from there.':'This browser doesn’t support notifications. Install Sailor on your home screen to get them.')+'</p><button class="btn btn-quiet" data-close type="button">Got it</button>');
+    sheet('<h2>Notifications</h2><p>'+(perm==='denied'?'Blocked in your browser. To turn them on, open this site’s settings in your browser and allow notifications.':ios?'On iPhone, notifications work once Sailor is on your home screen. Tap Share, then “Add to Home Screen”, and open Sailor from there.':'This browser doesn’t support notifications. Install Sailor on your home screen to get them.')+'</p>'+(ios&&!moStandalone()?'<button class="btn btn-primary publish-action" id="nsInst" type="button">'+icon('plus')+'Show me how</button>':'')+'<button class="btn btn-quiet" data-close type="button">Got it</button>',function(sh){var i=sh.querySelector('#nsInst');if(i)i.addEventListener('click',function(){closeSheet(true);moInstallFlow()})});
     setTimeout(function(){moDecorate('notify')},0);return;
   }
   var master=notifPrefs().master!==false;
   sheet('<div class="ns"><h2>Notifications</h2><p>Free alerts to this device, even when Sailor is closed.</p>'+
-    '<div class="ns-master"><span class="ic">'+icon('bell')+'</span><span class="t"><b>Notifications</b><small>On this device</small></span><button class="switch" id="nsMaster" role="switch" aria-checked="'+master+'" aria-label="Notifications on this device" type="button"></button></div>'+
+    '<div class="ns-master"><span class="ic">'+icon('bell')+'</span><span class="t"><b>Notifications</b><small>On this device · '+moDevice()+'</small></span><button class="switch" id="nsMaster" role="switch" aria-checked="'+master+'" aria-label="Notifications on this device" type="button"></button></div>'+
     '<div id="nsBody" class="'+(master?'':'off')+'">'+NOTIF_GROUPS.map(function(g){return '<div class="ns-g">'+g[0]+'</div><div class="ns-list">'+g[1].map(function(e){return '<div class="ns-row"><span class="t"><b>'+e[1]+'</b><small>'+e[2]+'</small></span><button class="switch" role="switch" data-ev="'+e[0]+'" aria-checked="'+notifOn(e[0])+'" aria-label="'+e[1]+'" type="button"></button></div>'}).join('')+'</div>'}).join('')+'</div>'+
     '<button class="card-btn" id="nsTest" type="button">'+icon('bell')+'Send a test notification</button><p class="ns-note">You can also turn Sailor off for good in your phone or browser settings.</p><button class="btn btn-quiet" data-close type="button" style="width:100%;margin-top:6px">Done</button></div>',
   function(sh){

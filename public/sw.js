@@ -11,6 +11,11 @@ self.addEventListener("push", (e) => {
       badge: "/icon-192.png",
       tag: d.tag || d.game || "sailor",
       data: { url: d.url || "/" },
+      vibrate: [60, 40, 60],
+      renotify: !!d.tag,
+    }).then(() => {
+      // App icon badge (Android and installed iPhone apps); cleared when Sailor is opened.
+      try { if (self.navigator && self.navigator.setAppBadge) return self.navigator.setAppBadge(); } catch (_) {}
     }),
   );
 });
