@@ -22,8 +22,8 @@ make('shirt', shirt); make('trousers', trousers)
 
 def jacket(d):
     d['meta']['upper']['v']='Shirt'; d['meta']['wb']['v']=None; d['meta']['bottom']['v']=None
-    d['shirt']['length']['v']=1.5; d['shirt']['width']['v']=1.27
-    d['sleeve']['sleeveless']['v']=False; d['sleeve']['length']['v']=1.0; d['sleeve']['end_width']['v']=0.95
+    d['shirt']['length']['v']=1.5; d['shirt']['width']['v']=1.20
+    d['sleeve']['sleeveless']['v']=False; d['sleeve']['length']['v']=1.0; d['sleeve']['end_width']['v']=0.90
     d['collar']['f_collar']['v']='CircleNeckHalf'; d['collar']['fc_depth']['v']=0.62
     d['collar']['b_collar']['v']='CircleNeckHalf'
 make('jacket', jacket)
