@@ -41,6 +41,9 @@ fn background(px: vec2<f32>) -> vec3<f32> {
 @vertex fn vs_full(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 1.0, 1.0);
 }
+fn fab_hash(p: vec2<f32>) -> f32 { return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453); }
+fn fab_noise(p: vec2<f32>) -> f32 { let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(fab_hash(i), fab_hash(i + vec2<f32>(1.0, 0.0)), u.x), mix(fab_hash(i + vec2<f32>(0.0, 1.0)), fab_hash(i + vec2<f32>(1.0, 1.0)), u.x), u.y); }
 @fragment fn fs_bg(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> { return vec4<f32>(background(p.xy), 1.0); }
 
 fn shadow(i: u32, wp: vec3<f32>, n: vec3<f32>) -> f32 {
@@ -170,10 +173,28 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         albedo *= 1.0 - 0.62 * lid;
     }
     else if (m == 10) {
-        // engine-built cloth: albedo transferred from the AI texture per vertex, fine woven-fibre variation added in bind space so it never swims
-        let q = in.wp * 900.0; let h1 = fract(sin(dot(floor(q.xy), vec2<f32>(12.9898, 78.233)) + floor(q.z) * 37.719) * 43758.5453);
-        let h2 = fract(sin(dot(floor(q.yz * 0.5), vec2<f32>(39.346, 11.135))) * 24634.6345);
-        albedo = in.col * (0.88 + 0.16 * h1) * (0.95 + 0.1 * h2); rough_gen = 0.86; sheen_amt = 0.7; }
+        // sewn-garment fabric: UVs are the flat pattern panel in metres, so weave scale is physical and never stretches.
+        // fabric id in in.skin: <1.5 plain weave (cotton), <2.5 twill (chino/denim), else knit (jersey)
+        let p = in.uv; let fid = in.skin;
+        let fw = max(length(fwidth(p)), 1e-6);
+        var h = 0.0; var period = 0.0011;
+        if (fid < 1.5) { let f = 1.0 / period; h = sin(p.x * f * 6.2832) * sin(p.y * f * 6.2832) * 0.5 + 0.5; }
+        else if (fid < 2.5) { period = 0.0024; h = 0.5 + 0.5 * sin((p.x + p.y) / period * 6.2832); }
+        else { period = 0.0016; h = abs(sin(p.x / period * 3.1416)) * (0.6 + 0.4 * sin(p.y / period * 6.2832 * 0.8)); }
+        let fade = 1.0 - smoothstep(period * 0.12, period * 0.35, fw);
+        // slubs (thicker threads) run along warp/weft; dye mottling at centimetre scale; both smooth noise, visible at any distance
+        let slub = fab_noise(vec2<f32>(p.x * 900.0, p.y * 25.0)) * 0.6 + fab_noise(vec2<f32>(p.x * 22.0, p.y * 800.0)) * 0.4;
+        let mott = fab_noise(p * 40.0) * 0.6 + fab_noise(p * 9.0) * 0.4;
+        albedo = in.col * (0.92 + 0.12 * slub) * (0.93 + 0.12 * mott) * mix(1.0, 0.8 + 0.28 * h, fade);
+        rough_gen = 0.9; sheen_amt = select(0.6, 1.0, fid > 2.5);
+        // weave relief as a bump in a derivative tangent frame
+        let dp1 = dpdx(in.wp); let dp2 = dpdy(in.wp); let du1 = dpdx(p); let du2 = dpdy(p);
+        let p2 = cross(dp2, n); let p1 = cross(n, dp1); let tt = p2 * du1.x + p1 * du2.x; let bb = p2 * du1.y + p1 * du2.y;
+        let im = inverseSqrt(max(max(dot(tt, tt), dot(bb, bb)), 1e-20));
+        let g = vec2<f32>(dpdx(h), dpdy(h)) * 0.35 * fade;
+        let bumped = normalize(n - (tt * im * g.x + bb * im * g.y));
+        if (all(bumped == bumped)) { n = bumped; }
+    }
     else if (m == 3) { albedo = vec3<f32>(0.72, 0.68, 0.60); skin = 0.3; }
     else if (m == 4) { albedo = vec3<f32>(0.18, 0.05, 0.05); skin = 0.6; }
     else if (m == 5) { albedo = vec3<f32>(0.02, 0.014, 0.01); spec_scale = 0.3; if (fract(in.uv.y * 95.0 + sin(in.uv.y * 700.0) * 0.2) > select(0.42, 0.05, in.uv.x < 0.0)) { discard; } }

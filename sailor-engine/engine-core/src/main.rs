@@ -364,32 +364,40 @@ fn main() {
         if std::env::args().any(|a| a == "--body-only") { return; }
         let col = garment::Collider::new(&body, &b.indices, 0.012);
         let (mut pos, mut uv, mut idx, mut cols, mut mats) = (body.clone(), vec![[0.0f32; 2]; body.len()], b.indices.clone(), vec![[0.42f32, 0.27, 0.19]; body.len()], vec![10.0f32; body.len()]);
-        let palette = [[0.16f32, 0.11, 0.06], [0.05, 0.06, 0.045], [0.30, 0.26, 0.20]];
+        let palette = [[0.16f32, 0.11, 0.06], [0.05, 0.06, 0.045], [0.30, 0.26, 0.20]]; let fabrics: Vec<f32> = argv("--fabrics").map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default();
+        let mut gregion: Vec<f32> = vec![];
         let mut collider_pos = body.clone(); let mut collider_idx = b.indices.clone(); let mut report = vec![];
         for (gi, sp) in specs.iter().enumerate() {
             let json = std::fs::read_to_string(sp).unwrap_or_else(|e| fail(format!("{sp}: {e}")));
             let t0 = std::time::Instant::now();
             let mut g = garment::build(&json, 1.6, &|p| p).unwrap_or_else(|e| fail(e));
+            let cached = std::env::var("SAILOR_DRAPE_CACHE").ok().and_then(|d| std::fs::read_to_string(format!("{d}/garment_{gi}.obj")).ok());
+            if let Some(txt) = cached { // reuse an earlier drape (same pattern): only shading/rendering changes
+                let (mut p, mut u, mut ix) = (vec![], vec![], vec![]);
+                for l in txt.lines() { let s: Vec<&str> = l.split_whitespace().collect(); match s.first() { Some(&"v") => p.push(glam::Vec3::new(s[1].parse().unwrap_or(0.0), s[2].parse().unwrap_or(0.0), s[3].parse().unwrap_or(0.0))),
+                    Some(&"vt") => u.push([s[1].parse().unwrap_or(0.0), s[2].parse().unwrap_or(0.0)]), Some(&"f") => for k in 1..4 { ix.push(s[k].split('/').next().unwrap_or("1").parse::<u32>().unwrap_or(1) - 1); }, _ => {} } }
+                if p.len() == g.pos.len() { g.pos = p; g.uv = u; g.idx = ix; std::env::set_var("SAILOR_DRAPE_STEPS_ONCE", "0"); } }
             eprintln!("{sp}: {} panels, {} vertices, {} triangles, {} seam pairs", g.panel_names.len(), g.pos.len(), g.idx.len() / 3, g.seams.len());
             let layer_col = garment::Collider::new(&collider_pos, &collider_idx, 0.012);
-            let nsteps: usize = std::env::var("SAILOR_DRAPE_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(400);
+            let nsteps: usize = if std::env::var("SAILOR_DRAPE_STEPS_ONCE").is_ok() { std::env::remove_var("SAILOR_DRAPE_STEPS_ONCE"); 0 } else { std::env::var("SAILOR_DRAPE_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(400) };
             let st = garment::drape(&mut g, if gi == 0 { &col } else { &layer_col }, 0.004 + 0.002 * gi as f32, nsteps);
             eprintln!("drape {:.1}s: seam gap max {:.2} mm mean {:.2} mm, {} body penetrations, max stretch {:.2}, {} self-collision pushes", t0.elapsed().as_secs_f32(), st.max_seam_gap_mm, st.mean_seam_gap_mm, st.body_penetration, st.max_stretch, st.self_hits);
             report.push(serde_json::json!({"spec": sp, "vertices": g.pos.len(), "seam_gap_max_mm": st.max_seam_gap_mm, "body_penetrations": st.body_penetration, "max_stretch": st.max_stretch}));
             let base = pos.len() as u32; let colr = palette[gi % palette.len()];
-            for i in 0..g.pos.len() { pos.push(g.pos[i]); uv.push(g.uv[i]); cols.push(colr); mats.push(10.0); }
+            for i in 0..g.pos.len() { pos.push(g.pos[i]); uv.push(g.uv[i]); cols.push(colr); mats.push(10.0); gregion.push(*fabrics.get(gi).unwrap_or(&1.0)); }
             for t in g.idx.chunks(3) { idx.extend_from_slice(&[base + t[0], base + t[1], base + t[2]]); }
             let cb = collider_pos.len() as u32; collider_pos.extend_from_slice(&g.pos); for &k in &g.idx { collider_idx.push(cb + k); }
             let obj: String = g.pos.iter().map(|p| format!("v {} {} {}\n", p.x, p.y, p.z)).chain(g.uv.iter().map(|u| format!("vt {} {}\n", u[0], u[1]))).chain(g.idx.chunks(3).map(|t| format!("f {0}/{0} {1}/{1} {2}/{2}\n", t[0] + 1, t[1] + 1, t[2] + 1))).collect();
             std::fs::write(format!("{out}/garment_{gi}.obj"), obj).ok();
         }
         std::fs::write(format!("{out}/drape.json"), serde_json::to_string_pretty(&report).unwrap_or_default()).ok();
-        let region = vec![1.0f32; pos.len()];
+        let mut region = vec![1.0f32; body.len()]; region.extend(gregion);
         let hm = hero_render::build_mesh_ex(&pos, &uv, &idx, &region, &mats, &cols, image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 200, 200, 255])));
         let shots = vec![
             hero_render::Shot { name: "drape_front".into(), eye: glam::Vec3::new(0.0, 1.05, 5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
             hero_render::Shot { name: "drape_three_quarter".into(), eye: glam::Vec3::new(-2.6, 1.15, 4.5), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
-            hero_render::Shot { name: "drape_back".into(), eye: glam::Vec3::new(0.0, 1.05, -5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 } ];
+            hero_render::Shot { name: "drape_back".into(), eye: glam::Vec3::new(0.0, 1.05, -5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
+            hero_render::Shot { name: "drape_detail".into(), eye: glam::Vec3::new(-0.25, 1.25, 0.75), target: glam::Vec3::new(0.0, 1.15, 0.05), fov_deg: 22.0, w: 1000, h: 1000 } ];
         match hero_render::render(&hm, &shots, samples, &out) { Ok(p) => println!("{}", p.join("\n")), Err(e) => fail(e) }
         return;
     }
