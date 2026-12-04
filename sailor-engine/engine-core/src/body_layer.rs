@@ -493,3 +493,38 @@ pub fn texture_shell(pos0: &[Vec3], tris0: &[u32], body_src0: &[u32], gen_src0: 
     eprintln!("engine garments: {} vertices / {} triangles after subdivision, per-vertex albedo transferred from the AI texture", out_pos.len(), out_idx.len() / 3);
     Shell { pos: out_pos, idx: out_idx, uv: out_uv, body_src: out_b, gen_src: out_g, col }
 }
+
+/// Defect metrics for engine-built cloth: the things a human sees as "AI junk". Every one must be clean for a character to be accepted.
+pub struct ShellQuality { pub shards: usize, pub loops: usize, pub max_edge_mm: f32, pub dark_frac: f32, pub bad_tris: usize, pub non_manifold: usize }
+pub fn shell_quality(pos: &[Vec3], idx: &[u32], col: &[[f32; 3]], upm: f32) -> ShellQuality {
+    let n = pos.len(); let mut parent: Vec<u32> = (0..n as u32).collect();
+    fn find(p: &mut Vec<u32>, mut x: u32) -> u32 { while p[x as usize] != x { let g = p[p[x as usize] as usize]; p[x as usize] = g; x = g; } x }
+    let mut ec: HashMap<(u32, u32), u32> = HashMap::new(); let mut max_e = 0.0f32; let mut bad = 0usize;
+    for t in idx.chunks(3) {
+        let (a, b, c) = (pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
+        if !(a.is_finite() && b.is_finite() && c.is_finite()) || (b - a).cross(c - a).length() < 1e-12 { bad += 1; }
+        for k in 0..3 { let (x, y) = (t[k], t[(k + 1) % 3]); max_e = max_e.max(pos[x as usize].distance(pos[y as usize])); *ec.entry((x.min(y), x.max(y))).or_insert(0) += 1;
+            let (rx, ry) = (find(&mut parent, x), find(&mut parent, y)); if rx != ry { parent[ry as usize] = rx; } } }
+    let mut cnt: HashMap<u32, usize> = HashMap::new(); for t in idx.chunks(3) { let r = find(&mut parent, t[0]); *cnt.entry(r).or_insert(0) += 1; }
+    let shards = cnt.values().filter(|&&c| c < 400).count();
+    // boundary loops: connected groups of boundary edges (openings: neck, cuffs, hems)
+    let mut bp: HashMap<u32, u32> = HashMap::new();
+    fn bfind(p: &mut HashMap<u32, u32>, x: u32) -> u32 { let mut r = x; loop { let q = *p.entry(r).or_insert(r); if q == r { break; } r = q; } r }
+    for ((a, b), c) in &ec { if *c == 1 { let (ra, rb) = (bfind(&mut bp, *a), bfind(&mut bp, *b)); if ra != rb { bp.insert(rb, ra); } } }
+    let keys: Vec<u32> = bp.keys().copied().collect(); let mut roots = std::collections::HashSet::new(); for k in keys { roots.insert(bfind(&mut bp, k)); }
+    let non_manifold = ec.values().filter(|&&c| c > 2).count();
+    let dark = col.iter().filter(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 0.004).count() as f32 / col.len().max(1) as f32;
+    ShellQuality { shards, loops: roots.len(), max_edge_mm: max_e / upm * 1000.0, dark_frac: dark, bad_tris: bad, non_manifold }
+}
+
+#[cfg(test)]
+mod shell_quality_tests {
+    use super::*;
+    fn quad(o: Vec3, s: f32, base: u32) -> (Vec<Vec3>, Vec<u32>) { (vec![o, o + Vec3::X * s, o + Vec3::Y * s, o + Vec3::new(s, s, 0.0)], vec![base, base + 1, base + 2, base + 1, base + 3, base + 2]) }
+    fn grid(n: u32) -> (Vec<Vec3>, Vec<u32>) { let mut p = vec![]; let mut i = vec![]; for y in 0..=n { for x in 0..=n { p.push(Vec3::new(x as f32, y as f32, 0.0) * 0.01); } }
+        for y in 0..n { for x in 0..n { let a = y * (n + 1) + x; i.extend_from_slice(&[a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1]); } } (p, i) }
+    #[test] fn clean_sheet_passes() { let (p, i) = grid(30); let q = shell_quality(&p, &i, &vec![[0.4, 0.3, 0.2]; p.len()], 1.0); assert_eq!(q.shards, 0); assert_eq!(q.loops, 1); assert_eq!(q.bad_tris, 0); assert!(q.dark_frac < 0.001); }
+    #[test] fn floating_shard_is_caught() { let (mut p, mut i) = grid(30); let (sp, si) = quad(Vec3::new(5.0, 5.0, 5.0), 0.01, p.len() as u32); p.extend(sp); i.extend(si); let q = shell_quality(&p, &i, &vec![[0.4, 0.3, 0.2]; p.len()], 1.0); assert_eq!(q.shards, 1); }
+    #[test] fn spike_and_black_are_caught() { let (mut p, i) = grid(30); p[100] = Vec3::new(0.0, 0.0, 0.5); let mut c = vec![[0.4, 0.3, 0.2]; p.len()]; for k in 0..200 { c[k] = [0.0, 0.0, 0.0]; }
+        let q = shell_quality(&p, &i, &c, 1.0); assert!(q.max_edge_mm > 100.0); assert!(q.dark_frac > 0.1); }
+}

@@ -462,16 +462,60 @@ fn main() {
                 if engine_garments { let sb = lpos.len() as u32;
                     let sh = body_layer::texture_shell(&shell_pos, &shell_idx, &(0..shell_pos.len() as u32).collect::<Vec<u32>>(), &shell_src, &gclean, &rig.uv, &gidx0, &tex);
                     for i in 0..sh.pos.len() { lpos.push(sh.pos[i]); luv.push(sh.uv[i]); lskin.push(fb.skin[sh.body_src[i] as usize]); lreg.push(region[sh.gen_src[i] as usize]); }
-                    for &k in &sh.idx { lidx.push(sb + k); } shell_cols = sh.col.clone(); }
+                    for &k in &sh.idx { lidx.push(sb + k); } shell_cols = sh.col.clone();
+                    let q = body_layer::shell_quality(&sh.pos, &sh.idx, &sh.col, upm);
+                    gate.push(("cloth_no_floating_shards".into(), q.shards == 0, format!("{} detached cloth fragments", q.shards)));
+                    gate.push(("cloth_openings_clean".into(), q.loops >= 1 && q.loops <= 12, format!("{} open boundary loops (neck, sleeves, hems, ankles expected)", q.loops)));
+                    gate.push(("cloth_no_spikes_or_degenerates".into(), q.max_edge_mm < 30.0 && q.bad_tris == 0 && q.non_manifold == 0, format!("longest cloth edge {:.1} mm, {} degenerate triangles, {} non-manifold edges", q.max_edge_mm, q.bad_tris, q.non_manifold)));
+                    gate.push(("cloth_colour_not_black".into(), q.dark_frac < 0.03, format!("{:.2}% near-black cloth vertices", q.dark_frac * 100.0))); }
                 eprintln!("layers: {} garment triangles kept of {}, body {} triangles / {} vertices", gidx.len() / 3, rig.idx.len() / 3, (lidx.len() - gidx.len()) / 3, body_n);
                 let mut a = head_swap::assemble_layered(&lpos, &luv, &lidx, &rig.idx, n_gen, &mesh.bones, &lskin, &lreg, &tex, &ict);
                 for i in body_base..body_base + body_n { a.mats[i] = 9.0; a.cols[i] = [0.0, 1.0, 0.0]; }
                 if engine_garments { let sb = body_base + body_n; for i in 0..shell_cols.len() { a.mats[sb + i] = 10.0; a.cols[sb + i] = shell_cols[i]; } }
                 { // the rigged ICT neck owns the neck: the body's open top rim is pulled up onto the ICT neck base and the pull fades down the chest, so skin runs unbroken from the head into the body
+                  { // clean neck: drop the head model's flared lower-neck flange and loft a straight tube from the remaining boundary loop down to the chest
+                    let ids: Vec<u32> = (0..a.pos.len() as u32).filter(|&i| a.mats[i as usize] == 1.0).collect();
+                    let my = ids.iter().map(|&i| a.pos[i as usize].y).fold(f32::MAX, f32::min); let ycut = my + 0.03 * upm; let ybot = my - 0.0 * upm;
+                    let before = a.idx.len();
+                    let kept: Vec<u32> = a.idx.chunks(3).filter(|tr| !(tr.iter().all(|&k| a.mats[k as usize] == 1.0) && tr.iter().any(|&k| a.pos[k as usize].y < ycut))).flatten().copied().collect();
+                    let mut ec: std::collections::HashMap<(u32, u32), u32> = Default::default();
+                    for tr in kept.chunks(3) { if !tr.iter().all(|&k| a.mats[k as usize] == 1.0) { continue; } for k in 0..3 { let (x, y) = (tr[k], tr[(k + 1) % 3]); *ec.entry((x.min(y), x.max(y))).or_insert(0) += 1; } }
+                    let mut bset: std::collections::BTreeSet<u32> = Default::default();
+                    for ((x, y), c) in &ec { if *c == 1 && a.pos[*x as usize].y < ycut + 0.03 * upm && a.pos[*y as usize].y < ycut + 0.03 * upm { bset.insert(*x); bset.insert(*y); } }
+                    if bset.len() >= 24 { let bl: Vec<u32> = bset.into_iter().collect();
+                        let c = bl.iter().fold(glam::Vec3::ZERO, |s, &i| s + a.pos[i as usize]) / bl.len() as f32;
+                        let angs: std::collections::HashMap<u32, f32> = bl.iter().map(|&i| (i, (a.pos[i as usize].z - c.z).atan2(a.pos[i as usize].x - c.x))).collect();
+                        let mut bl = bl; bl.sort_by(|x, y| angs[x].partial_cmp(&angs[y]).unwrap());
+                        let rt = bl.iter().map(|&i| (a.pos[i as usize].x - c.x).hypot(a.pos[i as usize].z - c.z)).sum::<f32>() / bl.len() as f32 * 0.98;
+                        let top_y = bl.iter().map(|&i| a.pos[i as usize].y).sum::<f32>() / bl.len() as f32; let rings = 6usize; let low = ybot - 0.09 * upm;
+                        let mut idx = kept.clone(); let mut prev: Vec<u32> = bl.clone();
+                        for k in 1..=rings { let tk = k as f32 / rings as f32; let sm = tk * tk * (3.0 - 2.0 * tk); let y = top_y + (low - top_y) * tk; let mut cur: Vec<u32> = vec![];
+                            for &i in &bl { let p = a.pos[i as usize]; let th = angs[&i]; let rk = rt * (1.0 + 0.35 * sm * sm); let tgt = glam::Vec3::new(c.x + rk * th.cos(), y, c.z + rk * th.sin());
+                                let np = glam::Vec3::new(p.x, y, p.z).lerp(tgt, sm); a.pos.push(np); a.uv.push(a.uv[i as usize]); a.region.push(a.region[i as usize]); a.mats.push(1.0); a.cols.push(a.cols[i as usize]); a.skin.push(a.skin[i as usize]); cur.push((a.pos.len() - 1) as u32); }
+                            let m = bl.len(); for s in 0..m { let s1 = (s + 1) % m; idx.extend_from_slice(&[prev[s], prev[s1], cur[s], prev[s1], cur[s1], cur[s]]); }
+                            prev = cur; }
+                        // orient outward: majority of loft triangles must face away from the axis
+                        let mut out = 0i32; for tr in idx[kept.len()..].chunks(3) { let (p0, p1, p2) = (a.pos[tr[0] as usize], a.pos[tr[1] as usize], a.pos[tr[2] as usize]); let nrm = (p1 - p0).cross(p2 - p0); let mid = (p0 + p1 + p2) / 3.0; let rad = glam::Vec3::new(mid.x - c.x, 0.0, mid.z - c.z); out += if nrm.dot(rad) > 0.0 { 1 } else { -1 }; }
+                        
+                        if out < 0 { for tr in idx[kept.len()..].chunks_mut(3) { tr.swap(1, 2); } }
+                        { // plug the small cracks left where the head model's boundary order differs from the angular order: fan-fill every small boundary loop in the neck zone
+                          let mut dir: std::collections::HashMap<(u32, u32), (u32, u32, u32)> = Default::default(); let mut cnt: std::collections::HashMap<(u32, u32), u32> = Default::default();
+                          for tr in idx.chunks(3) { if !tr.iter().all(|&k| a.mats[k as usize] == 1.0) { continue; } for k in 0..3 { let (x, y) = (tr[k], tr[(k + 1) % 3]); *cnt.entry((x.min(y), x.max(y))).or_insert(0) += 1; dir.insert((x, y), (x, y, 0)); } }
+                          let mut next: std::collections::HashMap<u32, Vec<u32>> = Default::default();
+                          for (&(x, y), _) in &dir { if cnt[&(x.min(y), x.max(y))] == 1 && a.pos[x as usize].y < ycut + 0.06 * upm && a.pos[x as usize].y > low + 0.01 * upm { next.entry(x).or_default().push(y); } }
+                          let mut seen: std::collections::HashSet<u32> = Default::default(); let mut filled = 0usize;
+                          let starts: Vec<u32> = next.keys().copied().collect();
+                          for s in starts { if seen.contains(&s) { continue; } let mut lp = vec![s]; let mut cur = s; let mut ok = false;
+                              for _ in 0..40 { let nx = match next.get(&cur).and_then(|v| v.first()) { Some(&n) => n, None => break }; if nx == s { ok = true; break; } if lp.contains(&nx) { break; } lp.push(nx); cur = nx; }
+                              for v in &lp { seen.insert(*v); }
+                              if ok && lp.len() >= 3 && lp.len() <= 36 { for i in 1..lp.len() - 1 { idx.extend_from_slice(&[lp[0], lp[i + 1], lp[i]]); } filled += 1; } }
+                          eprintln!("neck: {filled} small cracks plugged"); }
+                        a.idx = idx; eprintln!("neck: lofted a clean {}-vertex tube (radius {:.1} mm) after removing {} flange triangles", bl.len(), rt / upm * 1000.0, (before - kept.len()) / 3); } }
                   let ict_ids0: Vec<u32> = (0..a.pos.len() as u32).filter(|&i| a.mats[i as usize] == 1.0).collect();
                   let miny = ict_ids0.iter().map(|&i| a.pos[i as usize].y).fold(f32::MAX, f32::min); let cut = miny + 0.07 * upm;
                   let (b0c, b1c) = (body_base as u32, (body_base + body_n) as u32);
                   let neck_wt = |i: usize| -> f32 { a.skin[i].iter().filter(|(j, _)| fb.bones[*j as usize].name.contains("neck")).map(|(_, w)| *w).sum() };
+                  let mut neck_folds: Option<(usize, usize)> = None;
                   { // collapse the ICT lower-neck flange into a straight tube: no plate, no cut edge
                     let ring: Vec<glam::Vec3> = ict_ids0.iter().map(|&i| a.pos[i as usize]).filter(|p| p.y >= cut && p.y < cut + 0.03 * upm).collect();
                     if !ring.is_empty() { let c = ring.iter().fold(glam::Vec3::ZERO, |s, p| s + *p) / ring.len() as f32;
@@ -483,15 +527,23 @@ fn main() {
                         let mut nb: std::collections::HashMap<u32, Vec<u32>> = Default::default();
                         for tr in a.idx.chunks(3) { if tr.iter().all(|&k| a.mats[k as usize] == 1.0) { for k in 0..3 { nb.entry(tr[k]).or_default().push(tr[(k + 1) % 3]); nb.entry(tr[k]).or_default().push(tr[(k + 2) % 3]); } } }
                         let fade = |y: f32| -> f32 { ((cut + 0.02 * upm - y) / (0.02 * upm)).clamp(0.0, 1.0) };
-                        for _ in 0..40 { let p0 = a.pos.clone(); for (&i, l) in &nb { let w = fade(p0[i as usize].y); if w <= 0.0 { continue; }
+                        for _ in 0..30 { let p0 = a.pos.clone(); for (&i, l) in &nb { let w = fade(p0[i as usize].y); if w <= 0.0 { continue; }
                             let avg = l.iter().fold(glam::Vec3::ZERO, |s, &j| s + p0[j as usize]) / l.len() as f32; a.pos[i as usize] = p0[i as usize].lerp(avg, 0.5 * w); } } }
+                      { // measurable neck defect: sharp folds (pleats, wedges) between neighbouring neck triangles
+                        let zone = |p: glam::Vec3| p.y < cut + 0.03 * upm;
+                        let mut em: std::collections::HashMap<(u32, u32), Vec<glam::Vec3>> = Default::default();
+                        for tr in a.idx.chunks(3) { if !tr.iter().all(|&k| a.mats[k as usize] == 1.0 && zone(a.pos[k as usize])) { continue; }
+                            let (p0, p1, p2) = (a.pos[tr[0] as usize], a.pos[tr[1] as usize], a.pos[tr[2] as usize]); let nrm = (p1 - p0).cross(p2 - p0); if nrm.length() < 1e-12 { continue; } let nrm = nrm.normalize();
+                            for k in 0..3 { let (x, y) = (tr[k], tr[(k + 1) % 3]); em.entry((x.min(y), x.max(y))).or_default().push(nrm); } }
+                        let folds = em.values().filter(|v| v.len() == 2 && v[0].dot(v[1]) < 0.5).count(); let total = em.values().filter(|v| v.len() == 2).count().max(1);
+                        neck_folds = Some((folds, total)); }
                       eprintln!("neck: {moved} ICT flange vertices collapsed to a tube of radius {:.1} mm", r / upm * 1000.0); } }
                   let n_before = a.idx.len();
                   let keep: Vec<u32> = a.idx.chunks(3).filter(|tr| { let is_body = tr.iter().all(|&k| k >= b0c && k < b1c); let is_ict = tr.iter().all(|&k| a.mats[k as usize] == 1.0);
                       if is_ict { return true; }
                       if is_body { return !(tr.iter().any(|&k| neck_wt(k as usize) > 0.3) && tr.iter().any(|&k| a.pos[k as usize].y > cut - 0.045 * upm)); } true }).flatten().copied().collect();
                   eprintln!("neck: cut at {cut:.3}, {} triangles (ICT flange / body neck overlap) removed", (n_before - keep.len()) / 3); a.idx = keep;
-                  let ict_ids: Vec<u32> = ict_ids0.iter().copied().filter(|&i| a.pos[i as usize].y >= cut - 0.01 * upm).collect();
+                  let ict_ids: Vec<u32> = ict_ids0.iter().copied().filter(|&i| a.pos[i as usize].y >= cut - 0.07 * upm).collect();
                   let ict_pos = a.pos.clone(); let nearx = head_swap::nearest_index(&ict_pos, &ict_ids, 0.14 * upm);
                   let (b0, b1) = (body_base as u32, (body_base + body_n) as u32);
                   let q = |p: glam::Vec3| ((p.x * 2e4).round() as i32, (p.y * 2e4).round() as i32, (p.z * 2e4).round() as i32);
@@ -507,7 +559,8 @@ fn main() {
                   for w in 0..wid.len() { if rim[w] { if let Some((j, _)) = nearx(wpos[w]) { d[w] = ict_pos[j as usize] - wpos[w]; nrim += 1; } } }
                   for _ in 0..14 { let d0 = d.clone(); for w in 0..wid.len() { if rim[w] || wadj[w].is_empty() { continue; } d[w] = wadj[w].iter().fold(glam::Vec3::ZERO, |s, &j| s + d0[j as usize]) / wadj[w].len() as f32 * 0.88; } }
                   for i in b0..b1 { a.pos[i as usize] += d[wof[i as usize] as usize]; }
-                  eprintln!("neck: {nrim} body rim vertices joined to the ICT neck base"); }
+                  eprintln!("neck: {nrim} body rim vertices joined to the ICT neck base");
+                  if let Some((f, tot)) = neck_folds { gate.push(("neck_smooth".into(), (f as f32) < 0.01 * tot as f32, format!("{f} sharp folds (>60 degrees) in {tot} neck edges"))); } }
                 let bm = body_layer::marks(&fb.bones, &bpos0, upm);
                 let bpm: Vec<glam::Vec3> = bpos0.iter().map(|p| *p / upm).collect(); let tone = a.skin_tone;
                 let t1 = std::time::Instant::now();
