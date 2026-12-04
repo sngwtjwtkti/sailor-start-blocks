@@ -65,6 +65,7 @@ pub fn compose(env: &EnvSpec, half: [f32; 2], variant: u32) -> (Vec<Plant>, Layo
         let w = terrain::splat_weights(h, 1.0 - terrain::normal(x, z).y, terrain::moisture(x, z)); let roll = terrain::hash(i, j, seed ^ 53);
         let mut kind = if roll < prof.mix[0] { 0u8 } else if roll < prof.mix[0] + prof.mix[1] { 1 } else { 2 };
         if w[2] > 0.5 || w[3] > 0.5 { kind = 2; } else if kind == 0 && w[0] < 0.35 { kind = 1; }
+        if kind == 1 { if terrain::hash(i, j, seed ^ 71) < prof.under[0] { kind = 3; } else if terrain::hash(i, j, seed ^ 73) < prof.under[1] / (1.0 - prof.under[0]).max(0.1) { kind = 4; } } // understory: ferns, fallen logs
         if vista && kind == 0 { continue; } // the view toward the focal point stays open
         if vista && terrain::hash(i, j, seed ^ 59) > 0.3 { continue; }
         let band_scale = match band { Band::Near => 0.85, Band::Mid => 1.0, Band::Far => 1.2 };
@@ -161,6 +162,12 @@ mod tests {
         let count = |b, k: u8| compose(&env(b), [20.0, 20.0], 0).0.iter().filter(|p| p.kind == k).count();
         assert!(count(Biome::Forest, 0) > count(Biome::Meadow, 0) * 2 && count(Biome::Rocky, 2) > count(Biome::Forest, 2) * 2);
         let n = |d| compose(&EnvSpec { density: d, ..env(Biome::Forest) }, [20.0, 20.0], 0).0.len(); assert!(n(2.0) > n(1.0) && n(1.0) > n(0.5));
+    }
+    #[test]
+    fn forests_have_understory_ferns_and_logs_but_rock_country_barely() {
+        let count = |b, k: u8| compose(&env(b), [20.0, 20.0], 0).0.iter().filter(|p| p.kind == k).count();
+        assert!(count(Biome::Forest, 3) >= 5 && count(Biome::Forest, 4) >= 2, "ferns {} logs {}", count(Biome::Forest, 3), count(Biome::Forest, 4));
+        assert!(count(Biome::Forest, 3) > count(Biome::Rocky, 3));
     }
     #[test]
     fn fitting_a_phone_budget_keeps_the_landmark_and_the_whole_horizon() {

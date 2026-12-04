@@ -43,7 +43,7 @@ pub fn review(plants: &[Plant], lay: &Layout, biome: Biome) -> Report {
     add("treeline", 15, filled >= 0.85, filled, format!("{:.0}% of the horizon has a silhouette (want 85%)", filled * 100.0));
 
     let mean = plants.iter().map(|p| p.scale).sum::<f32>() / n; let cv = (plants.iter().map(|p| (p.scale - mean).powi(2)).sum::<f32>() / n).sqrt() / mean.max(1e-3);
-    let kinds = (0..3u8).filter(|k| plants.iter().any(|p| p.kind == *k)).count();
+    let kinds = (0..5u8).filter(|k| plants.iter().any(|p| p.kind == *k)).count();
     add("variety", 10, (0.1..=0.6).contains(&cv) && kinds >= biome.profile().min_kinds, cv, format!("size spread {cv:.2} (want 0.1-0.6), {kinds} kinds (want {})", biome.profile().min_kinds));
 
     let side = lay.reach * 2.0; let area = side * side - (2.0 * (lay.half[0] + scenedir::KEEPOUT_MARGIN)) * (2.0 * (lay.half[1] + scenedir::KEEPOUT_MARGIN));
