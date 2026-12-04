@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "check": "body_inside_garments",
+      "pass": true,
+      "value": "5320 body vertices under engine cloth, minimum clearance 7.0 mm (AI-mesh fit: 905 of 13380 still outside the generated garments, informational)"
+    },
+    {
+      "check": "full_body_skin_layer",
+      "pass": true,
+      "value": "10286 body vertices, 4096x4096 maps"
+    },
+    {
+      "check": "generated_skin_removed",
+      "pass": true,
+      "value": "56116 generated skin/head triangles dropped"
+    },
+    {
+      "check": "face_replaced_by_rigged_head",
+      "pass": true,
+      "value": "0 generated face triangles replaced"
+    },
+    {
+      "check": "head_fit_rms_under_3mm",
+      "pass": true,
+      "value": "1.47 mm"
+    },
+    {
+      "check": "face_samples_over_20k",
+      "pass": true,
+      "value": "108511"
+    },
+    {
+      "check": "hair_cards_over_3000",
+      "pass": true,
+      "value": "6500"
+    },
+    {
+      "check": "skin_maps_4k",
+      "pass": true,
+      "value": "4096x2048"
+    },
+    {
+      "check": "deformation_edges_over_4x_under_0.2pct",
+      "pass": true,
+      "value": "0.000% (>2x 0.000%)"
+    },
+    {
+      "check": "all_skin_weights_normalised",
+      "pass": true,
+      "value": "0 bad"
+    },
+    {
+      "check": "material_maps",
+      "pass": true,
+      "value": "material, eye and hair maps baked"
+    }
+  ],
+  "pass": true
+}
