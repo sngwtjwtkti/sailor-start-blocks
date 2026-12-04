@@ -1,0 +1,21 @@
+import sys, os, yaml, copy
+sys.path.insert(0,'/tmp/gc/GarmentCode'); os.chdir('/tmp/gc/GarmentCode')
+from assets.garment_programs.meta_garment import MetaGarment
+from assets.bodies.body_params import BodyParameters
+arm = float(sys.argv[1]) if len(sys.argv) > 1 else 45.483
+body = BodyParameters('./assets/bodies/mean_all.yaml'); body.params['arm_pose_angle'] = arm
+for k,v in {'waist':70.0,'hips':101.0,'bust':88.0,'underbust':76.0,'leg_circ':53.0,'neck_w':17.0}.items(): body.params[k]=v
+body.eval_dependencies()
+base = yaml.safe_load(open('./assets/design_params/default.yaml'))['design']
+def make(name, f):
+    d = copy.deepcopy(base); f(d); g = MetaGarment(name, body, d); p = g.assembly()
+    print(name, p.serialize('/tmp/gc/out', tag='', to_subfolder=True, with_3d=False, with_text=False, view_ids=False))
+def shirt(d):
+    d['meta']['upper']['v']='Shirt'; d['meta']['wb']['v']=None; d['meta']['bottom']['v']=None
+    d['shirt']['length']['v']=1.3; d['shirt']['width']['v']=1.08
+    d['sleeve']['sleeveless']['v']=False; d['sleeve']['length']['v']=1.0; d['sleeve']['end_width']['v']=0.75
+    d['collar']['f_collar']['v']='CircleNeckHalf'; d['collar']['fc_depth']['v']=0.5
+def trousers(d):
+    d['meta']['upper']['v']=None; d['meta']['wb']['v']='StraightWB'; d['meta']['bottom']['v']='Pants'
+    d['pants']['length']['v']=0.86; d['pants']['width']['v']=1.12; d['pants']['flare']['v']=0.9
+make('shirt', shirt); make('trousers', trousers)

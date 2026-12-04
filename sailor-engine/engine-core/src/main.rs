@@ -346,6 +346,53 @@ fn main() {
     }
     // --hero-render <mpfb2 dir> <generated.glb> [--out dir] [--samples N] [--pose rest|relaxed]: rigs the generated character exactly
     // like --fit-character, poses it, and renders full-body, three-quarter and face shots through the hero studio renderer.
+    // --drape <mpfb2 dir> <pattern_specification.json> [--out dir] [--samples n]: sewing-pattern garment draped on the Anny body, rendered
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--drape").nth(1) {
+        let fail = |e: String| -> ! { eprintln!("{e}"); std::process::exit(2) };
+        let args: Vec<String> = std::env::args().collect(); let argv = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+        let specs: Vec<String> = args.iter().skip_while(|a| *a != "--drape").skip(2).take_while(|a| !a.starts_with("--")).cloned().collect();
+        let out = argv("--out").unwrap_or("drape_out".into()); let samples: u32 = argv("--samples").and_then(|s| s.parse().ok()).unwrap_or(16);
+        std::fs::create_dir_all(&out).ok();
+        let b = anny_import::load_dir(&dir).unwrap_or_else(|e| fail(e));
+        let raw: Vec<glam::Vec3> = b.positions.iter().map(|p| glam::Vec3::from(*p)).collect();
+        let (lo, hi) = raw.iter().fold((glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN)), |(l, h), p| (l.min(*p), h.max(*p)));
+        let s = 1.7199 / (hi.y - lo.y); let c = (lo + hi) * 0.5;
+        let body: Vec<glam::Vec3> = raw.iter().map(|p| glam::Vec3::new((p.x - c.x) * s, (p.y - lo.y) * s, (p.z - c.z) * s)).collect();
+        for side in ["upperarm_l", "upperarm_r"] { if let Some(bn) = b.bones.iter().find(|x| x.name == side) { let d = glam::Vec3::from(bn.tail) - glam::Vec3::from(bn.head);
+            eprintln!("{side}: arm angle below horizontal {:.1} deg", (-d.y).atan2(d.x.abs()).to_degrees()); } }
+        { let obj: String = body.iter().map(|p| format!("v {} {} {}\n", p.x, p.y, p.z)).chain(b.indices.chunks(3).map(|t| format!("f {} {} {}\n", t[0] + 1, t[1] + 1, t[2] + 1))).collect(); std::fs::write(format!("{out}/body.obj"), obj).ok(); }
+        if std::env::args().any(|a| a == "--body-only") { return; }
+        let col = garment::Collider::new(&body, &b.indices, 0.012);
+        let (mut pos, mut uv, mut idx, mut cols, mut mats) = (body.clone(), vec![[0.0f32; 2]; body.len()], b.indices.clone(), vec![[0.42f32, 0.27, 0.19]; body.len()], vec![10.0f32; body.len()]);
+        let palette = [[0.16f32, 0.11, 0.06], [0.05, 0.06, 0.045], [0.30, 0.26, 0.20]];
+        let mut collider_pos = body.clone(); let mut collider_idx = b.indices.clone(); let mut report = vec![];
+        for (gi, sp) in specs.iter().enumerate() {
+            let json = std::fs::read_to_string(sp).unwrap_or_else(|e| fail(format!("{sp}: {e}")));
+            let t0 = std::time::Instant::now();
+            let mut g = garment::build(&json, 1.6, &|p| p).unwrap_or_else(|e| fail(e));
+            eprintln!("{sp}: {} panels, {} vertices, {} triangles, {} seam pairs", g.panel_names.len(), g.pos.len(), g.idx.len() / 3, g.seams.len());
+            let layer_col = garment::Collider::new(&collider_pos, &collider_idx, 0.012);
+            let nsteps: usize = std::env::var("SAILOR_DRAPE_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(400);
+            let st = garment::drape(&mut g, if gi == 0 { &col } else { &layer_col }, 0.004 + 0.002 * gi as f32, nsteps);
+            eprintln!("drape {:.1}s: seam gap max {:.2} mm mean {:.2} mm, {} body penetrations, max stretch {:.2}, {} self-collision pushes", t0.elapsed().as_secs_f32(), st.max_seam_gap_mm, st.mean_seam_gap_mm, st.body_penetration, st.max_stretch, st.self_hits);
+            report.push(serde_json::json!({"spec": sp, "vertices": g.pos.len(), "seam_gap_max_mm": st.max_seam_gap_mm, "body_penetrations": st.body_penetration, "max_stretch": st.max_stretch}));
+            let base = pos.len() as u32; let colr = palette[gi % palette.len()];
+            for i in 0..g.pos.len() { pos.push(g.pos[i]); uv.push(g.uv[i]); cols.push(colr); mats.push(10.0); }
+            for t in g.idx.chunks(3) { idx.extend_from_slice(&[base + t[0], base + t[1], base + t[2]]); }
+            let cb = collider_pos.len() as u32; collider_pos.extend_from_slice(&g.pos); for &k in &g.idx { collider_idx.push(cb + k); }
+            let obj: String = g.pos.iter().map(|p| format!("v {} {} {}\n", p.x, p.y, p.z)).chain(g.uv.iter().map(|u| format!("vt {} {}\n", u[0], u[1]))).chain(g.idx.chunks(3).map(|t| format!("f {0}/{0} {1}/{1} {2}/{2}\n", t[0] + 1, t[1] + 1, t[2] + 1))).collect();
+            std::fs::write(format!("{out}/garment_{gi}.obj"), obj).ok();
+        }
+        std::fs::write(format!("{out}/drape.json"), serde_json::to_string_pretty(&report).unwrap_or_default()).ok();
+        let region = vec![1.0f32; pos.len()];
+        let hm = hero_render::build_mesh_ex(&pos, &uv, &idx, &region, &mats, &cols, image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 200, 200, 255])));
+        let shots = vec![
+            hero_render::Shot { name: "drape_front".into(), eye: glam::Vec3::new(0.0, 1.05, 5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
+            hero_render::Shot { name: "drape_three_quarter".into(), eye: glam::Vec3::new(-2.6, 1.15, 4.5), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
+            hero_render::Shot { name: "drape_back".into(), eye: glam::Vec3::new(0.0, 1.05, -5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 } ];
+        match hero_render::render(&hm, &shots, samples, &out) { Ok(p) => println!("{}", p.join("\n")), Err(e) => fail(e) }
+        return;
+    }
     if let Some(dir) = std::env::args().skip_while(|a| a != "--hero-render").nth(1) {
         let fail = |e: String| -> ! { eprintln!("{e}"); std::process::exit(2) };
         let arg = |k: &str| std::env::args().skip_while(|a| a != k).nth(1);

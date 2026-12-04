@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+rayon = "1"
+spade = "2.15"
 wgpu = "24"
 winit = "0.30"
 pollster = "0.4"
