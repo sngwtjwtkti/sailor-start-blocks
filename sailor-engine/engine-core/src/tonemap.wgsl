@@ -241,9 +241,9 @@ fn camera_gather(p: vec2<i32>, size: vec2<i32>, jit: f32) -> vec3<f32> {
     let z0 = textureLoad(scene_depth, p, 0); let w0 = pix_ndc(p, size, z0);
     // Camera-motion velocity in pixels (sky uses the far plane, so it blurs with rotation only).
     let pc = post.prev_vp * w0; var vel = vec2<f32>(0.0);
-    if (pc.w > 0.0 && post.lens.z > 0.5 && tier() >= 2) {
+    if (pc.w > 0.0 && post.lens.z > 0.01 && tier() >= 2) {
         let uv = vec2<f32>(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
-        vel = (uv * vec2<f32>(size) - (vec2<f32>(p) + 0.5)) * 0.5; // half a frame of travel (180 degree shutter)
+        vel = (uv * vec2<f32>(size) - (vec2<f32>(p) + 0.5)) * 0.5 * post.lens.z; // up to half a frame of travel (180 degree shutter), scaled by strength
         let l = length(vel); if (l > 24.0) { vel *= 24.0 / l; }
     }
     let dist = select(9000.0, length(w0.xyz - post.eye.xyz), geo);

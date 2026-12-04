@@ -315,6 +315,15 @@ fn taa_targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tone_layou
 fn halton(mut i: u32, base: u32) -> f32 { let (mut f, mut r) = (1.0, 0.0); while i > 0 { f /= base as f32; r += f * (i % base) as f32; i /= base; } r }
 /// Sub-pixel camera jitter in NDC for frame `n` (8-sample Halton(2,3) pattern, centred on the pixel).
 pub fn taa_jitter(n: u32, w: u32, h: u32) -> (f32, f32) { let i = n % 8 + 1; ((halton(i, 2) - 0.5) * 2.0 / w.max(1) as f32, (halton(i, 3) - 0.5) * 2.0 / h.max(1) as f32) }
+/// Depth of field and camera motion blur are a choice, not a default: both start at 0 (a sharp image) except in portrait/backdrop shots, which
+/// are defocused on purpose. A game sets them with `player.camera.dof` / `motion_blur` (0..1); `SAILOR_DOF` / `SAILOR_MOTION_BLUR` (a number) override.
+static BLUR_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub fn set_blur(dof: f32, motion: f32) { BLUR_BITS.store(((dof.clamp(0.0, 1.0).to_bits() as u64) << 32) | motion.clamp(0.0, 1.0).to_bits() as u64, std::sync::atomic::Ordering::Relaxed); }
+pub fn blur_strength() -> (f32, f32) {
+    let b = BLUR_BITS.load(std::sync::atomic::Ordering::Relaxed); let (d, m) = (f32::from_bits((b >> 32) as u32), f32::from_bits(b as u32));
+    let env = |k: &str, base: f32| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 1.0)).unwrap_or(base);
+    (env("SAILOR_DOF", if portrait_set() { 1.0 } else { d }), env("SAILOR_MOTION_BLUR", m))
+}
 pub fn taa_enabled() -> bool { quality_tier() >= 2 && std::env::var("SAILOR_TAA").as_deref() != Ok("0") }
 fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("SSAO inputs"), layout,
@@ -685,7 +694,7 @@ impl Scene {
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
             sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), if std::env::var("SAILOR_DOF").as_deref() == Ok("0") { 0.0 } else { 1.0 }, if std::env::var("SAILOR_MOTION_BLUR").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 1.0] };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, 1.0] };
         self.post_prev_vp = cam.view_proj();
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         if taa_on { let mut u = [0f32; 36]; u[..16].copy_from_slice(&self.taa_prev_vp.to_cols_array()); u[16..32].copy_from_slice(&cam.view_proj().inverse().to_cols_array());

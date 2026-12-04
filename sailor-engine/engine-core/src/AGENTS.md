@@ -99,3 +99,5 @@
 - Third-party assets enter only through an `assetkit` manifest whose licences allow commercial resale (CC0, MIT, Apache-2.0, Sailor-generated; CC-BY with attribution); share-alike, non-commercial, GPL and unknown are rejected and files need a safe path and sha256 — why: a shipped game must be provably free to sell.
 - `environment` time of day reaches the renderer through SAILOR_TIME_OF_DAY (set only if unset), the same path as `--time-of-day`; the art director scores layout, never rendered pixels — why: one lighting path, and no claim of visual quality that only a GPU capture can prove.
 
+
+- Depth of field and camera motion blur are off by default (sharp image); a game opts in with `player.camera.dof` / `motion_blur` (0..1), `SAILOR_DOF` / `SAILOR_MOTION_BLUR` override, portrait/backdrop shots keep DoF on (`renderer::blur_strength`) — why: the engine was always blurry, and blur should be a choice.
