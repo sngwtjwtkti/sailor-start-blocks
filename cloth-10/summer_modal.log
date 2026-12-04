@@ -1,0 +1,52 @@
+✓ Initialized. View run at 
+https://modal.com/apps/david054401/main/ap-4RHn4czn9IlrcH5x1rriyv
+✓ Created objects.
+├── ✓ Uploaded 
+│   /home/runner/work/sailor-start-blocks/sailor-start-blocks/sailor-engine/tool
+│   s/cloth/modal_cloth.py
+├── ✓ Uploaded 
+│   /home/runner/work/sailor-start-blocks/sailor-start-blocks/sailor-engine/tool
+│   s/cloth/uipc_drape.py
+└── ✓ Created Function drape.
+garment 0
+  0 seam pairs welded flat, 238 to sew, 4 pieces
+  piece 0: moved 3.3 cm back to clear the body/layers
+  piece 2: moved 4.8 cm back to clear the body/layers
+CUDA Backend Kernel Console Init Success!
+[2026-12-04 14:18:18.993] [warning] [cuda] Contact kappa 0 for model (2,2) is clamped to 227935227.90109786 (valid range: [227935227.90109786, 22793522790.109787])
+  frame 30: max seam gap 3.4 mm, 1s
+  frame 60: max seam gap 3.4 mm, 1s
+  frame 90: max seam gap 3.4 mm, 1s
+  frame 120: max seam gap 3.4 mm, 1s
+  frame 150: max seam gap 3.4 mm, 2s
+  frame 180: max seam gap 3.4 mm, 2s
+  frame 210: max seam gap 3.4 mm, 2s
+  frame 240: max seam gap 3.4 mm, 2s
+  frame 270: max seam gap 3.4 mm, 2s
+  frame 300: max seam gap 3.4 mm, 3s
+  frame 330: max seam gap 3.4 mm, 3s
+  lifted 2 points back above the surface below after closing seams
+  -> {'garment': 0, 'frames': 330, 'seconds': 2.8, 'max_seam_gap_mm': 1.14, 'max_edge_stretch': 1.44, 'sewn': True}
+garment 1
+  22 seam pairs welded flat, 239 to sew, 7 pieces
+  piece 1: moved 6.0 cm back to clear the body/layers
+  piece 5: moved 6.0 cm back to clear the body/layers
+CUDA Backend Kernel Console Init Success!
+[2026-12-04 14:18:22.024] [warning] [cuda] Contact kappa 0 for model (2,2) is clamped to 292243818.5750774 (valid range: [292243818.5750774, 29224381857.50774])
+  frame 30: max seam gap 3.4 mm, 2s
+  frame 60: max seam gap 3.4 mm, 2s
+  frame 90: max seam gap 3.4 mm, 2s
+  frame 120: max seam gap 3.4 mm, 3s
+  frame 150: max seam gap 3.4 mm, 3s
+  frame 180: max seam gap 3.4 mm, 3s
+  frame 210: max seam gap 3.4 mm, 3s
+  frame 240: max seam gap 3.4 mm, 4s
+  frame 270: max seam gap 3.4 mm, 4s
+  frame 300: max seam gap 3.4 mm, 4s
+  frame 330: max seam gap 3.4 mm, 4s
+  lifted 8 points back above the surface below after closing seams
+  -> {'garment': 1, 'frames': 330, 'seconds': 4.2, 'max_seam_gap_mm': 1.13, 'max_edge_stretch': 1.35, 'sewn': True}
+wrote ['garment_0.obj', 'garment_1.obj', 'uipc.log', 'uipc_report.json']
+Stopping app - local entrypoint completed.
+✓ App completed. View run at 
+https://modal.com/apps/david054401/main/ap-4RHn4czn9IlrcH5x1rriyv
