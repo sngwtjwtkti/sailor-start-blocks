@@ -47,6 +47,7 @@
 - Godot game pages show only the shell loader (#sl-load) with the Sailor SVG mark and "Made with Sailor"; the store-layer splash is skipped for Godot and Godot's boot image is off — why: players saw two splash screens and a Godot logo.
 - sailor-engine/ holds the from-scratch Rust Sailor Engine (wgpu + winit, fixed 1/60 s sim step); grow it one stage at a time and never touch the app frontend from it — why: the user wants a royalty-free engine built incrementally while the interface stays as is.
 - sailor-engine headless renders use `sailor-engine/engine-core/shot.sh` (lavapipe) — why: no screen/GPU here.
+- If nix/mesa is blocked (403), get lavapipe from conda-forge: download micromamba from conda.anaconda.org/conda-forge/linux-64, `micromamba create -p /tmp/lvp -c conda-forge mesa-lavapipe libvulkan-loader vulkan-tools`, then run the engine with `VK_ICD_FILENAMES=/tmp/lvp/share/vulkan/icd.d/lvp_icd.x86_64.json LD_LIBRARY_PATH=/tmp/lvp/lib` (`--screenshot out.png --game g.json`, `SAILOR_CAM=ex,ey,ez,tx,ty,tz` to place the camera; about 45 s a frame) — why: this is how renders were verified in Dec 2026.
 - Engine Stage 4 uses procedural PBR maps and shared GPU skinning for shadows — why: portable, consistent captures.
 - Chat deliverables (renders, captures) go in /mnt/documents — why: project-root files show "unavailable".
 

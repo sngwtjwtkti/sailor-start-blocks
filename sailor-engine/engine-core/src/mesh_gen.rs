@@ -397,35 +397,45 @@ pub fn canopy() -> (Vec<Vertex>, Vec<u32>) {
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
 }
 
-/// Fern rosette in plant space (base y≈0, radius ≤0.8, height ≤0.5): arching, drooping fronds fused at a hub, watertight.
+/// Fern rosette in plant space (base y≈0, radius ≤0.8, height ≤0.5): a ring of arching, serrated, pointed fronds, watertight.
 pub fn fern() -> (Vec<Vertex>, Vec<u32>) {
+    const FRONDS: usize = 11;
     let f = |p: Vec3| {
-        let mut d = ellipsoid(p, Vec3::new(0.0, 0.15, 0.0), Vec3::new(0.12, 0.1, 0.12));
-        for k in 0..7 { let a = k as f32 * 0.8976 + 0.2;
+        let mut d = ellipsoid(p, Vec3::new(0.0, 0.12, 0.0), Vec3::new(0.07, 0.07, 0.07));
+        for k in 0..FRONDS { let a = k as f32 * 2.399 + 0.2; // golden-angle spacing
             let (c, s) = (a.cos(), a.sin());
-            // rotate into the frond's frame (x = outward), then droop the tip by shearing y with x
             let q = Vec3::new(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
-            let droop = 0.35 * (q.x - 0.15).max(0.0).powi(2);
-            let q = Vec3::new(q.x, q.y + droop, q.z);
-            d = smin(d, ellipsoid(q, Vec3::new(0.38, 0.28 + (k % 2) as f32 * 0.04, 0.0), Vec3::new(0.4, 0.07, 0.11)), 0.08); }
+            let len = 0.5 + 0.25 * (((k * 7) % 5) as f32 / 4.0);
+            let lift = 0.14 + 0.1 * (((k * 3) % 4) as f32 / 3.0);
+            let t = ((q.x - 0.04) / len).clamp(0.0, 1.0);
+            let y = q.y - (lift + len * (0.6 * t - 0.55 * t * t)); // rises then arches over under its own weight
+            let leaflets = 0.55 + 0.45 * (q.x * 44.0).sin().abs(); // serrated outline
+            let w = 0.11 * (1.0 - t).powf(0.8) * leaflets + 0.022;
+            let (dz, dy) = (q.z.abs() - w, y.abs() - 0.026);
+            let blade = Vec3::new(dz, dy, 0.0).truncate().max(glam::Vec2::ZERO).length() + dz.max(dy).min(0.0);
+            let cut = (0.03 - q.x).max(q.x - 0.04 - len); // blade runs from the hub to its tip
+            d = smin(d, blade.max(cut), 0.03); }
         d
     };
-    let (mut p, n, t) = surface_nets(&f, Vec3::new(-0.85, -0.05, -0.85), Vec3::new(0.85, 0.7, 0.85), 0.03);
-    for (v, n) in p.iter_mut().zip(&n) { *v += *n * (noise(v.x * 11.0, v.z * 11.0 + v.y * 5.0, 91) - 0.5) * 0.02; }
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-0.9, -0.05, -0.9), Vec3::new(0.9, 0.7, 0.9), 0.02);
+    for (v, n) in p.iter_mut().zip(&n) { *v += *n * (noise(v.x * 13.0, v.z * 13.0 + v.y * 5.0, 91) - 0.5) * 0.01; }
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
 }
-/// Fallen log along X in plant space (length ≈1.8, radius ≈0.18, base y≈0), with a branch stub; watertight.
+/// Fallen log along X in plant space (length ≈1.9, radius ≈0.18, base y≈0): rough ridged bark, a splintered broken end, a branch stub; watertight.
 pub fn log() -> (Vec<Vertex>, Vec<u32>) {
     let f = |p: Vec3| {
         let wob = (p.x * 3.1).sin() * 0.015;
-        let mut d = capsule(p, Vec3::new(-0.85, 0.17 + wob, 0.0), Vec3::new(0.85, 0.19 - wob, 0.02), 0.19, 0.15);
-        d = smin(d, capsule(p, Vec3::new(0.2, 0.2, 0.0), Vec3::new(0.35, 0.42, 0.12), 0.07, 0.045), 0.06);
-        // rough bark ridges
-        d + ((p.y - 0.18).atan2(p.z) * 7.0 + p.x * 2.0).sin() * 0.005
+        let ang = (p.y - 0.18).atan2(p.z);
+        let r = 0.19 - 0.04 * ((p.x + 0.85) / 1.7).clamp(0.0, 1.0);
+        let bark = (ang * 9.0 + p.x * 1.7 + (p.x * 5.0).sin() * 0.8).sin() * 0.016 + (ang * 23.0 - p.x * 3.0).sin() * 0.006;
+        let mut d = capsule(p, Vec3::new(-0.85, 0.17 + wob, 0.0), Vec3::new(0.85, 0.19 - wob, 0.02), r, r - 0.02) + bark;
+        // splintered, jagged break at the thick end
+        d = d.max(-p.x - 0.82 + ((ang * 5.0).sin() * 0.05 + noise(p.y * 9.0, p.z * 9.0, 7) * 0.06));
+        smin(d, capsule(p, Vec3::new(0.2, 0.2, 0.0), Vec3::new(0.38, 0.44, 0.13), 0.07, 0.04), 0.06)
     };
-    let (mut p, n, t) = surface_nets(&f, Vec3::new(-1.2, -0.1, -0.45), Vec3::new(1.2, 0.7, 0.45), 0.03);
-    let n2 = smooth_normals(&p, &t); let _ = n;
-    for (v, n) in p.iter_mut().zip(&n2) { *v += *n * (noise(v.x * 8.0, v.z * 8.0 + v.y * 3.0, 55) - 0.5) * 0.015; }
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-1.2, -0.1, -0.45), Vec3::new(1.2, 0.7, 0.45), 0.025);
+    let _ = n; let n2 = smooth_normals(&p, &t);
+    for (v, n) in p.iter_mut().zip(&n2) { *v += *n * (noise(v.x * 14.0, v.z * 14.0 + v.y * 6.0, 55) - 0.5) * 0.012; }
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
 }
 
