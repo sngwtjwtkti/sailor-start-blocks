@@ -75,7 +75,8 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=420, log=print)
 
     ws = os.path.join(out_dir, f"uipc_ws_{gi}")
     os.makedirs(ws, exist_ok=True)
-    world = World(Engine("cuda", ws))
+    engine = Engine("cuda", ws)  # keep a reference: World only holds a weak one
+    world = World(engine)
     cfg = Scene.default_config()
     cfg["dt"] = 1.0 / 60
     cfg["contact"]["d_hat"] = 0.002

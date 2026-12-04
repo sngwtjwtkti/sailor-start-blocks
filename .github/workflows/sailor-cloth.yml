@@ -19,6 +19,11 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - run: pip install modal
+      - uses: actions/cache@v4
+        with:
+          path: sailor-engine/engine-core/target
+          key: engine-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: engine-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}-
       - name: Build engine and export the sewing scene
         shell: bash
         run: |
@@ -39,6 +44,8 @@ jobs:
         if: always()
         shell: bash
         run: |
+          N=$(ls out/scene/garment_*_rest.obj | wc -l); D=$(ls out/draped/garment_*.obj 2>/dev/null | wc -l)
+          if [ "$N" != "$D" ]; then echo "::error::libuipc produced $D of $N garments: no fallback to the old solver"; exit 1; fi
           FAB=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/cloth/request.json')).get('fabrics','2,1,2'))")
           SAILOR_DRAPE_CACHE=out/draped sailor-engine/engine-core/target/release/engine-core --drape /tmp/anny/src/anny/data/mpfb2 $SPECS --fabrics $FAB --out out/render --samples 32 2>&1 | tee out/render.log || true
       - name: Publish to gpu-results
@@ -47,7 +54,7 @@ jobs:
         run: |
           git config user.name "sailor-ci"; git config user.email "ci@sailor.invalid"
           RUN=cloth-${{ github.run_number }}; mkdir -p /tmp/pub/$RUN
-          cp out/*.log /tmp/pub/$RUN/ 2>/dev/null; cp out/draped/*.json out/draped/*.log out/draped/*.obj /tmp/pub/$RUN/ 2>/dev/null; cp out/render/*.png out/render/*.json /tmp/pub/$RUN/ 2>/dev/null || true
+          cp out/*.log /tmp/pub/$RUN/ 2>/dev/null || true; cp out/draped/*.json out/draped/*.log out/draped/*.obj /tmp/pub/$RUN/ 2>/dev/null || true; cp out/render/*.png out/render/*.json /tmp/pub/$RUN/ 2>/dev/null || true
           if git fetch origin gpu-results 2>/dev/null; then git checkout -q -B gpu-results FETCH_HEAD; else git checkout -q --orphan gpu-results; git rm -rf . -q || true; fi
           mkdir -p $RUN && cp /tmp/pub/$RUN/* $RUN/ 2>/dev/null || true
           git add $RUN && git commit -qm "Cloth results $RUN" && git push -q origin gpu-results
