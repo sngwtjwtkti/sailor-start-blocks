@@ -3099,7 +3099,13 @@ function moDevice(){var u=navigator.userAgent;return /iphone|ipod/i.test(u)?'iPh
 function moNeedsInstall(){return moIOS()&&!moStandalone()}
 function notificationsSheet(g){
   if(moNeedsInstall()){sheet('<div class="mo-stk" aria-hidden="true"></div><h2>Add Sailor to your home screen</h2><p>On iPhone and iPad, notifications work once Sailor is on your home screen. It takes ten seconds and costs nothing.</p><button class="btn btn-primary publish-action" id="moInst" type="button">'+icon('plus')+'Show me how</button><button class="btn btn-quiet" data-close type="button">Not now</button>',function(sh){sh.querySelector('#moInst').addEventListener('click',function(){closeSheet(true);moInstallFlow()})});return}
+  if(NATIVE){nativePerm().then(function(p){if(p==='prompt'||p==='prompt-with-rationale')notificationsSheetGo(g)});return}
   if(!('Notification' in window)||Notification.permission!=='default')return;
+  notificationsSheetGo(g);
+}
+function nativePerm(){try{return window.Capacitor.Plugins.PushNotifications.checkPermissions().then(function(r){return r.receive}).catch(function(){return 'denied'})}catch(e){return Promise.resolve('denied')}}
+function reqPerm(){if(NATIVE)return nativePush(true).then(function(ok){return ok?'granted':'denied'});return Notification.requestPermission()}
+function notificationsSheetGo(g){
   MO.set('notifAsked');
   var title=g&&g.title?g.title:'Your game';
   var list=[[title+' is ready','It passed its tests. Tap to play.','now'],['Sailor needs you','Your build is paused. Everything is saved.','2m'],['New version shipped',title+' just got better.','1h'],[title+' needs a retry','Tap to see what happened and try again.','3h']];
@@ -3107,8 +3113,8 @@ function notificationsSheet(g){
   function(s){
     var next=moWheel(s.querySelector('.mo-stk'),list),iv=setInterval(next,2600);s.cleanup=function(){clearInterval(iv)};
     s.querySelector('#moAllow').addEventListener('click',function(){var b=this;b.disabled=true;
-      Notification.requestPermission().then(function(r){
-        if(r==='granted'){moNotifyReg();notifSave({master:true});pushSynced=false;pushSync();sheetFeedback(s,'Notifications are on. We’ll let you know.',false);b.innerHTML=icon('check')+'Notifications on';track('notifications_enabled');setTimeout(function(){if(sheetIsOpen(s))closeSheet()},1400)}
+      reqPerm().then(function(r){
+        if(r==='granted'){if(!NATIVE)moNotifyReg();notifSave({master:true});pushSynced=false;pushSync();sheetFeedback(s,'Notifications are on. We’ll let you know.',false);b.innerHTML=icon('check')+'Notifications on';track('notifications_enabled');setTimeout(function(){if(sheetIsOpen(s))closeSheet()},1400)}
         else{b.disabled=false;sheetFeedback(s,r==='denied'?'Notifications are blocked. Turn them on for this site in your browser settings.':'No problem. You can turn them on any time.',r==='denied')}
       });
     });
@@ -3376,7 +3382,22 @@ async function notifSave(patch){
 }
 function b64u(b){var pad='='.repeat((4-b.length%4)%4),r=atob((b+pad).replace(/-/g,'+').replace(/_/g,'/')),o=new Uint8Array(r.length);for(var i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o}
 async function authTok(){var ss=await sb.auth.getSession();return ss.data.session&&ss.data.session.access_token}
+var NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+var fcmTok=null;
+async function nativePush(ask){
+  try{
+    var PN=window.Capacitor.Plugins.PushNotifications;if(!PN)return false;
+    var pr=await PN.checkPermissions();
+    if(pr.receive!=='granted'){if(!ask)return false;pr=await PN.requestPermissions();if(pr.receive!=='granted')return false}
+    try{await PN.createChannel({id:'sailor',name:'Sailor',importance:4,visibility:1})}catch(e){}
+    if(!nativePush.wired){nativePush.wired=true;
+      PN.addListener('registration',async function(t){fcmTok=t.value;var tk=await authTok();if(tk)fetch('/api/push/me',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({fcm:t.value})}).catch(function(){})});
+      PN.addListener('pushNotificationActionPerformed',function(a){var d=a.notification&&a.notification.data||{};var u=d.url||'';if(u.indexOf('#')>-1)location.hash=u.slice(u.indexOf('#'));else if(u)location.hash=u.charAt(0)==='/'?'#'+u:'#/'+u})}
+    await PN.register();return true;
+  }catch(e){return false}
+}
 async function pushSubscribe(){
+  if(NATIVE)return nativePush(false);
   try{
     var reg=await moNotifyReg();if(!reg||!reg.pushManager)return false;
     var sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID_PUB)});
@@ -3386,6 +3407,7 @@ async function pushSubscribe(){
   }catch(e){return false}
 }
 async function pushUnsubscribe(){
+  if(NATIVE){try{var tk0=await authTok();if(tk0&&fcmTok)await fetch('/api/push/me',{method:'DELETE',headers:{'content-type':'application/json',authorization:'Bearer '+tk0},body:JSON.stringify({fcm:fcmTok})})}catch(e){}return}
   try{
     var reg=await moNotifyReg(),sub=reg&&reg.pushManager&&await reg.pushManager.getSubscription(),tk=await authTok();
     if(tk&&sub)await fetch('/api/push/me',{method:'DELETE',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify({endpoint:sub.endpoint})});
@@ -3394,7 +3416,9 @@ async function pushUnsubscribe(){
 }
 var pushSynced=false;
 function pushSync(){
-  if(pushSynced||!user||!('Notification' in window)||Notification.permission!=='granted'||notifPrefs().master===false)return;
+  if(pushSynced||!user||notifPrefs().master===false)return;
+  if(NATIVE){pushSynced=true;nativePush(false);return}
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
   pushSynced=true;pushSubscribe();
 }
 function notificationSettings(){

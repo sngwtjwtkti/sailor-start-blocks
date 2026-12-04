@@ -1,5 +1,6 @@
 import { buildPushPayload } from "@block65/webcrypto-web-push";
 import { VAPID_PUBLIC_KEY } from "@/lib/push";
+import { sendFcm } from "@/lib/fcm.server";
 
 // Every notification event Sailor can send, with whether it is on by default.
 // Delivery is free: browser Web Push (VAPID) straight to the user's installed app or browser.
@@ -40,5 +41,9 @@ export async function notifyUser(o: { userId: string; event: string; gameId?: st
     } catch { /* ignore one bad device */ }
   }));
   if (dead.length) await db.from("user_push_subscriptions").delete().in("id", dead);
-  return { sent };
+  // Android app devices (FCM)
+  const { data: toks } = await db.from("user_fcm_tokens").select("token").eq("user_id", o.userId).limit(20);
+  const f = await sendFcm(((toks ?? []) as { token: string }[]).map((t) => t.token), { title: o.title, body: o.body, url: o.url || "/", ...(o.gameId ? { game: o.gameId } : {}), tag: msg.data.tag });
+  if (f.dead.length) await db.from("user_fcm_tokens").delete().in("token", f.dead);
+  return { sent: sent + f.sent };
 }
