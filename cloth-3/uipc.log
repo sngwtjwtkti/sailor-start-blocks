@@ -1,0 +1,26 @@
+garment 0
+  0 seam pairs welded flat, 402 to sew, 6 pieces
+  piece 0: moved 3.3 cm back to clear the body/layers
+  piece 2: moved 2.0 cm back to clear the body/layers
+  piece 4: moved 3.3 cm back to clear the body/layers
+  frame 30: max seam gap 3.6 mm, 3s
+  frame 60: max seam gap 3.6 mm, 3s
+  frame 90: max seam gap 3.6 mm, 3s
+  frame 120: max seam gap 3.6 mm, 3s
+  -> {'garment': 0, 'frames': 120, 'seconds': 3.5, 'max_seam_gap_mm': 3.58, 'max_edge_stretch': 1.267, 'sewn': True}
+garment 1
+  56 seam pairs welded flat, 248 to sew, 6 pieces
+  piece 1: moved 6.0 cm back to clear the body/layers
+  piece 2: moved 5.8 cm forward to clear the body/layers
+  piece 5: moved 6.0 cm back to clear the body/layers
+  piece 6: moved 5.8 cm forward to clear the body/layers
+ERROR RuntimeError('libuipc rejected the scene for garment 1 (see the error above)')
+Traceback (most recent call last):
+  File "/root/modal_cloth.py", line 30, in drape
+    uipc_drape.run(d, o, log=log)
+  File "/root/uipc_drape.py", line 231, in run
+    X, F, r = drape_one(gi, d, obsV, obsF, out_dir, log=log)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/uipc_drape.py", line 192, in drape_one
+    raise RuntimeError(f"libuipc rejected the scene for garment {gi} (see the error above)")
+RuntimeError: libuipc rejected the scene for garment 1 (see the error above)
