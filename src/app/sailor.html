@@ -840,9 +840,118 @@ body.view-play .swipe-edge{display:block}
 @keyframes m-settle{0%{transform:rotate(5deg) scale(1.05,.95)}35%{transform:rotate(-3deg) scale(.99,1.02)}65%{transform:rotate(1.5deg)}100%{transform:none}}
 @keyframes m-billow{0%{transform:scaleX(1)}35%{transform:scaleX(1.1) skewY(-2deg)}70%{transform:scaleX(.97)}100%{transform:none}}
 @keyframes m-flutter{0%,100%{transform:none}25%{transform:skewY(-12deg) scaleX(.9)}60%{transform:skewY(8deg) scaleX(1.06)}}
+/* ===== Splash: "The Launch" ===== */
+#sp{position:fixed;inset:0;z-index:99990;overflow:hidden;animation:spFail .4s ease 8.5s forwards}
+@keyframes spFail{to{opacity:0;visibility:hidden;pointer-events:none}}
+#sp .sp-bg{position:absolute;inset:0;background:var(--bg)}
+#sp .sp-box{position:absolute;left:50%;top:50%;width:390px;height:780px;margin:-390px 0 0 -195px;transform-origin:50% 50%}
+#sp .sp-boatpos,#sp .sp-arc,#sp .sp-heel,#sp .sp-bob{position:absolute;left:0;top:0;width:0;height:0}
+#sp .sp-boatpos{left:195px;top:335px}
+#sp .sp-heel{transform-origin:0 36px}
+#sp svg.boat{position:absolute;left:-83px;top:-72px;width:166px;height:145px;overflow:visible}
+#sp .boat .hull{stroke:var(--ink);stroke-width:1.2;stroke-linejoin:round}
+#sp .sp-wave{position:absolute;left:0;top:400px;overflow:hidden}
+#sp .sp-word{position:absolute;left:0;right:0;top:440px;display:flex;justify-content:center;font:400 64px/1 var(--display);letter-spacing:-.03em;color:var(--ink)}
+#sp .sp-word span{display:inline-block}
+#sp .sp-tag{position:absolute;left:0;right:0;top:512px;text-align:center;font:600 15px var(--body);color:var(--muted);letter-spacing:.02em;opacity:0}
+#sp .sp-fd{position:absolute;left:0;top:0;width:7px;height:7px;border-radius:50%;background:var(--ink);opacity:0}
+#sp.sp-warm .sp-word,#sp.sp-warm .sp-tag{display:none}
+#sp.sp-out{pointer-events:none}
+body.sp-on #hboat{visibility:hidden}
 </style>
 </head>
 <body>
+<!-- Splash: paints before any script so there is never a white flash -->
+<div id="sp" aria-hidden="true"><div class="sp-bg" id="spBg"></div><div class="sp-box">
+  <svg class="sp-wave" width="390" height="40" viewBox="0 0 390 40"><g id="spWaveG"><path id="spWave" fill="none" stroke="var(--ink)" stroke-width="2.4" stroke-linecap="round" d=""/></g></svg>
+  <div class="sp-word" id="spWord"></div><div class="sp-tag" id="spTag">Describe it. Play it.</div><div id="spFoam"></div>
+  <div class="sp-boatpos" id="spPos"><div class="sp-arc" id="spArc"><div class="sp-heel" id="spHeel"><div class="sp-bob" id="spBob"><svg class="boat" id="spBoat" viewBox="0 0 64 56"></svg></div></div></div></div>
+</div></div>
+<script>
+(function(){
+"use strict";
+var sp=document.getElementById('sp');if(!sp)return;
+var calm=false;try{calm=matchMedia('(prefers-reduced-motion:reduce)').matches}catch(e){}
+function gone(){document.body.classList.remove('sp-on');if(sp.parentNode)sp.parentNode.removeChild(sp);window.SailorSplash.done=true}
+window.SailorSplash={ready:function(){},done:false};
+if(calm){gone();return}
+document.body.classList.add('sp-on');
+var warm=false;try{warm=sessionStorage.getItem('sailor.splash')==='1';sessionStorage.setItem('sailor.splash','1')}catch(e){}
+if(warm)sp.classList.add('sp-warm');
+var $=function(s){return document.getElementById(s)};
+var BOATG='<path class="mast" d="M33 4.5 C33.4 16 32.6 30 33 42"/><path class="flag" d="M33.4 5 L42 7.8 L33.2 10.6 Z"/><path class="main" d="M35.8 9.5 C43.8 17.4 49.8 27.8 52.4 38 C47 37.2 41 37.9 35.4 37.6 Z"/><path class="hatch" d="M38.5 15.5 C43 21 46.5 27.5 48.4 34.5 M37.2 24.5 C40.5 28 43 31.8 44.6 35.5"/><path class="jib" d="M30.2 13.2 C25.3 21.8 19.4 30 13.6 38 C19.5 37.4 25 38 30.4 37.6 Z"/><path class="hatch" d="M27.8 18.5 C24.6 23.5 21.4 28 18 33.5 M27.6 28 C25.2 30.5 23.2 33 21.5 35.2"/><path class="hull" d="M5.6 41.6 C20 40.8 44 41.2 58.4 41.4 L51.4 50.4 C50.6 51.6 49.2 51.8 47.8 51.7 L16.4 51.4 C14.6 51.4 13.7 51 13 50 Z"/><path class="hl" d="M14.5 45.8 C24 45.3 40 45.9 49 45.6"/>';
+var B=$('spBoat');B.innerHTML=BOATG;
+var q=function(c){return B.querySelector(c)},mast=q('.mast'),flag=q('.flag'),main=q('.main'),jib=q('.jib'),hull=q('.hull'),hl=q('.hl'),hatches=B.querySelectorAll('.hatch');
+var d='M-80 20';for(var i=0;i<12;i++)d+=' q 20 -14 40 0 t 40 0';$('spWave').setAttribute('d',d);
+var word=$('spWord');'Sailor'.split('').forEach(function(c){var s=document.createElement('span');s.textContent=c;word.appendChild(s)});
+var letters=[].slice.call(word.children);
+var foamHost=$('spFoam'),foam=[];for(i=0;i<7;i++){var f=document.createElement('i');f.className='sp-fd';foamHost.appendChild(f);foam.push(f)}
+var scale=1;function fit(){scale=Math.max(.7,Math.min(innerWidth/390,innerHeight/700,1.25));sp.querySelector('.sp-box').style.transform='scale('+scale+')'}
+fit();addEventListener('resize',fit);
+
+var OUT='cubic-bezier(.22,1,.36,1)',INOUT='cubic-bezier(.65,0,.35,1)',BACK='cubic-bezier(.34,1.56,.64,1)';
+var anims=[];
+function A(el,kf,at,dur,ease){var a=el.animate(kf,{duration:dur*1000,easing:ease||'linear',fill:'both'});a.pause();anims.push({a:a,at:at*1000});return a}
+[mast,hull].forEach(function(p){p.setAttribute('pathLength','1');p.style.strokeDasharray='1'});
+A(mast,[{strokeDashoffset:1},{strokeDashoffset:0}],.22,.4,INOUT);
+A(hull,[{strokeDashoffset:1,fillOpacity:0},{strokeDashoffset:0,fillOpacity:0,offset:.7},{strokeDashoffset:0,fillOpacity:1}],.38,.55,INOUT);
+A(hl,[{opacity:0},{opacity:1}],.85,.15);
+[main,jib].forEach(function(p){p.style.transformBox='view-box';p.style.transformOrigin='33px 26px'});
+A(main,[{transform:'scaleX(0)',opacity:0},{transform:'scaleX(1.12)',opacity:1,offset:.6},{transform:'scaleX(1)',opacity:1}],1.0,.5,BACK);
+A(jib,[{transform:'scaleX(0)',opacity:0},{transform:'scaleX(1.12)',opacity:1,offset:.6},{transform:'scaleX(1)',opacity:1}],1.08,.5,BACK);
+hatches.forEach(function(h){A(h,[{opacity:0},{opacity:1}],1.38,.25)});
+flag.style.transformBox='view-box';flag.style.transformOrigin='33px 8px';
+A(flag,[{transform:'scale(0)',opacity:0},{transform:'scale(1.35) rotate(-12deg)',opacity:1,offset:.25},{transform:'rotate(10deg)',offset:.5},{transform:'rotate(-5deg)',offset:.72},{transform:'rotate(2deg)',offset:.88},{transform:'rotate(0)'}],1.18,.75,'ease-out');
+A($('spHeel'),[{transform:'translateY(0) scale(1,1) rotate(0)',offset:0},{transform:'translateY(5px) scale(1.06,.92)',offset:.16,easing:OUT},{transform:'translateY(-14px) scale(.96,1.07) rotate(-6deg)',offset:.42,easing:INOUT},{transform:'translateY(2px) scale(1.03,.97) rotate(3deg)',offset:.68,easing:INOUT},{transform:'translateY(0) scale(1,1) rotate(0)',offset:1}],.88,.95);
+var wv=$('spWave');wv.setAttribute('pathLength','1');wv.style.strokeDasharray='1';
+A(wv,[{strokeDashoffset:1},{strokeDashoffset:0}],1.0,.7,INOUT);
+foam.forEach(function(f,k){
+  var ang=-0.9-Math.random()*.7,sp2=48+Math.random()*42,pts=[],N=8;
+  for(var j=0;j<=N;j++){var u=j/N,x=Math.cos(ang)*sp2*u*1.6+30,y=Math.sin(ang)*sp2*u*1.6+66*u*u;pts.push({transform:'translate('+(258+x)+'px,'+(392+y)+'px) scale('+(1-u*.7)+')',opacity:u<.1?0:1-u,offset:u})}
+  A(f,pts,1.22+k*.04,.65)});
+A($('spPos'),[{transform:'translateY(0)'},{transform:'translateY(-52px)'}],1.45,.5,INOUT);
+letters.forEach(function(l,k){A(l,[{transform:'translateY(34px) scale(.85,1.2)',opacity:0},{transform:'translateY(-7px) scale(1.04,.96)',opacity:1,offset:.6},{transform:'translateY(0) scale(1)',opacity:1}],1.55+k*.06,.5,OUT)});
+A($('spTag'),[{transform:'translateY(10px)',opacity:0},{transform:'translateY(0)',opacity:1}],2.0,.4,OUT);
+
+var HOLD=warm?1.45:2.4,t=warm?.86:0,state='intro',last=performance.now(),idleT=0,isReady=false,started=performance.now();
+function frame(t,e){
+  anims.forEach(function(o){o.a.currentTime=t*1000-o.at});
+  $('spBob').style.transform='translateY('+(Math.sin(t*6.2)*2.6*e)+'px) rotate('+(Math.sin(t*3.4+1)*2.2*e)+'deg)';
+  $('spWaveG').style.transform='translateX('+(-((t*60)%80))+'px)';
+}
+var raf=function(n){
+  if(state==='done')return;
+  var dt=Math.min(.05,(n-last)/1000);last=n;
+  if(state==='intro'){t+=dt;if(t>=HOLD){t=HOLD;state='hold'}frame(t,Math.max(0,Math.min(1,(t-1.1)/.35)))}
+  else if(state==='hold'){idleT+=dt;frame(HOLD,1);$('spWaveG').style.transform='translateX('+(-(((HOLD+idleT)*60)%80))+'px)';$('spBob').style.transform='translateY('+(Math.sin((HOLD+idleT)*6.2)*2.6)+'px) rotate('+(Math.sin((HOLD+idleT)*3.4+1)*2.2)+'deg)';
+    if(isReady||performance.now()-started>6500){handoff();return}}
+  requestAnimationFrame(raf)};
+frame(t,0);requestAnimationFrame(function(n){last=n;raf(n)});
+window.SailorSplash.ready=function(){isReady=true};
+
+function handoff(){
+  state='done';sp.classList.add('sp-out');
+  var arc=$('spArc'),hb=document.getElementById('hboat'),hdr=document.getElementById('apphdr'),tgtSvg=hb&&hb.querySelector('svg'),tr=null;
+  if(hb&&hdr&&!hdr.hidden&&tgtSvg){var r=tgtSvg.getBoundingClientRect();if(r.width>4)tr=r}
+  var cur=B.getBoundingClientRect(),cx=cur.left+cur.width/2,cy=cur.top+cur.height/2;
+  var dur=620,fin=function(){gone();try{window.SailorMotion&&window.SailorMotion.boat&&window.SailorMotion.boat('nod',800)}catch(e){}};
+  var fade=function(el,ms,delay){el.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-18px)'}],{duration:ms,delay:delay||0,easing:'ease-in',fill:'forwards'})};
+  if(!warm){fade($('spWord'),300);fade($('spTag'),240)}
+  $('spWave').parentNode.animate([{opacity:1},{opacity:0}],{duration:300,easing:'ease-in',fill:'forwards'});
+  if(tr){
+    var dx=(tr.left+tr.width/2-cx)/scale,dy=(tr.top+tr.height/2-cy)/scale,k=tr.width/cur.width,side=dx<0?-1:1;
+    var a=arc.animate([{transform:'translate(0,0) scale(1) rotate(0)'},{transform:'translate('+(dx*.5+side*30)+'px,'+(dy*.5-40)+'px) scale('+(1+(k-1)*.55)+') rotate('+(8*(dx>=0?1:-1))+'deg)',offset:.5},{transform:'translate('+dx+'px,'+dy+'px) scale('+k+') rotate(0)'}],{duration:dur,easing:INOUT,fill:'forwards'});
+    $('spBg').animate([{opacity:1},{opacity:0}],{duration:420,delay:dur*.2,easing:'ease-out',fill:'forwards'});
+    a.onfinish=fin;
+    setTimeout(function(){try{window.SailorMotion&&window.SailorMotion.enter&&window.SailorMotion.enter()}catch(e){}},dur*.3);
+  }else{
+    arc.animate([{transform:'translate(0,0) scale(1)',opacity:1},{transform:'translate(0,-60px) scale(.9)',opacity:0}],{duration:420,easing:'ease-in',fill:'forwards'});
+    $('spBg').animate([{opacity:1},{opacity:0}],{duration:400,delay:100,easing:'ease-out',fill:'forwards'});setTimeout(fin,560);
+  }
+}
+})();
+</script>
+
 
 <!-- Landing -->
 <section data-view="landing" class="landing" hidden>
@@ -2628,6 +2737,7 @@ async function boot(){
     $$('[data-view]').forEach(function(v){v.hidden=v.getAttribute('data-view')!==(user?'home':'landing')});
   }
   if(window.__sailorRescue)window.__sailorRescue();
+  try{window.SailorSplash&&window.SailorSplash.ready()}catch(e){}
   sb.auth.onAuthStateChange(function(event,session){
     var had=!!user;user=session?session.user:null;
     setTimeout(function(){
@@ -3180,11 +3290,11 @@ var Motion=(function(){
     })});
   }).observe(document.body,{childList:true});
 
-  window.SailorMotion={burst:burst,boat:boat,calm:calm};
+  window.SailorMotion={burst:burst,boat:boat,calm:calm,enter:function(){var v=document.querySelector('[data-view]:not([hidden])');if(v)viewEnter(v)}};
   return {arrive:arrive,burst:burst,boat:boat,calm:calm};
 })();
 
-boot().catch(function(e){console.error('Boot failed',e);try{onRoute()}catch(_){}});
+boot().catch(function(e){console.error('Boot failed',e);try{onRoute()}catch(_){}try{window.SailorSplash&&window.SailorSplash.ready()}catch(_){}});
 })();
 </script>
 </body>
