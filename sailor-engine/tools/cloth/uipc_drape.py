@@ -228,22 +228,17 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
                 break
     X = current()
     # close the sewn seams: stitched pairs sit one contact distance (~3.5 mm) apart, which renders as a light line; meet in the middle
-    # vertices on two seams (corners) form clusters: move every cluster to its mean so no corner is left open
-    par = list(range(len(X)))
-
-    def fnd(a):
-        while par[a] != a:
-            par[a] = par[par[a]]
-            a = par[a]
-        return a
-    for a_, b_ in sew:
-        par[fnd(rep[a_])] = fnd(rep[b_])
-    root = np.array([fnd(i) for i in range(len(X))])
+    # close each seam pair at its midpoint; a vertex on several pairs (corner) takes the mean of its pairs' midpoints.
+    # (never chain pairs into big clusters: that collapses cloth and stretches the neighbouring edges)
+    A, B = rep[sew[:, 0]], rep[sew[:, 1]]
+    mid = (X[A] + X[B]) / 2
     sums = np.zeros_like(X); cnt = np.zeros(len(X))
-    np.add.at(sums, root, X); np.add.at(cnt, root, 1)
-    X = sums[root] / cnt[root, None]
+    np.add.at(sums, A, mid); np.add.at(cnt, A, 1)
+    np.add.at(sums, B, mid); np.add.at(cnt, B, 1)
+    m = cnt > 0
+    X[m] = sums[m] / cnt[m, None]
     # closing seams moves only seam points (~2 mm); keep exactly those from ending up under the surface below
-    seam_pts = np.zeros(len(X), bool); seam_pts[rep[sew].ravel()] = True; seam_pts = seam_pts[root] if False else seam_pts
+    seam_pts = np.zeros(len(X), bool); seam_pts[rep[sew].ravel()] = True; 
     on = vertex_normals(obstacle_V, obstacle_F)
     dd, ii = cKDTree(obstacle_V).query(X)
     sd = np.einsum("ij,ij->i", X - obstacle_V[ii], on[ii])
