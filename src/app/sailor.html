@@ -858,6 +858,34 @@ body.view-play .swipe-edge{display:block}
 #sp.sp-warm .sp-word,#sp.sp-warm .sp-tag{display:none}
 #sp.sp-out{pointer-events:none}
 body.sp-on #hboat{visibility:hidden}
+
+/* ===== Skeletons: anything that takes time to load shows its final shape first ===== */
+.sk{position:relative;display:block;overflow:hidden;background:var(--surface-2);border-radius:10px;min-width:0}
+.sk::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(100deg,transparent 18%,color-mix(in srgb,var(--ink) 9%,transparent) 50%,transparent 82%);animation:sk-sweep 1.35s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes sk-sweep{to{transform:translateX(100%)}}
+@keyframes sk-in{from{opacity:0;translate:0 8px}to{opacity:1;translate:0 0}}
+.sk-line{height:12px;border-radius:6px}.sk-line.t{height:15px}.w20{width:20%}.w30{width:30%}.w40{width:40%}.w50{width:50%}.w60{width:60%}.w75{width:75%}.w90{width:90%}.w100{width:100%}
+.sk-thumb{width:60px;height:60px;border-radius:13px;flex:none}
+.sk-pill{width:64px;height:22px;border-radius:999px;flex:none}
+.sk-row,.sk-in{animation:sk-in .35s var(--m-out,ease-out) both;animation-delay:calc(var(--i,0)*55ms)}
+.sk-grow{display:flex;align-items:center;gap:14px;width:100%;border:1.5px solid var(--wave);background:var(--surface);border-radius:18px;padding:10px}
+.sk-meta{display:grid;gap:8px;flex:1;min-width:0}
+.sk-led{display:flex;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--wave);list-style:none}
+.sk-led .sk-meta{gap:7px}
+.sk-pack{height:104px;border-radius:18px}
+.sk-bubble{height:46px;border-radius:20px 20px 6px 20px;margin-left:auto}
+.sk-thread{display:grid;gap:16px;padding:6px 0}
+.sk-sailor{display:grid;gap:9px}
+.sk-sheet{display:grid;gap:12px;padding:6px 0 14px}
+.sk-btn{height:48px;border-radius:999px}
+.sk-text{color:transparent!important;background:var(--surface-2);border-radius:7px;position:relative;overflow:hidden;min-width:3.2ch;display:inline-block}
+.sk-text::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(100deg,transparent 18%,color-mix(in srgb,var(--ink) 9%,transparent) 50%,transparent 82%);animation:sk-sweep 1.35s cubic-bezier(.4,0,.2,1) infinite}
+.sk-play{position:absolute;inset:0;z-index:2;display:grid;place-items:center;pointer-events:none;transition:opacity .35s ease}
+.sk-play>.sk{position:absolute;inset:0;border-radius:0}
+.sk-play svg{position:relative;width:64px;height:56px;animation:bob 3s ease-in-out infinite}
+.sk-play.out{opacity:0}
+.sk-sheet[hidden],.sk-play[hidden]{display:none}
+@media (prefers-reduced-motion:reduce){.sk::after,.sk-text::after{display:none}.sk-row,.sk-in{animation:none}}
 </style>
 </head>
 <body>
@@ -1042,7 +1070,7 @@ function handoff(){
       <button class="pill up" id="upBtn" type="button" hidden data-icon-l="zap">Upgrade</button>
     </div>
     <div class="hdr-right">
-      <button class="pill cred" id="credBtn" type="button" aria-label="Your credits"><svg class="boat mini" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><span id="credVal">…</span></button>
+      <button class="pill cred" id="credBtn" type="button" aria-label="Your credits"><svg class="boat mini" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><span id="credVal" class="sk-text">…</span></button>
       <button class="pill pub" id="pubBtn" type="button" hidden data-icon-l="rocket">Publish</button>
       <button class="ibtn" id="homeBtn" type="button" aria-label="Back to home" data-icon="home"></button>
     </div>
@@ -1145,7 +1173,7 @@ function handoff(){
 <section data-view="credits" class="app credits" hidden>
   <button class="cback" id="credBack" type="button" aria-label="Back to your game" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back to game</span></button>
   <h1>Credits</h1>
-  <div class="cbal"><svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><strong id="cbalNum">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
+  <div class="cbal"><svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><strong id="cbalNum" class="sk-text">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
   <p class="sub">You only pay for the work Sailor actually does on your game. Every step is measured exactly and shown below.</p>
   <h2 class="ch2">Top up</h2>
   <p class="price-note" id="priceState" role="status"></p>
@@ -1482,7 +1510,7 @@ async function loadWallet(){
 }
 function paintWallet(){
   var avail=wallet?Number(wallet.balance)-Number(wallet.held||0):0;
-  $('#credVal').textContent=wallet?fmtCred(avail):'…';
+  $('#credVal').textContent=wallet?fmtCred(avail):'…';skWallet();
   $('#credBtn').classList.toggle('low',!!wallet&&avail<10);
   if(route&&route.name==='credits'){$('#cbalNum').textContent=wallet?fmtCred(avail):'…';$('#cbalHeld').textContent=wallet&&Number(wallet.held)>0?fmtCred(wallet.held)+' reserved for a step in progress':''}
   maybeAutoTop();
@@ -1500,7 +1528,7 @@ async function creatorRequest(path,options){
  var j=await r.json().catch(function(){return {}});if(!r.ok)throw new Error(j.error||'Could not save. Please try again.');return j;
 }
 async function renderCredits(){
- paintWallet();loadWallet();loadLedger();$('#priceState').textContent='Checking prices…';
+ paintWallet();loadWallet();loadLedger();$('#priceState').textContent='';$('#packs').innerHTML=skPacks();
  try{var r=await fetch('/api/credits/prices',{signal:AbortSignal.timeout(20000)});var result=await r.json();if(!r.ok)throw new Error(result.error||'Could not load prices');
   $('#priceState').textContent='';
   $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+esc(Number(k.price_usd).toFixed(2))+'</em></button>'}).join('');
@@ -1545,6 +1573,7 @@ async function maybeAutoTop(){
   }catch(e){}
 }
 async function loadLedger(){
+  if(!$('#ledger').children.length)$('#ledger').innerHTML=skLedger(5);
   var r=await sb.from('credit_ledger').select('delta,kind,model,tokens,note,created_at,game_id,payment_currency,payment_amount_minor').order('created_at',{ascending:false}).limit(40);
   var L=r.data||[];
   $('#ledger').innerHTML=L.length?L.map(function(x){
@@ -1576,10 +1605,10 @@ async function payIntent(path,body){
 }
 function checkoutSheet(o){
   var legal=o.once?'By paying you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a>. This is a one-time charge of '+esc(o.price)+'; credits are added right after payment.':'By subscribing you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a> and authorize '+esc(o.price)+' to be charged every month until you cancel. Cancel any time.';
-  var s=sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="sheet-feedback" data-feedback hidden></div><div class="pay-host"><p class="fine">Loading secure checkout…</p></div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>');
+  var s=sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="sheet-feedback" data-feedback hidden></div><div class="pay-host">'+skCheckout()+'</div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>');
   async function start(){
     var host=s.querySelector('.pay-host');
-    host.innerHTML='<p class="fine">Loading secure checkout…</p>';
+    host.innerHTML=''+skCheckout()+'';
     try{
       if(!stripeKey){var cfg=await fetch('/api/stripe/config').then(function(r){return r.json()});stripeKey=cfg.key||null}
       if(!stripeKey)throw new Error('Secure checkout is not configured yet. Please try again in a little while.');
@@ -1839,10 +1868,20 @@ async function loadThumbnails(){
   if(user&&user.id===owner&&route.name==='games')renderGames();
 }
 function ago(ts){var s=(Date.now()-new Date(ts).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+' min ago';if(s<86400)return Math.floor(s/3600)+' h ago';return Math.floor(s/86400)+' d ago'}
+
+/* ---------- Skeleton templates ---------- */
+function skI(i){return ' style="--i:'+i+'"'}
+function skGames(n){var h='';for(var i=0;i<(n||5);i++)h+='<li class="sk-row" role="presentation"'+skI(i)+'><div class="sk-grow"><span class="sk sk-thumb"></span><span class="sk-meta"><span class="sk sk-line t w60"></span><span class="sk sk-line w90"></span><span class="sk sk-line w30"></span></span><span class="sk sk-pill"></span></div></li>';return h}
+function skLedger(n){var h='';for(var i=0;i<(n||6);i++)h+='<li class="sk-led sk-row" role="presentation"'+skI(i)+'><span class="sk-meta" style="flex:1"><span class="sk sk-line t w'+(i%2?'50':'75')+'"></span><span class="sk sk-line w30"></span></span><span class="sk sk-line w20" style="align-self:center;max-width:56px"></span></li>';return h}
+function skPacks(){var h='';for(var i=0;i<4;i++)h+='<span class="sk sk-pack sk-in"'+skI(i)+'></span>';return h}
+function skThread(){return '<div class="sk-thread" role="status" aria-label="Loading your game"><span class="sk sk-bubble w60 sk-in"></span><div class="sk-sailor sk-in"'+skI(1)+'><span class="sk sk-line t w30"></span><span class="sk sk-line w100"></span><span class="sk sk-line w90"></span><span class="sk sk-line w75"></span></div><span class="sk sk-bubble w40 sk-in"'+skI(2)+'></span><div class="sk-sailor sk-in"'+skI(3)+'><span class="sk sk-line w100"></span><span class="sk sk-line w60"></span></div></div>'}
+function skSheet(label,btn){return '<div class="sk-sheet" data-loading role="status" aria-label="'+label+'"><span class="sk sk-line t w50 sk-in"></span><span class="sk sk-line w100 sk-in"'+skI(1)+'></span><span class="sk sk-line w90 sk-in"'+skI(2)+'></span><span class="sk sk-line w75 sk-in"'+skI(3)+'></span>'+(btn===false?'':'<span class="sk sk-btn sk-in"'+skI(4)+'></span>')+'</div>'}
+function skCheckout(){return '<div class="sk-sheet" role="status" aria-label="Loading secure checkout"><span class="sk sk-btn sk-in"></span><span class="sk sk-line w40 sk-in"'+skI(1)+'></span><span class="sk sk-btn sk-in"'+skI(2)+'></span><span class="sk sk-btn sk-in"'+skI(3)+'></span></div>'}
+function skWallet(){var a=$('#credVal'),b=$('#cbalNum');[a,b].forEach(function(el){if(el)el.classList.toggle('sk-text',!wallet)})}
 var buildState={};
 async function loadGames(){
   var ul=$('#glist');
-  if(!games.length)ul.innerHTML='<li class="empty">Loading your games…</li>';
+  if(!games.length)ul.innerHTML=skGames(5);
   else renderGames();
   var r=await sb.from('games').select('*').order('created_at',{ascending:false});
   if(r.error){ul.innerHTML='<li class="empty">Could not load your games: '+esc(r.error.message)+'</li>';return}
@@ -2000,7 +2039,7 @@ $('#diagnosticForm').addEventListener('submit',async function(e){
 
 /* ---------- History ---------- */
 async function renderHistory(){
-  var ul=$('#historyList');ul.innerHTML='<li class="empty">Loading…</li>';
+  var ul=$('#historyList');ul.innerHTML=skLedger(7);
   ul.innerHTML=historyHTML(await historyItems(60));
 }
 
@@ -2088,7 +2127,7 @@ var PSHEETS={
   },
   payouts:async function(){
     var head='<h2>Earnings &amp; payouts</h2><p class="connector-note">Money from your game shops. You keep 80% after card fees.</p>';
-    var s=sheet(head+'<p class="shimmer" data-loading>Loading…</p><div class="sheet-feedback" data-feedback hidden></div>',null,true);
+    var s=sheet(head+skSheet('Loading')+'<div class="sheet-feedback" data-feedback hidden></div>',null,true);
     async function call(body){var r=await creatorRequest('/api/payouts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not load earnings');return o}
     var COUNTRIES=[['US','United States'],['IL','Israel'],['GB','United Kingdom'],['CA','Canada'],['AU','Australia'],['DE','Germany'],['FR','France'],['ES','Spain'],['IT','Italy'],['NL','Netherlands'],['BE','Belgium'],['IE','Ireland'],['PT','Portugal'],['AT','Austria'],['CH','Switzerland'],['SE','Sweden'],['NO','Norway'],['DK','Denmark'],['FI','Finland'],['PL','Poland'],['CZ','Czechia'],['RO','Romania'],['GR','Greece'],['HU','Hungary'],['BG','Bulgaria'],['HR','Croatia'],['SK','Slovakia'],['SI','Slovenia'],['LT','Lithuania'],['LV','Latvia'],['EE','Estonia'],['LU','Luxembourg'],['CY','Cyprus'],['MT','Malta'],['NZ','New Zealand'],['JP','Japan'],['SG','Singapore'],['HK','Hong Kong'],['MX','Mexico'],['BR','Brazil'],['AR','Argentina'],['CL','Chile'],['CO','Colombia'],['PE','Peru'],['IN','India'],['ID','Indonesia'],['MY','Malaysia'],['TH','Thailand'],['PH','Philippines'],['VN','Vietnam'],['KR','South Korea'],['TW','Taiwan'],['TR','Türkiye'],['AE','United Arab Emirates'],['SA','Saudi Arabia'],['ZA','South Africa'],['NG','Nigeria'],['KE','Kenya'],['EG','Egypt'],['MA','Morocco']];
     async function openStripe(btn,x,body){sheetAction(x,btn,'Opening Stripe…',async function(){var o=await call(body);location.href=o.url})}
@@ -2116,7 +2155,7 @@ var PSHEETS={
     sheet('<h2>Credits &amp; billing</h2><p>Sailor only charges for the work it actually does on your games.</p>'+srow(COIN,'Credits left',wallet?fmtCred(avail):'…')+srow(icon('redo'),'Auto top-up',profile&&profile.auto_topup?'On':'Off')+'<button class="btn btn-primary" id="sCred" type="button">Top up credits</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#sCred').addEventListener('click',function(){closeSheet();go('#/credits')})},true);
   },
   history:async function(){
-    var s=sheet('<h2>History</h2><ul class="ledger" id="sHist"><li class="empty">Loading…</li></ul><button class="btn btn-primary" id="sAll" type="button">See everything</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#sAll').addEventListener('click',function(){closeSheet();go('#/history')})},true);
+    var s=sheet('<h2>History</h2><ul class="ledger" id="sHist">'+skLedger(4)+'</ul><button class="btn btn-primary" id="sAll" type="button">See everything</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#sAll').addEventListener('click',function(){closeSheet();go('#/history')})},true);
     var it=await historyItems(8);var el=s.querySelector('#sHist');if(el)el.innerHTML=historyHTML(it);
   },
   language:function(){sheet('<div class="sicon">'+icon('globe')+'</div><h2>Language</h2>'+srow(icon('check'),'English','Selected')+'<p style="margin-top:12px">More languages are on the way.</p><button class="btn btn-quiet" data-close type="button">Close</button>')},
@@ -2136,7 +2175,7 @@ async function openChat(id){
   var th=$('#thread');
   watch(id);
   if(findGame(id)&&msgs[id]){renderChat();return}
-  th.innerHTML='<p class="empty">Loading…</p>';
+  th.innerHTML=skThread();
   var ok=await refresh(id);
   if(route.name!=='chat'||route.id!==id)return;
   if(ok===null){th.innerHTML='<p class="empty">Could not load this game. Check your connection and try again.</p>';return}
@@ -2369,7 +2408,7 @@ function gameFrame(g){
   var k=g.id+':'+g.version;
   if(frames[k])return frames[k];
   var fr=document.createElement('iframe');fr.title=g.title;fr.setAttribute('sandbox','allow-scripts allow-pointer-lock');fr.setAttribute('allow','autoplay; fullscreen; gamepad; accelerometer; gyroscope');
-  frames[k]=fr;
+  frames[k]=fr;fr.addEventListener('load',function(){fr.dataset.ready='1'});
   loadGameHTML(g).then(function(html){fr.srcdoc=withPreviewAds(html)},function(err){fr.srcdoc='<p style="font:16px system-ui;padding:24px;color:#566F7E">Could not load the game. '+esc(err.message)+'</p>'});
   return fr;
 }
@@ -2525,7 +2564,7 @@ async function connectorsSheet(g){
     });return;
   }
   var head='<h2>Connectors</h2><p class="connector-note">'+esc(g.title)+'</p>';
-  var s=sheet(head+'<div class="connector-list">'+connectorRows(null)+'</div><p class="connector-note shimmer" data-loading>Checking connections…</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-quiet" type="button" data-retry hidden>'+icon('redo')+'Try again</button>');
+  var s=sheet(head+'<div class="connector-list">'+connectorRows(null)+'</div><div class="connector-note" data-loading role="status" aria-label="Checking connections"><span class="sk sk-line w60"></span></div><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-quiet" type="button" data-retry hidden>'+icon('redo')+'Try again</button>');
   var buttons=$$('[data-connector]',s);buttons.forEach(function(b){b.disabled=true});s.querySelector('[data-retry]').onclick=function(){connectorsSheet(g)};
   try{var o=await adsCall(g,{action:'info'});if(!sheetIsOpen(s))return;s.querySelector('[data-loading]').remove();s.querySelector('.connector-list').innerHTML=connectorRows(o);bindConnectorRows(s,g,o,connectorRequests[g.id])}
   catch(e){if(sheetIsOpen(s)){s.querySelector('[data-loading]').hidden=true;sheetFeedback(s,e.message,true);s.querySelector('[data-retry]').hidden=false}}
@@ -2540,7 +2579,7 @@ function connectorResult(o){return o.mode==='sailor'?(o.sailor_ready?'Sailor Ads
 async function shopSheet(g){
   var head='<h2>Sell items</h2><p class="connector-note">'+esc(g.title)+' · you keep 80% after card fees</p>';
   async function call(body){var ss=await sb.auth.getSession(),tk=ss.data.session&&ss.data.session.access_token;if(!tk)throw new Error('Please sign in again');var r=await withTimeout(fetch('/api/shop',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tk},body:JSON.stringify(Object.assign({game:g.id},body))}),15000);var o=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(o.error||'Could not update the shop');return o}
-  var s=sheet(head+'<p class="shimmer" data-loading>Loading shop…</p><div class="sheet-feedback" data-feedback hidden></div>');
+  var s=sheet(head+skSheet('Loading shop')+'<div class="sheet-feedback" data-feedback hidden></div>');
   var o;try{o=await call({action:'info'})}catch(e){if(sheetIsOpen(s)){s.querySelector('[data-loading]').hidden=true;sheetFeedback(s,e.message,true)}return}
   if(!sheetIsOpen(s))return;var items=o.items.slice();
   function row(it,i){return '<div class="shop-row" style="display:grid;grid-template-columns:minmax(0,1fr) 84px auto;gap:8px;margin:6px 0"><input class="field" data-n="'+i+'" maxlength="60" placeholder="50 gems" value="'+esc(it.name)+'" aria-label="Item name"><input class="field" data-p="'+i+'" inputmode="decimal" placeholder="0.99" value="'+(it.priceUsd?it.priceUsd.toFixed(2):'')+'" aria-label="Price in dollars"><button class="ibtn" type="button" data-x="'+i+'" aria-label="Remove item">'+icon('x')+'</button><label class="connector-note" style="grid-column:1/-1"><input type="checkbox" data-r="'+i+'"'+(it.kind==='repeat'?' checked':'')+'> Can be bought again (like coins)</label></div>'}
@@ -2557,7 +2596,7 @@ async function adsSheet(g,selected,request){
   if(!selected){connectorsSheet(g);return}
   var entry=CONNECTORS.find(function(c){return c.id===selected});if(!entry)return;
   var head='<h2>'+esc(entry.name)+'</h2><p class="connector-note">'+esc(g.title)+'</p>';
-  var s=sheet(head+'<p class="shimmer" data-loading>Checking connection…</p><div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-quiet" type="button" data-retry hidden>'+icon('redo')+'Try again</button>');
+  var s=sheet(head+skSheet('Checking connection',false)+'<div class="sheet-feedback" data-feedback hidden></div><button class="btn btn-quiet" type="button" data-retry hidden>'+icon('redo')+'Try again</button>');
   s.querySelector('[data-retry]').onclick=function(){adsSheet(g,selected,request)};
   var o;try{o=await adsCall(g,{action:'info'})}catch(e){if(sheetIsOpen(s)){s.querySelector('[data-loading]').hidden=true;sheetFeedback(s,e.message,true);s.querySelector('[data-retry]').hidden=false}return}
   if(!sheetIsOpen(s))return;
@@ -2615,11 +2654,11 @@ async function androidSheet(g,knownApp){
   var head='<div class="sicon">'+icon('android')+'</div><h2>Android app</h2>';
   var a=knownApp;
   if(knownApp===undefined){
-    var loading=sheet(head+'<p class="shimmer">Checking your Android app…</p><div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="droidRetry" type="button" hidden>'+icon('redo')+'Try again</button><button class="btn btn-quiet publish-action" data-close type="button">Close</button>');
+    var loading=sheet(head+skSheet('Checking your Android app')+'<div class="sheet-feedback" data-feedback role="status" aria-live="polite" hidden></div><button class="btn btn-primary publish-action" id="droidRetry" type="button" hidden>'+icon('redo')+'Try again</button><button class="btn btn-quiet publish-action" data-close type="button">Close</button>');
     var c=new AbortController(),timer=setTimeout(function(){c.abort()},15000);loading.cleanup=function(){c.abort();clearTimeout(timer)};
     loading.querySelector('#droidRetry').onclick=function(){androidSheet(g)};
     try{var r=await sb.from('android_apps').select('*').eq('game_id',g.id).maybeSingle().abortSignal(c.signal);if(r.error)throw r.error;a=r.data}
-    catch(e){if(sheetIsOpen(loading)){loading.querySelector('.shimmer').hidden=true;sheetFeedback(loading,droidErr(e),true);loading.querySelector('#droidRetry').hidden=false}return}
+    catch(e){if(sheetIsOpen(loading)){loading.querySelector('.sk-sheet').hidden=true;sheetFeedback(loading,droidErr(e),true);loading.querySelector('#droidRetry').hidden=false}return}
     finally{clearTimeout(timer)}
     if(!sheetIsOpen(loading))return;
   }
@@ -2675,7 +2714,7 @@ function setPane(i,silent){
   if(i===1&&g){
     var stage=$('#playStage');
     if(g.status==='ready'&&g.version){
-      if(!stage.querySelector('iframe')){stage.innerHTML='';stage.appendChild(gameFrame(g))}
+      if(!stage.querySelector('iframe')){stage.innerHTML='';var gf=gameFrame(g);stage.appendChild(gf);if(!gf.dataset.ready){var skp=document.createElement('div');skp.className='sk-play';skp.setAttribute('aria-hidden','true');skp.innerHTML='<span class="sk"></span>'+BOAT_SVG;stage.appendChild(skp);var gone=function(){skp.classList.add('out');setTimeout(function(){skp.remove()},400)};gf.addEventListener('load',gone,{once:true});setTimeout(gone,12000)}}
     }else{
       stage.innerHTML=moPlayBuilding(g);moChartGo(stage);if(0)stage.innerHTML='<div class="play-empty"><div><b>'+(g.status==='failed'?'This build needs a retry':'Sailor is still building this game')+'</b><br>'+(g.status==='failed'?'Tap Continue in the chat and Sailor picks up where it stopped.':'As soon as it passes its tests, the playable game appears here.')+'</div></div>';
     }
@@ -3261,9 +3300,9 @@ var Motion=(function(){
     new MutationObserver(function(list){
       if(calm()||performance.now()>enterUntil)return;
       list.forEach(function(r){
-        var replaced=[].some.call(r.removedNodes,function(n){return n.nodeType===1&&!n.classList.contains('empty')});
+        var replaced=[].some.call(r.removedNodes,function(n){return n.nodeType===1&&!n.classList.contains('empty')&&!n.classList.contains('sk-row')&&!n.classList.contains('sk-in')});
         if(replaced)return;
-        [].filter.call(r.addedNodes,function(n){return n.nodeType===1&&!n.classList.contains('empty')}).slice(0,10).forEach(function(el,i){
+        [].filter.call(r.addedNodes,function(n){return n.nodeType===1&&!n.classList.contains('empty')&&!n.classList.contains('sk-row')&&!n.classList.contains('sk-in')}).slice(0,10).forEach(function(el,i){
           el.style.setProperty('--i',i);el.classList.add('m-item');
           setTimeout(function(){el.classList.remove('m-item');el.style.removeProperty('--i')},1300);
         });
