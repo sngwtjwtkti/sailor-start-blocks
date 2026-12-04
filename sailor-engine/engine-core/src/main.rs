@@ -474,6 +474,12 @@ fn main() {
                       let mut moved = 0;
                       for &i in &ict_ids0 { let p = a.pos[i as usize]; if p.y < cut { let (dx, dz) = (p.x - c.x, p.z - c.z); let d = (dx * dx + dz * dz).sqrt(); let rr = r * 0.97;
                           if d > rr { let s = rr / d; a.pos[i as usize].x = c.x + dx * s; a.pos[i as usize].z = c.z + dz * s; moved += 1; } } }
+                      { // relax the pleats the collapse leaves: Laplacian smoothing of the lower neck, fading out toward the jaw so the face never moves
+                        let mut nb: std::collections::HashMap<u32, Vec<u32>> = Default::default();
+                        for tr in a.idx.chunks(3) { if tr.iter().all(|&k| a.mats[k as usize] == 1.0) { for k in 0..3 { nb.entry(tr[k]).or_default().push(tr[(k + 1) % 3]); nb.entry(tr[k]).or_default().push(tr[(k + 2) % 3]); } } }
+                        let fade = |y: f32| -> f32 { ((cut + 0.02 * upm - y) / (0.02 * upm)).clamp(0.0, 1.0) };
+                        for _ in 0..40 { let p0 = a.pos.clone(); for (&i, l) in &nb { let w = fade(p0[i as usize].y); if w <= 0.0 { continue; }
+                            let avg = l.iter().fold(glam::Vec3::ZERO, |s, &j| s + p0[j as usize]) / l.len() as f32; a.pos[i as usize] = p0[i as usize].lerp(avg, 0.5 * w); } } }
                       eprintln!("neck: {moved} ICT flange vertices collapsed to a tube of radius {:.1} mm", r / upm * 1000.0); } }
                   let n_before = a.idx.len();
                   let keep: Vec<u32> = a.idx.chunks(3).filter(|tr| { let is_body = tr.iter().all(|&k| k >= b0c && k < b1c); let is_ict = tr.iter().all(|&k| a.mats[k as usize] == 1.0);
