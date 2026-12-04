@@ -53,6 +53,12 @@ def weld_components(P, panel_of, seams, tol=1e-4):
         if ra != rb:
             pp[ra] = rb
     comp = np.array([pf(p) for p in panel_of])
+    # also merge any other coincident vertices inside one piece (corners where three edges meet), else IPC sees distance 0
+    from scipy.spatial import cKDTree
+    for i, j in cKDTree(P).query_pairs(tol):
+        if comp[i] == comp[j]:
+            parent[find(i)] = find(j)
+    rep = np.array([find(i) for i in range(len(P))])
     return comp, rep, seams[~welded]
 
 
@@ -150,6 +156,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
         local[vid] = np.arange(len(vid))
         fm = np.all(comp[F] == pi, axis=1)
         pf = local[rep[F[fm]]]
+        pf = pf[(pf[:, 0] != pf[:, 1]) & (pf[:, 1] != pf[:, 2]) & (pf[:, 0] != pf[:, 2])]
         geo = trimesh(P[vid], pf)
         rgeo = trimesh(rest[vid], pf)
         for g_ in (geo, rgeo):
@@ -207,7 +214,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
             log(f"  frame {f+1}: max seam gap {gap:.1f} mm, {time.time()-t0:.0f}s")
             if settled is None and gap < 5.0:
                 settled = f
-            if settled is not None and f - settled >= 90:
+            if settled is not None and f - settled >= 90 and f >= 300:
                 break
     X = current()
     with open(f"{out_dir}/garment_{gi}.obj", "w") as o:
