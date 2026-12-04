@@ -1,0 +1,53 @@
+garment 0
+  0 seam pairs welded flat, 402 to sew, 6 pieces
+  piece 0: moved 3.3 cm back to clear the body/layers
+  piece 2: moved 2.0 cm back to clear the body/layers
+  piece 4: moved 3.3 cm back to clear the body/layers
+  frame 30: max seam gap 3.6 mm, 3s
+  frame 60: max seam gap 3.6 mm, 4s
+  frame 90: max seam gap 3.6 mm, 4s
+  frame 120: max seam gap 3.6 mm, 5s
+  frame 150: max seam gap 3.6 mm, 5s
+  frame 180: max seam gap 3.6 mm, 5s
+  frame 210: max seam gap 3.6 mm, 6s
+  frame 240: max seam gap 3.6 mm, 6s
+  frame 270: max seam gap 3.6 mm, 6s
+  frame 300: max seam gap 3.6 mm, 7s
+  frame 330: max seam gap 3.6 mm, 7s
+  -> {'garment': 0, 'frames': 330, 'seconds': 7.0, 'max_seam_gap_mm': 3.58, 'max_edge_stretch': 1.201, 'sewn': True}
+garment 1
+  31 seam pairs welded flat, 273 to sew, 7 pieces
+  piece 1: moved 6.0 cm back to clear the body/layers
+  piece 2: moved 5.8 cm forward to clear the body/layers
+  piece 5: moved 6.0 cm back to clear the body/layers
+  piece 6: moved 5.8 cm forward to clear the body/layers
+  frame 30: max seam gap 3.6 mm, 3s
+  frame 60: max seam gap 3.6 mm, 4s
+  frame 90: max seam gap 3.6 mm, 4s
+  frame 120: max seam gap 3.6 mm, 5s
+  frame 150: max seam gap 3.6 mm, 5s
+  frame 180: max seam gap 3.6 mm, 5s
+  frame 210: max seam gap 3.6 mm, 6s
+  frame 240: max seam gap 3.6 mm, 6s
+  frame 270: max seam gap 3.6 mm, 7s
+  frame 300: max seam gap 3.6 mm, 7s
+  frame 330: max seam gap 3.6 mm, 8s
+  -> {'garment': 1, 'frames': 330, 'seconds': 7.6, 'max_seam_gap_mm': 3.56, 'max_edge_stretch': 1.241, 'sewn': True}
+garment 2
+  36 seam pairs welded flat, 258 to sew, 7 pieces
+  piece 1: moved 9.2 cm back to clear the body/layers
+  piece 2: moved 5.8 cm forward to clear the body/layers
+  piece 5: moved 8.7 cm back to clear the body/layers
+  piece 6: moved 5.8 cm forward to clear the body/layers
+  frame 30: max seam gap 5.3 mm, 4s
+  frame 60: max seam gap 4.9 mm, 5s
+  frame 90: max seam gap 4.7 mm, 6s
+  frame 120: max seam gap 4.7 mm, 7s
+  frame 150: max seam gap 4.7 mm, 8s
+  frame 180: max seam gap 4.6 mm, 9s
+  frame 210: max seam gap 4.6 mm, 9s
+  frame 240: max seam gap 4.6 mm, 10s
+  frame 270: max seam gap 4.6 mm, 10s
+  frame 300: max seam gap 4.6 mm, 10s
+  frame 330: max seam gap 4.6 mm, 10s
+  -> {'garment': 2, 'frames': 330, 'seconds': 10.3, 'max_seam_gap_mm': 4.63, 'max_edge_stretch': 1.552, 'sewn': True}
