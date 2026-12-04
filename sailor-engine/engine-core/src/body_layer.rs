@@ -442,13 +442,13 @@ pub fn build_shell(body: &[Vec3], btris: &[u32], bones: &[crate::anny_import::Bo
 }
 
 /// Output of `texture_shell`: subdivided shell with chart-consistent UVs taken from the generated garment's texture.
-pub struct Shell { pub pos: Vec<Vec3>, pub idx: Vec<u32>, pub uv: Vec<[f32; 2]>, pub body_src: Vec<u32>, pub gen_src: Vec<u32> }
+pub struct Shell { pub pos: Vec<Vec3>, pub idx: Vec<u32>, pub uv: Vec<[f32; 2]>, pub body_src: Vec<u32>, pub gen_src: Vec<u32>, pub col: Vec<[f32; 3]> }
 
 /// Midpoint-subdivide the shell twice (about 5 mm triangles), then give every vertex the UV of the nearest generated-garment vertex; triangles whose
 /// corners fall on different UV charts get their own consistent corner copies, so the AI texture is transferred without scrambling or smearing.
-pub fn texture_shell(pos0: &[Vec3], tris0: &[u32], body_src0: &[u32], gen_src0: &[u32], gpos: &[Vec3], guv: &[[f32; 2]], gidx: &[u32]) -> Shell {
+pub fn texture_shell(pos0: &[Vec3], tris0: &[u32], body_src0: &[u32], gen_src0: &[u32], gpos: &[Vec3], guv: &[[f32; 2]], gidx: &[u32], tex: &image::RgbaImage) -> Shell {
     let (mut pos, mut tris, mut bsrc, mut gsrc) = (pos0.to_vec(), tris0.to_vec(), body_src0.to_vec(), gen_src0.to_vec());
-    for _ in 0..2 { let mut mid: HashMap<(u32, u32), u32> = HashMap::new(); let mut nt: Vec<u32> = Vec::with_capacity(tris.len() * 4);
+    for _ in 0..3 { let mut mid: HashMap<(u32, u32), u32> = HashMap::new(); let mut nt: Vec<u32> = Vec::with_capacity(tris.len() * 4);
         for t in tris.chunks(3) { let mut m = [0u32; 3];
             for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); let key = (a.min(b), a.max(b));
                 m[k] = *mid.entry(key).or_insert_with(|| { pos.push((pos[a as usize] + pos[b as usize]) * 0.5); bsrc.push(bsrc[a as usize]); gsrc.push(gsrc[a as usize]); (pos.len() - 1) as u32 }); }
@@ -482,12 +482,14 @@ pub fn texture_shell(pos0: &[Vec3], tris0: &[u32], body_src0: &[u32], gen_src0: 
             if best.map_or(true, |b| d < b.0) { best = Some((d, [ua[0] * u + ub[0] * v + uc[0] * ww, ua[1] * u + ub[1] * v + uc[1] * ww])); } }
         best.map(|b| (b.1, g)) };
     let nv = pos.len(); let vt: Vec<([f32; 2], u32)> = (0..nv).map(|i| tex_at(pos[i], None).unwrap_or((guv[gsrc[i] as usize], gsrc[i]))).collect();
-    let mut out_pos = pos.clone(); let mut out_uv: Vec<[f32; 2]> = vt.iter().map(|x| x.0).collect(); let mut out_b = bsrc.clone(); let mut out_g: Vec<u32> = vt.iter().map(|x| x.1).collect();
-    let mut out_idx: Vec<u32> = Vec::with_capacity(tris.len()); let mut split = 0usize;
-    for t in tris.chunks(3) { let u0 = out_uv[t[0] as usize]; let consistent = t.iter().all(|&k| { let u = out_uv[k as usize]; (u[0] - u0[0]).hypot(u[1] - u0[1]) < 0.03 });
-        if consistent { out_idx.extend_from_slice(t); continue; }
-        split += 1; for &k in t { let (uv, g) = tex_at(pos[k as usize], Some(u0)).unwrap_or(vt[t[0] as usize]);
-            out_pos.push(pos[k as usize]); out_uv.push(uv); out_b.push(bsrc[k as usize]); out_g.push(g); out_idx.push((out_pos.len() - 1) as u32); } }
-    eprintln!("engine garments: {} vertices / {} triangles after subdivision, {} chart-boundary triangles re-seamed", out_pos.len(), out_idx.len() / 3, split);
-    Shell { pos: out_pos, idx: out_idx, uv: out_uv, body_src: out_b, gen_src: out_g }
+    // per-vertex linear albedo sampled from the AI texture at the matching surface point, then lightly smoothed over the 5 mm mesh: no UV charts, no seams
+    let (tw, th) = tex.dimensions(); let lin = |c: u8| (c as f32 / 255.0).powf(2.2);
+    let mut col: Vec<[f32; 3]> = vt.iter().map(|(uv, _)| { let x = (((uv[0].fract() + 1.0).fract()) * tw as f32) as u32; let y = (((uv[1].fract() + 1.0).fract()) * th as f32) as u32;
+        let p = tex.get_pixel(x.min(tw - 1), y.min(th - 1)); [lin(p[0]), lin(p[1]), lin(p[2])] }).collect();
+    let mut sadj: Vec<Vec<u32>> = vec![vec![]; nv]; for t in tris.chunks(3) { for k in 0..3 { let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize); sadj[a].push(b as u32); sadj[b].push(a as u32); } }
+    for _ in 0..1 { let c0 = col.clone(); for i in 0..nv { if sadj[i].is_empty() { continue; } let n = sadj[i].len() as f32 + 1.0;
+        for k in 0..3 { col[i][k] = (c0[i][k] + sadj[i].iter().map(|&j| c0[j as usize][k]).sum::<f32>()) / n; } } }
+    let out_pos = pos.clone(); let out_uv: Vec<[f32; 2]> = vt.iter().map(|x| x.0).collect(); let out_b = bsrc.clone(); let out_g: Vec<u32> = vt.iter().map(|x| x.1).collect(); let out_idx = tris.clone();
+    eprintln!("engine garments: {} vertices / {} triangles after subdivision, per-vertex albedo transferred from the AI texture", out_pos.len(), out_idx.len() / 3);
+    Shell { pos: out_pos, idx: out_idx, uv: out_uv, body_src: out_b, gen_src: out_g, col }
 }

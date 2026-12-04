@@ -453,14 +453,15 @@ fn main() {
                     for c in t { let key = (c.0, (c.1[0] * 1e6) as u32, (c.1[1] * 1e6) as u32);
                         let id = *dup.entry(key).or_insert_with(|| { lpos.push(bpos[c.0 as usize]); luv.push([c.1[0], 1.0 - c.1[1]]); lskin.push(fb.skin[c.0 as usize]); lreg.push(1.0); (lpos.len() - 1) as u32 });
                         lidx.push(id); } }
-                let body_n = lpos.len() - body_base;
+                let body_n = lpos.len() - body_base; let mut shell_cols: Vec<[f32; 3]> = vec![];
                 if engine_garments { let sb = lpos.len() as u32;
-                    let sh = body_layer::texture_shell(&shell_pos, &shell_idx, &(0..shell_pos.len() as u32).collect::<Vec<u32>>(), &shell_src, &gclean, &rig.uv, &gidx0);
+                    let sh = body_layer::texture_shell(&shell_pos, &shell_idx, &(0..shell_pos.len() as u32).collect::<Vec<u32>>(), &shell_src, &gclean, &rig.uv, &gidx0, &tex);
                     for i in 0..sh.pos.len() { lpos.push(sh.pos[i]); luv.push(sh.uv[i]); lskin.push(fb.skin[sh.body_src[i] as usize]); lreg.push(region[sh.gen_src[i] as usize]); }
-                    for &k in &sh.idx { lidx.push(sb + k); } }
+                    for &k in &sh.idx { lidx.push(sb + k); } shell_cols = sh.col.clone(); }
                 eprintln!("layers: {} garment triangles kept of {}, body {} triangles / {} vertices", gidx.len() / 3, rig.idx.len() / 3, (lidx.len() - gidx.len()) / 3, body_n);
                 let mut a = head_swap::assemble_layered(&lpos, &luv, &lidx, &rig.idx, n_gen, &mesh.bones, &lskin, &lreg, &tex, &ict);
                 for i in body_base..body_base + body_n { a.mats[i] = 9.0; a.cols[i] = [0.0, 1.0, 0.0]; }
+                if engine_garments { let sb = body_base + body_n; for i in 0..shell_cols.len() { a.mats[sb + i] = 10.0; a.cols[sb + i] = shell_cols[i]; } }
                 { // the rigged ICT neck owns the neck: the body's open top rim is pulled up onto the ICT neck base and the pull fades down the chest, so skin runs unbroken from the head into the body
                   let ict_ids0: Vec<u32> = (0..a.pos.len() as u32).filter(|&i| a.mats[i as usize] == 1.0).collect();
                   let miny = ict_ids0.iter().map(|&i| a.pos[i as usize].y).fold(f32::MAX, f32::min); let cut = miny + 0.07 * upm;
@@ -477,7 +478,7 @@ fn main() {
                   let n_before = a.idx.len();
                   let keep: Vec<u32> = a.idx.chunks(3).filter(|tr| { let is_body = tr.iter().all(|&k| k >= b0c && k < b1c); let is_ict = tr.iter().all(|&k| a.mats[k as usize] == 1.0);
                       if is_ict { return true; }
-                      if is_body { return !(tr.iter().any(|&k| neck_wt(k as usize) > 0.3) && tr.iter().all(|&k| a.pos[k as usize].y > cut - 0.02 * upm)); } true }).flatten().copied().collect();
+                      if is_body { return !(tr.iter().any(|&k| neck_wt(k as usize) > 0.3) && tr.iter().any(|&k| a.pos[k as usize].y > cut - 0.045 * upm)); } true }).flatten().copied().collect();
                   eprintln!("neck: cut at {cut:.3}, {} triangles (ICT flange / body neck overlap) removed", (n_before - keep.len()) / 3); a.idx = keep;
                   let ict_ids: Vec<u32> = ict_ids0.iter().copied().filter(|&i| a.pos[i as usize].y >= cut - 0.01 * upm).collect();
                   let ict_pos = a.pos.clone(); let nearx = head_swap::nearest_index(&ict_pos, &ict_ids, 0.14 * upm);

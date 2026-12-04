@@ -169,6 +169,11 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         let lid = smoothstep(0.38, 1.0, th) * (0.6 + 0.4 * sin(az));
         albedo *= 1.0 - 0.62 * lid;
     }
+    else if (m == 10) {
+        // engine-built cloth: albedo transferred from the AI texture per vertex, fine woven-fibre variation added in bind space so it never swims
+        let q = in.wp * 900.0; let h1 = fract(sin(dot(floor(q.xy), vec2<f32>(12.9898, 78.233)) + floor(q.z) * 37.719) * 43758.5453);
+        let h2 = fract(sin(dot(floor(q.yz * 0.5), vec2<f32>(39.346, 11.135))) * 24634.6345);
+        albedo = in.col * (0.88 + 0.16 * h1) * (0.95 + 0.1 * h2); rough_gen = 0.86; sheen_amt = 0.7; }
     else if (m == 3) { albedo = vec3<f32>(0.72, 0.68, 0.60); skin = 0.3; }
     else if (m == 4) { albedo = vec3<f32>(0.18, 0.05, 0.05); skin = 0.6; }
     else if (m == 5) { albedo = vec3<f32>(0.02, 0.014, 0.01); spec_scale = 0.3; if (fract(in.uv.y * 95.0 + sin(in.uv.y * 700.0) * 0.2) > select(0.42, 0.05, in.uv.x < 0.0)) { discard; } }
