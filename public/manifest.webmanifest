@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "Sailor",
   "short_name": "Sailor",
   "description": "Describe a game. Play it in minutes.",
@@ -26,5 +27,6 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "prefer_related_applications": false
 }
