@@ -4,10 +4,12 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data && e.data.text() }; }
+  // On Android the boat is the small icon (badge); no large picture, like native apps. Desktop keeps the round icon.
+  const android = /android/i.test((self.navigator && self.navigator.userAgent) || "");
   e.waitUntil(
     self.registration.showNotification(d.title || "Sailor", {
       body: d.body || "",
-      icon: "/notif-icon-192.png",
+      ...(android ? {} : { icon: "/notif-icon-192.png" }),
       badge: "/notif-badge-96.png",
       tag: d.tag || d.game || "sailor",
       data: { url: d.url || "/" },
