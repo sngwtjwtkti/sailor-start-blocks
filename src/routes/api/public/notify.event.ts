@@ -9,7 +9,7 @@ export const Route = createFileRoute("/api/public/notify/event")({
         const secret = process.env["NOTIFY_SECRET"];
         const given = request.headers.get("x-notify-secret") ?? "";
         if (!secret || given.length !== secret.length || given !== secret) return Response.json({ error: "forbidden" }, { status: 403 });
-        let b: Record<string, unknown>;
+        let b: { user_id?: unknown; event?: unknown; game_id?: unknown; url?: unknown; title?: unknown; body?: unknown };
         try { b = await request.json(); } catch { return Response.json({ error: "bad json" }, { status: 400 }); }
         const userId = String(b.user_id ?? ""), event = String(b.event ?? "");
         if (!UUID_RE.test(userId) || !event) return Response.json({ error: "invalid" }, { status: 400 });

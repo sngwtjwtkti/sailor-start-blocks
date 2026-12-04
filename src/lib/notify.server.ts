@@ -24,7 +24,7 @@ export async function notifyUser(o: { userId: string; event: string; gameId?: st
   const { data: prof } = await db.from("profiles").select("notif_prefs").eq("id", o.userId).maybeSingle();
   const prefs = (prof?.notif_prefs ?? {}) as Record<string, unknown>;
   if (prefs["master"] === false) return { sent: 0, skipped: "master_off" };
-  const enabled = prefs[o.event] === undefined ? NOTIFY_EVENTS[o.event].on : prefs[o.event] === true;
+  const enabled = prefs[o.event] === undefined ? (NOTIFY_EVENTS[o.event]?.on ?? true) : prefs[o.event] === true;
   if (!enabled) return { sent: 0, skipped: "event_off" };
   const { data: subs } = await db.from("user_push_subscriptions").select("id,endpoint,p256dh,auth").eq("user_id", o.userId).limit(20);
   const list = (subs ?? []) as Sub[];
