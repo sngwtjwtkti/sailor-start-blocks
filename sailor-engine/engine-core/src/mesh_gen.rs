@@ -398,7 +398,8 @@ pub fn canopy() -> (Vec<Vertex>, Vec<u32>) {
 }
 
 /// Fern rosette in plant space (base y≈0, radius ≤0.8, height ≤0.5): a ring of arching, serrated, pointed fronds, watertight.
-pub fn fern() -> (Vec<Vertex>, Vec<u32>) {
+pub fn fern() -> (Vec<Vertex>, Vec<u32>) { fern_with(0.035, 0.04) }
+pub fn fern_with(step: f32, floor: f32) -> (Vec<Vertex>, Vec<u32>) {
     const FRONDS: usize = 11;
     let f = |p: Vec3| {
         let mut d = ellipsoid(p, Vec3::new(0.0, 0.12, 0.0), Vec3::new(0.07, 0.07, 0.07));
@@ -410,14 +411,14 @@ pub fn fern() -> (Vec<Vertex>, Vec<u32>) {
             let t = ((q.x - 0.04) / len).clamp(0.0, 1.0);
             let y = q.y - (lift + len * (0.6 * t - 0.55 * t * t)); // rises then arches over under its own weight
             let leaflets = 0.55 + 0.45 * (q.x * 44.0).sin().abs(); // serrated outline
-            let w = 0.11 * (1.0 - t).powf(0.8) * leaflets + 0.022;
-            let (dz, dy) = (q.z.abs() - w, y.abs() - 0.026);
+            let w = 0.11 * (1.0 - t).powf(0.8) * leaflets + floor;
+            let (dz, dy) = (q.z.abs() - w, y.abs() - 0.034);
             let blade = Vec3::new(dz, dy, 0.0).truncate().max(glam::Vec2::ZERO).length() + dz.max(dy).min(0.0);
             let cut = (0.03 - q.x).max(q.x - 0.04 - len); // blade runs from the hub to its tip
             d = smin(d, blade.max(cut), 0.03); }
         d
     };
-    let (mut p, n, t) = surface_nets(&f, Vec3::new(-0.9, -0.05, -0.9), Vec3::new(0.9, 0.7, 0.9), 0.02);
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-0.9, -0.05, -0.9), Vec3::new(0.9, 0.7, 0.9), step);
     for (v, n) in p.iter_mut().zip(&n) { *v += *n * (noise(v.x * 13.0, v.z * 13.0 + v.y * 5.0, 91) - 0.5) * 0.01; }
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
 }
@@ -433,7 +434,7 @@ pub fn log() -> (Vec<Vertex>, Vec<u32>) {
         d = d.max(-p.x - 0.82 + ((ang * 5.0).sin() * 0.05 + noise(p.y * 9.0, p.z * 9.0, 7) * 0.06));
         smin(d, capsule(p, Vec3::new(0.2, 0.2, 0.0), Vec3::new(0.38, 0.44, 0.13), 0.07, 0.04), 0.06)
     };
-    let (mut p, n, t) = surface_nets(&f, Vec3::new(-1.2, -0.1, -0.45), Vec3::new(1.2, 0.7, 0.45), 0.025);
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-1.2, -0.1, -0.45), Vec3::new(1.2, 0.7, 0.45), 0.04);
     let _ = n; let n2 = smooth_normals(&p, &t);
     for (v, n) in p.iter_mut().zip(&n2) { *v += *n * (noise(v.x * 14.0, v.z * 14.0 + v.y * 6.0, 55) - 0.5) * 0.012; }
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
@@ -457,7 +458,7 @@ pub fn tree_trunk() -> (Vec<Vertex>, Vec<u32>) {
         }
         d
     };
-    let (mut p, _, t) = surface_nets(&f, Vec3::new(-1.1, -0.1, -1.1), Vec3::new(1.1, 3.5, 1.1), 0.025);
+    let (mut p, _, t) = surface_nets(&f, Vec3::new(-1.1, -0.1, -1.1), Vec3::new(1.1, 3.5, 1.1), 0.045);
     for v in &mut p { *v /= K; }
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
 }
@@ -473,7 +474,7 @@ pub fn tree_crown() -> (Vec<Vertex>, Vec<u32>) {
         // leaf-clump knobs and a ragged underside
         d + (noise(p.x * 3.4 + p.y * 1.7, p.z * 3.4 - p.y * 1.1, 77) - 0.5) * 0.3 + (noise(p.x * 5.5, p.z * 5.5 + p.y * 3.0, 78) - 0.5) * 0.1
     };
-    let (mut p, _, t) = surface_nets(&f, Vec3::new(-2.5, 0.3, -2.5), Vec3::new(2.5, 3.9, 2.5), 0.07);
+    let (mut p, _, t) = surface_nets(&f, Vec3::new(-2.5, 0.3, -2.5), Vec3::new(2.5, 3.9, 2.5), 0.11);
     for v in &mut p { *v /= K; }
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
 }
