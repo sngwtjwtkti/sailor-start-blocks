@@ -68,6 +68,7 @@ impl ApplicationHandler for App {
                     r.camera.eye += self.sim.shake_offset();
                     let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
                     let mut items = self.sim.draw_list(); if self.fx.ragdolled() || self.fx.driving { items.retain(|d| d.mesh_id != 3); } items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
+                    if self.follow.fade { let head = self.sim.player_pos() + glam::Vec3::Y; perspective::fade_occluders(&mut items, r.camera.eye, head, &self.follow.obstacles, perspective::FADE_ALPHA); }
                     r.render(&items, &hud::HudState::from_sim(&self.sim));
                 }
                 if let Some(w) = &self.window { w.request_redraw(); }
@@ -78,20 +79,20 @@ impl ApplicationHandler for App {
 }
 
 fn camera_mode(m: game::CameraMode) -> camera::Mode {
-    match m { game::CameraMode::Follow => camera::Mode::Follow, game::CameraMode::TopDown => camera::Mode::TopDown, game::CameraMode::Side => camera::Mode::Side, game::CameraMode::Isometric => camera::Mode::Isometric, game::CameraMode::FirstPerson => camera::Mode::FirstPerson }
+    match m { game::CameraMode::Follow => camera::Mode::Follow, game::CameraMode::TopDown => camera::Mode::TopDown, game::CameraMode::Side => camera::Mode::Side, game::CameraMode::Isometric => camera::Mode::Isometric, game::CameraMode::FirstPerson => camera::Mode::FirstPerson, game::CameraMode::Fixed => camera::Mode::Fixed }
 }
 
 fn headless(path: &str) {
-    let mut cam_spec: Option<game::CameraSpec> = None;
+    let mut cam_spec: Option<(game::CameraSpec, Vec<(glam::Vec3, glam::Vec3)>)> = None;
     let mut s = match std::env::args().skip_while(|a| a != "--load-scene").nth(1) {
         Some(f) => scene::SceneSpec::from_json(&std::fs::read_to_string(&f).expect("read scene")).and_then(|x| x.instantiate())
             .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) }),
-        None => game_from_args().map(|g| { cam_spec = Some(g.1.player.camera); g.0 }).unwrap_or_else(sim::Sim::demo),
+        None => game_from_args().map(|g| { cam_spec = Some((g.1.player.camera, perspective::occluders(&g.1))); g.0 }).unwrap_or_else(sim::Sim::demo),
     };
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
     follow.yaw = 0.6;
-    if let Some(c) = cam_spec { follow.set_mode(camera_mode(c.mode), c.distance); }
+    if let Some((c, obs)) = cam_spec { follow.configure(&perspective::resolve(&c), obs); }
     let mut mixer = audio::Mixer::new(audio::CaptureSink::default());
     let ticks = std::env::args().skip_while(|s| s != "--ticks").nth(1).and_then(|s| s.parse().ok()).unwrap_or(85);
     for i in 0..ticks {
@@ -177,6 +178,7 @@ fn headless(path: &str) {
     let assets = face_inspect || std::env::args().any(|a| a == "--asset-inspect");
     let t = ticks as f32 * sim::STEP as f32;
     let mut items = s.draw_list();
+    if follow.fade { perspective::fade_occluders(&mut items, cam.eye, s.player_pos() + glam::Vec3::Y, &follow.obstacles, perspective::FADE_ALPHA); }
     // SAILOR_FX_DEMO=1: catch, smash a block and summon the car in the headless run, then draw their live bodies.
     if std::env::var_os("SAILOR_FX_DEMO").is_some() {
         let mut fx = gamefx::GameFx::new(); let mut vfx = particles::ParticleSystem::new(3); let pp = s.player_pos(); let f = s.player_forward();
@@ -517,7 +519,7 @@ fn main() {
     let el = EventLoop::new().expect("event loop");
     let (first, project) = match game_from_args() { Some((s, p)) => (s, Some(p)), None => (sim::Sim::demo(), None) };
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
-    if let Some(p) = &project { follow.set_mode(camera_mode(p.player.camera.mode), p.player.camera.distance); }
+    if let Some(p) = &project { follow.configure(&perspective::resolve(&p.player.camera), perspective::occluders(p)); }
     let mut app = App { dash_held: false, window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants: terrain::scatter(),
         fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");

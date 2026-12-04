@@ -611,7 +611,7 @@ impl Scene {
     /// its coarser parent (or finer children) stays on screen, so the ground never has holes. The very first call builds everything inline.
     fn terrain_tiles(&mut self, cam: &Camera) -> Vec<DrawItem> {
         use crate::terrain_lod::TileKey;
-        let f = crate::lod::Frustum::from_view_proj(Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: 0.3, z_far: 9000.0 }.view_proj());
+        let f = crate::lod::Frustum::from_view_proj(Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: 0.3, z_far: 9000.0, ortho_h: cam.ortho_h }.view_proj());
         let wanted = crate::terrain_lod::select(cam.eye, Some(&f));
         let (build, drop) = self.tiles.update(&wanted);
         for k in drop { for map in [&mut self.tile_slots, &mut self.grass_slots] { if let Some(slot) = map.remove(&k) { self.free_slots.push(slot); } } self.tile_plants.remove(&k); }
@@ -662,7 +662,7 @@ impl Scene {
         if terrain_lod_enabled() {
             optical_items.retain(|d| d.mesh_id != crate::terrain::TERRAIN_MESH);
             optical_items.extend(self.terrain_tiles(cam));
-            lod_cam = Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: cam.z_near.max(0.3), z_far: cam.z_far.max(9000.0) }; cam = &lod_cam;
+            lod_cam = Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: cam.z_near.max(0.3), z_far: cam.z_far.max(9000.0), ortho_h: cam.ortho_h }; cam = &lod_cam;
         }
         let items = optical_items.as_slice();
         { let dt = (self.time - self.vfx_clock).clamp(0.0, 0.1); self.vfx_clock = self.time; if dt > 0.0 { self.simulate_vfx(dt); } else { self.vfx.flush(&self.queue, &self.pt_buf); } }
@@ -997,7 +997,7 @@ mod tests {
 mod post_tests {
     use super::*;
     #[test] fn cascades_contain_their_camera_frustum_slice_and_get_coarser() {
-        let cam = Camera { eye: Vec3::new(3.0, 2.0, -4.0), target: Vec3::new(30.0, 0.0, 20.0), up: Vec3::Y, fov_y: 60f32.to_radians(), aspect: 16.0 / 9.0, z_near: 0.1, z_far: 400.0 };
+        let cam = Camera { eye: Vec3::new(3.0, 2.0, -4.0), target: Vec3::new(30.0, 0.0, 20.0), up: Vec3::Y, fov_y: 60f32.to_radians(), aspect: 16.0 / 9.0, z_near: 0.1, z_far: 400.0, ortho_h: None };
         let sun = SUN_DIR.normalize(); let splits = cascade_splits(cam.z_far); let mut last = 0.0;
         for i in 0..CASCADES {
             let n = if i == 0 { cam.z_near } else { splits[i - 1] * 0.85 };

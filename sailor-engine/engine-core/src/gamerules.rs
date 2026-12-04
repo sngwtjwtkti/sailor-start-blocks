@@ -519,7 +519,8 @@ pub fn instantiate(p: Project) -> Sim {
     let pl = s.spawn_box(Vec3::new(st[0], st[1].max(0.0) + 0.95, st[2]), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
     s.ecs.players.insert(pl, PlayerController { move_speed: p.player.speed, jump_speed: p.player.jump });
     s.anim = p.animation.as_ref().and_then(|a| crate::animdata::build(a).ok());
-    s.moves = crate::sim::Moves { air_jumps: p.player.air_jumps, dash_speed: p.player.dash.map_or(0.0, |d| d.speed), dash_secs: p.player.dash.map_or(0.0, |d| d.secs), dash_cooldown: p.player.dash.map_or(0.0, |d| d.cooldown), ..Default::default() };
+    s.moves = crate::sim::Moves { air_jumps: p.player.air_jumps, dash_speed: p.player.dash.map_or(0.0, |d| d.speed), dash_secs: p.player.dash.map_or(0.0, |d| d.secs), dash_cooldown: p.player.dash.map_or(0.0, |d| d.cooldown),
+        lock: crate::perspective::resolve(&p.player.camera).lock, lock_at: match crate::perspective::resolve(&p.player.camera).lock { crate::perspective::LockAxis::Z => st[2], crate::perspective::LockAxis::X => st[0], crate::perspective::LockAxis::None => 0.0 }, ..Default::default() };
     s.ecs.renderables.insert(pl, Renderable { mesh_id: 3, material_id: 3, color: [0.23, 0.55, 0.96, 1.0] });
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
     s.player = Some(pl);

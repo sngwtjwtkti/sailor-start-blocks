@@ -17,7 +17,7 @@ pub fn kits() -> Value {
         { "kit": "2d", "status": "works", "doc": "2d", "what": "runner, match-3 and quiz games" },
         { "kit": "ui", "status": "works", "what": "real text (incl. Hebrew), menus, shop, scoreboard, dialogue as engine widgets; HUD for rules games" },
         { "kit": "saves", "status": "works", "what": "slots, autosave, cloud sync with conflict handling (engine side; no server)" },
-        { "kit": "character-movement", "status": "partial", "what": "one player: walk, sprint, jump, air_jumps (0-3), dash (X), camera modes follow/top_down/side/isometric/first_person (player.camera). No climbing/swimming/gliding/crouch/slide" },
+        { "kit": "character-movement", "status": "partial", "what": "one player: walk, sprint, jump, air_jumps (0-3), dash (X), camera modes follow/top_down/side/isometric/first_person/fixed and 7 perspective presets side_scroller/top_down/isometric/third_person/first_person/fixed_cam/racing_chase with projection, fov, lock and occlusion overrides (player.camera). No climbing/swimming/gliding/crouch/slide" },
         { "kit": "animation", "status": "works", "doc": "animation", "what": "project `animation` block: built-in, keyframed or glTF-mocap clips (Mixamo/Unreal/VRM names retarget to the humanoid), blend trees, state machine, rule-fired triggers. One humanoid body only; no per-NPC rigs, root motion, additive layers or facial clips from data" },
         { "kit": "vehicles", "status": "not-in-game-format", "what": "vehicle physics exist in the engine but cannot be declared from a project yet" },
         { "kit": "combat", "status": "partial", "what": "melee 'hit' and projectiles inside the rules kit; no weapons/ammo/abilities/status effects" },
