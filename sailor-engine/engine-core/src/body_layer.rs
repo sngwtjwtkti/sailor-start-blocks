@@ -393,3 +393,101 @@ pub fn components(idx: &[u32], pos: &[Vec3], col: &[[f32; 3]]) -> Vec<(usize, Ve
     let mut v: Vec<_> = m.into_values().map(|(n, c, col, tris)| (n, c / n as f32, [col[0] / n as f32, col[1] / n as f32, col[2] / n as f32], tris)).collect();
     v.sort_by(|a, b| b.0.cmp(&a.0)); v
 }
+
+/// Engine-built garments: a clean closed-surface cloth shell grown from the fitted anatomical body outward to the outer surface of the generated
+/// garment (farthest ray hit), smoothed so AI tears, double layers and inner linings never reach the output. One shell vertex per body vertex,
+/// so it shares the body's skin weights and cannot poke through it. Returns (positions, triangles, source generated-vertex per shell vertex).
+pub fn build_shell(body: &[Vec3], btris: &[u32], bones: &[crate::anny_import::Bone], skin: &[[(u16, f32); 4]], gpos: &[Vec3], gidx: &[u32], upm: f32) -> (Vec<Vec3>, Vec<u32>, Vec<u32>) {
+    let cell = 0.02f32; let key = |p: Vec3| ((p.x / cell).floor() as i32, (p.y / cell).floor() as i32, (p.z / cell).floor() as i32);
+    let mut grid: HashMap<(i32, i32, i32), Vec<u32>> = HashMap::new();
+    for (ti, t) in gidx.chunks(3).enumerate() { let (a, b, c) = (gpos[t[0] as usize], gpos[t[1] as usize], gpos[t[2] as usize]);
+        let (lo, hi) = (a.min(b).min(c), a.max(b).max(c)); let (k0, k1) = (key(lo), key(hi));
+        for x in k0.0..=k1.0 { for y in k0.1..=k1.1 { for z in k0.2..=k1.2 { grid.entry((x, y, z)).or_default().push(ti as u32); } } } }
+    let keyed = |n: &str| ["thigh", "calf", "foot", "upperarm", "lowerarm", "spine", "pelvis", "hand"].iter().any(|k| n.contains(k)) && !n.contains("twist");
+    let top = |i: usize| -> usize { let mut best = (0usize, -1.0f32); for (j, w) in skin[i] { if w > best.1 { best = (j as usize, w); } } best.0 };
+    let axis_of = |i: usize, p: Vec3| -> Vec3 { let mut j = top(i); let mut g = 0; while !keyed(&bones[j].name) && g < 12 { match bones[j].parent { Some(pa) => j = pa, None => break } g += 1; }
+        let (h, t) = (Vec3::from(bones[j].head), Vec3::from(bones[j].tail)); let ab = t - h; h + ab * ((p - h).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0) };
+    let hit_tri = |o: Vec3, d: Vec3, ti: usize| -> Option<f32> { let t = &gidx[ti * 3..ti * 3 + 3]; let (a, b, c) = (gpos[t[0] as usize], gpos[t[1] as usize], gpos[t[2] as usize]);
+        let (e1, e2) = (b - a, c - a); let pv = d.cross(e2); let det = e1.dot(pv); if det.abs() < 1e-12 { return None; }
+        let inv = 1.0 / det; let tv = o - a; let u = tv.dot(pv) * inv; if !(0.0..=1.0).contains(&u) { return None; }
+        let q = tv.cross(e1); let v = d.dot(q) * inv; if v < 0.0 || u + v > 1.0 { return None; } let tt = e2.dot(q) * inv; if tt > 1e-6 { Some(tt) } else { None } };
+    let n = body.len(); let maxd = 0.12 * upm; let ease = 0.006 * upm;
+    let mut off = vec![-1.0f32; n]; let mut src = vec![0u32; n]; let mut dirs = vec![Vec3::Y; n];
+    for i in 0..n { let nm = &bones[top(i)].name;
+        if ["hand", "head", "neck", "thumb", "index", "middle", "ring", "pinky"].iter().any(|k| nm.contains(k)) { continue; }
+        let a = axis_of(i, body[i]); let v = body[i] - a; let len = v.length(); if len < 1e-5 { continue; } let d = v / len; dirs[i] = d;
+        let mut best: Option<(f32, u32)> = None; let mut seen: std::collections::HashSet<u32> = Default::default();
+        let steps = ((maxd / (cell * 0.5)).ceil() as usize).max(1);
+        for s in 0..=steps { let q = body[i] + d * (maxd * s as f32 / steps as f32);
+            if let Some(l) = grid.get(&key(q)) { for &ti in l { if seen.insert(ti) { if let Some(t) = hit_tri(body[i], d, ti as usize) { if t <= maxd && best.map_or(true, |b| t > b.0) { best = Some((t, ti)); } } } } } }
+        if let Some((t, ti)) = best { off[i] = t.max(ease); let hp = body[i] + d * t; let tr = &gidx[ti as usize * 3..ti as usize * 3 + 3];
+            src[i] = *tr.iter().min_by(|&&x, &&y| gpos[x as usize].distance(hp).partial_cmp(&gpos[y as usize].distance(hp)).unwrap()).unwrap(); } }
+    let mut adj: Vec<Vec<u32>> = vec![vec![]; n];
+    for t in btris.chunks(3) { for k in 0..3 { let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize); adj[a].push(b as u32); adj[b].push(a as u32); } }
+    // close small gaps in the clothed region (belts, waist, pockets the rays missed): an uncovered vertex surrounded mostly by cloth is clothed too
+    let bare_n = |i: usize| ["hand", "head", "neck", "thumb", "index", "middle", "ring", "pinky"].iter().any(|k| bones[top(i)].name.contains(k));
+    for _ in 0..10 { let (o0, s0) = (off.clone(), src.clone()); for i in 0..n { if o0[i] >= 0.0 || bare_n(i) || adj[i].is_empty() { continue; }
+        let cov: Vec<u32> = adj[i].iter().copied().filter(|&j| o0[j as usize] >= 0.0).collect();
+        if cov.len() * 2 >= adj[i].len() && cov.len() >= 2 { off[i] = cov.iter().map(|&j| o0[j as usize]).sum::<f32>() / cov.len() as f32; src[i] = s0[cov[0] as usize];
+            let a = axis_of(i, body[i]); let v = body[i] - a; if v.length() > 1e-5 { dirs[i] = v / v.length(); } } } }
+    for _ in 0..3 { let o0 = off.clone(); for i in 0..n { if o0[i] < 0.0 { continue; } let nb: Vec<f32> = adj[i].iter().map(|&j| o0[j as usize]).filter(|x| *x >= 0.0).collect();
+        if nb.len() >= 2 { let mut s = nb.clone(); s.sort_by(|a, b| a.partial_cmp(b).unwrap()); off[i] = o0[i].min(s[s.len() / 2] * 1.15).max(ease); } } }
+    for _ in 0..12 { let o0 = off.clone(); for i in 0..n { if o0[i] < 0.0 { continue; } let nb: Vec<f32> = adj[i].iter().map(|&j| o0[j as usize]).filter(|x| *x >= 0.0).collect();
+        if !nb.is_empty() { off[i] = (o0[i] + nb.iter().sum::<f32>() / nb.len() as f32) * 0.5; } } }
+    let pos: Vec<Vec3> = (0..n).map(|i| if off[i] >= 0.0 { body[i] + dirs[i] * off[i].max(ease) } else { body[i] }).collect();
+    let tris: Vec<u32> = btris.chunks(3).filter(|t| t.iter().all(|&k| off[k as usize] >= 0.0)).flatten().copied().collect();
+    let (tris, dropped) = prune_islands(&tris, &pos, 200);
+    eprintln!("engine garments: {} of {} body vertices clothed, {} triangles ({} stray triangles dropped)", off.iter().filter(|x| **x >= 0.0).count(), n, tris.len() / 3, dropped);
+    (pos, tris, src)
+}
+
+/// Output of `texture_shell`: subdivided shell with chart-consistent UVs taken from the generated garment's texture.
+pub struct Shell { pub pos: Vec<Vec3>, pub idx: Vec<u32>, pub uv: Vec<[f32; 2]>, pub body_src: Vec<u32>, pub gen_src: Vec<u32> }
+
+/// Midpoint-subdivide the shell twice (about 5 mm triangles), then give every vertex the UV of the nearest generated-garment vertex; triangles whose
+/// corners fall on different UV charts get their own consistent corner copies, so the AI texture is transferred without scrambling or smearing.
+pub fn texture_shell(pos0: &[Vec3], tris0: &[u32], body_src0: &[u32], gen_src0: &[u32], gpos: &[Vec3], guv: &[[f32; 2]], gidx: &[u32]) -> Shell {
+    let (mut pos, mut tris, mut bsrc, mut gsrc) = (pos0.to_vec(), tris0.to_vec(), body_src0.to_vec(), gen_src0.to_vec());
+    for _ in 0..2 { let mut mid: HashMap<(u32, u32), u32> = HashMap::new(); let mut nt: Vec<u32> = Vec::with_capacity(tris.len() * 4);
+        for t in tris.chunks(3) { let mut m = [0u32; 3];
+            for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); let key = (a.min(b), a.max(b));
+                m[k] = *mid.entry(key).or_insert_with(|| { pos.push((pos[a as usize] + pos[b as usize]) * 0.5); bsrc.push(bsrc[a as usize]); gsrc.push(gsrc[a as usize]); (pos.len() - 1) as u32 }); }
+            nt.extend_from_slice(&[t[0], m[0], m[2], m[0], t[1], m[1], m[2], m[1], t[2], m[0], m[1], m[2]]); }
+        tris = nt; }
+    // nearest garment vertex lookup (only vertices used by the garment triangles)
+    let cell = 0.01f32; let key = |p: Vec3| ((p.x / cell).floor() as i32, (p.y / cell).floor() as i32, (p.z / cell).floor() as i32);
+    let mut used = vec![false; gpos.len()]; for &i in gidx { used[i as usize] = true; }
+    let mut grid: HashMap<(i32, i32, i32), Vec<u32>> = HashMap::new();
+    for (i, p) in gpos.iter().enumerate() { if used[i] { grid.entry(key(*p)).or_default().push(i as u32); } }
+    let near = |p: Vec3, want: Option<[f32; 2]>| -> Option<u32> { let k = key(p); let mut best: Option<(f32, u32)> = None;
+        for r in 1..=3i32 { for dx in -r..=r { for dy in -r..=r { for dz in -r..=r { if let Some(l) = grid.get(&(k.0 + dx, k.1 + dy, k.2 + dz)) { for &g in l {
+            if let Some(w) = want { let u = guv[g as usize]; if (u[0] - w[0]).hypot(u[1] - w[1]) > 0.03 { continue; } }
+            let d = gpos[g as usize].distance(p); if best.map_or(true, |b| d < b.0) { best = Some((d, g)); } } } } } } if best.is_some() { break; } } best.map(|b| b.1) };
+    let mut v2t: HashMap<u32, Vec<u32>> = HashMap::new(); for (ti, tr) in gidx.chunks(3).enumerate() { for &v in tr { v2t.entry(v).or_default().push(ti as u32); } }
+    // closest point on a triangle as barycentric weights (Ericson), used to interpolate the AI texture UV smoothly inside a chart
+    let bary = |p: Vec3, a: Vec3, b: Vec3, c: Vec3| -> (f32, f32, f32) { let (ab, ac, ap) = (b - a, c - a, p - a); let (d1, d2) = (ab.dot(ap), ac.dot(ap)); if d1 <= 0.0 && d2 <= 0.0 { return (1.0, 0.0, 0.0); }
+        let bp = p - b; let (d3, d4) = (ab.dot(bp), ac.dot(bp)); if d3 >= 0.0 && d4 <= d3 { return (0.0, 1.0, 0.0); }
+        let vc = d1 * d4 - d3 * d2; if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 { let v = d1 / (d1 - d3); return (1.0 - v, v, 0.0); }
+        let cp = p - c; let (d5, d6) = (ab.dot(cp), ac.dot(cp)); if d6 >= 0.0 && d5 <= d6 { return (0.0, 0.0, 1.0); }
+        let vb = d5 * d2 - d1 * d6; if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 { let w = d2 / (d2 - d6); return (1.0 - w, 0.0, w); }
+        let va = d3 * d6 - d5 * d4; if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 { let w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); return (0.0, 1.0 - w, w); }
+        let den = 1.0 / (va + vb + vc); let (v, w) = (vb * den, vc * den); (1.0 - v - w, v, w) };
+    let tex_at = |p: Vec3, want: Option<[f32; 2]>| -> Option<([f32; 2], u32)> { let g = near(p, want)?; let mut best: Option<(f32, [f32; 2])> = None;
+        for &ti in v2t.get(&g)? { let tr = &gidx[ti as usize * 3..ti as usize * 3 + 3]; let (a, b, c) = (gpos[tr[0] as usize], gpos[tr[1] as usize], gpos[tr[2] as usize]);
+            if let Some(w) = want { let ug = guv[g as usize]; if (ug[0] - w[0]).hypot(ug[1] - w[1]) > 0.03 { continue; } }
+            let (u, v, ww) = bary(p, a, b, c); let q = a * u + b * v + c * ww; let d = q.distance(p);
+            let (ua, ub, uc) = (guv[tr[0] as usize], guv[tr[1] as usize], guv[tr[2] as usize]);
+            // reject triangles whose own corners straddle charts
+            if (ua[0] - ub[0]).hypot(ua[1] - ub[1]) > 0.03 || (ua[0] - uc[0]).hypot(ua[1] - uc[1]) > 0.03 { continue; }
+            if best.map_or(true, |b| d < b.0) { best = Some((d, [ua[0] * u + ub[0] * v + uc[0] * ww, ua[1] * u + ub[1] * v + uc[1] * ww])); } }
+        best.map(|b| (b.1, g)) };
+    let nv = pos.len(); let vt: Vec<([f32; 2], u32)> = (0..nv).map(|i| tex_at(pos[i], None).unwrap_or((guv[gsrc[i] as usize], gsrc[i]))).collect();
+    let mut out_pos = pos.clone(); let mut out_uv: Vec<[f32; 2]> = vt.iter().map(|x| x.0).collect(); let mut out_b = bsrc.clone(); let mut out_g: Vec<u32> = vt.iter().map(|x| x.1).collect();
+    let mut out_idx: Vec<u32> = Vec::with_capacity(tris.len()); let mut split = 0usize;
+    for t in tris.chunks(3) { let u0 = out_uv[t[0] as usize]; let consistent = t.iter().all(|&k| { let u = out_uv[k as usize]; (u[0] - u0[0]).hypot(u[1] - u0[1]) < 0.03 });
+        if consistent { out_idx.extend_from_slice(t); continue; }
+        split += 1; for &k in t { let (uv, g) = tex_at(pos[k as usize], Some(u0)).unwrap_or(vt[t[0] as usize]);
+            out_pos.push(pos[k as usize]); out_uv.push(uv); out_b.push(bsrc[k as usize]); out_g.push(g); out_idx.push((out_pos.len() - 1) as u32); } }
+    eprintln!("engine garments: {} vertices / {} triangles after subdivision, {} chart-boundary triangles re-seamed", out_pos.len(), out_idx.len() / 3, split);
+    Shell { pos: out_pos, idx: out_idx, uv: out_uv, body_src: out_b, gen_src: out_g }
+}

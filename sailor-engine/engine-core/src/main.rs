@@ -442,7 +442,9 @@ fn main() {
                 let bpos_a = bpos0.clone();
                 let bhw = material_maps::head_weights(&fb.bones, &fb.skin); let bneck = bgrp(&["neck"]);
                 let (bpos, b_adj, b_still) = body_layer::fit_body_inside(&bpos_a, &fb.indices, &fb.bones, &fb.skin, &gclean, &gidx0, 0.004 * upm);
-                let fitted_g = gclean.clone(); let gidx = gidx0.clone();
+                let engine_garments = std::env::var("SAILOR_TRELLIS_GARMENTS").is_err();
+                let (shell_pos, shell_idx, shell_src) = if engine_garments { body_layer::build_shell(&bpos, &fb.indices, &fb.bones, &fb.skin, &gclean, &gidx0, upm) } else { (vec![], vec![], vec![]) };
+                let fitted_g = gclean.clone(); let gidx = if engine_garments { vec![] } else { gidx0.clone() };
                 gate.push(("body_inside_garments".into(), (b_still as f32) < 0.03 * bpos.len() as f32, format!("{b_adj} body vertices compressed under cloth, {b_still} still outside")));
                 let (mut lpos, mut luv, mut lskin, mut lreg, mut lidx) = (fitted_g.clone(), rig.uv.clone(), mesh.skin.clone(), region.clone(), if std::env::var("SAILOR_DEBUG").as_deref() == Ok("bodyonly") { vec![] } else { gidx.clone() });
                 let body_base = lpos.len(); let mut dup: std::collections::HashMap<(u32, u32, u32), u32> = std::collections::HashMap::new();
@@ -452,6 +454,10 @@ fn main() {
                         let id = *dup.entry(key).or_insert_with(|| { lpos.push(bpos[c.0 as usize]); luv.push([c.1[0], 1.0 - c.1[1]]); lskin.push(fb.skin[c.0 as usize]); lreg.push(1.0); (lpos.len() - 1) as u32 });
                         lidx.push(id); } }
                 let body_n = lpos.len() - body_base;
+                if engine_garments { let sb = lpos.len() as u32;
+                    let sh = body_layer::texture_shell(&shell_pos, &shell_idx, &(0..shell_pos.len() as u32).collect::<Vec<u32>>(), &shell_src, &gclean, &rig.uv, &gidx0);
+                    for i in 0..sh.pos.len() { lpos.push(sh.pos[i]); luv.push(sh.uv[i]); lskin.push(fb.skin[sh.body_src[i] as usize]); lreg.push(region[sh.gen_src[i] as usize]); }
+                    for &k in &sh.idx { lidx.push(sb + k); } }
                 eprintln!("layers: {} garment triangles kept of {}, body {} triangles / {} vertices", gidx.len() / 3, rig.idx.len() / 3, (lidx.len() - gidx.len()) / 3, body_n);
                 let mut a = head_swap::assemble_layered(&lpos, &luv, &lidx, &rig.idx, n_gen, &mesh.bones, &lskin, &lreg, &tex, &ict);
                 for i in body_base..body_base + body_n { a.mats[i] = 9.0; a.cols[i] = [0.0, 1.0, 0.0]; }
@@ -497,7 +503,7 @@ fn main() {
                 eprintln!("body skin maps baked 4096x4096 in {:.1}s", t1.elapsed().as_secs_f32());
                 bmaps.albedo.save(format!("{out}/body_albedo.png")).ok(); bmaps.detail.save(format!("{out}/body_detail.png")).ok();
                 gate.push(("full_body_skin_layer".into(), body_n > 9_000 && bmaps.albedo.width() >= 4096, format!("{} body vertices, {}x{} maps", body_n, bmaps.albedo.width(), bmaps.albedo.height())));
-                gate.push(("generated_skin_removed".into(), gidx.len() < rig.idx.len(), format!("{} generated skin/head triangles dropped", (rig.idx.len() - gidx.len()) / 3)));
+                gate.push(("generated_skin_removed".into(), gidx0.len() < rig.idx.len(), format!("{} generated skin/head triangles dropped", (rig.idx.len() - gidx0.len()) / 3)));
                 body_maps = Some((bmaps.albedo, bmaps.detail));
                 eprintln!("head swap: {} face points, fit rms {:.2} mm, {} generated face triangles removed", a.target_points, a.fit_rms_mm, a.removed_tris);
                 a.maps.albedo.save(format!("{out}/skin_albedo.png")).ok(); a.maps.detail.save(format!("{out}/skin_detail.png")).ok();
@@ -506,7 +512,7 @@ fn main() {
                 let ha = hair_cards::atlas(a.hair_color, 1024, 5); ha.save(format!("{out}/hair_atlas.png")).ok(); hair_map = Some(ha);
                 let em = eye_maps::bake(glam::Vec3::new(0.16, 0.09, 0.035), 3, 1024); em.save(format!("{out}/eye_map.png")).ok(); eye_map = Some(em);
                 eprintln!("hair: {} cards, skin tone ratio {:?}", a.hair_cards, a.tone_ratio);
-                gate.push(("face_replaced_by_rigged_head".into(), a.removed_tris + (rig.idx.len() - gidx.len()) / 3 > 500, format!("{} generated face triangles replaced", a.removed_tris)));
+                gate.push(("face_replaced_by_rigged_head".into(), a.removed_tris + (rig.idx.len() - gidx0.len()) / 3 > 500, format!("{} generated face triangles replaced", a.removed_tris)));
                 gate.push(("head_fit_rms_under_3mm".into(), a.fit_rms_mm < 3.0, format!("{:.2} mm", a.fit_rms_mm)));
                 gate.push(("face_samples_over_20k".into(), a.target_points > 20_000, format!("{}", a.target_points)));
                 gate.push(("hair_cards_over_3000".into(), a.hair_cards >= 3000, format!("{}", a.hair_cards)));
