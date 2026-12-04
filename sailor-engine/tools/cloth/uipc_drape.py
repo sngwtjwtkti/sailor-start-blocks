@@ -239,8 +239,12 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
     sums = np.zeros_like(X); cnt = np.zeros(len(X))
     np.add.at(sums, A, mid); np.add.at(cnt, A, 1)
     np.add.at(sums, B, mid); np.add.at(cnt, B, 1)
-    m = cnt == 1  # corners where several seams meet (armpit, crotch) stay exactly as simulated: closing them stretches the cloth
-    X[m] = sums[m]
+    m = cnt > 0
+    tgt = sums[m] / cnt[m, None]
+    step = tgt - X[m]
+    L = np.linalg.norm(step, axis=1, keepdims=True)
+    cap = np.where(cnt[m] == 1, 1e9, 0.002)[:, None]  # corners where several seams meet (armpit, crotch): move at most 2 mm, closing fully stretches the cloth
+    X[m] += step * np.minimum(1.0, cap / np.maximum(L, 1e-12)) if True else 0
     log(f"  stretch after closing seam pairs: {stretch_of(X):.2f}")
     bad = np.zeros(len(X), bool)  # (re-lifting seam points over the layer below was tried: it stretched garments to 2x, so it is not done)
     log(f"  stretch after lifting: {stretch_of(X):.2f}")
