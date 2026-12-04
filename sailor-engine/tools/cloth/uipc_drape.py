@@ -242,12 +242,13 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
     sums = np.zeros_like(X); cnt = np.zeros(len(X))
     np.add.at(sums, root, X); np.add.at(cnt, root, 1)
     X = sums[root] / cnt[root, None]
-    # closing seams moves points by ~2 mm; make sure none of them ended up under the body or a lower layer
+    # closing seams moves only seam points (~2 mm); keep exactly those from ending up under the surface below
+    seam_pts = np.zeros(len(X), bool); seam_pts[rep[sew].ravel()] = True; seam_pts = seam_pts[root] if False else seam_pts
     on = vertex_normals(obstacle_V, obstacle_F)
     dd, ii = cKDTree(obstacle_V).query(X)
     sd = np.einsum("ij,ij->i", X - obstacle_V[ii], on[ii])
-    bad = (dd < 0.02) & (sd < 0.002)
-    X[bad] += on[ii[bad]] * (0.002 - sd[bad])[:, None]
+    bad = seam_pts & (dd < 0.02) & (sd < 0.0005)
+    X[bad] += on[ii[bad]] * (0.0005 - sd[bad])[:, None]
     if bad.any():
         log(f"  lifted {int(bad.sum())} points back above the surface below after closing seams")
     X = X[rep]
