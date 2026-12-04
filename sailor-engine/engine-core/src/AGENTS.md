@@ -101,3 +101,5 @@
 
 
 - Depth of field and camera motion blur are off by default (sharp image); a game opts in with `player.camera.dof` / `motion_blur` (0..1), `SAILOR_DOF` / `SAILOR_MOTION_BLUR` override, portrait/backdrop shots keep DoF on (`renderer::blur_strength`) — why: the engine was always blurry, and blur should be a choice.
+
+- Air thickness (height fog, distance fog) is `environment.air` 0..4 (1 = the old look, 2-3 mist; `SAILOR_AIR` overrides): it rides in `PostGlobals.lens.w` and `Globals.eye.w` (`renderer::air`) — why: moody forests need mist on demand, and those two slots were spare.

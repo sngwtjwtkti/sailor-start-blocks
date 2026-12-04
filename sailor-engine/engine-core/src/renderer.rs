@@ -324,6 +324,10 @@ pub fn blur_strength() -> (f32, f32) {
     let env = |k: &str, base: f32| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 1.0)).unwrap_or(base);
     (env("SAILOR_DOF", if portrait_set() { 1.0 } else { d }), env("SAILOR_MOTION_BLUR", m))
 }
+/// Thickness of the air (haze, height fog, distance fog): 1 = the engine's clear look. A game sets it with `environment.air`; `SAILOR_AIR` overrides.
+static AIR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+pub fn set_air(a: f32) { AIR_BITS.store(a.clamp(0.0, 4.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+pub fn air() -> f32 { std::env::var("SAILOR_AIR").ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 4.0)).unwrap_or_else(|| f32::from_bits(AIR_BITS.load(std::sync::atomic::Ordering::Relaxed))) }
 pub fn taa_enabled() -> bool { quality_tier() >= 2 && std::env::var("SAILOR_TAA").as_deref() != Ok("0") }
 fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("SSAO inputs"), layout,
@@ -692,9 +696,9 @@ impl Scene {
         let (tw, th) = self.vp_size;
         let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, 1.0] };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, air()] };
         self.post_prev_vp = cam.view_proj();
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         if taa_on { let mut u = [0f32; 36]; u[..16].copy_from_slice(&self.taa_prev_vp.to_cols_array()); u[16..32].copy_from_slice(&cam.view_proj().inverse().to_cols_array());
