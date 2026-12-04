@@ -394,8 +394,13 @@ fn main() {
                 let neckw = grp(&["neck"]);
                 let skin_ref: [f32; 3] = { let mut v: Vec<[f32; 3]> = (0..n_gen).filter(|&i| hands[i] > 0.6 && head_swap::is_skin(gcols[i])).map(|i| gcols[i]).collect(); if v.is_empty() { [0.6, 0.4, 0.3] } else { let n = v.len(); let mut o = [0.0; 3]; for k in 0..3 { v.sort_by(|a, b| a[k].partial_cmp(&b[k]).unwrap()); o[k] = v[n / 2][k]; } o } }; eprintln!("skin reference colour {:?}", skin_ref);
                 let cuff_skin = |t: &[u32]| t.iter().all(|&k| head_swap::is_skin(gcols[k as usize]) && fore[k as usize] > 0.5) || t.iter().any(|&k| fore_only[k as usize] > 0.35)
-                    || t.iter().all(|&k| head_swap::is_skin(gcols[k as usize]) && neckw[k as usize] > 0.2);
-                let (gidx0, g_islands): (Vec<u32>, usize) = body_layer::prune_islands(&rig.idx.chunks(3).filter(|t| t.iter().all(|&k| garment[k as usize]) && !cuff_skin(t)).flatten().copied().collect::<Vec<u32>>(), &rest0, 300); let mut gidx0 = gidx0; eprintln!("garment cleanup: {g_islands} triangles in floating islands removed");
+                    || t.iter().all(|&k| head_swap::is_skin(gcols[k as usize]) && neckw[k as usize] > 0.2)
+                    || t.iter().all(|&k| { let p = rest0[k as usize]; let c = gcols[k as usize]; ((c[0] - skin_ref[0]).powi(2) + (c[1] - skin_ref[1]).powi(2) + (c[2] - skin_ref[2]).powi(2)).sqrt() < 0.12
+                        && (p.y - hy_b) / upm > -0.36 && (p.y - hy_b) / upm < -0.06 && (p.x - hx_b).abs() < 0.055 * upm });
+                let (gidx0, g_islands): (Vec<u32>, usize) = body_layer::prune_islands(&rig.idx.chunks(3).filter(|t| t.iter().all(|&k| garment[k as usize]) && !cuff_skin(t)).flatten().copied().collect::<Vec<u32>>(), &rest0, 300); let mut gidx0 = gidx0;
+                if std::env::var("SAILOR_DEBUG_COMP").is_ok() { for (n, c, col, _) in body_layer::components(&gidx0, &rest0, &gcols).iter().take(40) { eprintln!("comp tris={n} centre=({:.3},{:.3},{:.3}) dy_from_head={:.3} col=({:.2},{:.2},{:.2})", c.x, c.y, c.z, (c.y - hy_b) / upm, col[0], col[1], col[2]); } }
+                if std::env::var("SAILOR_DEBUG_DUMP").is_ok() { let mut s = String::new(); for tr in gidx0.chunks(3) { let c = (rest0[tr[0] as usize] + rest0[tr[1] as usize] + rest0[tr[2] as usize]) / 3.0; if (c.y - hy_b) / upm > -0.45 && (c.y - hy_b) / upm < 0.02 { let g = gcols[tr[0] as usize]; let nw = neckw[tr[0] as usize]; s += &format!("{:.4} {:.4} {:.4} {:.3} {:.3} {:.3} {:.2}\n", c.x, c.y, c.z, g[0], g[1], g[2], nw); } } std::fs::write("/tmp/neckdump.txt", s).ok(); }
+                eprintln!("garment cleanup: {g_islands} triangles in floating islands removed");
                 let spine_like: Vec<bool> = (0..n_gen).map(|i| { let mut b = (0usize, -1.0f32); for (j, w) in mesh.skin[i] { if w > b.1 { b = (j as usize, w); } } mesh.bones[b.0].name.contains("spine") || mesh.bones[b.0].name.contains("pelvis") }).collect();
                 { // torso garments are closed solids: where the outer face is torn, the inner face shows as a black void. Drop triangles that face the body axis.
                                     let spine_b = |n: &str| n.starts_with("spine") || n == "pelvis";
@@ -438,11 +443,11 @@ fn main() {
                 let bhw = material_maps::head_weights(&fb.bones, &fb.skin); let bneck = bgrp(&["neck"]);
                 let (bpos, b_adj, b_still) = body_layer::fit_body_inside(&bpos_a, &fb.indices, &fb.bones, &fb.skin, &gclean, &gidx0, 0.004 * upm);
                 let fitted_g = gclean.clone(); let gidx = gidx0.clone();
-                gate.push(("body_inside_garments".into(), (b_still as f32) < 0.08 * bpos.len() as f32, format!("{b_adj} body vertices compressed under cloth, {b_still} still outside")));
+                gate.push(("body_inside_garments".into(), (b_still as f32) < 0.03 * bpos.len() as f32, format!("{b_adj} body vertices compressed under cloth, {b_still} still outside")));
                 let (mut lpos, mut luv, mut lskin, mut lreg, mut lidx) = (fitted_g.clone(), rig.uv.clone(), mesh.skin.clone(), region.clone(), if std::env::var("SAILOR_DEBUG").as_deref() == Ok("bodyonly") { vec![] } else { gidx.clone() });
                 let body_base = lpos.len(); let mut dup: std::collections::HashMap<(u32, u32, u32), u32> = std::collections::HashMap::new();
                 let no_body = std::env::var("SAILOR_DEBUG").as_deref() == Ok("nobody");
-                for t in &btris { if no_body || t.iter().any(|c| bhw[c.0 as usize] > 0.5 || bneck[c.0 as usize] > 0.3) { continue; }
+                for t in &btris { if no_body || t.iter().any(|c| bhw[c.0 as usize] > 0.5) { continue; }
                     for c in t { let key = (c.0, (c.1[0] * 1e6) as u32, (c.1[1] * 1e6) as u32);
                         let id = *dup.entry(key).or_insert_with(|| { lpos.push(bpos[c.0 as usize]); luv.push([c.1[0], 1.0 - c.1[1]]); lskin.push(fb.skin[c.0 as usize]); lreg.push(1.0); (lpos.len() - 1) as u32 });
                         lidx.push(id); } }
@@ -451,7 +456,24 @@ fn main() {
                 let mut a = head_swap::assemble_layered(&lpos, &luv, &lidx, &rig.idx, n_gen, &mesh.bones, &lskin, &lreg, &tex, &ict);
                 for i in body_base..body_base + body_n { a.mats[i] = 9.0; a.cols[i] = [0.0, 1.0, 0.0]; }
                 { // the rigged ICT neck owns the neck: the body's open top rim is pulled up onto the ICT neck base and the pull fades down the chest, so skin runs unbroken from the head into the body
-                  let ict_ids: Vec<u32> = (0..a.pos.len() as u32).filter(|&i| a.mats[i as usize] == 1.0).collect();
+                  let ict_ids0: Vec<u32> = (0..a.pos.len() as u32).filter(|&i| a.mats[i as usize] == 1.0).collect();
+                  let miny = ict_ids0.iter().map(|&i| a.pos[i as usize].y).fold(f32::MAX, f32::min); let cut = miny + 0.07 * upm;
+                  let (b0c, b1c) = (body_base as u32, (body_base + body_n) as u32);
+                  let neck_wt = |i: usize| -> f32 { a.skin[i].iter().filter(|(j, _)| fb.bones[*j as usize].name.contains("neck")).map(|(_, w)| *w).sum() };
+                  { // collapse the ICT lower-neck flange into a straight tube: no plate, no cut edge
+                    let ring: Vec<glam::Vec3> = ict_ids0.iter().map(|&i| a.pos[i as usize]).filter(|p| p.y >= cut && p.y < cut + 0.03 * upm).collect();
+                    if !ring.is_empty() { let c = ring.iter().fold(glam::Vec3::ZERO, |s, p| s + *p) / ring.len() as f32;
+                      let r = ring.iter().map(|p| ((p.x - c.x).powi(2) + (p.z - c.z).powi(2)).sqrt()).sum::<f32>() / ring.len() as f32;
+                      let mut moved = 0;
+                      for &i in &ict_ids0 { let p = a.pos[i as usize]; if p.y < cut { let (dx, dz) = (p.x - c.x, p.z - c.z); let d = (dx * dx + dz * dz).sqrt(); let rr = r * 0.97;
+                          if d > rr { let s = rr / d; a.pos[i as usize].x = c.x + dx * s; a.pos[i as usize].z = c.z + dz * s; moved += 1; } } }
+                      eprintln!("neck: {moved} ICT flange vertices collapsed to a tube of radius {:.1} mm", r / upm * 1000.0); } }
+                  let n_before = a.idx.len();
+                  let keep: Vec<u32> = a.idx.chunks(3).filter(|tr| { let is_body = tr.iter().all(|&k| k >= b0c && k < b1c); let is_ict = tr.iter().all(|&k| a.mats[k as usize] == 1.0);
+                      if is_ict { return true; }
+                      if is_body { return !(tr.iter().any(|&k| neck_wt(k as usize) > 0.3) && tr.iter().all(|&k| a.pos[k as usize].y > cut - 0.02 * upm)); } true }).flatten().copied().collect();
+                  eprintln!("neck: cut at {cut:.3}, {} triangles (ICT flange / body neck overlap) removed", (n_before - keep.len()) / 3); a.idx = keep;
+                  let ict_ids: Vec<u32> = ict_ids0.iter().copied().filter(|&i| a.pos[i as usize].y >= cut - 0.01 * upm).collect();
                   let ict_pos = a.pos.clone(); let nearx = head_swap::nearest_index(&ict_pos, &ict_ids, 0.14 * upm);
                   let (b0, b1) = (body_base as u32, (body_base + body_n) as u32);
                   let q = |p: glam::Vec3| ((p.x * 2e4).round() as i32, (p.y * 2e4).round() as i32, (p.z * 2e4).round() as i32);

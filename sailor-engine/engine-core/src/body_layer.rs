@@ -379,3 +379,17 @@ pub fn smooth_displacement(base: &[Vec3], moved: &[Vec3], tris: &[u32], iters: u
     for _ in 0..iters { let d0 = d.clone(); for i in 0..d.len() { if adj[i].is_empty() { continue; } let avg = adj[i].iter().fold(Vec3::ZERO, |a, &j| a + d0[j as usize]) / adj[i].len() as f32; d[i] = d0[i] * 0.4 + avg * 0.6; } }
     base.iter().zip(&d).map(|(b, x)| *b + *x).collect()
 }
+
+/// Debug: connected components (welded) of a triangle list with centroid, size and mean colour.
+pub fn components(idx: &[u32], pos: &[Vec3], col: &[[f32; 3]]) -> Vec<(usize, Vec3, [f32; 3], Vec<usize>)> {
+    let mut weld: HashMap<(i32, i32, i32), u32> = HashMap::new(); let mut wid = vec![0u32; pos.len()];
+    for (i, p) in pos.iter().enumerate() { let k = ((p.x * 2e4).round() as i32, (p.y * 2e4).round() as i32, (p.z * 2e4).round() as i32); let n = weld.len() as u32; wid[i] = *weld.entry(k).or_insert(n); }
+    let mut parent: Vec<u32> = (0..weld.len() as u32).collect();
+    fn find(p: &mut Vec<u32>, mut x: u32) -> u32 { while p[x as usize] != x { let g = p[p[x as usize] as usize]; p[x as usize] = g; x = g; } x }
+    for t in idx.chunks(3) { let (a, b, c) = (wid[t[0] as usize], wid[t[1] as usize], wid[t[2] as usize]); let ra = find(&mut parent, a); let rb = find(&mut parent, b); parent[rb as usize] = ra; let rc = find(&mut parent, c); parent[rc as usize] = ra; }
+    let mut m: HashMap<u32, (usize, Vec3, [f32; 3], Vec<usize>)> = HashMap::new();
+    for (ti, t) in idx.chunks(3).enumerate() { let r = find(&mut parent, wid[t[0] as usize]); let e = m.entry(r).or_insert((0, Vec3::ZERO, [0.0; 3], vec![]));
+        e.0 += 1; e.1 += pos[t[0] as usize]; for k in 0..3 { e.2[k] += col[t[0] as usize][k]; } e.3.push(ti); }
+    let mut v: Vec<_> = m.into_values().map(|(n, c, col, tris)| (n, c / n as f32, [col[0] / n as f32, col[1] / n as f32, col[2] / n as f32], tris)).collect();
+    v.sort_by(|a, b| b.0.cmp(&a.0)); v
+}
