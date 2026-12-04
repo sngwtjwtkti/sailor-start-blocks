@@ -23,6 +23,8 @@ struct Globals {
     view_proj: [[f32; 4]; 4], light_proj: [[f32; 4]; 4], sun_dir: [f32; 4], sun_color: [f32; 4],
     ambient: [f32; 4], sky: [f32; 4], eye: [f32; 4],
     light_count: [f32; 4], lights: [GpuLight; MAX_LIGHTS],
+    /// x = forest-floor look 0..1 (mossy ground, leaf litter, dappled light), yzw reserved.
+    look: [f32; 4],
 }
 #[repr(C)]
 #[derive(Copy, Clone, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -328,6 +330,10 @@ pub fn blur_strength() -> (f32, f32) {
 static AIR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
 pub fn set_air(a: f32) { AIR_BITS.store(a.clamp(0.0, 4.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
 pub fn air() -> f32 { std::env::var("SAILOR_AIR").ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 4.0)).unwrap_or_else(|| f32::from_bits(AIR_BITS.load(std::sync::atomic::Ordering::Relaxed))) }
+/// How much the ground reads as forest floor (0 = open grass, 1 = deep forest): a game's biome sets it, `SAILOR_FOREST_FLOOR` overrides.
+static FLOOR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn set_forest_floor(f: f32) { FLOOR_BITS.store(f.clamp(0.0, 1.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+pub fn forest_floor() -> f32 { std::env::var("SAILOR_FOREST_FLOOR").ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 1.0)).unwrap_or_else(|| f32::from_bits(FLOOR_BITS.load(std::sync::atomic::Ordering::Relaxed))) }
 pub fn taa_enabled() -> bool { quality_tier() >= 2 && std::env::var("SAILOR_TAA").as_deref() != Ok("0") }
 fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("SSAO inputs"), layout,
@@ -696,7 +702,7 @@ impl Scene {
         let (tw, th) = self.vp_size;
         let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), 0.0, 0.0, 0.0] };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, air()] };
         self.post_prev_vp = cam.view_proj();
@@ -961,7 +967,7 @@ mod tests {
     }
     #[test]
     fn gpu_layout_matches_shader_offsets() {
-        assert_eq!(std::mem::size_of::<Globals>(), 608);
+        assert_eq!(std::mem::size_of::<Globals>(), 624);
         assert_eq!(std::mem::offset_of!(Globals, light_count), 208);
         assert_eq!(std::mem::offset_of!(Globals, lights), 224);
         assert_eq!(std::mem::size_of::<GpuLight>(), 48);
