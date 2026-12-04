@@ -933,6 +933,14 @@ body.sp-on #hboat{visibility:hidden}
 .st-live{display:inline-flex;align-items:center;gap:5px;font-size:.78rem;font-weight:600}.st-live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ink)}
 .sheet .st-acts{margin:0 0 10px;grid-template-columns:1fr 1fr}.sheet .st-acts button{grid-template-columns:auto 1fr;justify-items:start;align-items:center;gap:10px;padding:13px 12px;font-size:.9rem;text-align:left}
 .navbar-in{grid-template-columns:repeat(4,1fr)}
+
+/* ===== Daily challenge, share card ===== */
+.daily{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;margin:16px 0 14px;padding:14px 14px 14px 16px;border:1.5px solid var(--ink);border-radius:20px;background:var(--surface);box-shadow:3px 4px 0 var(--ink)}
+.daily .dk{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;font:700 .7rem var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.daily .dk em{font-style:normal;display:inline-flex;align-items:center;gap:4px;color:var(--ink);letter-spacing:0;text-transform:none;font-size:.78rem}.daily .dk em svg{width:14px;height:14px}
+.daily b{font-size:1rem;line-height:1.25}.daily small{display:block;color:var(--muted);font-size:.84rem;margin-top:2px;line-height:1.35}
+.daily .btn{padding:10px 16px;white-space:nowrap}
+.card-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:10px;padding:13px;border:1.5px solid var(--ink);border-radius:16px;background:var(--bg);color:var(--ink);font:600 .92rem var(--body)}.card-btn svg{width:18px;height:18px}.card-btn:active{transform:scale(.985)}
 </style>
 </head>
 <body>
@@ -1137,6 +1145,7 @@ function handoff(){
     </div>
     <div class="image-rail" id="homeImageRail"></div><p class="price-note" id="homeImageState" role="status" hidden></p>
   </form>
+  <div class="daily" id="daily" hidden></div>
   <div class="suggestion-rail" aria-label="Game ideas">
     <button class="chip" type="button" data-fill="Build a rooftop parkour game with wall-running, daring jumps and a neon city skyline">Rooftop parkour</button>
     <button class="chip" type="button" data-fill="Build a drifting game with tight street circuits, upgradeable cars and satisfying tire smoke">Street drifting</button>
@@ -1273,6 +1282,7 @@ function handoff(){
 <div class="swipe-edge" aria-hidden="true"></div>
 <form class="composer" id="chatForm" hidden>
   <div class="suggestion-rail" aria-label="Improve your game">
+    <button class="chip" type="button" data-improve="Something is broken or feels wrong. Playtest the current game, find the bugs and fix them without changing what already works">Fix a bug</button>
     <button class="chip" type="button" data-improve="Add a challenging boss battle that fits this game, with clear attack patterns and rewarding loot">Add a boss battle</button>
     <button class="chip" type="button" data-improve="Polish the visuals with a cohesive art style, smoother animation and satisfying effects">Polish the visuals</button>
     <button class="chip" type="button" data-improve="Add more levels with new challenges and a satisfying difficulty curve">More levels</button>
@@ -1473,7 +1483,7 @@ function onRoute(){
   $$('[data-nav]').forEach(function(a){if(a.getAttribute('data-nav')===name)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
   closeMenu();
   if(name==='auth')resetAuth();
-  if(name==='home')renderHome();
+  if(name==='home'){renderHome();paintDaily();if(!games.length&&user)loadGames().then(function(){if(route.name==='home')paintDaily()})}
   if(name==='games')loadGames();if(name==='studio'){loadGames();renderStudio()}
   if(name==='profile')renderProfile();
   if(name==='credits')renderCredits();
@@ -1930,9 +1940,36 @@ $('#homeForm').addEventListener('submit',async function(e){
   msgs[g.id]=[mi.data];
   homeInput.value='';clearImages('home');$('#homeImageState').hidden=true;creating=false;syncHome();
   go('#/chat/'+g.id);
-  track('game_created',{game:g.id});
+  track('game_created',{game:g.id});streakBump();try{localStorage.setItem('sailor.hadGame','1')}catch(e){}
   startBuild(g,null,mi.data.id);
 });
+
+/* ---------- Daily challenge + streak ---------- */
+var DAILY=['A fishing game where every cast could snag treasure or trouble','A cozy bakery where customers have strange orders','A one-button runner through a neon city at night','A tiny dungeon where the walls move every turn','A pirate ship race against the tide','A garden idle game where plants grow into monsters','A penalty shootout with a goalkeeper that learns','A space station where you juggle falling cargo','A farm defence game: protect the crops from raccoons','A rhythm game where the beat is a heartbeat','A mini-golf course built on a moving train','A haunted hotel where you manage the ghosts'];
+function dayKey(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function streakGet(){try{return JSON.parse(localStorage.getItem('sailor.streak')||'{}')}catch(e){return {}}}
+function streakBump(){
+  var st=streakGet(),t=dayKey();if(st.last===t)return;
+  var y=new Date();y.setDate(y.getDate()-1);
+  var n=st.last===dayKey(y)?(st.n||0)+1:1;
+  try{localStorage.setItem('sailor.streak',JSON.stringify({last:t,n:n}))}catch(e){}
+}
+function dailyIdea(){var d=new Date(),n=Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(d.getFullYear(),0,0))/864e5);return DAILY[n%DAILY.length]}
+function paintDaily(){
+  var box=$('#daily');if(!box)return;
+  if(!user){box.hidden=true;return}
+  var first=!games.length&&!localStorage.getItem('sailor.hadGame'),st=streakGet(),t=dayKey(),y=new Date();y.setDate(y.getDate()-1);
+  var live=st.last===t?st.n:st.last===dayKey(y)?st.n:0,done=st.last===t;
+  var idea=first?'A tiny pirate treasure hunt I can play in one minute':dailyIdea();
+  box.innerHTML='<span class="dk"><span>'+(first?'Your first game':'Today’s challenge')+'</span>'+(live?'<em>'+icon('bolt')+live+'-day streak'+(done?'':' · build to keep it')+'</em>':'')+'</span>'+
+    '<span><b>'+esc(idea)+'</b><small>'+(first?'Ready to play in about a minute.':done?'Streak safe today. Build another for fun.':'Build it today to '+(live?'keep your streak':'start a streak')+'.')+'</small></span>'+
+    '<button class="btn btn-primary" type="button" id="dailyGo">'+(first?'Build it':'Try it')+'</button>';
+  box.hidden=false;
+  $('#dailyGo').onclick=function(){
+    homeInput.value='Make a game where '+idea.charAt(0).toLowerCase()+idea.slice(1);syncHome();homeInput.focus();track('daily_tap',{first:first});
+    if(first&&!creating)$('#homeForm').requestSubmit();
+  };
+}
 /* ---------- My games ---------- */
 var thumbnailUrls={};
 async function loadThumbnails(){
@@ -2050,15 +2087,20 @@ function renderGames(){
   $$('[data-more]',ul).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.getAttribute('data-more'));if(g)moreSheet(g)})});
 }
 /* Game management studio: open, publish, or delete the game */
+function remixGame(g){
+  go('#/home');track('remix_tap',{game:g.id});
+  setTimeout(function(){homeInput.value='Remix of “'+(g.title||'my game')+'”: '+(g.prompt||'').slice(0,300)+'\n\nMake it different by: ';syncHome();homeInput.focus();try{homeInput.setSelectionRange(homeInput.value.length,homeInput.value.length)}catch(e){}},150);
+}
 function gameSheet(g){
   var b=(studioStats&&studioStats.byGame[g.id])||{n:0,w:0,live:0},live=!!g.is_public,addr=live?gameAddress(g):'';
-  var acts=[['open','play','Open project'],['share','link',live?'Share':'Publish & share'],['ads','coin','Ads'],['shop','card','Shop'],['droid','android','Android app'],['addr','globe','Address'],['more','more','More']];
+  var acts=[['open','play','Open project'],['share','link',live?'Share':'Publish & share'],['remix','redo','Remix'],['ads','coin','Ads'],['shop','card','Shop'],['droid','android','Android app'],['addr','globe','Address'],['more','more','More']];
   sheet('<div class="sicon">'+icon('dashboard')+'</div><h2>'+esc(g.title)+'</h2><p>'+(live?'<span class="st-live">Live</span> · '+esc(addr.replace(/^https?:\/\//,'')):esc(g.status==='ready'?'Ready. Publish it to let people play.':g.status==='failed'?'The last build needs a retry.':'Sailor is still building it.'))+'</p>'+
     '<div class="st-trio"><div><b>'+b.n+'</b><span>Players</span></div><div><b>'+b.w+'</b><span>This week</span></div><div><b>'+b.live+'</b><span>Active today</span></div></div>'+
     '<div class="sheet-feedback" data-feedback hidden></div><div class="st-acts">'+acts.map(function(a){return '<button type="button" data-ga="'+a[0]+'">'+icon(a[1])+a[2]+'</button>'}).join('')+'</div><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){
     s.querySelectorAll('[data-ga]').forEach(function(btn){btn.addEventListener('click',function(){
       var k=btn.dataset.ga;
       if(k==='open'){closeSheet();go('#/chat/'+g.id);return}
+      if(k==='remix'){closeSheet();remixGame(g);return}
       if(g.status!=='ready'&&k!=='more'){sheetFeedback(s,'Available once your game is built.',true);return}
       closeSheet();
       if(k==='share'){live?shareGameSheet(g,gameAddress(g)):publishSheet(g)}
@@ -3039,6 +3081,23 @@ window.addEventListener('offline',function(){if(!$('#sheet'))offlineSheet();else
 window.addEventListener('online',function(){if(moOffline)moBackOnline();else toast('Back online')});
 
 /* ---------- Share your game: a message in a bottle ---------- */
+async function shareCardBlob(g,u){
+  var W=1080,H=1350,c=document.createElement('canvas');c.width=W;c.height=H;var x=c.getContext('2d');
+  var cs=getComputedStyle(document.documentElement),bg=(cs.getPropertyValue('--bg')||'#fff').trim()||'#fff',ink=(cs.getPropertyValue('--ink')||'#111').trim()||'#111';
+  x.fillStyle=bg;x.fillRect(0,0,W,H);x.strokeStyle=ink;x.lineWidth=6;x.strokeRect(48,48,W-96,H-96);
+  var img=null,cached=g.thumbnail_path&&thumbnailUrls[g.thumbnail_path];
+  if(cached){try{var rb=await fetch(cached.url).then(function(r){return r.blob()});img=await createImageBitmap(rb)}catch(e){img=null}}
+  var bx=120,by=150,bw=W-240,bh=620;
+  x.fillStyle=ink;x.fillRect(bx+14,by+16,bw,bh);x.fillStyle=bg;x.fillRect(bx,by,bw,bh);x.strokeRect(bx,by,bw,bh);
+  if(img){var r=Math.max(bw/img.width,bh/img.height),dw=img.width*r,dh=img.height*r;x.save();x.beginPath();x.rect(bx,by,bw,bh);x.clip();x.drawImage(img,bx+(bw-dw)/2,by+(bh-dh)/2,dw,dh);x.restore();x.strokeRect(bx,by,bw,bh)}
+  else{x.fillStyle=ink;x.font='700 150px serif';x.textAlign='center';x.fillText('⛵',W/2,by+bh/2+50)}
+  x.fillStyle=ink;x.textAlign='center';x.font='400 84px Georgia,serif';
+  var words=(g.title||'My game').split(' '),lines=[],cur='';words.forEach(function(w){var t=cur?cur+' '+w:w;if(x.measureText(t).width>W-240&&cur){lines.push(cur);cur=w}else cur=t});lines.push(cur);
+  lines.slice(0,2).forEach(function(l,i){x.fillText(l,W/2,890+i*92)});
+  x.font='500 38px system-ui,sans-serif';x.fillStyle='#666';x.fillText('Made with Sailor',W/2,890+Math.min(2,lines.length)*92+30);
+  x.fillStyle=ink;x.fillRect(W/2-250,1150,500,84);x.fillStyle=bg;x.font='700 36px system-ui,sans-serif';x.fillText('Play: '+u.replace(/^https?:\/\//,'').slice(0,28),W/2,1204);
+  return new Promise(function(res){c.toBlob(res,'image/png')});
+}
 function shareGameSheet(g,u){
   var title=g.title||'my game',txt='Play "'+title+'", a game I made with Sailor',eu=encodeURIComponent(u),et=encodeURIComponent(txt);
   var opts=[['link','Copy link',null],['W','WhatsApp','https://wa.me/?text='+encodeURIComponent(txt+' '+u)],['X','X','https://twitter.com/intent/tweet?text='+et+'&url='+eu],['T','Telegram','https://t.me/share/url?url='+eu+'&text='+et],['f','Facebook','https://www.facebook.com/sharer/sharer.php?u='+eu],['sms','Messages','sms:?&body='+encodeURIComponent(txt+' '+u)],['mail','Email','mailto:?subject='+encodeURIComponent(title)+'&body='+encodeURIComponent(txt+'\n'+u)]];
@@ -3053,6 +3112,18 @@ function shareGameSheet(g,u){
       var ok=false;try{if(navigator.clipboard){await withTimeout(navigator.clipboard.writeText(u),3000);ok=true}}catch(e){}
       sheetFeedback(s,ok?'Link copied.':'Copy the link above.',!ok);track('share_game',{via:'copy'})})});
     s.querySelectorAll('a.mo-sh').forEach(function(a){a.addEventListener('click',function(){track('share_game',{via:a.dataset.n})})});
+    var host=s.querySelector('.mo-shares'),cb=document.createElement('button');cb.type='button';cb.className='card-btn';cb.innerHTML=icon('image')+'Share as a picture';
+    if(host)host.insertAdjacentElement('afterend',cb);
+    cb.addEventListener('click',async function(){
+      cb.disabled=true;var label=cb.innerHTML;cb.textContent='Making your card…';
+      try{
+        var blob=await shareCardBlob(g,u),file=new File([blob],(g.slug||'game')+'.png',{type:'image/png'});
+        if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:title,text:txt+' '+u})}
+        else{var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;document.body.appendChild(a);a.click();a.remove();sheetFeedback(s,'Picture saved.')}
+        track('share_game',{via:'card'});
+      }catch(e){if(e&&e.name!=='AbortError')sheetFeedback(s,'Could not make the picture.',true)}
+      cb.innerHTML=label;cb.disabled=false;
+    });
   });
 }
 
