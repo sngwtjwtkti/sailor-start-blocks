@@ -90,3 +90,31 @@ pub fn head_weights(bones: &[crate::anny_import::Bone], skin: &[[(u16, f32); 4]]
     let in_head: Vec<bool> = (0..bones.len()).map(|mut i| loop { if i == head { break true; } match bones[i].parent { Some(p) => i = p, None => break false } }).collect();
     skin.iter().map(|s| s.iter().map(|(j, w)| if in_head[*j as usize] { *w } else { 0.0 }).sum()).collect()
 }
+
+/// Remove baked-in dark blotches (the AI's occlusion/shadow smears) from the albedo of selected triangles: triangles whose three
+/// vertices are far darker than the median of their region are rasterised into a mask, dilated, and refilled by diffusion from
+/// the surrounding texels. Returns the number of texels repaired.
+pub fn inpaint_blotches(tex: &mut image::RgbaImage, uv: &[[f32; 2]], idx: &[u32], lum_v: &[f32], region: &[bool], ratio: f32) -> usize {
+    let mut ls: Vec<f32> = (0..uv.len()).filter(|&i| region[i]).map(|i| lum_v[i]).collect(); if ls.len() < 100 { return 0; }
+    ls.sort_by(|a, b| a.partial_cmp(b).unwrap()); let thr = ls[ls.len() / 2] * ratio;
+    let (w, h) = (tex.width() as i32, tex.height() as i32); let mut mask = vec![false; (w * h) as usize]; let mut valid_region = vec![false; (w * h) as usize];
+    for t in idx.chunks(3) { if !t.iter().all(|&k| region[k as usize]) { continue; }
+        let dark = t.iter().all(|&k| lum_v[k as usize] < thr);
+        let p: Vec<[f32; 2]> = t.iter().map(|&k| [uv[k as usize][0] * w as f32, uv[k as usize][1] * h as f32]).collect();
+        let (x0, x1) = (p.iter().map(|q| q[0]).fold(f32::MAX, f32::min).floor().max(0.0) as i32, p.iter().map(|q| q[0]).fold(f32::MIN, f32::max).ceil().min(w as f32 - 1.0) as i32);
+        let (y0, y1) = (p.iter().map(|q| q[1]).fold(f32::MAX, f32::min).floor().max(0.0) as i32, p.iter().map(|q| q[1]).fold(f32::MIN, f32::max).ceil().min(h as f32 - 1.0) as i32);
+        let d = (p[1][1] - p[2][1]) * (p[0][0] - p[2][0]) + (p[2][0] - p[1][0]) * (p[0][1] - p[2][1]); if d.abs() < 1e-9 { continue; }
+        for y in y0..=y1 { for x in x0..=x1 { let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let a = ((p[1][1] - p[2][1]) * (fx - p[2][0]) + (p[2][0] - p[1][0]) * (fy - p[2][1])) / d; let b = ((p[2][1] - p[0][1]) * (fx - p[2][0]) + (p[0][0] - p[2][0]) * (fy - p[2][1])) / d;
+            if a >= -0.02 && b >= -0.02 && 1.0 - a - b >= -0.02 { let i = (y * w + x) as usize; valid_region[i] = true; if dark { mask[i] = true; } } } } }
+    for _ in 0..4 { let m0 = mask.clone(); for y in 1..h - 1 { for x in 1..w - 1 { let i = (y * w + x) as usize; if !m0[i] && (m0[i - 1] || m0[i + 1] || m0[i - w as usize] || m0[i + w as usize]) { mask[i] = true; } } } }
+    let n = mask.iter().filter(|m| **m).count(); if n == 0 { return 0; }
+    let mut col: Vec<[f32; 3]> = tex.pixels().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
+    let mut known: Vec<bool> = (0..mask.len()).map(|i| !mask[i] && valid_region[i]).collect();
+    for _ in 0..400 { let (c0, k0) = (col.clone(), known.clone());
+        for y in 1..h - 1 { for x in 1..w - 1 { let i = (y * w + x) as usize; if !mask[i] { continue; }
+            let (mut s, mut c) = ([0.0f32; 3], 0.0); for j in [i - 1, i + 1, i - w as usize, i + w as usize] { if k0[j] { for k in 0..3 { s[k] += c0[j][k]; } c += 1.0; } }
+            if c > 0.0 { col[i] = [s[0] / c, s[1] / c, s[2] / c]; known[i] = true; } } } }
+    for (i, p) in tex.pixels_mut().enumerate() { if mask[i] && known[i] { p[0] = col[i][0] as u8; p[1] = col[i][1] as u8; p[2] = col[i][2] as u8; } }
+    n
+}

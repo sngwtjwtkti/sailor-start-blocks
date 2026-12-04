@@ -208,9 +208,9 @@ pub fn align_to_garments(body: &[Vec3], bones: &[crate::anny_import::Bone], skin
             let bc = b.0 / b.2 as f32; let rb = b.1 / b.2 as f32;
             let off = gc - bc; let off = if off.length() > 0.09 { off / off.length() * 0.09 } else { off };
             tab[j][k] = (off, (0.78 * rg / rb.max(1e-6)).clamp(0.55, 1.1)); have[k] = true; }
-        if !have.iter().any(|x| *x) { if let Some(pa) = bones[j].parent { if is_limb(&bones[pa].name) { let last = tab[pa][NS - 1]; for k in 0..NS { tab[j][k] = last; } continue; } } }
+        if !have.iter().any(|x| *x) { if let Some(pa) = bones[j].parent { if is_limb(&bones[pa].name) { let last = tab[pa][NS - 1]; for k in 0..NS { tab[j][k] = (last.0, 1.0); } continue; } } }
         for k in 0..NS { if !have[k] { let mut bd = usize::MAX; for m in 0..NS { if have[m] && (bd == usize::MAX || (m as i32 - k as i32).abs() < (bd as i32 - k as i32).abs()) { bd = m; } } if bd != usize::MAX { tab[j][k] = tab[j][bd]; } } }
-        for _ in 0..2 { let t0 = tab[j]; for k in 0..NS { let (a, b, c) = (t0[k.saturating_sub(1)], t0[k], t0[(k + 1).min(NS - 1)]); tab[j][k] = ((a.0 + b.0 * 2.0 + c.0) * 0.25, (a.1 + b.1 * 2.0 + c.1) * 0.25); } } }
+        for _ in 0..6 { let t0 = tab[j]; for k in 0..NS { let (a, b, c) = (t0[k.saturating_sub(1)], t0[k], t0[(k + 1).min(NS - 1)]); tab[j][k] = ((a.0 + b.0 * 2.0 + c.0) * 0.25, (a.1 + b.1 * 2.0 + c.1) * 0.25); } } }
     if std::env::var("SAILOR_DEBUG_ALIGN").is_ok() { for &j in &key_ids { if !is_limb(&bones[j].name) { continue; }
         eprintln!("{} g/b counts {:?} off(mm) {:?} sc {:?}", bones[j].name, (0..NS).map(|k| (gsum[j][k].2, bsum[j][k].2)).collect::<Vec<_>>(),
             (0..NS).map(|k| (tab[j][k].0.length() * 1000.0) as i32).collect::<Vec<_>>(), (0..NS).map(|k| (tab[j][k].1 * 100.0) as i32).collect::<Vec<_>>()); } }
@@ -252,7 +252,8 @@ pub fn fit_body_inside(body: &[Vec3], btris: &[u32], bones: &[crate::anny_import
         let inv = 1.0 / det; let tv = o - a; let u = tv.dot(pv) * inv; if !(0.0..=1.0).contains(&u) { return None; }
         let q = tv.cross(e1); let v = d.dot(q) * inv; if v < 0.0 || u + v > 1.0 { return None; } let tt = e2.dot(q) * inv; if tt > 1e-6 { Some(tt) } else { None } };
     let mut f = vec![1.0f32; body.len()]; let mut hits = 0usize;
-    for i in 0..body.len() { let a = axis_of(i, body[i]); let v = a - body[i]; let len = v.length(); if len < 1e-5 { continue; } let d = v / len;
+    let bare_v = |i: usize| -> bool { let mut best = (0usize, -1.0f32); for (j, w) in skin[i] { if w > best.1 { best = (j as usize, w); } } let n = &bones[best.0].name; n.contains("neck") || n.contains("head") || n.contains("clavicle") };
+    for i in 0..body.len() { if bare_v(i) { continue; } let a = axis_of(i, body[i]); let v = a - body[i]; let len = v.length(); if len < 1e-5 { continue; } let d = v / len;
         let mut best: Option<f32> = None; let mut seen: std::collections::HashSet<u32> = Default::default();
         let steps = ((len / (cell * 0.5)).ceil() as usize).max(1);
         for s in 0..=steps { let q = body[i] + d * (len * s as f32 / steps as f32); let k = key(q);
@@ -294,4 +295,87 @@ pub fn prune_islands(idx: &[u32], pos: &[Vec3], min_tris: usize) -> (Vec<u32>, u
     let mut out = Vec::with_capacity(idx.len()); let mut dropped = 0;
     for (t, tw) in idx.chunks(3).zip(idx_w.chunks(3)) { let r = find(&mut parent, tw[0]); if cnt[&r] >= min_tris { out.extend_from_slice(t); } else { dropped += 1; } }
     (out, dropped)
+}
+
+/// Boundary vertices (open cuffs, hems) of the garment smoothed along the boundary only (Taubin), turning ragged AI edges into clean loops.
+pub fn smooth_boundary(pos: &mut [Vec3], idx: &[u32]) -> usize {
+    let mut weld: HashMap<(i32, i32, i32), u32> = HashMap::new(); let mut wid = vec![0u32; pos.len()];
+    for (i, p) in pos.iter().enumerate() { let k = ((p.x * 2e4).round() as i32, (p.y * 2e4).round() as i32, (p.z * 2e4).round() as i32); let n = weld.len() as u32; wid[i] = *weld.entry(k).or_insert(n); }
+    let mut ec: HashMap<(u32, u32), u32> = HashMap::new();
+    for t in idx.chunks(3) { for k in 0..3 { let (a, b) = (wid[t[k] as usize], wid[t[(k + 1) % 3] as usize]); *ec.entry((a.min(b), a.max(b))).or_insert(0) += 1; } }
+    let mut nb: HashMap<u32, Vec<u32>> = HashMap::new();
+    for ((a, b), n) in &ec { if *n == 1 { nb.entry(*a).or_default().push(*b); nb.entry(*b).or_default().push(*a); } }
+    let mut rep: HashMap<u32, Vec<usize>> = HashMap::new(); for (i, w) in wid.iter().enumerate() { if nb.contains_key(w) { rep.entry(*w).or_default().push(i); } }
+    for it in 0..12 { let lam = if it % 2 == 0 { 0.5 } else { -0.53 };
+        let cur: HashMap<u32, Vec3> = rep.iter().map(|(w, v)| (*w, pos[v[0]])).collect();
+        for (w, v) in &rep { let n = &nb[w]; if n.len() != 2 { continue; } let avg = (cur[&n[0]] + cur[&n[1]]) * 0.5; let np = cur[w] + (avg - cur[w]) * lam; for &i in v { pos[i] = np; } } }
+    rep.len()
+}
+
+/// Close small holes in the torso garments (the AI leaves gaps in shirts): boundary loops of at most `max_edges` edges whose
+/// centre belongs to a vertex in `allow` are fanned to a centre vertex. Returns the new triangles over (existing ids, new ids
+/// from `base_n`) and the new vertices as (position, template vertex to copy uv/skin from).
+pub fn fill_holes(pos: &[Vec3], idx: &[u32], allow: &[bool], max_edges: usize, max_diam: f32, base_n: usize) -> (Vec<u32>, Vec<(Vec3, usize)>) {
+    let mut weld: HashMap<(i32, i32, i32), u32> = HashMap::new(); let mut wid = vec![0u32; pos.len()]; let mut first: HashMap<u32, usize> = HashMap::new();
+    for (i, p) in pos.iter().enumerate() { let k = ((p.x * 2e4).round() as i32, (p.y * 2e4).round() as i32, (p.z * 2e4).round() as i32); let n = weld.len() as u32; wid[i] = *weld.entry(k).or_insert(n); first.entry(wid[i]).or_insert(i); }
+    let mut ec: HashMap<(u32, u32), (u32, u32, u32)> = HashMap::new(); // key -> (count, directed a, directed b)
+    for t in idx.chunks(3) { for k in 0..3 { let (a, b) = (wid[t[k] as usize], wid[t[(k + 1) % 3] as usize]); if a == b { continue; } let e = ec.entry((a.min(b), a.max(b))).or_insert((0, a, b)); e.0 += 1; e.1 = a; e.2 = b; } }
+    let mut next: HashMap<u32, u32> = HashMap::new(); for (_, (n, a, b)) in &ec { if *n == 1 { next.insert(*a, *b); } }
+    let mut seen: std::collections::HashSet<u32> = Default::default(); let (mut tris, mut verts) = (vec![], vec![]);
+    let starts: Vec<u32> = next.keys().copied().collect();
+    for s0 in starts { if seen.contains(&s0) { continue; }
+        let mut lp = vec![s0]; let mut cur = s0; let mut ok = false;
+        for _ in 0..max_edges + 1 { match next.get(&cur) { Some(&n) => { if n == s0 { ok = true; break; } if lp.contains(&n) { break; } lp.push(n); cur = n; } None => break } }
+        for v in &lp { seen.insert(*v); }
+        if std::env::var("SAILOR_DEBUG_ALIGN").is_ok() && lp.len() > 15 { let pp = pos[first[&lp[0]]]; eprintln!("loop: closed={ok} edges={} allow={} at {:.2},{:.2},{:.2}", lp.len(), allow[first[&lp[0]]], pp.x, pp.y, pp.z); }
+        if !ok || lp.len() < 3 || lp.len() > max_edges { continue; }
+        let pts: Vec<Vec3> = lp.iter().map(|w| pos[first[w]]).collect(); let c = pts.iter().fold(Vec3::ZERO, |a, p| a + *p) / pts.len() as f32;
+        let diam = pts.iter().map(|p| (*p - c).length()).fold(0.0, f32::max) * 2.0; if diam > max_diam { continue; }
+        if !allow[first[&lp[0]]] { continue; }
+        let _ = (base_n, &mut verts); // no new vertices: fan from the loop vertex nearest the centre keeps every vertex range intact
+        let hub = (0..lp.len()).min_by(|&a, &b| (pts[a] - c).length().partial_cmp(&(pts[b] - c).length()).unwrap()).unwrap();
+        for k in 0..lp.len() { let (a, b) = (k, (k + 1) % lp.len()); if a == hub || b == hub { continue; } tris.extend_from_slice(&[first[&lp[hub]] as u32, first[&lp[a]] as u32, first[&lp[b]] as u32]); } }
+    (tris, verts)
+}
+
+/// Hole filling that tolerates the AI mesh's non-manifold borders: boundary edges are clustered (union-find), each compact torso
+/// cluster is ordered by angle around its centre in its best-fit plane and fanned from the vertex nearest the centre.
+pub fn fill_hole_clusters(pos: &[Vec3], idx: &[u32], allow: &[bool], min_v: usize, max_v: usize, max_diam: f32) -> Vec<u32> {
+    let mut weld: HashMap<(i32, i32, i32), u32> = HashMap::new(); let mut wid = vec![0u32; pos.len()]; let mut first: HashMap<u32, usize> = HashMap::new();
+    for (i, p) in pos.iter().enumerate() { let k = ((p.x * 2e4).round() as i32, (p.y * 2e4).round() as i32, (p.z * 2e4).round() as i32); let n = weld.len() as u32; wid[i] = *weld.entry(k).or_insert(n); first.entry(wid[i]).or_insert(i); }
+    let mut ec: HashMap<(u32, u32), u32> = HashMap::new();
+    for t in idx.chunks(3) { for k in 0..3 { let (a, b) = (wid[t[k] as usize], wid[t[(k + 1) % 3] as usize]); if a != b { *ec.entry((a.min(b), a.max(b))).or_insert(0) += 1; } } }
+    let mut parent: HashMap<u32, u32> = HashMap::new();
+    fn find(p: &mut HashMap<u32, u32>, x: u32) -> u32 { let mut r = x; while let Some(&q) = p.get(&r) { if q == r { break; } r = q; } let mut c = x; while let Some(&q) = p.get(&c) { if q == r { break; } p.insert(c, r); c = q; } r }
+    for ((a, b), n) in &ec { if *n == 1 { parent.entry(*a).or_insert(*a); parent.entry(*b).or_insert(*b); let (ra, rb) = (find(&mut parent, *a), find(&mut parent, *b)); parent.insert(ra, rb); } }
+    let mut clusters: HashMap<u32, Vec<u32>> = HashMap::new(); let keys: Vec<u32> = parent.keys().copied().collect(); for k in keys { let r = find(&mut parent, k); clusters.entry(r).or_default().push(k); }
+    let mut out = vec![]; let mut filled = 0;
+    for (_, vs) in clusters { if vs.len() < min_v || vs.len() > max_v { continue; } if !vs.iter().all(|w| allow[first[w]]) { continue; }
+        let pts: Vec<Vec3> = vs.iter().map(|w| pos[first[w]]).collect(); let c = pts.iter().fold(Vec3::ZERO, |a, p| a + *p) / pts.len() as f32;
+        let diam = pts.iter().map(|p| (*p - c).length()).fold(0.0, f32::max) * 2.0; if diam > max_diam { continue; }
+        // best-fit plane normal from the two largest spreads
+        let mut cov = [[0.0f32; 3]; 3]; for p in &pts { let d = *p - c; for i in 0..3 { for j in 0..3 { cov[i][j] += d[i] * d[j]; } } }
+        let mut n = Vec3::new(0.0, 0.0, 1.0); for _ in 0..30 { let v = Vec3::new(cov[0][0] * n.x + cov[0][1] * n.y + cov[0][2] * n.z, cov[1][0] * n.x + cov[1][1] * n.y + cov[1][2] * n.z, cov[2][0] * n.x + cov[2][1] * n.y + cov[2][2] * n.z); n = v.normalize_or(Vec3::Z); }
+        let e1 = n.any_orthonormal_vector(); let e2 = n.cross(e1); // e1,e2 span the plane of largest spread when n is the dominant axis; use the two smaller axes instead
+        let thin = { let m = (e1 * 1.0).cross(e2); m.length() };
+        let _ = thin; let mut cv = [[0.0f32; 3]; 3]; for p in &pts { let d = *p - c; for i in 0..3 { for j in 0..3 { cv[i][j] += d[i] * d[j]; } } }
+        // plane normal = eigenvector of smallest eigenvalue: remove dominant axis then iterate on the remainder
+        let mut a1 = n; let mut m2 = cv; for i in 0..3 { for j in 0..3 { m2[i][j] -= (cov[0][0] * 0.0) + a1[i] * a1[j] * (a1.dot(Vec3::new(cv[0][0] * a1.x + cv[0][1] * a1.y + cv[0][2] * a1.z, cv[1][0] * a1.x + cv[1][1] * a1.y + cv[1][2] * a1.z, cv[2][0] * a1.x + cv[2][1] * a1.y + cv[2][2] * a1.z))); } }
+        let mut b = a1.any_orthonormal_vector(); for _ in 0..30 { let v = Vec3::new(m2[0][0] * b.x + m2[0][1] * b.y + m2[0][2] * b.z, m2[1][0] * b.x + m2[1][1] * b.y + m2[1][2] * b.z, m2[2][0] * b.x + m2[2][1] * b.y + m2[2][2] * b.z); b = v.normalize_or(b); }
+        a1 = a1.normalize(); let plane_n = a1.cross(b).normalize_or(Vec3::Z); let (u, v) = (a1, b);
+        let _ = plane_n;
+        let mut order: Vec<usize> = (0..pts.len()).collect(); order.sort_by(|&i, &j| { let (pi, pj) = (pts[i] - c, pts[j] - c); pi.dot(v).atan2(pi.dot(u)).partial_cmp(&pj.dot(v).atan2(pj.dot(u))).unwrap() });
+        let hub = (0..pts.len()).min_by(|&a, &b| (pts[a] - c).length().partial_cmp(&(pts[b] - c).length()).unwrap()).unwrap();
+        for k in 0..order.len() { let (a, b) = (order[k], order[(k + 1) % order.len()]); if a == hub || b == hub { continue; } out.extend_from_slice(&[first[&vs[hub]] as u32, first[&vs[a]] as u32, first[&vs[b]] as u32]); }
+        filled += 1; }
+    eprintln!("hole clusters filled: {filled}"); out
+}
+
+/// Laplacian-smooth the displacement `moved - base` over the body surface so per-slab alignment never leaves facets or creases.
+pub fn smooth_displacement(base: &[Vec3], moved: &[Vec3], tris: &[u32], iters: usize) -> Vec<Vec3> {
+    let mut adj: Vec<Vec<u32>> = vec![vec![]; base.len()];
+    for t in tris.chunks(3) { for k in 0..3 { let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize); adj[a].push(b as u32); adj[b].push(a as u32); } }
+    let mut d: Vec<Vec3> = base.iter().zip(moved).map(|(b, m)| *m - *b).collect();
+    for _ in 0..iters { let d0 = d.clone(); for i in 0..d.len() { if adj[i].is_empty() { continue; } let avg = adj[i].iter().fold(Vec3::ZERO, |a, &j| a + d0[j as usize]) / adj[i].len() as f32; d[i] = d0[i] * 0.4 + avg * 0.6; } }
+    base.iter().zip(&d).map(|(b, x)| *b + *x).collect()
 }
