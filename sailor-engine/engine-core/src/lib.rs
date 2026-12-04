@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod ai;
+pub mod perspective;
 pub mod fluid;
 pub mod animlayers;
 pub mod ik;
