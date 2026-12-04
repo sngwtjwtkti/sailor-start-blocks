@@ -27,8 +27,15 @@ jobs:
         with: { python-version: "3.11" }
       - name: Check secrets
         run: |
-          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then echo "::error::MODAL_TOKEN_ID / MODAL_TOKEN_SECRET repo secrets are missing"; exit 1; fi
+          REUSE=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/trellis2/bench-request.json')).get('reuse_run',''))"); if [ -z "$REUSE" ] && { [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; }; then echo "::error::MODAL_TOKEN_ID / MODAL_TOKEN_SECRET repo secrets are missing"; exit 1; fi
       - run: pip install modal
+      - name: "Reuse an already generated GLB (engine-only change, no GPU spend)"
+        id: reuse
+        shell: bash
+        run: |
+          REUSE=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/trellis2/bench-request.json')).get('reuse_run',''))")
+          if [ -n "$REUSE" ]; then mkdir -p out; git fetch -q origin gpu-results; for f in $(git ls-tree --name-only FETCH_HEAD run-$REUSE/ | grep -E '\.glb$'); do git show FETCH_HEAD:$f > out/$(basename $f); done; ls out; fi
+          echo "reuse=$REUSE" >> $GITHUB_OUTPUT
       - name: Read request
         id: req
         run: |
@@ -39,6 +46,7 @@ jobs:
           [ -n "${{ github.event.inputs.image }}" ] && IMG="${{ github.event.inputs.image }}" && DEP="${{ github.event.inputs.deploy }}"
           echo "image=$IMG" >> $GITHUB_OUTPUT; echo "deploy=$DEP" >> $GITHUB_OUTPUT
       - name: Benchmark (512 draft + 1024 final)
+        if: ${{ steps.reuse.outputs.reuse == '' }}
         shell: bash
         run: |
           set -o pipefail
