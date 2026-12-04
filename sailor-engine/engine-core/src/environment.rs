@@ -1,0 +1,94 @@
+//! Per-game environment: biome, time of day, density and focal point. Data in the game file (`environment`), never engine code:
+//! Horizon picks values, `scenedir` composes the landscape, `art_director` scores it, `lighting::TimeOfDay` lights it.
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Biome { #[default] Forest, Meadow, Rocky, Grove }
+
+/// Named lighting moods; each maps to one existing `TimeOfDay` so the sky, sun and ambient stay on the physical atmosphere model.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Mood { Dawn, Morning, Noon, GoldenHour, Dusk, Night }
+
+/// Mix of tree / bush / rock and instances per 100 m² in the near, mid and far bands.
+#[derive(Clone, Copy, Debug)]
+pub struct Profile { pub mix: [f32; 3], pub density: [f32; 3], pub min_kinds: usize }
+
+impl Biome {
+    pub fn profile(self) -> Profile {
+        match self {
+            Biome::Forest => Profile { mix: [0.62, 0.28, 0.10], density: [0.55, 1.3, 2.2], min_kinds: 3 },
+            Biome::Meadow => Profile { mix: [0.14, 0.56, 0.30], density: [0.25, 0.4, 0.6], min_kinds: 3 },
+            Biome::Rocky => Profile { mix: [0.10, 0.14, 0.76], density: [0.35, 0.6, 0.8], min_kinds: 3 },
+            Biome::Grove => Profile { mix: [0.80, 0.14, 0.06], density: [0.12, 0.4, 1.0], min_kinds: 2 },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EnvSpec {
+    #[serde(default)] pub biome: Biome,
+    /// A named mood, or `hour` for an exact solar hour (0..24); `hour` wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub mood: Option<Mood>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub hour: Option<f32>,
+    /// 0.2..2.0 times the biome's natural density (1 = as authored).
+    #[serde(default = "d_density")] pub density: f32,
+    #[serde(default = "d_seed")] pub seed: u32,
+    /// Ground position `[x, z]` the scene is composed toward (default: straight ahead of the player start, down -Z).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub focal: Option<[f32; 2]>,
+}
+fn d_density() -> f32 { 1.0 }
+fn d_seed() -> u32 { 1 }
+impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, seed: 1, focal: None } } }
+
+impl EnvSpec {
+    /// The `SAILOR_TIME_OF_DAY` value for this environment (`day`, `dusk`, `night` or an hour), if it sets one.
+    pub fn time_arg(&self) -> Option<String> {
+        if let Some(h) = self.hour { return Some(format!("{h}")); }
+        self.mood.map(|m| match m { Mood::Dawn => "5.8".into(), Mood::Morning => "9".into(), Mood::Noon => "day".into(), Mood::GoldenHour => "18.6".into(), Mood::Dusk => "dusk".into(), Mood::Night => "night".into() })
+    }
+    /// Path/message pairs for the project validator.
+    pub fn issues(&self) -> Vec<(&'static str, &'static str)> {
+        let mut v = vec![];
+        if !(0.2..=2.0).contains(&self.density) { v.push(("environment.density", "density must be 0.2 to 2.0")); }
+        if let Some(h) = self.hour { if !(0.0..24.0).contains(&h) { v.push(("environment.hour", "hour must be 0 to 24")); } }
+        if let Some(f) = self.focal { if !f.iter().all(|x| x.is_finite() && x.abs() <= crate::terrain::EXTENT * 0.9) { v.push(("environment.focal", "focal point must lie inside the landscape (within 81 m of the centre)")); } }
+        v
+    }
+}
+
+/// Make the renderer light the scene the way the game asks, unless the operator already chose a time with SAILOR_TIME_OF_DAY / --time-of-day.
+pub fn apply_time_of_day(env: &EnvSpec) {
+    if std::env::var_os("SAILOR_TIME_OF_DAY").is_none() { if let Some(t) = env.time_arg() { std::env::set_var("SAILOR_TIME_OF_DAY", t); } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn parses_defaults_and_rejects_unknown_fields() {
+        let e: EnvSpec = serde_json::from_str("{}").unwrap(); assert_eq!(e, EnvSpec::default());
+        let e: EnvSpec = serde_json::from_str(r#"{"biome":"grove","mood":"golden_hour","density":1.4,"seed":9,"focal":[0,-50]}"#).unwrap();
+        assert_eq!((e.biome, e.mood, e.seed), (Biome::Grove, Some(Mood::GoldenHour), 9));
+        assert!(serde_json::from_str::<EnvSpec>(r#"{"biome":"lava"}"#).is_err() && serde_json::from_str::<EnvSpec>(r#"{"fog":1}"#).is_err());
+    }
+    #[test]
+    fn every_mood_maps_to_a_time_the_lighting_model_accepts_and_hour_wins() {
+        for m in [Mood::Dawn, Mood::Morning, Mood::Noon, Mood::GoldenHour, Mood::Dusk, Mood::Night] {
+            let a = EnvSpec { mood: Some(m), ..Default::default() }.time_arg().unwrap(); assert!(crate::lighting::TimeOfDay::parse(&a).is_some(), "{m:?} -> {a}");
+        }
+        assert_eq!(EnvSpec { mood: Some(Mood::Night), hour: Some(7.5), ..Default::default() }.time_arg().as_deref(), Some("7.5"));
+        assert!(EnvSpec::default().time_arg().is_none());
+    }
+    #[test]
+    fn validation_catches_out_of_range_values() {
+        assert!(EnvSpec::default().issues().is_empty());
+        assert_eq!(EnvSpec { density: 5.0, hour: Some(30.0), focal: Some([500.0, 0.0]), ..Default::default() }.issues().len(), 3);
+    }
+    #[test]
+    fn biome_profiles_are_normalised_mixes_with_density_growing_outward() {
+        for b in [Biome::Forest, Biome::Meadow, Biome::Rocky, Biome::Grove] { let p = b.profile(); assert!((p.mix.iter().sum::<f32>() - 1.0).abs() < 1e-5, "{b:?}"); assert!(p.density[0] <= p.density[2] && p.min_kinds >= 2); }
+    }
+}

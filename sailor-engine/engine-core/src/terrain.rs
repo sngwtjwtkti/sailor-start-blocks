@@ -11,10 +11,10 @@ pub const ROCK_MESH: u32 = 9;
 pub const TERRAIN_MATERIAL: u32 = 5;
 pub const WATER_MATERIAL: u32 = 6;
 pub const WATER_LEVEL: f32 = -0.8;
-const EXTENT: f32 = 90.0;
+pub const EXTENT: f32 = 90.0;
 pub const LAKE: (f32, f32, f32) = (34.0, 6.0, 15.0); // centre x, z, radius
 
-fn hash(xi: i32, zi: i32, seed: u32) -> f32 {
+pub fn hash(xi: i32, zi: i32, seed: u32) -> f32 {
     let mut h = (xi as u32).wrapping_mul(374761393) ^ (zi as u32).wrapping_mul(668265263) ^ seed;
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     (h & 65535) as f32 / 65535.0

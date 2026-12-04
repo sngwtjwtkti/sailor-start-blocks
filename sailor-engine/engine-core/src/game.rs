@@ -47,6 +47,8 @@ pub struct Project {
     #[serde(default)] pub strings: BTreeMap<String, BTreeMap<String, String>>,
     /// Data-driven character animation (clips, blend trees, state machine). Absent = built-in locomotion.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub animation: Option<crate::animdata::AnimSpec>,
+    /// The landscape around the arena: biome, lighting mood, density and focal point. Absent = the default landscape.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub environment: Option<crate::environment::EnvSpec>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -388,6 +390,7 @@ impl Project {
         if self.player.air_jumps > 3 { v.push(Issue::err("player.air_jumps", "air_jumps must be 0 to 3")); }
         if let Some(d) = self.player.dash { if !(8.0..=40.0).contains(&d.speed) || !(0.05..=0.6).contains(&d.secs) || !(0.0..=5.0).contains(&d.cooldown) { v.push(Issue::err("player.dash", "dash needs speed 8..40, secs 0.05..0.6, cooldown 0..5")); } }
         if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
+        if let Some(e) = &self.environment { for (path, msg) in e.issues() { v.push(Issue::err(path, msg)); } }
         if let Some(f) = self.player.camera.fov { if !(20.0..=110.0).contains(&f) { v.push(Issue::err("player.camera.fov", "fov must be 20 to 110 degrees")); } }
         if let Some(a) = self.player.camera.at { let [wx, wz] = self.world.half; if !a.iter().all(|x| x.is_finite()) || a[0].abs() > wx * 3.0 || a[2].abs() > wz * 3.0 || !(0.5..=80.0).contains(&a[1]) { v.push(Issue::err("player.camera.at", "camera position must be within 3x the arena and 0.5 to 80 m high")); } }
         if !(1.0..=20.0).contains(&self.player.speed) { v.push(Issue::err("player.speed", "speed must be between 1 and 20")); }
