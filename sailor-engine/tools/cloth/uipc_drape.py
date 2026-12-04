@@ -242,13 +242,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
     m = cnt == 1  # corners where several seams meet (armpit, crotch) stay exactly as simulated: closing them stretches the cloth
     X[m] = sums[m]
     log(f"  stretch after closing seam pairs: {stretch_of(X):.2f}")
-    # closing seams moves only seam points (~2 mm); keep exactly those from ending up under the surface below
-    seam_pts = m.copy()
-    on = vertex_normals(obstacle_V, obstacle_F)
-    dd, ii = cKDTree(obstacle_V).query(X)
-    sd = np.einsum("ij,ij->i", X - obstacle_V[ii], on[ii])
-    bad = seam_pts & (dd < 0.02) & (sd < 0.0005)
-    X[bad] += on[ii[bad]] * (0.0005 - sd[bad])[:, None]
+    bad = np.zeros(len(X), bool)  # (re-lifting seam points over the layer below was tried: it stretched garments to 2x, so it is not done)
     log(f"  stretch after lifting: {stretch_of(X):.2f}")
     if bad.any():
         log(f"  lifted {int(bad.sum())} points back above the surface below after closing seams")
