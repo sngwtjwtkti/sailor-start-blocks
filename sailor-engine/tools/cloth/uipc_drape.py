@@ -227,6 +227,12 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
             if settled is not None and f - settled >= 90 and f >= 300:
                 break
     X = current()
+    # close the sewn seams: stitched pairs sit one contact distance (~3.5 mm) apart, which renders as a light line; meet in the middle
+    mid = (X[sew[:, 0]] + X[sew[:, 1]]) / 2
+    X[sew[:, 0]] = mid
+    X[sew[:, 1]] = mid
+    X = X[rep]
+    gap = np.linalg.norm(X[seams[:, 0]] - X[seams[:, 1]], axis=1).max() * 1000
     with open(f"{out_dir}/garment_{gi}.obj", "w") as o:
         for p in X:
             o.write(f"v {p[0]:.6f} {p[1]:.6f} {p[2]:.6f}\n")
