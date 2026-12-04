@@ -237,6 +237,23 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
     np.add.at(sums, B, mid); np.add.at(cnt, B, 1)
     m = cnt > 0
     X[m] = sums[m] / cnt[m, None]
+    # where 3-4 panels meet (armpit) closing the seams can leave a few overstretched edges: relax them back toward rest length,
+    # re-closing the seams each round; touches only edges above 1.2x so the sim result is otherwise untouched
+    E = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0)
+    rl = np.linalg.norm(rest[E[:, 0]] - rest[E[:, 1]], axis=1)
+    for _ in range(60):
+        d = X[E[:, 1]] - X[E[:, 0]]
+        ln = np.linalg.norm(d, axis=1)
+        over = ln > 1.2 * np.maximum(rl, 1e-9)
+        if not over.any():
+            break
+        corr = (d[over] / ln[over, None]) * ((ln[over] - 1.1 * rl[over]) / 2)[:, None]
+        np.add.at(X, E[over, 0], corr)
+        np.add.at(X, E[over, 1], -corr)
+        sums = np.zeros_like(X); cnt = np.zeros(len(X))
+        mid = (X[A] + X[B]) / 2
+        np.add.at(sums, A, mid); np.add.at(cnt, A, 1); np.add.at(sums, B, mid); np.add.at(cnt, B, 1)
+        X[m] = 0.5 * X[m] + 0.5 * sums[m] / cnt[m, None]
     # closing seams moves only seam points (~2 mm); keep exactly those from ending up under the surface below
     seam_pts = np.zeros(len(X), bool); seam_pts[rep[sew].ravel()] = True; 
     on = vertex_normals(obstacle_V, obstacle_F)
