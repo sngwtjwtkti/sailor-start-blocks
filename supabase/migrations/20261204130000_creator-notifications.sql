@@ -94,3 +94,16 @@ begin
 end $$;
 drop trigger if exists notify_player on public.game_players;
 create trigger notify_player after insert on public.game_players for each row execute function public.trg_notify_player();
+
+-- Android app (FCM) device tokens
+create table if not exists public.user_fcm_tokens (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  token text not null unique,
+  created_at timestamptz not null default now()
+);
+alter table public.user_fcm_tokens enable row level security;
+grant all on public.user_fcm_tokens to service_role;
+grant select, delete on public.user_fcm_tokens to authenticated;
+create policy "Users see their own app devices" on public.user_fcm_tokens for select to authenticated using (auth.uid() = user_id);
+create policy "Users remove their own app devices" on public.user_fcm_tokens for delete to authenticated using (auth.uid() = user_id);

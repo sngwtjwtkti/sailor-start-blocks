@@ -15,8 +15,15 @@ export const Route = createFileRoute("/api/push/me")({
       POST: async ({ request }) => {
         const u = await who(request);
         if (!u) return Response.json({ error: "Please sign in" }, { status: 401 });
-        let b: { sub?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } };
+        let b: { fcm?: unknown; sub?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } };
         try { b = await request.json(); } catch { return Response.json({ error: "bad json" }, { status: 400 }); }
+        if (b.fcm !== undefined) {
+          const t = String(b.fcm);
+          if (t.length < 20 || t.length > 400) return Response.json({ error: "invalid" }, { status: 400 });
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { error } = await (supabaseAdmin as any).from("user_fcm_tokens").upsert({ user_id: u.id, token: t }, { onConflict: "token" });
+          return error ? Response.json({ error: "could not save" }, { status: 500 }) : Response.json({ ok: true });
+        }
         const ep = String(b.sub?.endpoint ?? ""), p256dh = String(b.sub?.keys?.p256dh ?? ""), auth = String(b.sub?.keys?.auth ?? "");
         if (!/^https:\/\/[^\s]{8,}$/.test(ep) || ep.length > 1000 || !p256dh || p256dh.length > 200 || !auth || auth.length > 100)
           return Response.json({ error: "invalid" }, { status: 400 });
@@ -30,9 +37,10 @@ export const Route = createFileRoute("/api/push/me")({
       DELETE: async ({ request }) => {
         const u = await who(request);
         if (!u) return Response.json({ error: "Please sign in" }, { status: 401 });
-        let b: { endpoint?: unknown } = {};
+        let b: { endpoint?: unknown; fcm?: unknown } = {};
         try { b = await request.json(); } catch { /* remove all */ }
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        if (b.fcm) { await (supabaseAdmin as any).from("user_fcm_tokens").delete().eq("user_id", u.id).eq("token", String(b.fcm)); return Response.json({ ok: true }); }
         let q = (supabaseAdmin as any).from("user_push_subscriptions").delete().eq("user_id", u.id);
         if (b.endpoint) q = q.eq("endpoint", String(b.endpoint));
         await q;
