@@ -378,6 +378,15 @@ fn main() {
                     Some(&"vt") => u.push([s[1].parse().unwrap_or(0.0), s[2].parse().unwrap_or(0.0)]), Some(&"f") => for k in 1..4 { ix.push(s[k].split('/').next().unwrap_or("1").parse::<u32>().unwrap_or(1) - 1); }, _ => {} } }
                 if p.len() == g.pos.len() { g.pos = p; g.uv = u; g.idx = ix; std::env::set_var("SAILOR_DRAPE_STEPS_ONCE", "0"); } }
             eprintln!("{sp}: {} panels, {} vertices, {} triangles, {} seam pairs", g.panel_names.len(), g.pos.len(), g.idx.len() / 3, g.seams.len());
+            if let Ok(dir) = std::env::var("SAILOR_EXPORT_SIM") { // hand the sewn-pattern scene to an external cloth solver (libuipc on GPU)
+                std::fs::create_dir_all(&dir).ok(); use std::fmt::Write as _;
+                if gi == 0 { let mut o = String::new(); for p in &body { let _ = writeln!(o, "v {} {} {}", p.x, p.y, p.z); } for t in b.indices.chunks(3) { let _ = writeln!(o, "f {} {} {}", t[0] + 1, t[1] + 1, t[2] + 1); } std::fs::write(format!("{dir}/body.obj"), o).ok(); }
+                let mut o = String::new(); for p in &g.pos { let _ = writeln!(o, "v {} {} {}", p.x, p.y, p.z); } for u in &g.uv { let _ = writeln!(o, "vt {} {}", u[0], u[1]); }
+                for t in g.idx.chunks(3) { let _ = writeln!(o, "f {0}/{0} {1}/{1} {2}/{2}", t[0] + 1, t[1] + 1, t[2] + 1); } std::fs::write(format!("{dir}/garment_{gi}_rest.obj"), o).ok();
+                let meta = serde_json::json!({"spec": sp, "panel_of": g.panel_of, "panels": g.panel_names, "seams": g.seams, "rest": g.rest.iter().map(|r| [r.x, r.y, r.z]).collect::<Vec<_>>()});
+                std::fs::write(format!("{dir}/garment_{gi}.json"), meta.to_string()).ok();
+                if gi + 1 == specs.len() { eprintln!("exported sim scene to {dir}"); std::process::exit(0); }
+                continue; }
             let layer_col = garment::Collider::new(&collider_pos, &collider_idx, 0.012);
             if gi >= 2 && std::env::var("SAILOR_INFLATE").is_ok() { // outer layers start clear of the layers below: lift every vertex off the body along its normal
                 let lift: f32 = std::env::var("SAILOR_INFLATE").ok().and_then(|s| s.parse().ok()).unwrap_or(0.012);
