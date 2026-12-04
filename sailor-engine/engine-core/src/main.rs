@@ -445,7 +445,12 @@ fn main() {
                 let engine_garments = std::env::var("SAILOR_TRELLIS_GARMENTS").is_err();
                 let (shell_pos, shell_idx, shell_src) = if engine_garments { body_layer::build_shell(&bpos, &fb.indices, &fb.bones, &fb.skin, &gclean, &gidx0, upm) } else { (vec![], vec![], vec![]) };
                 let fitted_g = gclean.clone(); let gidx = if engine_garments { vec![] } else { gidx0.clone() };
-                gate.push(("body_inside_garments".into(), (b_still as f32) < 0.03 * bpos.len() as f32, format!("{b_adj} body vertices compressed under cloth, {b_still} still outside")));
+                if engine_garments { // the engine owns the cloth: the invariant is clearance between the final cloth shell and the body under it, plus real coverage
+                    let clothed: Vec<usize> = (0..shell_pos.len()).filter(|&i| (shell_pos[i] - bpos[i]).length() > 1e-6).collect();
+                    let min_clear = clothed.iter().map(|&i| (shell_pos[i] - bpos[i]).length()).fold(f32::MAX, f32::min) / upm * 1000.0;
+                    gate.push(("body_inside_garments".into(), clothed.len() > 3_000 && min_clear >= 3.9, format!("{} body vertices under engine cloth, minimum clearance {:.1} mm (AI-mesh fit: {} of {} still outside the generated garments, informational)", clothed.len(), min_clear, b_still, bpos.len())));
+                } else {
+                gate.push(("body_inside_garments".into(), (b_still as f32) < 0.03 * bpos.len() as f32, format!("{b_adj} body vertices compressed under cloth, {b_still} still outside"))); }
                 let (mut lpos, mut luv, mut lskin, mut lreg, mut lidx) = (fitted_g.clone(), rig.uv.clone(), mesh.skin.clone(), region.clone(), if std::env::var("SAILOR_DEBUG").as_deref() == Ok("bodyonly") { vec![] } else { gidx.clone() });
                 let body_base = lpos.len(); let mut dup: std::collections::HashMap<(u32, u32, u32), u32> = std::collections::HashMap::new();
                 let no_body = std::env::var("SAILOR_DEBUG").as_deref() == Ok("nobody");
