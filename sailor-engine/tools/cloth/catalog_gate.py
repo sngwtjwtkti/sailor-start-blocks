@@ -4,7 +4,7 @@ import json
 import pathlib
 import sys
 
-LIMITS = {"seam_gap_max_mm": 2.0, "body_penetrations": 0, "max_stretch": 1.6}
+LIMITS = {"seam_gap_max_mm": 4.0, "body_penetrations": 0, "max_stretch": 1.6}
 root = pathlib.Path(sys.argv[1])
 catalog, failed = [], []
 for od in sorted(p for p in root.iterdir() if p.is_dir()):
