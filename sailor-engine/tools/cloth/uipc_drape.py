@@ -228,6 +228,10 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
                 break
     X = current()
     # close the sewn seams: stitched pairs sit one contact distance (~3.5 mm) apart, which renders as a light line; meet in the middle
+    def stretch_of(Y):
+        Ed = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0)
+        return float((np.linalg.norm(Y[Ed[:, 0]] - Y[Ed[:, 1]], axis=1) / np.maximum(np.linalg.norm(rest[Ed[:, 0]] - rest[Ed[:, 1]], axis=1), 1e-9)).max())
+    log(f"  stretch straight from the simulation: {stretch_of(X):.2f}")
     # close each seam pair at its midpoint; a vertex on several pairs (corner) takes the mean of its pairs' midpoints.
     # (never chain pairs into big clusters: that collapses cloth and stretches the neighbouring edges)
     A, B = rep[sew[:, 0]], rep[sew[:, 1]]
@@ -237,6 +241,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
     np.add.at(sums, B, mid); np.add.at(cnt, B, 1)
     m = cnt == 1  # corners where several seams meet (armpit, crotch) stay exactly as simulated: closing them stretches the cloth
     X[m] = sums[m]
+    log(f"  stretch after closing seam pairs: {stretch_of(X):.2f}")
     # closing seams moves only seam points (~2 mm); keep exactly those from ending up under the surface below
     seam_pts = m.copy()
     on = vertex_normals(obstacle_V, obstacle_F)
@@ -244,6 +249,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
     sd = np.einsum("ij,ij->i", X - obstacle_V[ii], on[ii])
     bad = seam_pts & (dd < 0.02) & (sd < 0.0005)
     X[bad] += on[ii[bad]] * (0.0005 - sd[bad])[:, None]
+    log(f"  stretch after lifting: {stretch_of(X):.2f}")
     if bad.any():
         log(f"  lifted {int(bad.sum())} points back above the surface below after closing seams")
     X = X[rep]
