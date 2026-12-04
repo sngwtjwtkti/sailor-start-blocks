@@ -397,6 +397,38 @@ pub fn canopy() -> (Vec<Vertex>, Vec<u32>) {
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
 }
 
+/// Fern rosette in plant space (base y≈0, radius ≤0.8, height ≤0.5): arching, drooping fronds fused at a hub, watertight.
+pub fn fern() -> (Vec<Vertex>, Vec<u32>) {
+    let f = |p: Vec3| {
+        let mut d = ellipsoid(p, Vec3::new(0.0, 0.15, 0.0), Vec3::new(0.12, 0.1, 0.12));
+        for k in 0..7 { let a = k as f32 * 0.8976 + 0.2;
+            let (c, s) = (a.cos(), a.sin());
+            // rotate into the frond's frame (x = outward), then droop the tip by shearing y with x
+            let q = Vec3::new(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
+            let droop = 0.35 * (q.x - 0.15).max(0.0).powi(2);
+            let q = Vec3::new(q.x, q.y + droop, q.z);
+            d = smin(d, ellipsoid(q, Vec3::new(0.38, 0.28 + (k % 2) as f32 * 0.04, 0.0), Vec3::new(0.4, 0.07, 0.11)), 0.08); }
+        d
+    };
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-0.85, -0.05, -0.85), Vec3::new(0.85, 0.7, 0.85), 0.03);
+    for (v, n) in p.iter_mut().zip(&n) { *v += *n * (noise(v.x * 11.0, v.z * 11.0 + v.y * 5.0, 91) - 0.5) * 0.02; }
+    let n = smooth_normals(&p, &t); pack(&p, &n, &t)
+}
+/// Fallen log along X in plant space (length ≈1.8, radius ≈0.18, base y≈0), with a branch stub; watertight.
+pub fn log() -> (Vec<Vertex>, Vec<u32>) {
+    let f = |p: Vec3| {
+        let wob = (p.x * 3.1).sin() * 0.015;
+        let mut d = capsule(p, Vec3::new(-0.85, 0.17 + wob, 0.0), Vec3::new(0.85, 0.19 - wob, 0.02), 0.19, 0.15);
+        d = smin(d, capsule(p, Vec3::new(0.2, 0.2, 0.0), Vec3::new(0.35, 0.42, 0.12), 0.07, 0.045), 0.06);
+        // rough bark ridges
+        d + ((p.y - 0.18).atan2(p.z) * 7.0 + p.x * 2.0).sin() * 0.005
+    };
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-1.2, -0.1, -0.45), Vec3::new(1.2, 0.7, 0.45), 0.03);
+    let n2 = smooth_normals(&p, &t); let _ = n;
+    for (v, n) in p.iter_mut().zip(&n2) { *v += *n * (noise(v.x * 8.0, v.z * 8.0 + v.y * 3.0, 55) - 0.5) * 0.015; }
+    let n = smooth_normals(&p, &t); pack(&p, &n, &t)
+}
+
 // ---------- Generators beyond the humanoid ----------
 pub const CREATURE_MESH: u32 = 10; pub const VEHICLE_MESH: u32 = 11; pub const WHEEL_MESH: u32 = 12; pub const ARCH_MESH: u32 = 13; pub const GLASS_MESH: u32 = 14; pub const MYTHIC_MESH: u32 = 15; pub const INTERIOR_MESH: u32 = 16;
 /// Seeded creature parameters: everything about the body plan comes from the seed.
@@ -626,6 +658,15 @@ mod tests {
         assert!(v.iter().all(|v| v.pos[1] > 0.1 && v.pos[1] < 1.1 && v.pos[0].abs() <= 1.05));
     }
 
+    #[test]
+    fn fern_and_log_are_watertight() {
+        for (name, (v, i)) in [("fern", fern()), ("log", log())] { assert!(v.len() > 100, "{name}"); eprintln!("checking {name}"); assert_watertight(&tris_u32(&i)); }
+    }
+    #[test]
+    fn fern_and_log_sit_on_ground_in_bounds() {
+        let (v, _) = fern(); assert!(v.iter().all(|x| x.pos[1] > -0.1 && x.pos[1] < 0.7 && x.pos[0].abs() < 0.9));
+        let (v, _) = log(); assert!(v.iter().all(|x| x.pos[1] > -0.1 && x.pos[1] < 0.7 && x.pos[0].abs() < 1.2));
+    }
     #[test]
     fn canopy_has_no_pinched_edges() { let (_, i) = canopy(); assert_watertight(&tris_u32(&i)); }
     #[test]

@@ -13,15 +13,16 @@ pub enum Mood { Dawn, Morning, Noon, GoldenHour, Dusk, Night }
 
 /// Mix of tree / bush / rock and instances per 100 m² in the near, mid and far bands.
 #[derive(Clone, Copy, Debug)]
-pub struct Profile { pub mix: [f32; 3], pub density: [f32; 3], pub min_kinds: usize }
+pub struct Profile { pub mix: [f32; 3], pub density: [f32; 3], pub min_kinds: usize, /// Share of bush slots that become ferns (kind 3) and logs (kind 4).
+    pub under: [f32; 2] }
 
 impl Biome {
     pub fn profile(self) -> Profile {
         match self {
-            Biome::Forest => Profile { mix: [0.62, 0.28, 0.10], density: [0.55, 1.3, 2.2], min_kinds: 3 },
-            Biome::Meadow => Profile { mix: [0.14, 0.56, 0.30], density: [0.25, 0.4, 0.6], min_kinds: 3 },
-            Biome::Rocky => Profile { mix: [0.10, 0.14, 0.76], density: [0.35, 0.6, 0.8], min_kinds: 3 },
-            Biome::Grove => Profile { mix: [0.80, 0.14, 0.06], density: [0.12, 0.4, 1.0], min_kinds: 2 },
+            Biome::Forest => Profile { mix: [0.62, 0.28, 0.10], density: [0.55, 1.3, 2.2], min_kinds: 3, under: [0.45, 0.14] },
+            Biome::Meadow => Profile { mix: [0.14, 0.56, 0.30], density: [0.25, 0.4, 0.6], min_kinds: 3, under: [0.18, 0.04] },
+            Biome::Rocky => Profile { mix: [0.10, 0.14, 0.76], density: [0.35, 0.6, 0.8], min_kinds: 3, under: [0.05, 0.03] },
+            Biome::Grove => Profile { mix: [0.80, 0.14, 0.06], density: [0.12, 0.4, 1.0], min_kinds: 2, under: [0.30, 0.10] },
         }
     }
 }
