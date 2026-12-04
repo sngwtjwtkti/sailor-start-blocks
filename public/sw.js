@@ -7,8 +7,9 @@ self.addEventListener("push", (e) => {
   e.waitUntil(
     self.registration.showNotification(d.title || "Sailor", {
       body: d.body || "",
-      icon: "/favicon.ico",
-      tag: d.game || "sailor",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: d.tag || d.game || "sailor",
       data: { url: d.url || "/" },
     }),
   );
@@ -18,7 +19,9 @@ self.addEventListener("notificationclick", (e) => {
   const url = (e.notification.data && e.notification.data.url) || "/";
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const c of list) if (c.url.endsWith(url) && "focus" in c) return c.focus();
+      for (const c of list) {
+        if ("focus" in c) return c.focus().then((w) => (w && "navigate" in w ? w.navigate(url).catch(() => w) : w));
+      }
       return self.clients.openWindow(url);
     }),
   );
