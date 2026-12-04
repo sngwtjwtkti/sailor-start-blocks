@@ -38,6 +38,16 @@ def weld_components(P, panel_of, seams, tol=1e-4):
             a = parent[a]
         return a
     welded = np.linalg.norm(P[seams[:, 0]] - P[seams[:, 1]], axis=1) < tol
+    # never weld panels that overlap beyond the seam (shirt plackets): those stay separate, staggered, and sewn
+    from scipy.spatial import cKDTree as _T
+    on_seam = np.zeros(len(P), bool)
+    on_seam[seams[welded].ravel()] = True
+    for pa, pb in {tuple(sorted((panel_of[a], panel_of[b]))) for a, b in seams[welded]}:
+        ka = np.nonzero((panel_of == pa) & ~on_seam)[0]
+        kb = np.nonzero((panel_of == pb) & ~on_seam)[0]
+        if len(ka) and len(kb) and _T(P[ka]).query(P[kb])[0].min() < 0.004:
+            pair = (np.minimum(panel_of[seams[:, 0]], panel_of[seams[:, 1]]) == pa) & (np.maximum(panel_of[seams[:, 0]], panel_of[seams[:, 1]]) == pb)
+            welded &= ~pair
     for a, b in seams[welded]:
         parent[find(a)] = find(b)
     rep = np.array([find(i) for i in range(len(P))])
