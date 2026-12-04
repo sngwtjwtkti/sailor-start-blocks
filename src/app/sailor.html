@@ -924,6 +924,37 @@ body.sp-on #hboat{visibility:hidden}
 .st-acts button{font-weight:600;font-size:.9rem}
 .st-live{display:inline-flex;align-items:center;gap:5px;font-size:.78rem;font-weight:600}.st-live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ink)}
 .navbar-in{grid-template-columns:repeat(var(--nav-n,3),1fr)}
+
+/* ===== Credits (polished) ===== */
+.credits h1{margin-bottom:14px}
+.cbal{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"coin num" "coin lab" "held held" "stats stats" "cta cta";column-gap:14px;row-gap:2px;align-items:center;margin:0 0 14px;padding:18px;border:1.5px solid var(--ink);border-radius:24px;background:var(--surface);box-shadow:4px 5px 0 var(--ink)}
+.cbal .coin{grid-area:coin;width:58px;height:50px;align-self:center}
+.cbal strong{grid-area:num;font-size:3.4rem;line-height:.95;letter-spacing:-.02em;align-self:end}
+.cbal>span{grid-area:lab;color:var(--muted);font-size:.95rem;align-self:start}
+.cbal small{grid-area:held;width:auto;margin-top:8px;font-size:.82rem;color:var(--muted)}.cbal small:empty{display:none}
+.cbal-stats{grid-area:stats;display:flex;gap:10px;margin-top:14px;padding-top:14px;border-top:1.5px dashed var(--line)}
+.cbal-stats div{flex:1;display:grid;gap:1px}.cbal-stats b{font-size:1.15rem;font-variant-numeric:tabular-nums}.cbal-stats span{color:var(--muted);font-size:.78rem}
+.cbal .btn{grid-area:cta;margin-top:14px;width:100%}
+.credits .sub{color:var(--muted);font-size:.9rem;line-height:1.45;margin:0 0 22px}
+.credits .ch2{font-size:1.05rem;margin:26px 0 10px;display:flex;align-items:center;justify-content:space-between}
+.pack{position:relative;padding:18px 14px 14px;gap:3px}
+.pack em{margin-top:10px;display:flex;justify-content:space-between;align-items:baseline;width:100%}
+.pack em i{font-style:normal;font-weight:500;font-size:.74rem;color:var(--muted)}
+.pack .best{position:absolute;top:-9px;right:12px;background:var(--ink);color:var(--bg);font:700 .68rem var(--body);letter-spacing:.04em;text-transform:uppercase;padding:4px 9px;border-radius:999px}
+.pack.top{border-color:var(--ink);border-width:2px}
+.ledger{gap:0;border:1.5px solid var(--line);border-radius:20px;background:var(--surface);overflow:hidden}
+.ledger li{align-items:center;padding:13px 14px;border-bottom:1px solid var(--wave)}.ledger li:last-child{border-bottom:0}
+.ledger li.empty{justify-content:center;color:var(--muted)}
+.led-ic{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:var(--surface-2);color:var(--ink)}
+.led-ic svg{width:19px;height:19px}.led-ic.in{background:var(--ink);color:var(--bg)}
+.ledger li .led-t{flex:1;min-width:0;display:grid;gap:2px;text-align:left}.ledger li .led-t b{font-size:.92rem;font-weight:600;line-height:1.25}
+.ledger .neg,.ledger .pos{flex:none;font-variant-numeric:tabular-nums;font-weight:700;font-size:.95rem}.ledger .neg{color:var(--ink);font-weight:600}
+.led-more{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:10px;padding:13px;border:1.5px solid var(--ink);border-radius:16px;background:var(--bg);color:var(--ink);font:600 .92rem var(--body)}
+.led-more svg{width:16px;height:16px}.led-more:active{transform:scale(.985)}
+.led-sheet{text-align:left}.led-sheet h2{text-align:center}
+.led-sheet .led-day{margin:16px 0 4px;color:var(--muted);font:700 .72rem var(--body);letter-spacing:.06em;text-transform:uppercase}
+.led-sheet .ledger{border-radius:18px}
+.led-sheet .led-sum{text-align:center;color:var(--muted);font-size:.85rem;margin:0 0 6px}
 </style>
 </head>
 <body>
@@ -1214,9 +1245,11 @@ function handoff(){
 <section data-view="credits" class="app credits" hidden>
   <button class="cback" id="credBack" type="button" aria-label="Back to your game" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back to game</span></button>
   <h1>Credits</h1>
-  <div class="cbal"><svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><strong id="cbalNum" class="sk-text">…</strong><span>credits left</span><small id="cbalHeld"></small></div>
+  <div class="cbal"><svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><strong id="cbalNum" class="sk-text">…</strong><span>credits left</span><small id="cbalHeld"></small>
+    <div class="cbal-stats" id="cbalStats"><div><b id="stUsed">–</b><span>used, last 30 days</span></div><div><b id="stBuilds">–</b><span>steps run</span></div></div>
+    <button class="btn btn-primary" id="credTop" type="button">Top up credits</button></div>
   <p class="sub">You only pay for the work Sailor actually does on your game. Every step is measured exactly and shown below.</p>
-  <h2 class="ch2">Top up</h2>
+  <h2 class="ch2" id="topUpH">Top up</h2>
   <p class="price-note" id="priceState" role="status"></p>
   <div class="packs" id="packs"></div>
   <h2 class="ch2">Auto top-up</h2>
@@ -1241,6 +1274,7 @@ function handoff(){
   </div>
   <h2 class="ch2">Recent activity</h2>
   <ul class="ledger" id="ledger"></ul>
+  <button class="led-more" id="ledMore" type="button" hidden>Show all activity</button>
 </section>
 
 <!-- Chat: pane 1 is the build conversation; swipe right for the full-screen game preview -->
@@ -1573,7 +1607,8 @@ async function renderCredits(){
  paintWallet();loadWallet();loadLedger();$('#priceState').textContent='';$('#packs').innerHTML=skPacks();
  try{var r=await fetch('/api/credits/prices',{signal:AbortSignal.timeout(20000)});var result=await r.json();if(!r.ok)throw new Error(result.error||'Could not load prices');
   $('#priceState').textContent='';
-  $('#packs').innerHTML=result.packs.map(function(k){return '<button class="pack" data-pack="'+esc(k.id)+'"><strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+esc(Number(k.price_usd).toFixed(2))+'</em></button>'}).join('');
+  var bestId=null,bestV=Infinity;result.packs.forEach(function(k){var v=Number(k.price_usd)/Number(k.credits);if(v<bestV-1e-9){bestV=v;bestId=k.id}});if(result.packs.length<2)bestId=null;
+  $('#packs').innerHTML=result.packs.map(function(k){var per=Number(k.price_usd)/Number(k.credits)*100;return '<button class="pack'+(k.id===bestId?' top':'')+'" data-pack="'+esc(k.id)+'">'+(k.id===bestId?'<span class="best">Best value</span>':'')+'<strong>'+COIN+fmtCred(k.credits)+'</strong><span>credits</span><em>$'+esc(Number(k.price_usd).toFixed(2))+'<i>$'+per.toFixed(2)+' / 100</i></em></button>'}).join('');
   $$('[data-pack]').forEach(function(b){b.addEventListener('click',function(){var k=result.packs.find(function(x){return x.id===b.getAttribute('data-pack')});checkoutSheet({title:fmtCred(k.credits)+' credits',price:'$'+Number(k.price_usd).toFixed(2),once:true,intent:function(){return payIntent('/api/credits/intent',{pack:k.id})}})})});renderAutoTop(result.packs);
  }catch(e){$('#packs').innerHTML='';$('#priceState').textContent=e.message;}
 }
@@ -1614,17 +1649,38 @@ async function maybeAutoTop(){
     else if(j.reason==='authentication_required'){toast('Auto top-up needs your card again — it was switched off');loadProfile()}
   }catch(e){}
 }
-async function loadLedger(){
-  if(!$('#ledger').children.length)$('#ledger').innerHTML=skLedger(5);
-  var r=await sb.from('credit_ledger').select('delta,kind,model,tokens,note,created_at,game_id,payment_currency,payment_amount_minor').order('created_at',{ascending:false}).limit(40);
-  var L=r.data||[];
-  $('#ledger').innerHTML=L.length?L.map(function(x){
-    var t=x.tokens||{},what=x.kind==='usage'?'Sailor writing and checking your game':x.kind==='compute'?'Playtesting time ('+(t.seconds||0)+'s)':x.kind==='purchase'?'Credits bought':x.note||'Credits added';
-    var paid=x.payment_currency&&x.payment_amount_minor!=null?moneyMinor(Number(x.payment_amount_minor),x.payment_currency.toUpperCase()):'';
-    var det=x.kind==='usage'?((t.input||0)+(t.cache_read||0)+(t.cache_write||0)).toLocaleString()+' read · '+(t.output||0).toLocaleString()+' written':paid;
-    return '<li><span><b>'+esc(what)+'</b>'+(det?'<small>'+det+'</small>':'')+'<small>'+ago(x.created_at)+'</small></span><span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span></li>';
-  }).join(''):'<li class="empty">No activity yet.</li>';
+var ledgerAll=[];
+function ledRow(x){
+  var t=x.tokens||{},what=x.kind==='usage'?'Sailor writing and checking your game':x.kind==='compute'?'Playtesting time ('+(t.seconds||0)+'s)':x.kind==='purchase'?'Credits bought':x.note||'Credits added';
+  var paid=x.payment_currency&&x.payment_amount_minor!=null?moneyMinor(Number(x.payment_amount_minor),x.payment_currency.toUpperCase()):'';
+  var det=x.kind==='usage'?((t.input||0)+(t.cache_read||0)+(t.cache_write||0)).toLocaleString()+' read · '+(t.output||0).toLocaleString()+' written':paid;
+  var ic=x.kind==='usage'?'bolt':x.kind==='compute'?'clock':x.kind==='purchase'?'plus':'coin';
+  return '<li><span class="led-ic'+(x.delta>0?' in':'')+'">'+icon(ic)+'</span><span class="led-t"><b>'+esc(what)+'</b>'+(det?'<small>'+det+'</small>':'')+'<small>'+ago(x.created_at)+'</small></span><span class="'+(x.delta<0?'neg':'pos')+'">'+(x.delta>0?'+':'')+fmtCred(x.delta)+'</span></li>';
 }
+async function loadLedger(){
+  if(!$('#ledger').children.length)$('#ledger').innerHTML=skLedger(4);
+  var r=await sb.from('credit_ledger').select('delta,kind,model,tokens,note,created_at,game_id,payment_currency,payment_amount_minor').order('created_at',{ascending:false}).limit(100);
+  var L=ledgerAll=r.data||[];
+  $('#ledger').innerHTML=L.length?L.slice(0,4).map(ledRow).join(''):'<li class="empty">No activity yet.</li>';
+  $('#ledMore').hidden=L.length<=4;
+  if(L.length>4)$('#ledMore').innerHTML='Show all activity <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+  var cut=Date.now()-30*864e5,used=0,steps=0;
+  L.forEach(function(x){if(x.delta<0&&new Date(x.created_at).getTime()>=cut){used+=-Number(x.delta);steps++}});
+  $('#stUsed').textContent=fmtCred(used);$('#stBuilds').textContent=steps.toLocaleString();
+}
+function ledgerSheet(){
+  var days={},order=[];
+  var today=new Date();today.setHours(0,0,0,0);
+  ledgerAll.forEach(function(x){
+    var d=new Date(x.created_at),k=new Date(d);k.setHours(0,0,0,0);
+    var diff=Math.round((today-k)/864e5),lab=diff<=0?'Today':diff===1?'Yesterday':d.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
+    if(!days[lab]){days[lab]=[];order.push(lab)}days[lab].push(x);
+  });
+  sheet('<div class="led-sheet"><h2>All activity</h2><p class="led-sum">Your latest '+ledgerAll.length+' credit movements</p>'+order.map(function(l){return '<div class="led-day">'+esc(l)+'</div><ul class="ledger">'+days[l].map(ledRow).join('')+'</ul>'}).join('')+'<button class="btn btn-quiet" data-close type="button" style="width:100%;margin-top:16px">Close</button></div>');
+  track('ledger_all_opened');
+}
+$('#ledMore').addEventListener('click',ledgerSheet);
+$('#credTop').addEventListener('click',function(){var h=$('#topUpH');h.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'})});
 var STRIPE_S='<svg class="stripe-word" viewBox="0 0 60 25" aria-label="Stripe" role="img"><path fill="#635BFF" d="M59.6 14.3c0-4.2-2-7.5-6-7.5s-6.4 3.3-6.4 7.4c0 4.9 2.8 7.4 6.7 7.4 2 0 3.4-.4 4.5-1v-3.3c-1.1.6-2.4.9-4 .9-1.6 0-3-.6-3.2-2.5h8.3l.1-1.4zm-8.4-1.6c0-1.9 1.1-2.6 2.2-2.6s2 .8 2 2.6h-4.2zM40.4 6.8c-1.7 0-2.7.8-3.3 1.3l-.2-1h-3.7v19.6l4.2-.9v-4.8c.6.4 1.5 1 3 1 3 0 5.8-2.4 5.8-7.8 0-4.9-2.8-7.4-5.8-7.4zm-1 11.6c-1 0-1.6-.4-2-.8v-6.3c.4-.5 1-.9 2-.9 1.5 0 2.6 1.7 2.6 4 0 2.3-1 4-2.6 4zM27.4 5.8l4.2-.9V1.5l-4.2.9zM27.4 7.1h4.2v14.7h-4.2zM22.9 8.4l-.3-1.3H19v14.7h4.2v-10c1-1.3 2.7-1 3.2-.9V7.1c-.5-.2-2.4-.5-3.5 1.3zM14.5 3.5l-4.1.9v13.5c0 2.5 1.9 4.3 4.4 4.3 1.4 0 2.4-.3 3-.6v-3.4c-.5.2-3.2 1-3.2-1.5v-6h3.2V7.1h-3.2zM3.3 11.4c0-.7.5-.9 1.4-.9 1.3 0 2.9.4 4.2 1.1V7.7c-1.4-.6-2.8-.8-4.2-.8C1.3 6.9-1 8.7-1 11.7c0 4.7 6.4 3.9 6.4 6 0 .8-.7 1-1.6 1-1.4 0-3.2-.6-4.6-1.4v4c1.6.7 3.1 1 4.6 1 3.5 0 5.9-1.7 5.9-4.8 0-5-6.4-4.2-6.4-6.1z"/></svg>';
 /* ---------- In-sheet Stripe checkout: Apple Pay / Google Pay / Link / card, without leaving Sailor ---------- */
 var stripeJs=null,stripeKey=null;
