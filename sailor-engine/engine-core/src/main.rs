@@ -83,11 +83,11 @@ fn camera_mode(m: game::CameraMode) -> camera::Mode {
 }
 
 fn headless(path: &str) {
-    let mut cam_spec: Option<(game::CameraSpec, Vec<(glam::Vec3, glam::Vec3)>)> = None;
+    let mut cam_spec: Option<(game::CameraSpec, Vec<(glam::Vec3, glam::Vec3)>)> = None; let mut env_plants: Option<Vec<terrain::Plant>> = None;
     let mut s = match std::env::args().skip_while(|a| a != "--load-scene").nth(1) {
         Some(f) => scene::SceneSpec::from_json(&std::fs::read_to_string(&f).expect("read scene")).and_then(|x| x.instantiate())
             .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) }),
-        None => game_from_args().map(|g| { cam_spec = Some((g.1.player.camera, perspective::occluders(&g.1))); g.0 }).unwrap_or_else(sim::Sim::demo),
+        None => game_from_args().map(|g| { cam_spec = Some((g.1.player.camera, perspective::occluders(&g.1))); env_plants = scenedir::for_project(&g.1, scenedir::DeviceClass::from_env()); if let Some(e) = &g.1.environment { environment::apply_time_of_day(e); } g.0 }).unwrap_or_else(sim::Sim::demo),
     };
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
@@ -230,7 +230,7 @@ fn headless(path: &str) {
         lights = vec![lighting::LocalLight::point(cam.eye+glam::Vec3::new(-0.5,0.4,0.0),glam::Vec3::new(1.0,0.89,0.78),0.6,3.0),
             lighting::LocalLight::point(cam.eye+glam::Vec3::new(0.6,0.1,0.0),glam::Vec3::new(0.75,0.85,1.0),0.4,3.0),
             lighting::LocalLight::point(cam.target-glam::Vec3::new(0.0,-0.3,0.5),glam::Vec3::new(1.0,0.90,0.75),0.8,2.0)];
-    } else { items.extend(terrain::scenery(&terrain::scatter(), t)); }
+    } else { items.extend(terrain::scenery(&env_plants.take().unwrap_or_else(terrain::scatter), t)); }
     let overlay = if face_inspect { vec![] } else { hud.layout(1280,720) };
     match renderer::screenshot(path, 1280, 720, &cam, &items, &overlay, t, &lights) {
         Ok(a) => println!("saved {path} using {a}"),
@@ -520,7 +520,9 @@ fn main() {
     let (first, project) = match game_from_args() { Some((s, p)) => (s, Some(p)), None => (sim::Sim::demo(), None) };
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
     if let Some(p) = &project { follow.configure(&perspective::resolve(&p.player.camera), perspective::occluders(p)); }
-    let mut app = App { dash_held: false, window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants: terrain::scatter(),
+    let plants = project.as_ref().and_then(|p| scenedir::for_project(p, scenedir::DeviceClass::from_env())).unwrap_or_else(terrain::scatter);
+    if let Some(e) = project.as_ref().and_then(|p| p.environment.as_ref()) { environment::apply_time_of_day(e); }
+    let mut app = App { dash_held: false, window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants,
         fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");
 }

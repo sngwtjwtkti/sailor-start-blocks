@@ -4,6 +4,10 @@
 
 pub mod ai;
 pub mod perspective;
+pub mod environment;
+pub mod scenedir;
+pub mod art_director;
+pub mod assetkit;
 pub mod fluid;
 pub mod animlayers;
 pub mod ik;

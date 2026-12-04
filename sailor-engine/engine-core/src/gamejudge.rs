@@ -90,6 +90,12 @@ pub fn judge_game(text: &str, prompt: &str) -> Judgement {
         k.push(c("camera never loses the player", h <= 0.05 && o <= 0.05, Sev::Warn, format!("hidden {:.0}%, off-screen {:.0}%: try occlusion \"fade\", another preset or a wider fov", h * 100.0, o * 100.0)));
     }
 
+    // scene: a game that sets an environment gets its landscape reviewed like an environment artist would review a blockout
+    if let Some(rep) = crate::art_director::review_project(&p) {
+        k.push(c("scene composition is sound", rep.hard_pass() && rep.score >= 45, Sev::Fail, format!("art director score {}/100{}", rep.score, if rep.summary().is_empty() { String::new() } else { format!(": {}", rep.summary()) })));
+        k.push(c("scene reads as directed", rep.score >= 80, Sev::Warn, format!("score {}/100: depth layers, open vista, landmark, treeline, spacing, variety, budget", rep.score)));
+    }
+
     // progress saves work for this particular game
     let save_ok = (|| -> Result<(), String> {
         let mut a = instantiate(p.clone()); for _ in 0..300 { a.step(); }
