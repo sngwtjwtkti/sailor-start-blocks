@@ -222,7 +222,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
             X = current()
             gap = np.linalg.norm(X[seams[:, 0]] - X[seams[:, 1]], axis=1).max() * 1000
             log(f"  frame {f+1}: max seam gap {gap:.1f} mm, {time.time()-t0:.0f}s")
-            if settled is None and gap < 5.0:
+            if settled is None and gap < 8.0:  # two fabric layers + contact distance at layered seams (plackets)
                 settled = f
             if settled is not None and f - settled >= 90 and f >= 300:
                 break
@@ -242,6 +242,14 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
     sums = np.zeros_like(X); cnt = np.zeros(len(X))
     np.add.at(sums, root, X); np.add.at(cnt, root, 1)
     X = sums[root] / cnt[root, None]
+    # closing seams moves points by ~2 mm; make sure none of them ended up under the body or a lower layer
+    on = vertex_normals(obstacle_V, obstacle_F)
+    dd, ii = cKDTree(obstacle_V).query(X)
+    sd = np.einsum("ij,ij->i", X - obstacle_V[ii], on[ii])
+    bad = (dd < 0.02) & (sd < 0.002)
+    X[bad] += on[ii[bad]] * (0.002 - sd[bad])[:, None]
+    if bad.any():
+        log(f"  lifted {int(bad.sum())} points back above the surface below after closing seams")
     X = X[rep]
     gap = np.linalg.norm(X[seams[:, 0]] - X[seams[:, 1]], axis=1).max() * 1000
     with open(f"{out_dir}/garment_{gi}.obj", "w") as o:
