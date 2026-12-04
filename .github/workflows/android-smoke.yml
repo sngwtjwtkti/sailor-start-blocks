@@ -23,9 +23,14 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json; fi
       - run: npx cap sync android
-      - name: Build release apk (unsigned is fine on emulator via debug build)
+      - name: Build release apk (same config as the Play bundle, signed with a throwaway key)
         working-directory: android-app/android
-        run: ./gradlew assembleDebug --no-daemon
+        env:
+          VERSION_CODE: 1
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/t.jks" -storepass testpass -keypass testpass -alias t -keyalg RSA -keysize 2048 -validity 10 -dname "CN=t"
+          export KEYSTORE_FILE="$RUNNER_TEMP/t.jks" KEYSTORE_PASSWORD=testpass KEY_ALIAS=t KEY_PASSWORD=testpass
+          ./gradlew assembleRelease --no-daemon
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -37,7 +42,7 @@ jobs:
           arch: x86_64
           working-directory: android-app
           script: |
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r android/app/build/outputs/apk/release/app-release.apk
             adb logcat -c
             adb shell monkey -p build.sailor.app -c android.intent.category.LAUNCHER 1
             sleep 25
