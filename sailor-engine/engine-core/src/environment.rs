@@ -17,6 +17,8 @@ pub struct Profile { pub mix: [f32; 3], pub density: [f32; 3], pub min_kinds: us
     pub under: [f32; 2] }
 
 impl Biome {
+    /// How strongly the ground reads as forest floor (moss, leaf litter, dappled light).
+    pub fn floor(self) -> f32 { match self { Biome::Forest => 1.0, Biome::Grove => 0.7, Biome::Meadow => 0.0, Biome::Rocky => 0.15 } }
     pub fn profile(self) -> Profile {
         match self {
             Biome::Forest => Profile { mix: [0.62, 0.28, 0.10], density: [1.4, 2.8, 4.0], min_kinds: 3, under: [0.45, 0.14] },
