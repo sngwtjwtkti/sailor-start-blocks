@@ -395,9 +395,13 @@ fn main() {
             let st = garment::drape(&mut g, if gi == 0 { &col } else { &layer_col }, 0.004 + 0.002 * gi as f32, nsteps);
             eprintln!("drape {:.1}s: seam gap max {:.2} mm mean {:.2} mm, {} body penetrations, max stretch {:.2}, {} self-collision pushes", t0.elapsed().as_secs_f32(), st.max_seam_gap_mm, st.mean_seam_gap_mm, st.body_penetration, st.max_stretch, st.self_hits);
             report.push(serde_json::json!({"spec": sp, "vertices": g.pos.len(), "seam_gap_max_mm": st.max_seam_gap_mm, "body_penetrations": st.body_penetration, "max_stretch": st.max_stretch}));
+            let hem_edges = { let (_, _, _, n) = garment::hem_strips(&g, 0.015, 0.0012); n };
+            if let Some(r) = report.last_mut() { r["free_edges"] = serde_json::json!(hem_edges); }
             let base = pos.len() as u32; let colr = palette[gi % palette.len()];
             for i in 0..g.pos.len() { pos.push(g.pos[i]); uv.push(g.uv[i]); cols.push(colr); mats.push(10.0); gregion.push(*fabrics.get(gi).unwrap_or(&1.0)); }
             for t in g.idx.chunks(3) { idx.extend_from_slice(&[base + t[0], base + t[1], base + t[2]]); }
+            let (hp, hu, hi, free_edges) = if std::env::var("SAILOR_NO_HEMS").is_ok() { (vec![], vec![], vec![], 0) } else { garment::hem_strips(&g, 0.015, 0.0012) };
+            { let hb = pos.len() as u32; for i in 0..hp.len() { pos.push(hp[i]); uv.push(hu[i]); cols.push(colr); mats.push(10.0); gregion.push(*fabrics.get(gi).unwrap_or(&1.0)); } for &k in &hi { idx.push(hb + k); } }
             let cb = collider_pos.len() as u32; collider_pos.extend_from_slice(&g.pos); for &k in &g.idx { collider_idx.push(cb + k); }
             let obj: String = g.pos.iter().map(|p| format!("v {} {} {}\n", p.x, p.y, p.z)).chain(g.uv.iter().map(|u| format!("vt {} {}\n", u[0], u[1]))).chain(g.idx.chunks(3).map(|t| format!("f {0}/{0} {1}/{1} {2}/{2}\n", t[0] + 1, t[1] + 1, t[2] + 1))).collect();
             std::fs::write(format!("{out}/garment_{gi}.obj"), obj).ok();

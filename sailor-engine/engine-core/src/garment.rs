@@ -199,6 +199,36 @@ pub fn drape(g: &mut Garment, body: &Collider, thickness: f32, steps: usize) -> 
     DrapeStats { steps, max_seam_gap_mm: gaps.iter().cloned().fold(0.0, f32::max) * 1000.0, mean_seam_gap_mm: gaps.iter().sum::<f32>() / gaps.len().max(1) as f32 * 1000.0, body_penetration: pen, max_stretch: max_st, self_hits }
 }
 
+
+/// Folded hems: every free edge (not sewn to another panel) gets a visible fabric thickness and a folded-back double layer on the
+/// inside, so edges never read as cut paper. Returns (positions, uvs, triangles, number of free edges).
+pub fn hem_strips(g: &Garment, width: f32, thick: f32) -> (Vec<Vec3>, Vec<[f32; 2]>, Vec<u32>, usize) {
+    let mut sewn = vec![false; g.pos.len()]; for (a, b) in &g.seams { sewn[*a as usize] = true; sewn[*b as usize] = true; }
+    // directed edge -> (third vertex); an edge is free when its reverse never appears
+    let mut dir: HashMap<(u32, u32), u32> = HashMap::new();
+    for t in g.idx.chunks(3) { for k in 0..3 { dir.insert((t[k], t[(k + 1) % 3]), t[(k + 2) % 3]); } }
+    let (mut pos, mut uv, mut idx) = (vec![], vec![], vec![]); let mut free = 0usize;
+    let mut quad = |pos: &mut Vec<Vec3>, uv: &mut Vec<[f32; 2]>, idx: &mut Vec<u32>, q: [(Vec3, [f32; 2]); 4], want: Vec3| {
+        let n = (q[1].0 - q[0].0).cross(q[2].0 - q[0].0); let base = pos.len() as u32;
+        for (p, u) in q { pos.push(p); uv.push(u); }
+        if n.dot(want) >= 0.0 { idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]); } else { idx.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]); } };
+    for (&(u, v), &w) in &dir {
+        if dir.contains_key(&(v, u)) { continue; }
+        if sewn[u as usize] || sewn[v as usize] { continue; }
+        free += 1;
+        let (pu, pv, pw) = (g.pos[u as usize], g.pos[v as usize], g.pos[w as usize]);
+        let n = (pv - pu).cross(pw - pu).normalize_or_zero(); let e = (pv - pu).normalize_or_zero();
+        let inward = ((pw - pu) - e * (pw - pu).dot(e)).normalize_or_zero();
+        let (uu, uvv) = (g.uv[u as usize], g.uv[v as usize]);
+        let (pu_u, pv_u) = (pu - n * thick, pv - n * thick);
+        let (pu_2, pv_2) = (pu_u + inward * width, pv_u + inward * width);
+        quad(&mut pos, &mut uv, &mut idx, [(pu, uu), (pv, uvv), (pv_u, uvv), (pu_u, uu)], -inward); // edge thickness, faces away from the cloth
+        quad(&mut pos, &mut uv, &mut idx, [(pu_u, uu), (pv_u, uvv), (pv_2, uvv), (pu_2, uu)], -n);   // folded-back layer, faces the body
+        quad(&mut pos, &mut uv, &mut idx, [(pu_2, uu), (pv_2, uvv), (pv_2 + n * thick * 0.9, uvv), (pu_2 + n * thick * 0.9, uu)], inward); // stitched fold edge
+    }
+    (pos, uv, idx, free)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

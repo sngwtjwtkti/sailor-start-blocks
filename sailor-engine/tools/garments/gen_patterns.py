@@ -12,7 +12,7 @@ def make(name, f):
     print(name, p.serialize('/tmp/gc/out', tag='', to_subfolder=True, with_3d=False, with_text=False, view_ids=False))
 def shirt(d):
     d['meta']['upper']['v']='Shirt'; d['meta']['wb']['v']=None; d['meta']['bottom']['v']=None
-    d['shirt']['length']['v']=1.3; d['shirt']['width']['v']=1.08
+    d['shirt']['length']['v']=1.3; d['shirt']['width']['v']=1.17
     d['sleeve']['sleeveless']['v']=False; d['sleeve']['length']['v']=1.0; d['sleeve']['end_width']['v']=0.75
     d['collar']['f_collar']['v']='CircleNeckHalf'; d['collar']['fc_depth']['v']=0.5
 def trousers(d):
@@ -22,8 +22,8 @@ make('shirt', shirt); make('trousers', trousers)
 
 def jacket(d):
     d['meta']['upper']['v']='Shirt'; d['meta']['wb']['v']=None; d['meta']['bottom']['v']=None
-    d['shirt']['length']['v']=1.5; d['shirt']['width']['v']=1.14
-    d['sleeve']['sleeveless']['v']=False; d['sleeve']['length']['v']=1.0; d['sleeve']['end_width']['v']=0.85
+    d['shirt']['length']['v']=1.5; d['shirt']['width']['v']=1.27
+    d['sleeve']['sleeveless']['v']=False; d['sleeve']['length']['v']=1.0; d['sleeve']['end_width']['v']=0.95
     d['collar']['f_collar']['v']='CircleNeckHalf'; d['collar']['fc_depth']['v']=0.62
     d['collar']['b_collar']['v']='CircleNeckHalf'
 make('jacket', jacket)
