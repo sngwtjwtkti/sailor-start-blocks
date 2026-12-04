@@ -1,0 +1,67 @@
+{
+ "limits": {
+  "seam_gap_max_mm": 2.0,
+  "body_penetrations": 0,
+  "max_stretch": 1.6
+ },
+ "catalog": [
+  {
+   "garment": "trousers",
+   "outfit": "office",
+   "layer": 0,
+   "seam_gap_max_mm": 1.39,
+   "body_penetrations": 0,
+   "max_stretch": 1.262,
+   "gpu_seconds": 5.7
+  },
+  {
+   "garment": "tee",
+   "outfit": "summer",
+   "layer": 1,
+   "seam_gap_max_mm": 0.43,
+   "body_penetrations": 0,
+   "max_stretch": 1.2,
+   "gpu_seconds": 3.9
+  }
+ ],
+ "rejected": [
+  {
+   "garment": "shirt",
+   "outfit": "office",
+   "layer": 1,
+   "seam_gap_max_mm": 0.27,
+   "body_penetrations": 0,
+   "max_stretch": 1.904,
+   "gpu_seconds": 7.3,
+   "reasons": [
+    "max_stretch 1.9036520719528198 > 1.6"
+   ]
+  },
+  {
+   "garment": "jacket_open",
+   "outfit": "office",
+   "layer": 2,
+   "seam_gap_max_mm": 0.06,
+   "body_penetrations": 8,
+   "max_stretch": 2.26,
+   "gpu_seconds": 7.0,
+   "reasons": [
+    "body_penetrations 8 > 0",
+    "max_stretch 2.2595298290252686 > 1.6"
+   ]
+  },
+  {
+   "garment": "skirt",
+   "outfit": "summer",
+   "layer": 0,
+   "seam_gap_max_mm": 3.21,
+   "body_penetrations": 27,
+   "max_stretch": 1.449,
+   "gpu_seconds": 2.7,
+   "reasons": [
+    "seam_gap_max_mm 3.206360340118408 > 2.0",
+    "body_penetrations 27 > 0"
+   ]
+  }
+ ]
+}
