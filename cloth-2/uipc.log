@@ -1,0 +1,86 @@
+garment 0
+  panel 0: moved 4.0 cm along -z to clear the body
+  panel 2: moved 2.0 cm along -z to clear the body
+  panel 4: moved 4.0 cm along -z to clear the body
+  frame 20: max seam gap 15.8 mm, 2s
+  frame 40: max seam gap 14.6 mm, 3s
+  frame 60: max seam gap 14.1 mm, 3s
+  frame 80: max seam gap 13.6 mm, 3s
+  frame 100: max seam gap 13.1 mm, 3s
+  frame 120: max seam gap 12.6 mm, 4s
+  frame 140: max seam gap 12.2 mm, 4s
+  frame 160: max seam gap 11.8 mm, 4s
+  frame 180: max seam gap 11.4 mm, 4s
+  frame 200: max seam gap 11.0 mm, 4s
+  frame 220: max seam gap 10.7 mm, 4s
+  frame 240: max seam gap 10.3 mm, 5s
+  frame 260: max seam gap 10.0 mm, 5s
+  frame 280: max seam gap 9.7 mm, 5s
+  frame 300: max seam gap 9.4 mm, 5s
+  frame 320: max seam gap 9.0 mm, 5s
+  frame 340: max seam gap 8.7 mm, 5s
+  frame 360: max seam gap 8.3 mm, 5s
+  frame 380: max seam gap 7.9 mm, 6s
+  frame 400: max seam gap 7.6 mm, 6s
+  frame 420: max seam gap 7.2 mm, 6s
+  -> {'garment': 0, 'frames': 420, 'seconds': 6.0, 'max_seam_gap_mm': 7.19, 'max_edge_stretch': 1.19, 'sewn': False}
+garment 1
+  panel 0: moved 100.0 cm along -z to clear the body
+  panel 1: moved 5.5 cm along -z to clear the body
+  panel 2: moved 6.5 cm along +z to clear the body
+  panel 4: moved 100.0 cm along -z to clear the body
+  panel 5: moved 5.5 cm along -z to clear the body
+  panel 6: moved 6.5 cm along +z to clear the body
+  frame 20: max seam gap 1550.5 mm, 0s
+  frame 40: max seam gap 1550.5 mm, 0s
+  frame 60: max seam gap 1550.5 mm, 0s
+  frame 80: max seam gap 1550.5 mm, 0s
+  frame 100: max seam gap 1550.5 mm, 0s
+  frame 120: max seam gap 1550.5 mm, 0s
+  frame 140: max seam gap 1550.5 mm, 0s
+  frame 160: max seam gap 1550.5 mm, 0s
+  frame 180: max seam gap 1550.5 mm, 0s
+  frame 200: max seam gap 1550.5 mm, 0s
+  frame 220: max seam gap 1550.5 mm, 0s
+  frame 240: max seam gap 1550.5 mm, 0s
+  frame 260: max seam gap 1550.5 mm, 0s
+  frame 280: max seam gap 1550.5 mm, 0s
+  frame 300: max seam gap 1550.5 mm, 0s
+  frame 320: max seam gap 1550.5 mm, 0s
+  frame 340: max seam gap 1550.5 mm, 0s
+  frame 360: max seam gap 1550.5 mm, 0s
+  frame 380: max seam gap 1550.5 mm, 0s
+  frame 400: max seam gap 1550.5 mm, 0s
+  frame 420: max seam gap 1550.5 mm, 0s
+  -> {'garment': 1, 'frames': 420, 'seconds': 0.0, 'max_seam_gap_mm': 1550.51, 'max_edge_stretch': 1.0, 'sewn': False}
+garment 2
+  panel 0: moved 49.0 cm along -z to clear the body
+  panel 1: moved 64.5 cm along -z to clear the body
+  panel 2: moved 8.5 cm along +z to clear the body
+  panel 3: moved 2.0 cm along +z to clear the body
+  panel 4: moved 49.0 cm along -z to clear the body
+  panel 5: moved 64.5 cm along -z to clear the body
+  panel 6: moved 8.5 cm along +z to clear the body
+  panel 7: moved 2.0 cm along +z to clear the body
+  frame 20: max seam gap 1060.8 mm, 0s
+  frame 40: max seam gap 1060.8 mm, 0s
+  frame 60: max seam gap 1060.8 mm, 0s
+  frame 80: max seam gap 1060.8 mm, 0s
+  frame 100: max seam gap 1060.8 mm, 0s
+  frame 120: max seam gap 1060.8 mm, 0s
+  frame 140: max seam gap 1060.8 mm, 0s
+  frame 160: max seam gap 1060.8 mm, 0s
+  frame 180: max seam gap 1060.8 mm, 0s
+  frame 200: max seam gap 1060.8 mm, 0s
+  frame 220: max seam gap 1060.8 mm, 0s
+  frame 240: max seam gap 1060.8 mm, 0s
+  frame 260: max seam gap 1060.8 mm, 0s
+  frame 280: max seam gap 1060.8 mm, 0s
+  frame 300: max seam gap 1060.8 mm, 0s
+  frame 320: max seam gap 1060.8 mm, 0s
+  frame 340: max seam gap 1060.8 mm, 0s
+  frame 360: max seam gap 1060.8 mm, 0s
+  frame 380: max seam gap 1060.8 mm, 0s
+  frame 400: max seam gap 1060.8 mm, 0s
+  frame 420: max seam gap 1060.8 mm, 0s
+  -> {'garment': 2, 'frames': 420, 'seconds': 0.0, 'max_seam_gap_mm': 1060.83, 'max_edge_stretch': 1.0, 'sewn': False}
