@@ -379,6 +379,9 @@ fn main() {
                 if p.len() == g.pos.len() { g.pos = p; g.uv = u; g.idx = ix; std::env::set_var("SAILOR_DRAPE_STEPS_ONCE", "0"); } }
             eprintln!("{sp}: {} panels, {} vertices, {} triangles, {} seam pairs", g.panel_names.len(), g.pos.len(), g.idx.len() / 3, g.seams.len());
             let layer_col = garment::Collider::new(&collider_pos, &collider_idx, 0.012);
+            if gi >= 2 && std::env::var("SAILOR_INFLATE").is_ok() { // outer layers start clear of the layers below: lift every vertex off the body along its normal
+                let lift: f32 = std::env::var("SAILOR_INFLATE").ok().and_then(|s| s.parse().ok()).unwrap_or(0.012);
+                for v in g.pos.iter_mut() { if let Some((_, n, _)) = col.query(*v, 0.5) { *v += n * lift; } } }
             let nsteps: usize = if std::env::var("SAILOR_DRAPE_STEPS_ONCE").is_ok() { std::env::remove_var("SAILOR_DRAPE_STEPS_ONCE"); 0 } else { std::env::var("SAILOR_DRAPE_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(400) };
             let st = garment::drape(&mut g, if gi == 0 { &col } else { &layer_col }, 0.004 + 0.002 * gi as f32, nsteps);
             eprintln!("drape {:.1}s: seam gap max {:.2} mm mean {:.2} mm, {} body penetrations, max stretch {:.2}, {} self-collision pushes", t0.elapsed().as_secs_f32(), st.max_seam_gap_mm, st.mean_seam_gap_mm, st.body_penetration, st.max_stretch, st.self_hits);

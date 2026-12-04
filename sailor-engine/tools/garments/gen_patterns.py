@@ -19,3 +19,26 @@ def trousers(d):
     d['meta']['upper']['v']=None; d['meta']['wb']['v']='StraightWB'; d['meta']['bottom']['v']='Pants'
     d['pants']['length']['v']=0.86; d['pants']['width']['v']=1.12; d['pants']['flare']['v']=0.9
 make('shirt', shirt); make('trousers', trousers)
+
+def jacket(d):
+    d['meta']['upper']['v']='Shirt'; d['meta']['wb']['v']=None; d['meta']['bottom']['v']=None
+    d['shirt']['length']['v']=1.5; d['shirt']['width']['v']=1.14
+    d['sleeve']['sleeveless']['v']=False; d['sleeve']['length']['v']=1.0; d['sleeve']['end_width']['v']=0.85
+    d['collar']['f_collar']['v']='CircleNeckHalf'; d['collar']['fc_depth']['v']=0.62
+    d['collar']['b_collar']['v']='CircleNeckHalf'
+make('jacket', jacket)
+
+def open_front(path_in, path_out):
+    """Remove the centre-front stitch so the jacket hangs open; keeps all other seams."""
+    import json
+    s=json.load(open(path_in)); p=s['pattern']
+    keep=[]
+    for st in p['stitches']:
+        a,b=st
+        names={a['panel'],b['panel']}
+        if names=={'left_ftorso','right_ftorso'}: continue
+        keep.append(st)
+    removed=len(p['stitches'])-len(keep); p['stitches']=keep
+    json.dump(s,open(path_out,'w')); print('open front: removed',removed,'stitch(es)')
+if os.path.exists('/tmp/gc/out/jacket/jacket_specification.json'):
+    open_front('/tmp/gc/out/jacket/jacket_specification.json','/tmp/gc/out/jacket/jacket_open_specification.json')

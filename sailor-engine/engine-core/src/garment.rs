@@ -162,6 +162,7 @@ pub fn drape(g: &mut Garment, body: &Collider, thickness: f32, steps: usize) -> 
     // panel adjacency for self-collision exclusion of direct neighbours
     let mut nbr: Vec<Vec<u32>> = vec![vec![]; n]; for (a, b, _) in &stretch { nbr[*a as usize].push(*b); nbr[*b as usize].push(*a); }
     let max_step = thickness * 0.45; // no particle moves more than half the cloth thickness per substep: no tunnelling through thin limbs
+    let bend_c: f32 = std::env::var("SAILOR_CLOTH_BEND").ok().and_then(|s| s.parse().ok()).unwrap_or(5e-4);
     let self_coll = std::env::var("SAILOR_CLOTH_SELF").is_ok();
     let mut seam_partner = vec![false; n]; for (a, b) in &g.seams { seam_partner[*a as usize] = true; seam_partner[*b as usize] = true; }
     for step in 0..steps {
@@ -172,12 +173,12 @@ pub fn drape(g: &mut Garment, body: &Collider, thickness: f32, steps: usize) -> 
                 let c = len - l; let alpha = comp / (hdt * hdt); let dl = -c / (2.0 + alpha); let corr = d / len * dl; p[a as usize] -= corr; p[b as usize] += corr; };
             for _ in 0..2 {
                 for &(a, b, l) in &stretch { solve(&mut g.pos, a, b, l, 1e-7); }
-                for &(a, b, l) in &bends { solve(&mut g.pos, a, b, l, 5e-4); }
+                for &(a, b, l) in &bends { solve(&mut g.pos, a, b, l, bend_c); }
                 for &(a, b) in &g.seams { let (pa, pb) = (g.pos[a as usize], g.pos[b as usize]); let d = pb - pa; let len = d.length(); if len < 1e-7 { continue; }
                     let pull = if sewing { d * 0.5 } else { d * 0.5 }; g.pos[a as usize] += pull; g.pos[b as usize] -= pull; }
             }
             for i in 0..n { let d = g.pos[i] - prev[i]; if d.length() > max_step { g.pos[i] = prev[i] + d.clamp_length_max(max_step); } }
-            { use rayon::prelude::*; let fixes: Vec<Option<Vec3>> = g.pos.par_iter().map(|p| body.query(*p, thickness * 2.5).and_then(|(q, nn, sd)| if sd < thickness { Some(q + nn * thickness) } else { None })).collect();
+            { use rayon::prelude::*; let fixes: Vec<Option<Vec3>> = g.pos.par_iter().enumerate().map(|(i, p)| if sewing && seam_partner[i] && std::env::var("SAILOR_SEAM_FREE").is_ok() { None } else { body.query(*p, thickness * 2.5).and_then(|(q, nn, sd)| if sd < thickness { Some(q + nn * thickness) } else { None }) }).collect();
               for (i, f) in fixes.into_iter().enumerate() { if let Some(q) = f { let disp = g.pos[i] - prev[i]; let nrm = (q - g.pos[i]).normalize_or_zero(); let tang = disp - nrm * disp.dot(nrm); g.pos[i] = q - tang * 0.8; } } }
             for i in 0..n { vel[i] = (g.pos[i] - prev[i]) / hdt; }
         }
