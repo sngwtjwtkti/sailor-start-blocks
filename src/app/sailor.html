@@ -941,6 +941,22 @@ body.sp-on #hboat{visibility:hidden}
 .daily b{font-size:1rem;line-height:1.25}.daily small{display:block;color:var(--muted);font-size:.84rem;margin-top:2px;line-height:1.35}
 .daily .btn{padding:10px 16px;white-space:nowrap}
 .card-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:10px;padding:13px;border:1.5px solid var(--ink);border-radius:16px;background:var(--bg);color:var(--ink);font:600 .92rem var(--body)}.card-btn svg{width:18px;height:18px}.card-btn:active{transform:scale(.985)}
+
+/* ===== Play feed ===== */
+.navbar-in{grid-template-columns:repeat(5,1fr)}.navbar-in a{font-size:.74rem}
+.playv{padding-left:0;padding-right:0}
+.feed{height:calc(100dvh - var(--hdr) - 76px - env(safe-area-inset-bottom,0px));overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}
+.feed::-webkit-scrollbar{display:none}
+.pf{height:100%;scroll-snap-align:start;scroll-snap-stop:always;padding:6px 18px 14px;display:flex;flex-direction:column;gap:12px}
+.pf-stage{position:relative;flex:1;min-height:0;border:1.5px solid var(--ink);border-radius:26px;background:var(--surface);box-shadow:4px 5px 0 var(--ink);overflow:hidden;display:grid;place-items:center}
+.pf-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+.pf-poster{display:grid;gap:14px;justify-items:center;text-align:center;padding:24px;border:0;background:none;color:var(--ink);width:100%;height:100%;align-content:center;font:inherit}
+.pf-poster .big{width:88px;height:88px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center}.pf-poster .big svg{width:38px;height:38px;margin-left:4px}
+.pf-poster h2{margin:0;font-family:var(--display);font-weight:400;font-size:2rem;line-height:1.05}.pf-poster p{margin:0;color:var(--muted);font-size:.9rem;max-width:26ch}
+.pf-bar{display:flex;align-items:center;gap:10px}.pf-bar .t{flex:1;min-width:0}.pf-bar b{display:block;font-size:.98rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pf-bar small{color:var(--muted);font-size:.8rem}
+.pf-bar button{flex:none;display:grid;justify-items:center;gap:3px;border:1.5px solid var(--ink);border-radius:14px;background:var(--bg);color:var(--ink);width:62px;padding:8px 0;font:600 .68rem var(--body)}.pf-bar button svg{width:18px;height:18px}.pf-bar button:active{transform:scale(.95)}
+.pf-hint{text-align:center;color:var(--muted);font-size:.78rem;padding:0 0 4px}
+.pf-empty{display:grid;gap:12px;justify-items:center;text-align:center;padding:60px 28px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -1162,6 +1178,10 @@ function handoff(){
   <ul class="glist" id="glist"></ul>
 </section>
 
+<section data-view="play" class="app playv" hidden>
+  <div class="feed" id="feed"></div>
+</section>
+
 <section data-view="studio" class="app studio" hidden>
   <h1 class="pagetitle">Studio</h1>
   <p class="st-sub">Run, share and earn from your games.</p>
@@ -1303,6 +1323,7 @@ function handoff(){
 <nav class="navbar" id="navbar" hidden>
   <div class="navbar-in">
     <a href="#/home" data-nav="home"><span data-icon="home"></span>Home</a>
+    <a href="#/play" data-nav="play"><span data-icon="play"></span>Play</a>
     <a href="#/games" data-nav="games"><span data-icon="pad"></span>My games</a>
     <a href="#/studio" data-nav="studio"><span data-icon="dashboard"></span>Studio</a>
     <a href="#/profile" data-nav="profile"><span data-icon="user"></span>Profile</a>
@@ -1450,14 +1471,14 @@ function setBoat(pos){
 }
 
 /* ---------- Router ---------- */
-var APP_VIEWS={home:1,games:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1};
+var APP_VIEWS={home:1,play:1,games:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1};
 function go(h){if(location.hash===h)onRoute();else location.hash=h}
 function onRoute(){
   closeSheet(true);
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
   var name=(parts[0]||'landing').split('?')[0],id=parts[1]||null;
   if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
-  if(!{landing:1,auth:1,home:1,games:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
+  if(!{landing:1,auth:1,home:1,play:1,games:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
@@ -1484,7 +1505,7 @@ function onRoute(){
   closeMenu();
   if(name==='auth')resetAuth();
   if(name==='home'){renderHome();paintDaily();if(!games.length&&user)loadGames().then(function(){if(route.name==='home')paintDaily()})}
-  if(name==='games')loadGames();if(name==='studio'){loadGames();renderStudio()}
+  if(name==='play')renderPlay();if(name==='games')loadGames();if(name==='studio'){loadGames();renderStudio()}
   if(name==='profile')renderProfile();
   if(name==='credits')renderCredits();
   if(name==='history')renderHistory();
@@ -1944,6 +1965,41 @@ $('#homeForm').addEventListener('submit',async function(e){
   startBuild(g,null,mi.data.id);
 });
 
+/* ---------- Play: a swipeable feed of public games ---------- */
+var feedGames=null,feedAt=0;
+function skFeed(){return '<div class="pf"><span class="sk sk-in" style="flex:1;border-radius:26px;display:block"></span><span class="sk sk-in" style="height:56px;border-radius:14px;display:block;--i:1"></span></div>'}
+async function loadFeed(){
+  if(feedGames&&Date.now()-feedAt<120000)return feedGames;
+  var list=[];
+  try{
+    var r=await sb.rpc('list_public_games',{_limit:30});
+    if(!r.error&&Array.isArray(r.data))list=r.data;
+    else{var q=await sb.from('games').select('id,title,slug,prompt,created_at').eq('is_public',true).order('created_at',{ascending:false}).limit(30);if(!q.error&&q.data)list=q.data}
+  }catch(e){}
+  list=list.filter(function(g){return g&&g.slug});
+  for(var i=list.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=list[i];list[i]=list[j];list[j]=t}
+  feedGames=list;feedAt=Date.now();return list;
+}
+async function renderPlay(){
+  var feed=$('#feed');feed.scrollTop=0;
+  if(!feedGames)feed.innerHTML=skFeed();
+  var list=await loadFeed();
+  if(route.name!=='play')return;
+  if(!list.length){feed.innerHTML='<div class="pf-empty"><b style="color:var(--ink);font-size:1.1rem">Nothing to play yet</b><span>Public games from Sailor makers show up here. Publish one of yours and it lands in this feed.</span><a class="btn btn-primary" href="#/studio">Open Studio</a></div>';return}
+  feed.innerHTML=list.map(function(g,i){return '<div class="pf" data-pf="'+i+'"><div class="pf-stage"><button class="pf-poster" type="button" data-pp="'+i+'" aria-label="Play '+esc(g.title)+'"><span class="big">'+icon('play')+'</span><h2>'+esc(g.title||'Untitled')+'</h2><p>Tap to play. Swipe up for the next one.</p></button></div><div class="pf-bar"><span class="t"><b>'+esc(g.title||'Untitled')+'</b><small>Made with Sailor</small></span><button type="button" data-pr="'+i+'">'+icon('redo')+'Remix</button><button type="button" data-ps="'+i+'">'+icon('link')+'Share</button></div></div>'}).join('');
+  $$('[data-pp]',feed).forEach(function(b){b.addEventListener('click',function(){
+    var g=list[Number(b.dataset.pp)];
+    $$('.pf-stage iframe',feed).forEach(function(f){var st=f.parentNode;f.remove();var pb=st.querySelector('.pf-poster');if(pb)pb.hidden=false});
+    var st=b.parentNode,f=document.createElement('iframe');f.src='https://'+g.slug+'.sailor.games';f.allow='fullscreen;autoplay;gamepad';f.setAttribute('title',g.title||'Game');f.loading='lazy';
+    b.hidden=true;st.appendChild(f);track('feed_play',{game:g.id});
+  })});
+  $$('[data-pr]',feed).forEach(function(b){b.addEventListener('click',function(){var g=list[Number(b.dataset.pr)];remixGame({id:g.id,title:g.title,prompt:g.prompt})})});
+  $$('[data-ps]',feed).forEach(function(b){b.addEventListener('click',async function(){
+    var g=list[Number(b.dataset.ps)],u='https://'+g.slug+'.sailor.games';
+    try{if(navigator.share)await navigator.share({title:g.title,text:'Play "'+g.title+'", a game made with Sailor',url:u});else if(navigator.clipboard){await navigator.clipboard.writeText(u);toast('Link copied')}}catch(e){}
+    track('feed_share',{game:g.id});
+  })});
+}
 /* ---------- Daily challenge + streak ---------- */
 var DAILY=['A fishing game where every cast could snag treasure or trouble','A cozy bakery where customers have strange orders','A one-button runner through a neon city at night','A tiny dungeon where the walls move every turn','A pirate ship race against the tide','A garden idle game where plants grow into monsters','A penalty shootout with a goalkeeper that learns','A space station where you juggle falling cargo','A farm defence game: protect the crops from raccoons','A rhythm game where the beat is a heartbeat','A mini-golf course built on a moving train','A haunted hotel where you manage the ghosts'];
 function dayKey(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -3500,7 +3556,7 @@ var Motion=(function(){
   })();
 
   // 3 staging: when a screen appears, its parts arrive one by one from the direction of travel
-  var NAVI={home:0,games:1,studio:2,profile:3},lastName=null,enterUntil=0;
+  var NAVI={home:0,play:1,games:2,studio:3,profile:4},lastName=null,enterUntil=0;
   var ENTER='h1,.prompt,.suggestion-rail,.pagetitle,.sub,.avatar,.planbadge,.plist>.prow,.cbal,.ch2,.packs>.pack,.autotop,.admin-tabs,.auth-card>*';
   function viewEnter(v){
     var name=v.getAttribute('data-view'),dir=(name in NAVI&&lastName in NAVI)?(NAVI[name]>NAVI[lastName]?1:-1):0;
