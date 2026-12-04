@@ -9,7 +9,7 @@ self.addEventListener("push", (e) => {
   e.waitUntil(
     self.registration.showNotification(d.title || "Sailor", {
       body: d.body || "",
-      ...(android ? {} : { icon: "/notif-icon-192.png" }),
+      icon: android ? "/notif-blank.png" : "/notif-icon-192.png",
       badge: "/notif-badge-96.png",
       tag: d.tag || d.game || "sailor",
       data: { url: d.url || "/" },
