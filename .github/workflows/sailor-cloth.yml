@@ -24,37 +24,21 @@ jobs:
           path: sailor-engine/engine-core/target
           key: engine-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}-${{ github.sha }}
           restore-keys: engine-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}-
-      - name: Build engine and export the sewing scene
-        shell: bash
+      - name: Build engine
         run: |
-          set -o pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers >/dev/null
           git clone -q --depth 1 https://github.com/naver/anny.git /tmp/anny
-          cd sailor-engine/engine-core && cargo build --release -q 2>&1 | tail -5 && cd -
-          SPECS=$(python3 -c "import json;print(' '.join('sailor-engine/tools/garments/specs/'+g for g in json.load(open('sailor-engine/tools/cloth/request.json'))['garments']))")
-          echo "SPECS=$SPECS" >> $GITHUB_ENV
-          mkdir -p out
-          SAILOR_EXPORT_SIM=out/scene sailor-engine/engine-core/target/release/engine-core --drape /tmp/anny/src/anny/data/mpfb2 $SPECS 2>&1 | tee out/export.log
-      - name: Sew and drape on GPU (libuipc)
-        shell: bash
-        run: |
-          set -o pipefail
-          timeout 60m modal run sailor-engine/tools/cloth/modal_cloth.py --scene out/scene --out out/draped 2>&1 | tee out/modal.log
-      - name: Render draped garments in the Sailor Engine + checks
-        if: always()
-        shell: bash
-        run: |
-          N=$(ls out/scene/garment_*_rest.obj | wc -l); D=$(ls out/draped/garment_*.obj 2>/dev/null | wc -l)
-          if [ "$N" != "$D" ]; then echo "::error::libuipc produced $D of $N garments: no fallback to the old solver"; exit 1; fi
-          FAB=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/cloth/request.json')).get('fabrics','2,1,2'))")
-          SAILOR_DRAPE_CACHE=out/draped sailor-engine/engine-core/target/release/engine-core --drape /tmp/anny/src/anny/data/mpfb2 $SPECS --fabrics $FAB --out out/render --samples 32 2>&1 | tee out/render.log || true
+          cd sailor-engine/engine-core && cargo build --release -q 2>&1 | tail -5
+      - name: Sew, drape (libuipc on GPU), render and gate every outfit
+        run: sailor-engine/tools/cloth/run_catalog.sh
       - name: Publish to gpu-results
         if: always()
         shell: bash
         run: |
           git config user.name "sailor-ci"; git config user.email "ci@sailor.invalid"
           RUN=cloth-${{ github.run_number }}; mkdir -p /tmp/pub/$RUN
-          cp out/*.log /tmp/pub/$RUN/ 2>/dev/null || true; cp out/draped/*.json out/draped/*.log out/draped/*.obj /tmp/pub/$RUN/ 2>/dev/null || true; cp out/render/*.png out/render/*.json /tmp/pub/$RUN/ 2>/dev/null || true
+          cp out/catalog.json /tmp/pub/$RUN/ 2>/dev/null || true
+          for d in out/*/; do o=$(basename $d); for f in $d*.log $d/draped/*.json $d/draped/*.log $d/draped/*.obj $d/render/*.png $d/render/*.json; do [ -f "$f" ] && cp "$f" /tmp/pub/$RUN/${o}_$(basename $f); done; done; true
           if git fetch origin gpu-results 2>/dev/null; then git checkout -q -B gpu-results FETCH_HEAD; else git checkout -q --orphan gpu-results; git rm -rf . -q || true; fi
           mkdir -p $RUN && cp /tmp/pub/$RUN/* $RUN/ 2>/dev/null || true
           git add $RUN && git commit -qm "Cloth results $RUN" && git push -q origin gpu-results

@@ -152,7 +152,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
     body_elem = ct.create("body")
     ct.insert(body_elem, body_elem, 0, 0, False)
     seam_a, seam_b = ct.create("seam_a"), ct.create("seam_b")
-    ct.insert(seam_a, seam_b, 0, 1e9, True)
+    ct.insert(seam_a, seam_b, 0, 1e9, False)  # stitched edges may fully close
 
     shell, bend, empty, spc, svs = StrainLimitingBaraffWitkinShell(), DiscreteShellBending(), Empty(), SoftPositionConstraint(), SoftVertexStitch()
     stretch = ElasticModuli2D.youngs_poisson(5e4, 0.49)
@@ -228,9 +228,20 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
                 break
     X = current()
     # close the sewn seams: stitched pairs sit one contact distance (~3.5 mm) apart, which renders as a light line; meet in the middle
-    mid = (X[sew[:, 0]] + X[sew[:, 1]]) / 2
-    X[sew[:, 0]] = mid
-    X[sew[:, 1]] = mid
+    # vertices on two seams (corners) form clusters: move every cluster to its mean so no corner is left open
+    par = list(range(len(X)))
+
+    def fnd(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+    for a_, b_ in sew:
+        par[fnd(rep[a_])] = fnd(rep[b_])
+    root = np.array([fnd(i) for i in range(len(X))])
+    sums = np.zeros_like(X); cnt = np.zeros(len(X))
+    np.add.at(sums, root, X); np.add.at(cnt, root, 1)
+    X = sums[root] / cnt[root, None]
     X = X[rep]
     gap = np.linalg.norm(X[seams[:, 0]] - X[seams[:, 1]], axis=1).max() * 1000
     with open(f"{out_dir}/garment_{gi}.obj", "w") as o:
