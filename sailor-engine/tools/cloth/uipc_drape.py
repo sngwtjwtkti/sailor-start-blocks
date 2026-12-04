@@ -27,24 +27,68 @@ def read_obj(path):
     return np.array(V, dtype=np.float64), np.array(F, dtype=np.int64), lines_vt_f
 
 
-def separate_panels(P, panel_of, obstacle_v, obstacle_n, clearance=0.02, log=print):
-    """GarmentCode lays panels near the body but some cut through it (back trouser panels, sleeves).
-    IPC needs an intersection-free start, so push each flat panel along +-z (its plane normal) until it clears the obstacle."""
-    tree = cKDTree(obstacle_v)
+def weld_components(P, panel_of, seams, tol=1e-4):
+    """Panels GarmentCode lays edge-to-edge (left/right halves of a front or back) touch at distance 0, which IPC rejects.
+    Weld those seams into one piece of cloth; returns component id per vertex, a vertex remap and the seams still to sew."""
+    parent = list(range(len(P)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    welded = np.linalg.norm(P[seams[:, 0]] - P[seams[:, 1]], axis=1) < tol
+    for a, b in seams[welded]:
+        parent[find(a)] = find(b)
+    rep = np.array([find(i) for i in range(len(P))])
+    # components = panels joined by welded seams
+    pp = list(range(panel_of.max() + 1))
+
+    def pf(a):
+        while pp[a] != a:
+            a = pp[a]
+        return a
+    for a, b in seams[welded]:
+        ra, rb = pf(panel_of[a]), pf(panel_of[b])
+        if ra != rb:
+            pp[ra] = rb
+    comp = np.array([pf(p) for p in panel_of])
+    return comp, rep, seams[~welded]
+
+
+def separate(P, comp, obstacle, clearance=0.015, log=print):
+    """Every GarmentCode panel lies in a z-plane. Put each piece fully outside the obstacle (body + earlier layers):
+    front pieces in front of everything under them, back pieces behind; then stagger pieces that would share a plane."""
+    from scipy.spatial import cKDTree
     P = P.copy()
-    for pi in np.unique(panel_of):
-        k = panel_of == pi
-        sign = 1.0 if P[k, 2].mean() >= 0 else -1.0
-        moved = 0.0
-        for _ in range(200):
-            d, i = tree.query(P[k])
-            sd = np.einsum("ij,ij->i", P[k] - obstacle_v[i], obstacle_n[i])
-            if d.min() >= clearance and (sd > 0).all():
-                break
-            P[k, 2] += sign * 0.005
-            moved += 0.005
-        if moved:
-            log(f"  panel {pi}: moved {moved*100:.1f} cm along {'+' if sign > 0 else '-'}z to clear the body")
+    t = cKDTree(obstacle[:, :2])
+    side = {}
+    for c in np.unique(comp):
+        k = np.nonzero(comp == c)[0]
+        s = 1.0 if P[k, 2].mean() >= 0 else -1.0
+        side[c] = s
+        need = 0.0
+        for v, nb in zip(k, t.query_ball_point(P[k, :2], 0.03)):
+            if nb:
+                need = max(need, (s * obstacle[nb, 2]).max() + clearance - s * P[v, 2])
+        if need > 0:
+            P[k, 2] += s * need
+            log(f"  piece {c}: moved {need*100:.1f} cm {'forward' if s > 0 else 'back'} to clear the body/layers")
+    comps = list(np.unique(comp))
+    for _ in range(20):
+        moved = False
+        for a in comps:
+            for b in comps:
+                if a >= b or side[a] != side[b]:
+                    continue
+                ka, kb = comp == a, comp == b
+                if abs(P[ka, 2].mean() - P[kb, 2].mean()) > 0.006:
+                    continue
+                if cKDTree(P[ka, :2]).query(P[kb, :2], distance_upper_bound=0.01)[0].min() < 0.01:
+                    P[kb, 2] += side[b] * 0.008
+                    moved = True
+        if not moved:
+            break
     return P
 
 
@@ -56,7 +100,7 @@ def vertex_normals(V, F):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
-def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=420, log=print):
+def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print):
     from uipc import Logger, view, Vector3
     import uipc.builtin as builtin
     from uipc.constitution import (DiscreteShellBending, ElasticModuli2D, Empty, SoftPositionConstraint,
@@ -68,10 +112,11 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=420, log=print)
     P, F, vtf = read_obj(f"{d}/garment_{gi}_rest.obj")
     meta = json.load(open(f"{d}/garment_{gi}.json"))
     panel_of = np.array(meta["panel_of"])
-    rest = np.array(meta["rest"], dtype=np.float64)
     seams = np.array(meta["seams"], dtype=np.int64)
-    on = vertex_normals(obstacle_V, obstacle_F)
-    P = separate_panels(P, panel_of, obstacle_V, on, log=log)
+    comp, rep, sew = weld_components(P, panel_of, seams)
+    rest = P.copy()  # panels are rigid placements of the flat pattern, so the placed shape is the unstrained rest shape
+    log(f"  {len(seams) - len(sew)} seam pairs welded flat, {len(sew)} to sew, {len(np.unique(comp))} pieces")
+    P = separate(P, comp, obstacle_V, log=log)
 
     ws = os.path.join(out_dir, f"uipc_ws_{gi}")
     os.makedirs(ws, exist_ok=True)
@@ -100,11 +145,11 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=420, log=print)
     # one geometry per panel (rest = the flat pattern, so the drape is measured against real fabric)
     garment_obj = scene.objects().create(f"garment_{gi}")
     panels, slots, local = [], [], np.full(len(P), -1, dtype=np.int64)
-    for pi in np.unique(panel_of):
-        vid = np.nonzero(panel_of == pi)[0]
+    for pi in np.unique(comp):
+        vid = np.nonzero((comp == pi) & (rep == np.arange(len(P))))[0]  # welded duplicates map onto their representative
         local[vid] = np.arange(len(vid))
-        fm = np.all(panel_of[F] == pi, axis=1)
-        pf = local[F[fm]]
+        fm = np.all(comp[F] == pi, axis=1)
+        pf = local[rep[F[fm]]]
         geo = trimesh(P[vid], pf)
         rgeo = trimesh(rest[vid], pf)
         for g_ in (geo, rgeo):
@@ -117,8 +162,9 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=420, log=print)
     slot_of = {pi: k for k, (pi, _) in enumerate(panels)}
 
     groups = {}
-    for a, b in seams:
-        pa, pb = panel_of[a], panel_of[b]
+    for a, b in sew:
+        a, b = rep[a], rep[b]
+        pa, pb = comp[a], comp[b]
         if pa > pb:
             a, b, pa, pb = b, a, pb, pa
         groups.setdefault((pa, pb), []).append([local[a], local[b]])
@@ -126,7 +172,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=420, log=print)
     for (pa, pb), pairs in groups.items():
         ids = np.array(pairs, dtype=np.int32)
         try:
-            sg = svs.create_geometry((slots[slot_of[pa]], slots[slot_of[pb]]), ids, (seam_a, seam_b), 1000.0)
+            sg = svs.create_geometry((slots[slot_of[pa]], slots[slot_of[pb]]), ids, (seam_a, seam_b), 1e5)
             stitch_obj.geometries().create(sg)
         except Exception as e:  # noqa: BLE001
             log(f"  stitch {pa}-{pb} ({len(pairs)} pairs) not created: {e}")
@@ -142,22 +188,24 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=420, log=print)
     scene.objects().create("body").geometries().create(body)
 
     world.init(scene)
+    if hasattr(world, "is_valid") and not world.is_valid():
+        raise RuntimeError(f"libuipc rejected the scene for garment {gi} (see the error above)")
 
     def current():
         X = P.copy()
         for (pi, vid), s in zip(panels, slots):
             X[vid] = np.asarray(s.geometry().positions().view()).reshape(-1, 3)
-        return X
+        return X[rep]
 
     t0, settled, gap = time.time(), None, None
     for f in range(max_frames):
         world.advance()
         world.retrieve()
-        if f % 20 == 19 or f == max_frames - 1:
+        if f % 30 == 29 or f == max_frames - 1:
             X = current()
             gap = np.linalg.norm(X[seams[:, 0]] - X[seams[:, 1]], axis=1).max() * 1000
             log(f"  frame {f+1}: max seam gap {gap:.1f} mm, {time.time()-t0:.0f}s")
-            if settled is None and gap < 6.0:
+            if settled is None and gap < 5.0:
                 settled = f
             if settled is not None and f - settled >= 90:
                 break
