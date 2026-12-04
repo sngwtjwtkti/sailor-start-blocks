@@ -19,7 +19,7 @@ pub struct Profile { pub mix: [f32; 3], pub density: [f32; 3], pub min_kinds: us
 impl Biome {
     pub fn profile(self) -> Profile {
         match self {
-            Biome::Forest => Profile { mix: [0.62, 0.28, 0.10], density: [0.55, 1.3, 2.2], min_kinds: 3, under: [0.45, 0.14] },
+            Biome::Forest => Profile { mix: [0.62, 0.28, 0.10], density: [1.4, 2.8, 4.0], min_kinds: 3, under: [0.45, 0.14] },
             Biome::Meadow => Profile { mix: [0.14, 0.56, 0.30], density: [0.25, 0.4, 0.6], min_kinds: 3, under: [0.18, 0.04] },
             Biome::Rocky => Profile { mix: [0.10, 0.14, 0.76], density: [0.35, 0.6, 0.8], min_kinds: 3, under: [0.05, 0.03] },
             Biome::Grove => Profile { mix: [0.80, 0.14, 0.06], density: [0.12, 0.4, 1.0], min_kinds: 2, under: [0.30, 0.10] },
