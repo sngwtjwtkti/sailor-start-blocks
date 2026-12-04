@@ -891,6 +891,39 @@ body.sp-on #hboat{visibility:hidden}
 .sk-play.out{opacity:0}
 .sk-sheet[hidden],.sk-play[hidden]{display:none}
 @media (prefers-reduced-motion:reduce){.sk::after,.sk-text::after{display:none}.sk-row,.sk-in{animation:none}}
+
+/* ===== Studio ===== */
+.studio .pagetitle{margin-bottom:12px}
+.st-tabs{display:flex;gap:6px;margin:0 0 16px;border-bottom:1.5px solid var(--wave)}
+.st-tabs button{position:relative;border:0;background:none;color:var(--muted);font:600 .92rem var(--body);padding:10px 14px 12px}
+.st-tabs button[aria-selected="true"]{color:var(--ink)}
+.st-tabs button[aria-selected="true"]::after{content:"";position:absolute;left:10px;right:10px;bottom:-1.5px;height:3px;border-radius:3px;background:var(--ink)}
+.st-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.st-card{border:1.5px solid var(--line);border-radius:18px;padding:14px;background:var(--surface);display:grid;gap:2px}
+.st-card b{font-family:var(--display);font-weight:400;font-size:2.1rem;line-height:1;letter-spacing:-.02em}
+.st-card span{color:var(--muted);font-size:.82rem}.st-card em{font-style:normal;font-size:.78rem;font-weight:600;color:var(--muted)}.st-card em.up{color:var(--ink)}
+.st-panel{border:1.5px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px;background:var(--surface)}
+.st-panel h3{margin:0 0 10px;font-size:.95rem}
+.st-bars{display:flex;align-items:flex-end;gap:8px;height:84px}
+.st-bars i{flex:1;border-radius:7px 7px 3px 3px;background:var(--ink);min-height:4px;transform-origin:50% 100%;animation:st-grow .6s var(--m-out,ease-out) both;animation-delay:calc(var(--i,0)*45ms)}
+.st-bars i.z{background:var(--surface-2)}
+@keyframes st-grow{from{transform:scaleY(.05)}}
+.st-lab{display:flex;gap:8px;margin-top:6px;color:var(--muted);font-size:.72rem;text-align:center}.st-lab span{flex:1}
+.st-next{display:grid;gap:8px}
+.st-next button,.st-acts button{display:flex;align-items:center;gap:12px;text-align:left;border:1.5px solid var(--wave);background:var(--surface);color:var(--ink);border-radius:14px;padding:12px;font:inherit}
+.st-next button svg,.st-acts button svg{width:20px;height:20px;flex:none}
+.st-next small{display:block;color:var(--muted);font-size:.8rem}
+.st-next button:active,.st-acts button:active{transform:scale(.985)}
+.st-filter{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-bottom:12px}
+.st-filter button{flex:none;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:7px 14px;font:600 .82rem var(--body)}
+.st-filter button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.st-trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.st-trio div{border:1.5px solid var(--wave);border-radius:14px;padding:10px;display:grid;gap:1px;text-align:center}
+.st-trio b{font-family:var(--display);font-weight:400;font-size:1.6rem;line-height:1}.st-trio span{color:var(--muted);font-size:.76rem}
+.st-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.st-acts button{font-weight:600;font-size:.9rem}
+.st-live{display:inline-flex;align-items:center;gap:5px;font-size:.78rem;font-weight:600}.st-live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ink)}
+.navbar-in{grid-template-columns:repeat(var(--nav-n,3),1fr)}
 </style>
 </head>
 <body>
@@ -1106,9 +1139,12 @@ function handoff(){
 </section>
 
 <!-- My games -->
-<section data-view="games" class="app" hidden>
-  <h1 class="pagetitle">My games</h1>
-  <ul class="glist" id="glist"></ul>
+<section data-view="studio" class="app studio" hidden>
+  <h1 class="pagetitle">Studio</h1>
+  <div class="st-tabs" role="tablist" aria-label="Studio sections"><button type="button" role="tab" data-st="dash" aria-selected="true">Dashboard</button><button type="button" role="tab" data-st="content" aria-selected="false">Content</button><button type="button" role="tab" data-st="earn" aria-selected="false">Earn</button></div>
+  <div id="stDash"></div>
+  <div id="stContent" hidden><div class="st-filter" id="stFilter"></div><ul class="glist" id="glist"></ul></div>
+  <div id="stEarn" hidden></div>
 </section>
 
 <!-- Profile -->
@@ -1242,7 +1278,7 @@ function handoff(){
 <nav class="navbar" id="navbar" hidden>
   <div class="navbar-in">
     <a href="#/home" data-nav="home"><span data-icon="home"></span>Home</a>
-    <a href="#/games" data-nav="games"><span data-icon="pad"></span>My games</a>
+    <a href="#/studio" data-nav="studio"><span data-icon="dashboard"></span>Studio</a>
     <a href="#/profile" data-nav="profile"><span data-icon="user"></span>Profile</a>
   </div>
 </nav>
@@ -1388,14 +1424,15 @@ function setBoat(pos){
 }
 
 /* ---------- Router ---------- */
-var APP_VIEWS={home:1,games:1,profile:1,chat:1,credits:1,history:1,admin:1};
+var APP_VIEWS={home:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1};
 function go(h){if(location.hash===h)onRoute();else location.hash=h}
 function onRoute(){
   closeSheet(true);
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
   var name=(parts[0]||'landing').split('?')[0],id=parts[1]||null;
   if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
-  if(!{landing:1,auth:1,home:1,games:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
+  if(name==='games'){name='studio';try{history.replaceState(null,'','#/studio')}catch(e){}}
+  if(!{landing:1,auth:1,home:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&user)name='home';
@@ -1422,7 +1459,7 @@ function onRoute(){
   closeMenu();
   if(name==='auth')resetAuth();
   if(name==='home')renderHome();
-  if(name==='games')loadGames();
+  if(name==='studio'){loadGames();renderStudio()}
   if(name==='profile')renderProfile();
   if(name==='credits')renderCredits();
   if(name==='history')renderHistory();
@@ -1870,7 +1907,7 @@ async function loadThumbnails(){
     var r=await sb.storage.from('game-builds').createSignedUrl(path,3600);
     if(!r.error&&r.data&&r.data.signedUrl&&user&&user.id===owner)thumbnailUrls[path]={url:r.data.signedUrl,until:Date.now()+3500000};
   }));
-  if(user&&user.id===owner&&route.name==='games')renderGames();
+  if(user&&user.id===owner&&route.name==='studio')renderGames();
 }
 function ago(ts){var s=(Date.now()-new Date(ts).getTime())/1000;if(s<60)return 'just now';if(s<3600)return Math.floor(s/60)+' min ago';if(s<86400)return Math.floor(s/3600)+' h ago';return Math.floor(s/86400)+' d ago'}
 
@@ -1883,6 +1920,89 @@ function skThread(){return '<div class="sk-thread" role="status" aria-label="Loa
 function skSheet(label,btn){return '<div class="sk-sheet" data-loading role="status" aria-label="'+label+'"><span class="sk sk-line t w50 sk-in"></span><span class="sk sk-line w100 sk-in"'+skI(1)+'></span><span class="sk sk-line w90 sk-in"'+skI(2)+'></span><span class="sk sk-line w75 sk-in"'+skI(3)+'></span>'+(btn===false?'':'<span class="sk sk-btn sk-in"'+skI(4)+'></span>')+'</div>'}
 function skCheckout(){return '<div class="sk-sheet" role="status" aria-label="Loading secure checkout"><span class="sk sk-btn sk-in"></span><span class="sk sk-line w40 sk-in"'+skI(1)+'></span><span class="sk sk-btn sk-in"'+skI(2)+'></span><span class="sk sk-btn sk-in"'+skI(3)+'></span></div>'}
 function skWallet(){var a=$('#credVal'),b=$('#cbalNum');[a,b].forEach(function(el){if(el)el.classList.toggle('sk-text',!wallet)})}
+
+/* ---------- Studio: your channel dashboard, content and earnings ---------- */
+var studioTab='dash',studioFilter='all',studioStats=null,studioAt=0;
+function studioMeta(g){var b=studioStats&&studioStats.byGame[g.id];return (g.is_public?' · Live':'')+(b?' · '+b.n+' player'+(b.n===1?'':'s'):'')}
+async function loadStudioStats(force){
+  if(!force&&studioStats&&Date.now()-studioAt<60000)return studioStats;
+  var DAY=864e5,now=Date.now(),d0=new Date();d0.setHours(0,0,0,0);var t0=d0.getTime()-6*DAY;
+  var st={byGame:{},total:0,week:0,prev:0,days:[0,0,0,0,0,0,0],labels:[],ok:true};
+  for(var i=0;i<7;i++)st.labels.push(new Date(t0+i*DAY).toLocaleDateString(undefined,{weekday:'narrow'}));
+  try{
+    var r=await sb.from('game_players').select('game_id,created_at,last_seen').order('created_at',{ascending:false}).limit(5000);
+    if(r.error)throw r.error;
+    (r.data||[]).forEach(function(p){
+      var b=st.byGame[p.game_id]||(st.byGame[p.game_id]={n:0,w:0,live:0}),ts=new Date(p.created_at).getTime();
+      b.n++;st.total++;
+      if(now-ts<7*DAY){b.w++;st.week++}else if(now-ts<14*DAY)st.prev++;
+      if(ts>=t0)st.days[Math.min(6,Math.floor((ts-t0)/DAY))]++;
+      if(p.last_seen&&now-new Date(p.last_seen).getTime()<DAY)b.live++;
+    });
+  }catch(e){st.ok=false}
+  studioStats=st;studioAt=Date.now();return st;
+}
+function skDash(){return '<div class="st-cards">'+[0,1,2,3].map(function(i){return '<span class="sk sk-in" style="height:92px;border-radius:18px;--i:'+i+'"></span>'}).join('')+'</div><span class="sk sk-in" style="height:150px;border-radius:18px;display:block;margin-bottom:12px;--i:4"></span><span class="sk sk-in" style="height:120px;border-radius:18px;display:block;--i:5"></span>'}
+async function renderStudio(){
+  setStudioTab(studioTab,true);
+  if(!studioStats&&studioTab==='dash')$('#stDash').innerHTML=skDash();
+  await loadStudioStats();
+  if(route.name!=='studio')return;
+  paintStudio();
+}
+function setStudioTab(t,silent){
+  studioTab=t;
+  $$('[data-st]').forEach(function(b){b.setAttribute('aria-selected',b.dataset.st===t)});
+  $('#stDash').hidden=t!=='dash';$('#stContent').hidden=t!=='content';$('#stEarn').hidden=t!=='earn';
+  if(!silent){track('studio_tab',{tab:t});paintStudio()}
+}
+function paintFilter(){
+  var f=$('#stFilter');if(!f)return;
+  var opts=[['all','All'],['live','Live'],['building','Building'],['draft','Not published']];
+  f.innerHTML=opts.map(function(o){return '<button type="button" data-sf="'+o[0]+'" aria-pressed="'+(studioFilter===o[0])+'">'+o[1]+'</button>'}).join('');
+}
+function paintStudio(){
+  if(route.name!=='studio')return;
+  var st=studioStats;if(!st)return;
+  var live=games.filter(function(g){return g.is_public}),likes=games.filter(function(g){return g.liked}).length;
+  if(studioTab==='dash'){
+    if(!games.length){$('#stDash').innerHTML='<div class="st-panel"><h3>Welcome to your Studio</h3><p style="color:var(--muted);margin:0 0 12px">Once you make a game, your players, growth and earnings show up here.</p><a class="btn btn-primary" href="#/home">Describe your first game</a></div>';return}
+    var delta=st.prev?Math.round((st.week-st.prev)/st.prev*100):null,dtxt=st.week===0&&st.prev===0?'No players yet':delta===null?'First players this week':(delta>=0?'+':'')+delta+'% vs last week';
+    var mx=Math.max.apply(null,st.days.concat([1]));
+    var top=games.slice().sort(function(a,b){return ((st.byGame[b.id]||{}).n||0)-((st.byGame[a.id]||{}).n||0)})[0];
+    var tb=top&&st.byGame[top.id];
+    var nx=[];
+    var ready=games.filter(function(g){return g.status==='ready'&&g.version});
+    var unpub=ready.filter(function(g){return !g.is_public})[0];
+    if(unpub)nx.push(['rocket','Publish “'+unpub.title+'”','Put it online so anyone can play','pub',unpub.id]);
+    if(live[0])nx.push(['link','Share “'+live[0].title+'”','Send the link or a screenshot card','share',live[0].id]);
+    if(live[0])nx.push(['coin','Earn from “'+live[0].title+'”','Turn on ads or add a shop','ads',live[0].id]);
+    if(live[0])nx.push(['android','Put “'+live[0].title+'” on Google Play','Make an Android app','droid',live[0].id]);
+    if(!nx.length&&ready[0])nx.push(['plus','Make another game','Games with a shop and ads earn more','new','']);
+    $('#stDash').innerHTML=
+      '<div class="st-cards">'+
+      '<div class="st-card"><b>'+st.total.toLocaleString()+'</b><span>Total players</span></div>'+
+      '<div class="st-card"><b>'+st.week.toLocaleString()+'</b><span>New this week</span><em class="'+(delta>0?'up':'')+'">'+dtxt+'</em></div>'+
+      '<div class="st-card"><b>'+live.length+'<small style="font-size:1rem;color:var(--muted)"> / '+games.length+'</small></b><span>Games live</span></div>'+
+      '<div class="st-card"><b>'+likes+'</b><span>Liked builds</span></div></div>'+
+      '<div class="st-panel"><h3>New players · last 7 days</h3><div class="st-bars">'+st.days.map(function(n,i){return '<i class="'+(n?'':'z')+'" style="--i:'+i+';height:'+Math.max(5,Math.round(n/mx*100))+'%" title="'+n+'"></i>'}).join('')+'</div><div class="st-lab">'+st.labels.map(function(l){return '<span>'+esc(l)+'</span>'}).join('')+'</div>'+(st.ok?'':'<p style="color:var(--muted);font-size:.8rem;margin:8px 0 0">Could not load player numbers right now.</p>')+'</div>'+
+      (top?'<div class="st-panel"><h3>Top game</h3><button class="grow" type="button" data-sg="'+top.id+'"><span class="meta"><strong>'+esc(top.title)+'</strong><span>'+((tb&&tb.n)||0)+' players · '+((tb&&tb.w)||0)+' this week</span></span><span class="status ready">Manage</span></button></div>':'')+
+      (nx.length?'<div class="st-panel"><h3>Do next</h3><div class="st-next">'+nx.slice(0,3).map(function(n,i){return '<button type="button" data-sn="'+i+'">'+icon(n[0])+'<span><b>'+n[1]+'</b><small>'+n[2]+'</small></span></button>'}).join('')+'</div></div>':'');
+    $$('[data-sg]',$('#stDash')).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.dataset.sg);if(g)gameSheet(g)})});
+    $$('[data-sn]',$('#stDash')).forEach(function(b){b.addEventListener('click',function(){
+      var n=nx[Number(b.dataset.sn)],g=findGame(n[4]);
+      if(n[3]==='new')return go('#/home');if(!g)return;
+      if(n[3]==='pub')publishSheet(g);else if(n[3]==='share')shareGameSheet(g,gameAddress(g));else if(n[3]==='ads')adsSheet(g);else if(n[3]==='droid')androidSheet(g)})});
+  }
+  if(studioTab==='earn'){
+    var pubs=games.filter(function(g){return g.is_public});
+    $('#stEarn').innerHTML='<div class="st-panel"><h3>How you earn</h3><p style="color:var(--muted);margin:0">Turn on ads or add a shop to any live game. Payouts go to your Stripe account. Earnings appear in each game’s Ads and Shop screens.</p></div>'+
+      (pubs.length?'<ul class="glist">'+pubs.map(function(g){var b=st.byGame[g.id];return '<li style="display:block"><div class="st-panel" style="margin:0"><strong style="display:block;margin-bottom:2px">'+esc(g.title)+'</strong><span style="color:var(--muted);font-size:.84rem">'+((b&&b.n)||0)+' players</span><div class="st-acts" style="margin:10px 0 0"><button type="button" data-ea="ads" data-g="'+g.id+'">'+icon('coin')+'Ads</button><button type="button" data-ea="shop" data-g="'+g.id+'">'+icon('card')+'Shop</button></div></div></li>'}).join('')+'</ul>':'<div class="st-panel"><h3>Publish a game first</h3><p style="color:var(--muted);margin:0">Ads and shops work on live games.</p></div>');
+    $$('[data-ea]',$('#stEarn')).forEach(function(b){b.addEventListener('click',function(){var g=findGame(b.dataset.g);if(!g)return;if(b.dataset.ea==='ads')adsSheet(g);else shopSheet(g)})});
+  }
+}
+$$('[data-st]').forEach(function(b){b.addEventListener('click',function(){setStudioTab(b.dataset.st)})});
+$('#stFilter').addEventListener('click',function(e){var b=e.target.closest('[data-sf]');if(!b)return;studioFilter=b.dataset.sf;renderGames()});
 var buildState={};
 async function loadGames(){
   var ul=$('#glist');
@@ -1895,16 +2015,19 @@ async function loadGames(){
   var ids=games.map(function(g){return g.id});
   if(ids.length){var b=await sb.from('builds').select('game_id,status,created_at').in('game_id',ids).order('created_at',{ascending:false}).limit(500);
     if(!b.error){buildState={};b.data.forEach(function(x){if(!(x.game_id in buildState))buildState[x.game_id]=x.status})}}
-  if(route.name==='games'){renderGames();loadThumbnails()}
+  if(route.name==='studio'){renderGames();loadThumbnails();paintStudio()}
 }
 function gameStatus(g){var b=buildState[g.id];if(b==='paused'&&g.status!=='ready')return ['paused','Paused'];if(b==='queued'||b==='running')return ['building','Building'];if(g.status==='ready')return ['ready','Ready'];if(g.status==='failed'||b==='failed')return ['failed','Needs a retry'];if(b==='paused')return ['paused','Paused'];return ['building','Building']}
 function renderGames(){
   var ul=$('#glist');
   if(!games.length){ul.innerHTML='<li class="empty">No games yet. Describe one and Sailor will build it.<br><a class="btn btn-primary" href="#/home">Describe a game</a></li>';return}
-  ul.innerHTML=games.map(function(g){
+  var shown=games.filter(function(g){return studioFilter==='live'?!!g.is_public:studioFilter==='building'?gameStatus(g)[0]==='building'||gameStatus(g)[0]==='paused':studioFilter==='draft'?(!g.is_public&&gameStatus(g)[0]==='ready'):true});
+  paintFilter();
+  if(!shown.length){ul.innerHTML='<li class="empty">Nothing here yet.</li>';return}
+  ul.innerHTML=shown.map(function(g){
     var path=g.thumbnail_path,cached=path&&thumbnailUrls[path],thumb=cached&&cached.until>Date.now()?'<img src="'+esc(cached.url)+'" alt="'+esc(g.title)+' game screenshot" decoding="async">':'';
     var st=gameStatus(g);
-    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+'</span></span><span class="status '+st[0]+'">'+st[1]+'</span></button><div class="gacts"><button class="gmanage" type="button" data-manage="'+g.id+'" aria-label="Studio for '+esc(g.title)+'">'+icon('dashboard')+'</button><button class="gmanage" type="button" data-more="'+g.id+'" aria-label="More for '+esc(g.title)+'">'+icon('more')+'</button></div></li>';
+    return '<li><button class="grow" data-open="'+g.id+'"><span class="thumb skel">'+thumb+'</span><span class="meta"><strong>'+esc(g.title)+'</strong><span>'+esc(g.prompt)+'</span><span>'+ago(g.created_at)+studioMeta(g)+'</span></span><span class="status '+st[0]+'">'+st[1]+'</span></button><div class="gacts"><button class="gmanage" type="button" data-manage="'+g.id+'" aria-label="Studio for '+esc(g.title)+'">'+icon('dashboard')+'</button><button class="gmanage" type="button" data-more="'+g.id+'" aria-label="More for '+esc(g.title)+'">'+icon('more')+'</button></div></li>';
   }).join('');
   $$('.thumb img',ul).forEach(function(img){var done=function(){img.classList.add('in');img.parentNode.classList.remove('skel')};if(img.complete&&img.naturalWidth)done();else img.addEventListener('load',done,{once:true});img.addEventListener('error',function(){img.remove()},{once:true})});
   $$('[data-open]',ul).forEach(function(b){b.addEventListener('click',function(){go('#/chat/'+b.getAttribute('data-open'))})});
@@ -1913,12 +2036,20 @@ function renderGames(){
 }
 /* Game management studio: open, publish, or delete the game */
 function gameSheet(g){
-  sheet('<div class="sicon">'+icon('dashboard')+'</div><h2>'+esc(g.title)+'</h2><p>'+esc(g.status==='ready'?'Ready to play and share.':g.status==='failed'?'The last build needs a retry.':'Sailor is still building it.')+'</p>'+
-    '<div class="sheet-feedback" data-feedback hidden></div>'+
-    '<button class="btn btn-primary publish-action" id="gsOpen" type="button">'+icon('play')+'Open project</button>'+
-    '<button class="btn btn-quiet publish-action" id="gsPub" type="button">'+icon('rocket')+'Publish</button>',function(s){
-    s.querySelector('#gsOpen').addEventListener('click',function(){closeSheet();go('#/chat/'+g.id)});
-    s.querySelector('#gsPub').addEventListener('click',function(){closeSheet();publishSheet(g)});
+  var b=(studioStats&&studioStats.byGame[g.id])||{n:0,w:0,live:0},live=!!g.is_public,addr=live?gameAddress(g):'';
+  var acts=[['open','play','Open project'],['share','link',live?'Share':'Publish & share'],['ads','coin','Ads'],['shop','card','Shop'],['droid','android','Android app'],['addr','globe','Address'],['more','more','More']];
+  sheet('<div class="sicon">'+icon('dashboard')+'</div><h2>'+esc(g.title)+'</h2><p>'+(live?'<span class="st-live">Live</span> · '+esc(addr.replace(/^https?:\/\//,'')):esc(g.status==='ready'?'Ready. Publish it to let people play.':g.status==='failed'?'The last build needs a retry.':'Sailor is still building it.'))+'</p>'+
+    '<div class="st-trio"><div><b>'+b.n+'</b><span>Players</span></div><div><b>'+b.w+'</b><span>This week</span></div><div><b>'+b.live+'</b><span>Active today</span></div></div>'+
+    '<div class="sheet-feedback" data-feedback hidden></div><div class="st-acts">'+acts.map(function(a){return '<button type="button" data-ga="'+a[0]+'">'+icon(a[1])+a[2]+'</button>'}).join('')+'</div><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){
+    s.querySelectorAll('[data-ga]').forEach(function(btn){btn.addEventListener('click',function(){
+      var k=btn.dataset.ga;
+      if(k==='open'){closeSheet();go('#/chat/'+g.id);return}
+      if(g.status!=='ready'&&k!=='more'){sheetFeedback(s,'Available once your game is built.',true);return}
+      closeSheet();
+      if(k==='share'){live?shareGameSheet(g,gameAddress(g)):publishSheet(g)}
+      else if(k==='ads')adsSheet(g);else if(k==='shop')shopSheet(g);else if(k==='droid')androidSheet(g);
+      else if(k==='addr')domainFlow(g);else if(k==='more')moreSheet(g);
+    })});
   });
 }
 function moreSheet(g){
@@ -3283,7 +3414,7 @@ var Motion=(function(){
   })();
 
   // 3 staging: when a screen appears, its parts arrive one by one from the direction of travel
-  var NAVI={home:0,games:1,profile:2},lastName=null,enterUntil=0;
+  var NAVI={home:0,studio:1,profile:2},lastName=null,enterUntil=0;
   var ENTER='h1,.prompt,.suggestion-rail,.pagetitle,.sub,.avatar,.planbadge,.plist>.prow,.cbal,.ch2,.packs>.pack,.autotop,.admin-tabs,.auth-card>*';
   function viewEnter(v){
     var name=v.getAttribute('data-view'),dir=(name in NAVI&&lastName in NAVI)?(NAVI[name]>NAVI[lastName]?1:-1):0;
