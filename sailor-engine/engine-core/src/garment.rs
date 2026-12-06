@@ -242,8 +242,8 @@ pub fn resolve_penetrations(g: &mut Garment, col: &Collider, thickness: f32) -> 
     let mut pushed = vec![false; n]; let mut count = 0;
     for i in 0..n { if let Some(t) = inside(g.pos[i]) { g.pos[i] = t; pushed[i] = true; count += 1; } }
     if count == 0 { return 0; }
-    let mut zone = pushed.clone(); for _ in 0..3 { let z0 = zone.clone(); for i in 0..n { if z0[i] { for &j in &nb[i] { zone[j as usize] = true; } } } }
-    for _ in 0..10 { let old = g.pos.clone();
+    let mut zone = pushed.clone(); for _ in 0..12 { let z0 = zone.clone(); for i in 0..n { if z0[i] { for &j in &nb[i] { zone[j as usize] = true; } } } }
+    for _ in 0..40 { let old = g.pos.clone();
         for i in 0..n { if zone[i] && !pushed[i] && !nb[i].is_empty() { let avg = nb[i].iter().map(|&j| old[j as usize]).fold(Vec3::ZERO, |a, b| a + b) / nb[i].len() as f32;
             let np = old[i].lerp(avg, 0.5); g.pos[i] = inside(np).unwrap_or(np); } } }
     // a seam pair is one fold of cloth: both sides take the same position, so pushing one side never tears the seam open
