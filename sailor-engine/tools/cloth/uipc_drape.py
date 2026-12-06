@@ -118,6 +118,19 @@ def vertex_normals(V, F):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
+def penetration_estimate(X, obsV, obsN, depth=0.004, reach=0.03):
+    """garment vertices more than `depth` below the surface under them: nearest obstacle vertex, signed along its outward normal.
+    Orientation is calibrated so that most nearby garment vertices count as outside (they are: the pattern starts outside)."""
+    sg, near = [], []
+    for i in range(0, len(X), 256):
+        d = X[i:i + 256, None, :] - obsV[None, :, :]
+        dd = (d ** 2).sum(-1); j = np.argmin(dd, axis=1)
+        sg.append(((X[i:i + 256] - obsV[j]) * obsN[j]).sum(-1)); near.append(np.sqrt(dd[np.arange(len(j)), j]) < reach)
+    sg, near = np.concatenate(sg), np.concatenate(near)
+    if near.sum() and np.median(sg[near]) < 0: sg = -sg
+    return int(((sg < -depth) & near).sum())
+
+
 def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print, attempt=0):
     from uipc import Logger, view, Vector3
     import uipc.builtin as builtin
@@ -279,6 +292,7 @@ def run(d, out_dir, log=print):
     os.makedirs(out_dir, exist_ok=True)
     bv, bf, _ = read_obj(f"{d}/body.obj")
     obsV, obsF = bv, bf
+    obsN = vertex_normals(bv, bf)
     report, n = [], 0
     while os.path.exists(f"{d}/garment_{n}_rest.obj"):
         n += 1
@@ -288,9 +302,10 @@ def run(d, out_dir, log=print):
         for att in range(4):  # same pattern, tiny different starts; keep the first clean one, else the best. The gate judges the result either way.
             X, F, r = drape_one(gi, d, obsV, obsF, out_dir, log=log, attempt=att)
             log(f"  -> {r}")
-            score = (not r["sewn"], r["max_seam_gap_mm"] > 3.0, r["max_edge_stretch"] > 1.5, r["max_seam_gap_mm"] + 5 * r["max_edge_stretch"])
+            r["pen_est"] = penetration_estimate(X, obsV, obsN) if gi > 0 else 0; log(f"  penetration estimate (to compare with the engine's count): {r['pen_est']}")
+            score = (not r["sewn"], r["max_seam_gap_mm"] > 3.0, r["max_edge_stretch"] > 1.5, r["pen_est"] > 5, r["pen_est"] + r["max_seam_gap_mm"] + 5 * r["max_edge_stretch"])
             if best is None or score < best[0]: best = (score, X, F, r)
-            if score[:3] == (False, False, False): break
+            if score[:4] == (False, False, False, False): break
         _, X, F, r = best
         shutil.copy(f"{out_dir}/garment_{gi}.a{r['attempt']}.obj", f"{out_dir}/garment_{gi}.obj")
         for f_ in pathlib.Path(out_dir).glob(f"garment_{gi}.a*.obj"): f_.unlink()
@@ -305,7 +320,7 @@ def run(d, out_dir, log=print):
         used = np.unique(F); remap = np.full(len(X), -1, dtype=np.int64); remap[used] = np.arange(len(used))  # isolated vertices (degenerate panels) would make the obstacle invalid
         Ft = remap[F]; Ft = Ft[(Ft[:, 0] != Ft[:, 1]) & (Ft[:, 1] != Ft[:, 2]) & (Ft[:, 0] != Ft[:, 2])]
         obsF = np.vstack([obsF, Ft + len(obsV)])
-        obsV = np.vstack([obsV, (X + Nn * 0.006)[used]])
+        obsV = np.vstack([obsV, (X + Nn * 0.006)[used]]); obsN = np.vstack([obsN, Nn[used]])
     json.dump(report, open(f"{out_dir}/uipc_report.json", "w"), indent=1)
     return report
 
