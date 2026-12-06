@@ -233,6 +233,22 @@ pub fn hem_strips(g: &Garment, width: f32, thick: f32) -> (Vec<Vec3>, Vec<[f32; 
 }
 
 
+/// Last-mile fix for a handful of vertices that ended deep inside the layer below (e.g. an armpit seam corner): push them out to half the
+/// clearance, then relax their neighbourhood so the cloth does not tear or kink. Returns how many vertices were pushed.
+pub fn resolve_penetrations(g: &mut Garment, col: &Collider, thickness: f32) -> usize {
+    let n = g.pos.len(); let mut nb: Vec<Vec<u32>> = vec![vec![]; n];
+    for t in g.idx.chunks(3) { for k in 0..3 { let (a, b) = (t[k], t[(k + 1) % 3]); nb[a as usize].push(b); nb[b as usize].push(a); } }
+    let inside = |p: Vec3| col.query(p, thickness * 6.0).and_then(|(q, nn, sd)| if sd < -thickness * 0.5 { Some(q + nn * thickness * 0.5) } else { None });
+    let mut pushed = vec![false; n]; let mut count = 0;
+    for i in 0..n { if let Some(t) = inside(g.pos[i]) { g.pos[i] = t; pushed[i] = true; count += 1; } }
+    if count == 0 { return 0; }
+    let mut zone = pushed.clone(); for _ in 0..3 { let z0 = zone.clone(); for i in 0..n { if z0[i] { for &j in &nb[i] { zone[j as usize] = true; } } } }
+    for _ in 0..10 { let old = g.pos.clone();
+        for i in 0..n { if zone[i] && !pushed[i] && !nb[i].is_empty() { let avg = nb[i].iter().map(|&j| old[j as usize]).fold(Vec3::ZERO, |a, b| a + b) / nb[i].len() as f32;
+            let np = old[i].lerp(avg, 0.5); g.pos[i] = inside(np).unwrap_or(np); } } }
+    count
+}
+
 /// FNV-1a 64 of a garment spec, as listed in tools/garments/catalog.json.
 pub fn spec_hash(json: &str) -> String { let mut h: u64 = 0xcbf29ce484222325; for c in json.as_bytes() { h = (h ^ *c as u64).wrapping_mul(0x100000001b3); } format!("{h:016x}") }
 
