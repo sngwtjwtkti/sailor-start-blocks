@@ -1,0 +1,8 @@
+133M	/tmp/keep/clothes
+3.0M	/tmp/keep/eyebrows
+1.2M	/tmp/keep/eyelashes
+6.4M	/tmp/keep/eyes
+37M	/tmp/keep/hair
+14M	/tmp/keep/teeth
+700K	/tmp/keep/tongue
+4.0K	/tmp/keep/tree.txt
