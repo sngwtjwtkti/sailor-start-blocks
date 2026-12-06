@@ -102,6 +102,17 @@ svg{display:block}
 @keyframes wordin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .hero h1,.hero p,.hero .cta-row,.tries{animation:wordin .7s ease 1.5s both}
 
+/* ---------- First launch in the app ---------- */
+.welcome{min-height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px;text-align:center}
+.welcome .logo{width:84px;height:74px;margin:0 auto 22px}
+.welcome h1{font-family:var(--display);font-weight:800;font-size:2.1rem;letter-spacing:-.03em;margin:0 0 10px;max-width:14ch}
+.welcome>p{color:var(--muted,#555);margin:0 0 26px;max-width:30ch}
+.welcome ol{list-style:none;padding:0;margin:0 0 34px;display:flex;flex-direction:column;gap:12px;text-align:left}
+.welcome li{display:flex;gap:12px;align-items:center;font-weight:600}
+.welcome li b{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:.9rem;flex:none}
+.welcome .btn{width:100%;max-width:340px}
+body.native .auth-card .back-link{display:none}
+
 /* ---------- Auth ---------- */
 .auth{min-height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:center;padding:24px 20px}
 .auth-card{width:100%;max-width:380px;text-align:center}
@@ -1137,6 +1148,15 @@ function handoff(){
   </div>
 </section>
 
+<!-- First launch in the app -->
+<section data-view="welcome" class="welcome" hidden>
+  <div class="logo" data-boat></div>
+  <h1>Describe a game. Play it in minutes.</h1>
+  <p>Sailor builds real, playable mobile games from one sentence.</p>
+  <ol><li><b>1</b>Describe the game you imagine</li><li><b>2</b>Sailor builds it for you</li><li><b>3</b>Play it and share it</li></ol>
+  <button class="btn btn-primary" id="welcomeGo" type="button">Get started</button>
+</section>
+
 <!-- App header -->
 <header class="apphdr" id="apphdr" hidden>
   <div class="apphdr-in">
@@ -1265,6 +1285,7 @@ function handoff(){
 
 <!-- Credits -->
 <section data-view="credits" class="app credits" hidden>
+  <a class="btn btn-primary" id="backToApp" href="build.sailor.app://credits" hidden style="margin:0 0 16px">Back to the Sailor app</a>
   <button class="cback" id="credBack" type="button" aria-label="Back to your game" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back to game</span></button>
   <h1>Credits</h1>
   <div class="cbal"><svg class="boat coin" viewBox="0 0 64 56" aria-hidden="true"><g data-boatg></g></svg><strong id="cbalNum" class="sk-text">…</strong><span>credits left</span><small id="cbalHeld"></small>
@@ -1377,6 +1398,14 @@ function track(ev,props){try{if(window.posthog&&posthog.capture)posthog.capture(
 /* ---------- Config ---------- */
 var SUPABASE_URL='https://qsaowmxylvktzsnaaoeu.supabase.co';
 var NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+if(NATIVE)document.body.classList.add('native');
+/* Two flows. Web: landing, sign in, product, and buying happens in place. App: splash, sign in that returns to the app, product;
+   purchases are never taken inside the app, a bottom sheet sends people to the web instead. */
+var WEB_BUY_URL='https://sailor.build/#/credits?from=app';
+function openWeb(url){
+  try{if(NATIVE&&window.Capacitor.Plugins.Browser)return window.Capacitor.Plugins.Browser.open({url:url})}catch(e){}
+  window.open(url,'_blank','noopener');
+}
 /* Google sign-in started inside the Sailor app finishes in the phone's browser. That browser never started it
    (no PKCE verifier saved), so hand the code straight back to the app through its own link. */
 (function(){
@@ -1505,11 +1534,16 @@ function onRoute(){
   var parts=(location.hash||'').replace(/^#\/?/,'').split('/');
   var name=(parts[0]||'landing').split('?')[0],id=parts[1]||null;
   if(/paid=1/.test(location.hash))setTimeout(function(){toast('Payment received. Your credits will appear in a moment.')},300);
-  if(!{landing:1,auth:1,home:1,play:1,games:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
+  if(!{landing:1,welcome:1,auth:1,home:1,play:1,games:1,studio:1,profile:1,chat:1,credits:1,history:1,admin:1}[name])name='landing';
   if(name==='landing'&&user&&!location.hash)name='home';
+  if(NATIVE&&name==='landing')name=user?'home':'auth';
+  if(name==='credits'&&!user){try{sessionStorage.setItem('sailor.after','#/credits')}catch(e){}}
+  if(!NATIVE&&name==='credits'){try{if(/[?&]from=app/.test(location.hash))sessionStorage.setItem('sailor.fromApp','1');$('#backToApp').hidden=sessionStorage.getItem('sailor.fromApp')!=='1'||!/android/i.test(navigator.userAgent)}catch(e){}}
   if(APP_VIEWS[name]&&!user)name='auth';
   if(name==='auth'&&!user&&appGateWanted()){setTimeout(function(){appGate(function(){go('#/auth')})},0)}
   if(name==='auth'&&user)name='home';
+  if(NATIVE&&!user&&(name==='auth'||name==='welcome')&&!store.get('sailor.welcomed',false))name='welcome';
+  else if(name==='welcome')name=user?'home':'auth';
   // Remember the game the person opened Credits from, so a back chevron can return them there (survives the Stripe round-trip).
   try{if(name==='credits'){if(route&&route.name==='chat'&&route.id)sessionStorage.setItem('sailor.credFrom',route.id)}else sessionStorage.removeItem('sailor.credFrom')}catch(e){}
   var previousGame=route.id;route={name:name,id:id};
@@ -1651,6 +1685,7 @@ async function creatorRequest(path,options){
  var j=await r.json().catch(function(){return {}});if(!r.ok)throw new Error(j.error||'Could not save. Please try again.');return j;
 }
 async function renderCredits(){
+ var atEls=[$('#autoTop'),$('#autoTop')&&$('#autoTop').previousElementSibling];atEls.forEach(function(el){if(el)el.hidden=NATIVE});
  paintWallet();loadWallet();loadLedger();$('#priceState').textContent='';$('#packs').innerHTML=skPacks();
  try{var r=await fetch('/api/credits/prices',{signal:AbortSignal.timeout(20000)});var result=await r.json();if(!r.ok)throw new Error(result.error||'Could not load prices');
   $('#priceState').textContent='';
@@ -1683,7 +1718,7 @@ $('#autoThreshold').addEventListener('change',async function(){profile.auto_topu
 $('#autoPack').addEventListener('change',async function(){profile.auto_topup_pack=$('#autoPack').value;chk(await sb.from('profiles').update({auto_topup_pack:profile.auto_topup_pack}).eq('id',user.id))});
 var autoTopTried=false;
 async function maybeAutoTop(){
-  if(autoTopTried||!profile||!profile.auto_topup||!wallet)return;
+  if(NATIVE||autoTopTried||!profile||!profile.auto_topup||!wallet)return;
   var avail=Number(wallet.balance)-Number(wallet.held||0);
   if(avail>=Number(profile.auto_topup_threshold||20))return;
   autoTopTried=true;
@@ -1748,7 +1783,14 @@ async function payIntent(path,body){
   if(!r.ok||!j.client_secret)throw new Error(j.error||'Could not start the payment');
   return j.client_secret;
 }
+function webBuySheet(o){
+  track('web_buy_sheet_shown',{item:o&&o.title});
+  sheet('<div class="sicon">'+icon('globe')+'</div><h2>Buy on the web</h2><p>'+(o&&o.title?esc(o.title)+' is bought on sailor.build.':'Credits and plans are bought on sailor.build.')+' Sign in there with the same account and your credits show up here the moment you are done.</p>'+
+    '<button class="btn btn-primary publish-action" id="wbGo" type="button">'+icon('link')+'Continue on sailor.build</button><button class="btn btn-quiet publish-action" data-close type="button">Not now</button>',
+  function(s){s.querySelector('#wbGo').addEventListener('click',function(){track('web_buy_opened');closeSheet(true);openWeb(WEB_BUY_URL)})});
+}
 function checkoutSheet(o){
+  if(NATIVE)return webBuySheet(o);
   var legal=o.once?'By paying you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a>. This is a one-time charge of '+esc(o.price)+'; credits are added right after payment.':'By subscribing you agree to Sailor\u2019s <a href="/Terms">Terms</a> and <a href="/Privacy">Privacy Policy</a> and authorize '+esc(o.price)+' to be charged every month until you cancel. Cancel any time.';
   var s=sheet('<h2>'+esc(o.title)+'</h2><p class="pay-price">'+esc(o.price)+'</p><div class="sheet-feedback" data-feedback hidden></div><div class="pay-host">'+skCheckout()+'</div><p class="pay-legal">'+legal+'</p><p class="pay-secure"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#635BFF" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secured by '+STRIPE_S+'</p>');
   async function start(){
@@ -2438,7 +2480,7 @@ var PSHEETS={
   },
   credits:function(){
     var avail=wallet?Number(wallet.balance)-Number(wallet.held||0):0;
-    sheet('<h2>Credits &amp; billing</h2><p>Sailor only charges for the work it actually does on your games.</p>'+srow(COIN,'Credits left',wallet?fmtCred(avail):'…')+srow(icon('redo'),'Auto top-up',profile&&profile.auto_topup?'On':'Off')+'<button class="btn btn-primary" id="sCred" type="button">Top up credits</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#sCred').addEventListener('click',function(){closeSheet();go('#/credits')})},true);
+    sheet('<h2>Credits &amp; billing</h2><p>Sailor only charges for the work it actually does on your games.</p>'+srow(COIN,'Credits left',wallet?fmtCred(avail):'…')+(NATIVE?'':srow(icon('redo'),'Auto top-up',profile&&profile.auto_topup?'On':'Off'))+'<button class="btn btn-primary" id="sCred" type="button">Top up credits</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#sCred').addEventListener('click',function(){if(NATIVE){closeSheet(true);webBuySheet({title:'Credits'});return}closeSheet();go('#/credits')})},true);
   },
   history:async function(){
     var s=sheet('<h2>History</h2><ul class="ledger" id="sHist">'+skLedger(4)+'</ul><button class="btn btn-primary" id="sAll" type="button">See everything</button><button class="btn btn-quiet" data-close type="button">Close</button>',function(s){s.querySelector('#sAll').addEventListener('click',function(){closeSheet();go('#/history')})},true);
@@ -2986,6 +3028,7 @@ async function androidSheet(g,knownApp){
   });
 }
 $('#pubBtn').addEventListener('click',function(){var g=current();if(g)publishSheet(g)});
+$('#welcomeGo').addEventListener('click',function(){store.set('sailor.welcomed',true);track('welcome_done');go('#/auth')});
 $('#homeBtn').addEventListener('click',function(){go('#/home')});
 $('#hboat').addEventListener('click',function(){if(user)go('#/home')});
 /* ---------- Project screen pager: chat pane, swipe right for the full-screen preview ---------- */
@@ -3066,7 +3109,7 @@ async function boot(){
     var had=!!user;user=session?session.user:null;
     setTimeout(function(){
       if(user&&!had)moCheckHasApp();
-      if(event==='SIGNED_IN'&&!had){loadProfile().catch(function(){}).then(function(){go('#/home')});return}
+      if(event==='SIGNED_IN'&&!had){var after=null;try{after=sessionStorage.getItem('sailor.after');sessionStorage.removeItem('sailor.after')}catch(e){}loadProfile().catch(function(){}).then(function(){go(after==='#/credits'?'#/credits':'#/home')});return}
       if(user&&!had){loadProfile().catch(function(){}).then(function(){onRoute()});return}
       if(event==='SIGNED_OUT'){profile=null;isOwner=false;$('#adminRow').hidden=true;games=[];msgs={};connectorRequests={};thumbnailUrls={};imageUrls={};closeSheet(true);clearImages('home');clearImages('chat');go('#/')}
     },0);
@@ -3099,7 +3142,7 @@ function outOfCreditsSheet(){
     
     var bar=s.querySelector('.mo-bar i'),num=s.querySelector('.mo-num');
     setTimeout(function(){bar.style.width='0%';var t0=performance.now();(function f(t){var k=Math.min(1,(t-t0)/1300);num.textContent=fmtCred(Math.round(start*(1-k)));if(k<1&&s.isConnected)requestAnimationFrame(f)})(t0)},1500);
-    s.querySelector('#moTop').addEventListener('click',function(){closeSheet();go('#/credits')});
+    s.querySelector('#moTop').addEventListener('click',function(){if(NATIVE){closeSheet(true);webBuySheet({title:'Credits'});return}closeSheet();go('#/credits')});
   });
   track('out_of_credits_shown');
 }
@@ -3443,6 +3486,9 @@ function nativeAuthReturn(url){
 if(NATIVE){try{
   var APP=window.Capacitor.Plugins.App;
   APP.addListener('appUrlOpen',function(e){nativeAuthReturn(e&&e.url)});
+  /* Back from buying on the web: show the new balance straight away. */
+  APP.addListener('appStateChange',function(e){if(e&&e.isActive&&user){try{loadWallet()}catch(x){}}});
+  try{window.Capacitor.Plugins.Browser.addListener('browserFinished',function(){if(user){try{loadWallet()}catch(x){}}})}catch(x){}
   APP.getLaunchUrl().then(function(r){if(r&&r.url)nativeAuthReturn(r.url)}).catch(function(){});
 }catch(e){}}
 async function nativePush(ask){
