@@ -14,3 +14,10 @@
 - Folded hems on free edges added to the engine (garment::hem_strips); 825 tests passed.
 - New: tools/garments/catalog.json (hash-pinned list of gated garments); the engine refuses any garment not in it (SAILOR_ALLOW_UNCATALOGUED=1 only for the gate's own candidate runs). Unit test guards it. tools/cloth/catalog_publish.py merges new passes.
 - GPU runs used: ~18 of 40.
+
+## 2026-12-06 (Sun) — cloth runs 19–29 (repo made public, GitHub billing no longer in the way)
+- trousers, shirt, skirt, tee PASS the gate in every run since 19 (shirt now stretch ~1.2 after more ease, seam gap ~1.15 mm).
+- jacket_open still FAILS. Findings: the GPU solve varies run to run; 4 tiny-jitter attempts per garment added; layer below is now seen 6 mm thicker. Remaining failure is 10-20 vertices at sleeve undersides / back torso sitting 10-20 mm inside the shirt (run 29: 16 > gate 8, seams not fully closed).
+- Tried and rejected: pushing those vertices out afterwards (stretch 2-3x, now opt-in via SAILOR_RESOLVE); a python penetration estimator (wrong).
+- Next ideas for the jacket: pattern change (sleeve/armhole shape from body measurements, backlog item 4), or a stiffer/shorter jacket variant; do not loosen the gate.
+- GPU runs used: ~29 of 40.
