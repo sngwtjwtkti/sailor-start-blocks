@@ -1,0 +1,108 @@
+✓ Initialized. View run at 
+https://modal.com/apps/david054401/main/ap-erqGmu4yRTrp0ppgcIB6TG
+✓ Created objects.
+├── ✓ Uploaded 
+│   /home/runner/work/sailor-start-blocks/sailor-start-blocks/sailor-engine/tool
+│   s/cloth/modal_cloth.py
+├── ✓ Uploaded 
+│   /home/runner/work/sailor-start-blocks/sailor-start-blocks/sailor-engine/tool
+│   s/cloth/uipc_drape.py
+└── ✓ Created Function drape.
+garment 0
+  0 seam pairs welded flat, 402 to sew, 6 pieces
+  piece 0: moved 3.3 cm back to clear the body/layers
+  piece 2: moved 2.0 cm back to clear the body/layers
+  piece 4: moved 3.3 cm back to clear the body/layers
+CUDA Backend Kernel Console Init Success!
+[2026-12-06 15:25:50.012] [warning] [cuda] Contact kappa 0 for model (2,2) is clamped to 205379534.7942333 (valid range: [205379534.7942333, 20537953479.42333])
+  frame 30: max seam gap 3.4 mm, 3s
+  frame 60: max seam gap 3.4 mm, 3s
+  frame 90: max seam gap 3.4 mm, 3s
+  frame 120: max seam gap 3.4 mm, 4s
+  frame 150: max seam gap 3.4 mm, 4s
+  frame 180: max seam gap 3.4 mm, 4s
+  frame 210: max seam gap 3.4 mm, 4s
+  frame 240: max seam gap 3.4 mm, 5s
+  frame 270: max seam gap 3.4 mm, 5s
+  frame 300: max seam gap 3.4 mm, 5s
+  frame 330: max seam gap 3.4 mm, 5s
+  stretch straight from the simulation: 1.33
+  stretch p99.9 1.22, worst edges (ratio, x/y/z m): 1.33 at [0.001, 0.721, -0.119]; 1.31 at [-0.001, 0.721, -0.119]; 1.25 at [-0.007, 1.004, 0.039]; 1.25 at [-0.103, 1.01, 0.012]
+  stretch after closing seam pairs: 1.36
+  stretch after lifting: 1.36
+  -> {'attempt': 0, 'garment': 0, 'frames': 330, 'seconds': 5.6, 'max_seam_gap_mm': 1.13, 'max_edge_stretch': 1.242, 'sewn': True}
+garment 1
+  31 seam pairs welded flat, 275 to sew, 7 pieces
+  piece 1: moved 4.8 cm back to clear the body/layers
+  piece 2: moved 5.8 cm forward to clear the body/layers
+  piece 5: moved 4.8 cm back to clear the body/layers
+  piece 6: moved 5.8 cm forward to clear the body/layers
+CUDA Backend Kernel Console Init Success!
+[2026-12-06 15:25:55.934] [warning] [cuda] Contact kappa 0 for model (2,2) is clamped to 287348981.80133325 (valid range: [287348981.80133325, 28734898180.133324])
+  frame 30: max seam gap 7.7 mm, 3s
+  frame 60: max seam gap 7.6 mm, 4s
+  frame 90: max seam gap 7.6 mm, 4s
+  frame 120: max seam gap 7.6 mm, 4s
+  frame 150: max seam gap 7.6 mm, 4s
+  frame 180: max seam gap 7.6 mm, 5s
+  frame 210: max seam gap 7.6 mm, 5s
+  frame 240: max seam gap 7.5 mm, 5s
+  frame 270: max seam gap 7.5 mm, 5s
+  frame 300: max seam gap 7.5 mm, 6s
+  frame 330: max seam gap 7.6 mm, 6s
+  stretch straight from the simulation: 1.42
+  stretch p99.9 1.23, worst edges (ratio, x/y/z m): 1.42 at [-0.21, 1.248, -0.065]; 1.42 at [-0.21, 1.248, -0.064]; 1.33 at [-0.213, 1.249, -0.063]; 1.32 at [-0.213, 1.247, -0.067]
+  stretch after closing seam pairs: 1.42
+  stretch after lifting: 1.42
+  -> {'attempt': 0, 'garment': 1, 'frames': 330, 'seconds': 6.0, 'max_seam_gap_mm': 3.98, 'max_edge_stretch': 1.373, 'sewn': True}
+  31 seam pairs welded flat, 275 to sew, 7 pieces
+  piece 1: moved 4.8 cm back to clear the body/layers
+  piece 2: moved 5.8 cm forward to clear the body/layers
+  piece 5: moved 4.8 cm back to clear the body/layers
+  piece 6: moved 5.8 cm forward to clear the body/layers
+CUDA Backend Kernel Console Init Success!
+[2026-12-06 15:26:02.228] [warning] [cuda] Contact kappa 0 for model (2,2) is clamped to 287590540.3348337 (valid range: [287590540.3348337, 28759054033.483368])
+  frame 30: max seam gap 3.4 mm, 3s
+  frame 60: max seam gap 3.4 mm, 4s
+  frame 90: max seam gap 3.4 mm, 5s
+  frame 120: max seam gap 3.4 mm, 6s
+  frame 150: max seam gap 3.4 mm, 6s
+  frame 180: max seam gap 3.4 mm, 6s
+  frame 210: max seam gap 3.4 mm, 7s
+  frame 240: max seam gap 3.4 mm, 7s
+  frame 270: max seam gap 3.4 mm, 8s
+  frame 300: max seam gap 3.4 mm, 8s
+  frame 330: max seam gap 3.4 mm, 9s
+  stretch straight from the simulation: 1.24
+  stretch p99.9 1.18, worst edges (ratio, x/y/z m): 1.24 at [0.093, 1.436, -0.145]; 1.23 at [0.078, 1.431, -0.154]; 1.23 at [0.171, 1.432, -0.134]; 1.22 at [0.185, 1.432, -0.122]
+  stretch after closing seam pairs: 1.26
+  stretch after lifting: 1.26
+  -> {'attempt': 1, 'garment': 1, 'frames': 330, 'seconds': 8.8, 'max_seam_gap_mm': 1.15, 'max_edge_stretch': 1.233, 'sewn': True}
+garment 2
+  36 seam pairs welded flat, 262 to sew, 7 pieces
+  piece 1: moved 9.6 cm back to clear the body/layers
+  piece 2: moved 5.8 cm forward to clear the body/layers
+  piece 5: moved 9.3 cm back to clear the body/layers
+  piece 6: moved 5.8 cm forward to clear the body/layers
+CUDA Backend Kernel Console Init Success!
+[2026-12-06 15:26:11.409] [warning] [cuda] Contact kappa 0 for model (2,2) is clamped to 303537286.54148537 (valid range: [303537286.54148537, 30353728654.148537])
+  frame 30: max seam gap 7.0 mm, 3s
+  frame 60: max seam gap 7.0 mm, 5s
+  frame 90: max seam gap 7.0 mm, 7s
+  frame 120: max seam gap 7.0 mm, 7s
+  frame 150: max seam gap 7.0 mm, 8s
+  frame 180: max seam gap 6.9 mm, 8s
+  frame 210: max seam gap 6.9 mm, 8s
+  frame 240: max seam gap 6.9 mm, 8s
+  frame 270: max seam gap 6.9 mm, 9s
+  frame 300: max seam gap 6.9 mm, 9s
+  frame 330: max seam gap 6.9 mm, 9s
+  stretch straight from the simulation: 1.36
+  stretch p99.9 1.29, worst edges (ratio, x/y/z m): 1.36 at [0.193, 1.284, -0.039]; 1.35 at [0.194, 1.302, -0.032]; 1.35 at [0.204, 1.341, -0.036]; 1.35 at [0.182, 1.26, -0.096]
+  stretch after closing seam pairs: 1.36
+  stretch after lifting: 1.36
+  -> {'attempt': 0, 'garment': 2, 'frames': 330, 'seconds': 9.6, 'max_seam_gap_mm': 1.13, 'max_edge_stretch': 1.35, 'sewn': True}
+wrote ['garment_0.obj', 'garment_1.obj', 'garment_2.obj', 'uipc.log', 'uipc_report.json']
+Stopping app - local entrypoint completed.
+✓ App completed. View run at 
+https://modal.com/apps/david054401/main/ap-erqGmu4yRTrp0ppgcIB6TG
