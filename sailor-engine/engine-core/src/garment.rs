@@ -195,6 +195,9 @@ pub fn drape(g: &mut Garment, body: &Collider, thickness: f32, steps: usize) -> 
     for t in g.idx.chunks_mut(3) { if vote[g.panel_of[t[0] as usize] as usize] < 0 { t.swap(1, 2); } }
     let gaps: Vec<f32> = g.seams.iter().map(|(a, b)| g.pos[*a as usize].distance(g.pos[*b as usize])).collect();
     let pen = (0..n).filter(|&i| body.query(g.pos[i], thickness * 4.0).map_or(false, |(_, _, sd)| sd < -thickness * 0.5)).count();
+    if pen > 0 { let mut by: std::collections::BTreeMap<String, (usize, Vec3, f32)> = Default::default();
+        for i in 0..n { if let Some((_, _, sd)) = body.query(g.pos[i], thickness * 4.0) { if sd < -thickness * 0.5 { let e = by.entry(g.panel_names[g.panel_of[i] as usize].clone()).or_insert((0, Vec3::ZERO, 0.0)); e.0 += 1; e.1 += g.pos[i]; e.2 = e.2.min(sd); } } }
+        eprintln!("penetrations by panel: {}", by.iter().map(|(k, v)| format!("{k} x{} at ({:.2},{:.2},{:.2}) deepest {:.1} mm", v.0, v.1.x / v.0 as f32, v.1.y / v.0 as f32, v.1.z / v.0 as f32, -v.2 * 1000.0)).collect::<Vec<_>>().join("; ")); }
     let max_st = edges.iter().map(|(k, l)| g.pos[k.0 as usize].distance(g.pos[k.1 as usize]) / l.max(1e-9)).fold(0.0, f32::max);
     DrapeStats { steps, max_seam_gap_mm: gaps.iter().cloned().fold(0.0, f32::max) * 1000.0, mean_seam_gap_mm: gaps.iter().sum::<f32>() / gaps.len().max(1) as f32 * 1000.0, body_penetration: pen, max_stretch: max_st, self_hits }
 }
