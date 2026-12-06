@@ -138,6 +138,22 @@ export type Database = {
           },
         ]
       }
+      app_private_config: {
+        Row: {
+          key: string
+          value: string
+        }
+        ComputedFields: never
+        Insert: {
+          key: string
+          value: string
+        }
+        Update: {
+          key?: string
+          value?: string
+        }
+        Relationships: []
+      }
       assets: {
         Row: {
           brief: string
@@ -1171,6 +1187,7 @@ export type Database = {
           display_name: string | null
           id: string
           language: string
+          notif_prefs: NonNullable<Json>
           plan: string
           stripe_customer_id: string | null
           updated_at: string
@@ -1187,6 +1204,7 @@ export type Database = {
           display_name?: string | null
           id: string
           language?: string
+          notif_prefs?: NonNullable<Json>
           plan?: string
           stripe_customer_id?: string | null
           updated_at?: string
@@ -1202,6 +1220,7 @@ export type Database = {
           display_name?: string | null
           id?: string
           language?: string
+          notif_prefs?: NonNullable<Json>
           plan?: string
           stripe_customer_id?: string | null
           updated_at?: string
@@ -1312,6 +1331,59 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      user_fcm_tokens: {
+        Row: {
+          created_at: string
+          id: string
+          token: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          token: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          token?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_push_subscriptions: {
+        Row: {
+          auth: string
+          created_at: string
+          endpoint: string
+          id: string
+          p256dh: string
+          user_agent: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          auth: string
+          created_at?: string
+          endpoint: string
+          id?: string
+          p256dh: string
+          user_agent?: string | null
+          user_id: string
+        }
+        Update: {
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          id?: string
+          p256dh?: string
+          user_agent?: string | null
+          user_id?: string
+        }
+        Relationships: []
       }
       user_roles: {
         Row: {
@@ -1518,6 +1590,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      list_public_games: { Args: { _limit?: number }; Returns: Json }
       meter_begin: {
         Args: {
           _build: string
@@ -1544,6 +1617,17 @@ export type Database = {
         Returns: Json
       }
       meter_release: { Args: { _build: string }; Returns: undefined }
+      notify_event: {
+        Args: {
+          _body: string
+          _event: string
+          _game: string
+          _title: string
+          _url: string
+          _user: string
+        }
+        Returns: undefined
+      }
       public_game_bundle: {
         Args: { _game: string }
         Returns: {
