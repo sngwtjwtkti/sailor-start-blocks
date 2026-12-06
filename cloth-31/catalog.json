@@ -1,0 +1,33 @@
+{
+ "limits": {
+  "seam_gap_max_mm": 4.0,
+  "body_penetrations": 8,
+  "max_stretch": 1.6
+ },
+ "catalog": [
+  {
+   "garment": "trousers",
+   "outfit": "office2",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.358,
+   "gpu_seconds": 5.7
+  },
+  {
+   "garment": "shirt_long",
+   "outfit": "office2",
+   "layer": 1,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.286,
+   "gpu_seconds": 7.2
+  }
+ ],
+ "rejected": [
+  {
+   "outfit": "summer2",
+   "reason": "no drape produced"
+  }
+ ]
+}
