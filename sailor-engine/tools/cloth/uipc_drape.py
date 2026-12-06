@@ -118,6 +118,16 @@ def vertex_normals(V, F):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
+def count_penetrations(X, obsV, obsF, depth=0.004):
+    """vertices of the garment more than `depth` below the surface of what is under it (nearest obstacle vertex, along its normal)"""
+    N = vertex_normals(obsV, obsF); n = 0
+    for i in range(0, len(X), 512):
+        d = X[i:i + 512, None, :] - obsV[None, :, :]
+        j = np.argmin((d ** 2).sum(-1), axis=1)
+        n += int((((X[i:i + 512] - obsV[j]) * N[j]).sum(-1) < -depth).sum())
+    return n
+
+
 def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print, attempt=0):
     from uipc import Logger, view, Vector3
     import uipc.builtin as builtin
@@ -281,12 +291,13 @@ def run(d, out_dir, log=print):
     for gi in range(n):
         log(f"garment {gi}")
         best = None
-        for att in range(4):  # same pattern, tiny different starts; keep the first clean one, else the best. The gate judges the result either way.
+        for att in range(6):  # same pattern, tiny different starts; keep the first clean one, else the best. The gate judges the result either way.
             X, F, r = drape_one(gi, d, obsV, obsF, out_dir, log=log, attempt=att)
             log(f"  -> {r}")
-            score = (not r["sewn"], r["max_seam_gap_mm"] > 3.0, r["max_edge_stretch"] > 1.5, r["max_seam_gap_mm"] + 5 * r["max_edge_stretch"])
+            r["penetrations_est"] = count_penetrations(X, obsV, obsF); log(f"  penetrations (estimate): {r['penetrations_est']}")
+            score = (not r["sewn"], r["max_seam_gap_mm"] > 3.0, r["max_edge_stretch"] > 1.5, r["penetrations_est"] > 4, r["penetrations_est"] + r["max_seam_gap_mm"] + 5 * r["max_edge_stretch"])
             if best is None or score < best[0]: best = (score, X, F, r)
-            if score[:3] == (False, False, False): break
+            if score[:4] == (False, False, False, False): break
         _, X, F, r = best
         shutil.copy(f"{out_dir}/garment_{gi}.a{r['attempt']}.obj", f"{out_dir}/garment_{gi}.obj")
         for f_ in pathlib.Path(out_dir).glob(f"garment_{gi}.a*.obj"): f_.unlink()
