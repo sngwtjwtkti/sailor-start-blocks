@@ -1,0 +1,28 @@
+name: sailor-assets
+on:
+  push:
+    paths: ["sailor-engine/tools/assets/request.json"]
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download MakeHuman system assets (CC0) and keep the useful subset
+        run: |
+          set -e
+          mkdir -p /tmp/mh /tmp/keep
+          curl -fsSL -o /tmp/mh.zip https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip || curl -fsSL -o /tmp/mh.zip https://files2.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
+          unzip -q /tmp/mh.zip -d /tmp/mh
+          find /tmp/mh -maxdepth 4 -type d | head -60 > /tmp/keep/tree.txt
+          for d in hair eyes eyebrows eyelashes teeth clothes shoes tongue; do p=$(find /tmp/mh -type d -name "$d" | head -1); [ -n "$p" ] && mkdir -p /tmp/keep/$d && cp -r "$p"/. /tmp/keep/$d/; done
+          du -sh /tmp/keep/* | tee /tmp/keep/sizes.txt
+          find /tmp/mh -name "*.mhclo" | head -5
+          find /tmp/mh -iname "*license*" | head -3
+      - name: Publish to gpu-results
+        run: |
+          git config user.name "sailor-assets"; git config user.email "bot@example.com"
+          git fetch origin gpu-results; git checkout gpu-results
+          rm -rf assets-mh; mkdir assets-mh; cp -r /tmp/keep/. assets-mh/
+          git add assets-mh; git commit -qm "MakeHuman system assets subset (CC0)"; git push origin gpu-results
