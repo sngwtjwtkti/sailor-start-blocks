@@ -1,0 +1,18 @@
+[
+  {
+    "body_penetrations": 0,
+    "free_edges": 125,
+    "max_stretch": 1.4374160766601562,
+    "seam_gap_max_mm": 1.1522051095962524,
+    "spec": "sailor-engine/tools/garments/specs/straight_pants_specification.json",
+    "vertices": 7049
+  },
+  {
+    "body_penetrations": 0,
+    "free_edges": 166,
+    "max_stretch": 1.334640622138977,
+    "seam_gap_max_mm": 1.317055344581604,
+    "spec": "sailor-engine/tools/garments/specs/square_tee_specification.json",
+    "vertices": 4510
+  }
+]

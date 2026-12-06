@@ -1,0 +1,24 @@
+[
+ {
+  "attempt": 0,
+  "garment": 0,
+  "frames": 420,
+  "seconds": 7.4,
+  "max_seam_gap_mm": 1.15,
+  "max_edge_stretch": 1.437,
+  "sewn": true,
+  "drop_cm": 0.6,
+  "pen_est": 0
+ },
+ {
+  "attempt": 0,
+  "garment": 1,
+  "frames": 720,
+  "seconds": 7.6,
+  "max_seam_gap_mm": 1.32,
+  "max_edge_stretch": 1.335,
+  "sewn": true,
+  "drop_cm": -2.5,
+  "pen_est": 0
+ }
+]

@@ -1,0 +1,18 @@
+[
+  {
+    "body_penetrations": 0,
+    "free_edges": 169,
+    "max_stretch": 1.4408440589904785,
+    "seam_gap_max_mm": 1.1415774822235107,
+    "spec": "sailor-engine/tools/garments/specs/godet_skirt_specification.json",
+    "vertices": 4381
+  },
+  {
+    "body_penetrations": 0,
+    "free_edges": 130,
+    "max_stretch": 1.2727347612380981,
+    "seam_gap_max_mm": 0.8325868248939514,
+    "spec": "sailor-engine/tools/garments/specs/strapless_top_specification.json",
+    "vertices": 1441
+  }
+]

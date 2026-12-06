@@ -1,0 +1,5 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/godet_skirt_specification.json: 12 panels, 4381 vertices, 7713 triangles, 454 seam pairs
+sailor-engine/tools/garments/specs/strapless_top_specification.json: 4 panels, 1441 vertices, 2510 triangles, 131 seam pairs
+exported sim scene to out/party/scene

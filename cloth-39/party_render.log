@@ -1,0 +1,16 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/godet_skirt_specification.json: 12 panels, 4381 vertices, 7713 triangles, 454 seam pairs
+drape 23.8s: seam gap max 1.14 mm mean 0.04 mm, 0 body penetrations, max stretch 1.44, 0 self-collision pushes
+sailor-engine/tools/garments/specs/strapless_top_specification.json: 4 panels, 1441 vertices, 2510 triangles, 131 seam pairs
+drape 7.9s: seam gap max 0.83 mm mean 0.03 mm, 0 body penetrations, max stretch 1.27, 0 self-collision pushes
+hero: ambient occlusion for 22790 vertices in 0.4s
+hero: rendering on llvmpipe (LLVM 22.1.2, 256 bits)
+hero: drape_front 1000x1250 x32 samples in 6.9s
+hero: drape_three_quarter 1000x1250 x32 samples in 6.7s
+hero: drape_back 1000x1250 x32 samples in 6.5s
+hero: drape_detail 1000x1000 x32 samples in 12.5s
+out/party/render/drape_front.png
+out/party/render/drape_three_quarter.png
+out/party/render/drape_back.png
+out/party/render/drape_detail.png
