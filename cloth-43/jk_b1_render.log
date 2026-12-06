@@ -1,0 +1,19 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/trousers_specification.json: 6 panels, 6645 vertices, 12401 triangles, 402 seam pairs
+drape 26.5s: seam gap max 1.13 mm mean 0.07 mm, 0 body penetrations, max stretch 1.35, 0 self-collision pushes
+sailor-engine/tools/garments/specs/shirt_specification.json: 8 panels, 5536 vertices, 10316 triangles, 306 seam pairs
+drape 20.8s: seam gap max 1.15 mm mean 0.06 mm, 0 body penetrations, max stretch 1.23, 0 self-collision pushes
+sailor-engine/tools/garments/specs/jacket_b1_specification.json: 8 panels, 6635 vertices, 12450 triangles, 296 seam pairs
+penetrations by panel: left_ftorso x1 at (0.13,1.47,-0.11) deepest 8.3 mm; left_sleeve_b x2 at (0.27,1.12,-0.02) deepest 29.1 mm; right_sleeve_b x5 at (-0.29,1.09,-0.01) deepest 27.4 mm
+drape 36.7s: seam gap max 5.89 mm mean 0.13 mm, 8 body penetrations, max stretch 1.62, 0 self-collision pushes
+hero: ambient occlusion for 38376 vertices in 0.5s
+hero: rendering on llvmpipe (LLVM 22.1.2, 256 bits)
+hero: drape_front 1000x1250 x32 samples in 8.6s
+hero: drape_three_quarter 1000x1250 x32 samples in 7.7s
+hero: drape_back 1000x1250 x32 samples in 7.5s
+hero: drape_detail 1000x1000 x32 samples in 12.3s
+out/jk_b1/render/drape_front.png
+out/jk_b1/render/drape_three_quarter.png
+out/jk_b1/render/drape_back.png
+out/jk_b1/render/drape_detail.png

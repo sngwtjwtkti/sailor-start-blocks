@@ -1,0 +1,6 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/trousers_specification.json: 6 panels, 6645 vertices, 12401 triangles, 402 seam pairs
+sailor-engine/tools/garments/specs/shirt_specification.json: 8 panels, 5536 vertices, 10316 triangles, 306 seam pairs
+sailor-engine/tools/garments/specs/jacket_b3_specification.json: 8 panels, 5678 vertices, 10620 triangles, 254 seam pairs
+exported sim scene to out/jk_b3/scene

@@ -1,0 +1,26 @@
+[
+  {
+    "body_penetrations": 0,
+    "free_edges": 121,
+    "max_stretch": 1.356680989265442,
+    "seam_gap_max_mm": 1.1341179609298706,
+    "spec": "sailor-engine/tools/garments/specs/trousers_specification.json",
+    "vertices": 6645
+  },
+  {
+    "body_penetrations": 0,
+    "free_edges": 156,
+    "max_stretch": 1.2088650465011597,
+    "seam_gap_max_mm": 1.1542385816574097,
+    "spec": "sailor-engine/tools/garments/specs/shirt_specification.json",
+    "vertices": 5536
+  },
+  {
+    "body_penetrations": 16,
+    "free_edges": 238,
+    "max_stretch": 1.5266022682189941,
+    "seam_gap_max_mm": 6.377985000610352,
+    "spec": "sailor-engine/tools/garments/specs/jacket_b2_specification.json",
+    "vertices": 6787
+  }
+]
