@@ -1,0 +1,5 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/skirt_specification.json: 4 panels, 4629 vertices, 8689 triangles, 238 seam pairs
+sailor-engine/tools/garments/specs/tee_specification.json: 8 panels, 2975 vertices, 5308 triangles, 261 seam pairs
+exported sim scene to out/summer/scene
