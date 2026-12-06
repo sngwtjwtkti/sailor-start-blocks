@@ -399,6 +399,88 @@ pub fn canopy() -> (Vec<Vertex>, Vec<u32>) {
     let n = smooth_normals(&p, &t); pack(&p, &n, &t)
 }
 
+/// Fern rosette in plant space (base y≈0, radius ≤0.8, height ≤0.5): a ring of arching, serrated, pointed fronds, watertight.
+pub fn fern() -> (Vec<Vertex>, Vec<u32>) { fern_with(0.035, 0.04) }
+pub fn fern_with(step: f32, floor: f32) -> (Vec<Vertex>, Vec<u32>) {
+    const FRONDS: usize = 11;
+    let f = |p: Vec3| {
+        let mut d = ellipsoid(p, Vec3::new(0.0, 0.12, 0.0), Vec3::new(0.07, 0.07, 0.07));
+        for k in 0..FRONDS { let a = k as f32 * 2.399 + 0.2; // golden-angle spacing
+            let (c, s) = (a.cos(), a.sin());
+            let q = Vec3::new(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
+            let len = 0.5 + 0.25 * (((k * 7) % 5) as f32 / 4.0);
+            let lift = 0.14 + 0.1 * (((k * 3) % 4) as f32 / 3.0);
+            let t = ((q.x - 0.04) / len).clamp(0.0, 1.0);
+            let y = q.y - (lift + len * (0.6 * t - 0.55 * t * t)); // rises then arches over under its own weight
+            let leaflets = 0.55 + 0.45 * (q.x * 44.0).sin().abs(); // serrated outline
+            let w = 0.11 * (1.0 - t).powf(0.8) * leaflets + floor;
+            let (dz, dy) = (q.z.abs() - w, y.abs() - 0.034);
+            let blade = Vec3::new(dz, dy, 0.0).truncate().max(glam::Vec2::ZERO).length() + dz.max(dy).min(0.0);
+            let cut = (0.03 - q.x).max(q.x - 0.04 - len); // blade runs from the hub to its tip
+            d = smin(d, blade.max(cut), 0.03); }
+        d
+    };
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-0.9, -0.05, -0.9), Vec3::new(0.9, 0.7, 0.9), step);
+    for (v, n) in p.iter_mut().zip(&n) { *v += *n * (noise(v.x * 13.0, v.z * 13.0 + v.y * 5.0, 91) - 0.5) * 0.01; }
+    let n = smooth_normals(&p, &t); pack(&p, &n, &t)
+}
+/// Fallen log along X in plant space (length ≈1.9, radius ≈0.18, base y≈0): rough ridged bark, a splintered broken end, a branch stub; watertight.
+pub fn log() -> (Vec<Vertex>, Vec<u32>) {
+    let f = |p: Vec3| {
+        let wob = (p.x * 3.1).sin() * 0.015;
+        let ang = (p.y - 0.18).atan2(p.z);
+        let r = 0.19 - 0.04 * ((p.x + 0.85) / 1.7).clamp(0.0, 1.0);
+        let bark = (ang * 9.0 + p.x * 1.7 + (p.x * 5.0).sin() * 0.8).sin() * 0.016 + (ang * 23.0 - p.x * 3.0).sin() * 0.006;
+        let mut d = capsule(p, Vec3::new(-0.85, 0.17 + wob, 0.0), Vec3::new(0.85, 0.19 - wob, 0.02), r, r - 0.02) + bark;
+        // splintered, jagged break at the thick end
+        d = d.max(-p.x - 0.82 + ((ang * 5.0).sin() * 0.05 + noise(p.y * 9.0, p.z * 9.0, 7) * 0.06));
+        smin(d, capsule(p, Vec3::new(0.2, 0.2, 0.0), Vec3::new(0.38, 0.44, 0.13), 0.07, 0.04), 0.06)
+    };
+    let (mut p, n, t) = surface_nets(&f, Vec3::new(-1.2, -0.1, -0.45), Vec3::new(1.2, 0.7, 0.45), 0.04);
+    let _ = n; let n2 = smooth_normals(&p, &t);
+    for (v, n) in p.iter_mut().zip(&n2) { *v += *n * (noise(v.x * 14.0, v.z * 14.0 + v.y * 6.0, 55) - 0.5) * 0.012; }
+    let n = smooth_normals(&p, &t); pack(&p, &n, &t)
+}
+
+/// Trunk in the same unit space as the old lathe (x/z unit = 0.22 m, y unit = 2.2 m): flared root, taper, forked limbs reaching into the crown. Watertight.
+pub fn tree_trunk() -> (Vec<Vertex>, Vec<u32>) {
+    const K: Vec3 = Vec3::new(0.22, 2.2, 0.22);
+    let f = |p: Vec3| {
+        let y = p.y.max(0.0);
+        let r = 0.17 + 0.07 * (1.0 - (y / 2.2).min(1.0)) + 0.17 * (-y * 4.5).exp(); // buttress flare at the root
+        let lean = Vec3::new((y * 1.3).sin() * 0.04, 0.0, (y * 0.9).cos() * 0.03 - 0.03);
+        let q = p - lean;
+        let mut d = (q.x * q.x + q.z * q.z).sqrt() - r - ((q.z.atan2(q.x) * 5.0).sin() * 0.012) * (1.0 - (y / 1.2).min(1.0)); // bark fluting low down
+        d = d.max(-p.y - 0.0517).max(p.y - 2.2483);
+        for (k, (a, h, reach, up)) in [(0.4f32, 1.45f32, 0.75f32, 1.2f32), (2.5, 1.7, 0.7, 1.1), (4.4, 1.9, 0.55, 1.0), (5.5, 2.0, 0.4, 0.9)].into_iter().enumerate() {
+            let base = Vec3::new(lean.x, h, lean.z); let tip = base + Vec3::new(a.cos() * reach, up, a.sin() * reach);
+            let mid = base.lerp(tip, 0.5) + Vec3::new(0.0, 0.1 + 0.05 * k as f32, 0.0);
+            d = smin(d, capsule(p, base, mid, 0.11 - 0.008 * k as f32, 0.085), 0.1);
+            d = smin(d, capsule(p, mid, tip, 0.085, 0.065), 0.06);
+        }
+        d
+    };
+    let (mut p, _, t) = surface_nets(&f, Vec3::new(-1.1, -0.1, -1.1), Vec3::new(1.1, 3.5, 1.1), 0.045);
+    for v in &mut p { *v /= K; }
+    let n = smooth_normals(&p, &t); pack(&p, &n, &t)
+}
+/// Broadleaf crown in the old canopy space (x/z unit = 1.6 m, y unit = 3.6 m, base y≈0.25): many overlapping leaf clumps with a knobbly outline. Watertight.
+pub fn tree_crown() -> (Vec<Vertex>, Vec<u32>) {
+    const K: Vec3 = Vec3::new(1.6, 3.6, 1.6);
+    let f = |p: Vec3| {
+        let mut d = ellipsoid(p, Vec3::new(0.0, 2.1, 0.0), Vec3::new(1.15, 0.85, 1.15));
+        for k in 0..9 { let a = k as f32 * 2.399 + 0.5; let rad = 0.75 + 0.45 * (((k * 5) % 7) as f32 / 6.0); let h = 1.35 + 1.55 * (((k * 3) % 8) as f32 / 7.0);
+            let sz = 0.55 + 0.3 * (((k * 11) % 5) as f32 / 4.0);
+            d = smin(d, ellipsoid(p, Vec3::new(a.cos() * rad, h, a.sin() * rad), Vec3::new(sz, sz * 0.8, sz)), 0.22); }
+        d = smin(d, ellipsoid(p, Vec3::new(0.1, 3.05, -0.05), Vec3::new(0.7, 0.5, 0.7)), 0.25);
+        // leaf-clump knobs and a ragged underside
+        d + (noise(p.x * 3.4 + p.y * 1.7, p.z * 3.4 - p.y * 1.1, 77) - 0.5) * 0.3 + (noise(p.x * 5.5, p.z * 5.5 + p.y * 3.0, 78) - 0.5) * 0.1
+    };
+    let (mut p, _, t) = surface_nets(&f, Vec3::new(-2.5, 0.3, -2.5), Vec3::new(2.5, 3.9, 2.5), 0.11);
+    for v in &mut p { *v /= K; }
+    let n = smooth_normals(&p, &t); pack(&p, &n, &t)
+}
+
 // ---------- Generators beyond the humanoid ----------
 pub const CREATURE_MESH: u32 = 10; pub const VEHICLE_MESH: u32 = 11; pub const WHEEL_MESH: u32 = 12; pub const ARCH_MESH: u32 = 13; pub const GLASS_MESH: u32 = 14; pub const MYTHIC_MESH: u32 = 15; pub const INTERIOR_MESH: u32 = 16;
 /// Seeded creature parameters: everything about the body plan comes from the seed.
@@ -628,6 +710,21 @@ mod tests {
         assert!(v.iter().all(|v| v.pos[1] > 0.1 && v.pos[1] < 1.1 && v.pos[0].abs() <= 1.05));
     }
 
+    #[test]
+    fn tree_parts_are_watertight_and_sized() {
+        let (v, i) = tree_trunk(); assert_watertight(&tris_u32(&i)); assert!(v.iter().any(|x| x.pos[1] > 1.3), "limbs reach into the crown");
+        let (v, i) = tree_crown(); assert_watertight(&tris_u32(&i)); assert!(v.len() > 3000);
+        assert!(v.iter().all(|x| x.pos[0].abs() < 1.6 && x.pos[1] > 0.05 && x.pos[1] < 1.1), "crown stays in canopy space");
+    }
+    #[test]
+    fn fern_and_log_are_watertight() {
+        for (name, (v, i)) in [("fern", fern()), ("log", log())] { assert!(v.len() > 100, "{name}"); eprintln!("checking {name}"); assert_watertight(&tris_u32(&i)); }
+    }
+    #[test]
+    fn fern_and_log_sit_on_ground_in_bounds() {
+        let (v, _) = fern(); assert!(v.iter().all(|x| x.pos[1] > -0.1 && x.pos[1] < 0.7 && x.pos[0].abs() < 0.9));
+        let (v, _) = log(); assert!(v.iter().all(|x| x.pos[1] > -0.1 && x.pos[1] < 0.7 && x.pos[0].abs() < 1.2));
+    }
     #[test]
     fn canopy_has_no_pinched_edges() { let (_, i) = canopy(); assert_watertight(&tris_u32(&i)); }
     #[test]

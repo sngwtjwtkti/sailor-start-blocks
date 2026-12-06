@@ -81,6 +81,21 @@ pub fn judge_game(text: &str, prompt: &str) -> Judgement {
     let feedback = serde_json::to_string(&p).map(|s| s.contains("\"act\":\"message\"") || s.contains("\"act\":\"cue\"") || s.contains("\"act\":\"shake\"")).unwrap_or(false) || !p.hud.is_empty();
     k.push(c("tells the player what is happening", feedback && (!p.objective.is_empty() || !p.hud.is_empty()), Sev::Warn, format!("{} HUD line(s), {} objective line(s)", p.hud.len(), p.objective.len())));
 
+    // camera: the chosen perspective must keep the player in frame and not hidden behind scenery (first person is exempt)
+    let au = crate::perspective::audit(&p);
+    if au.samples > 0 {
+        let (h, o) = (au.hidden_frac(), au.offscreen_frac());
+        let at = au.first_bad.map(|b| format!(" (first at {:.0}, {:.0}, {:.0})", b[0], b[1], b[2])).unwrap_or_default();
+        k.push(c("camera keeps the player in view", h <= 0.4 && o <= 0.4, Sev::Fail, format!("{:.0}% of {} spots hide the player, {:.0}% leave the frame{at}", h * 100.0, au.samples, o * 100.0)));
+        k.push(c("camera never loses the player", h <= 0.05 && o <= 0.05, Sev::Warn, format!("hidden {:.0}%, off-screen {:.0}%: try occlusion \"fade\", another preset or a wider fov", h * 100.0, o * 100.0)));
+    }
+
+    // scene: a game that sets an environment gets its landscape reviewed like an environment artist would review a blockout
+    if let Some(rep) = crate::art_director::review_project(&p) {
+        k.push(c("scene composition is sound", rep.hard_pass() && rep.score >= 45, Sev::Fail, format!("art director score {}/100{}", rep.score, if rep.summary().is_empty() { String::new() } else { format!(": {}", rep.summary()) })));
+        k.push(c("scene reads as directed", rep.score >= 80, Sev::Warn, format!("score {}/100: depth layers, open vista, landmark, treeline, spacing, variety, budget", rep.score)));
+    }
+
     // progress saves work for this particular game
     let save_ok = (|| -> Result<(), String> {
         let mut a = instantiate(p.clone()); for _ in 0..300 { a.step(); }

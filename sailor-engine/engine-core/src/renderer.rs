@@ -23,6 +23,8 @@ struct Globals {
     view_proj: [[f32; 4]; 4], light_proj: [[f32; 4]; 4], sun_dir: [f32; 4], sun_color: [f32; 4],
     ambient: [f32; 4], sky: [f32; 4], eye: [f32; 4],
     light_count: [f32; 4], lights: [GpuLight; MAX_LIGHTS],
+    /// x = forest-floor look 0..1 (mossy ground, leaf litter, dappled light), yzw reserved.
+    look: [f32; 4],
 }
 #[repr(C)]
 #[derive(Copy, Clone, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -317,6 +319,23 @@ fn taa_targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tone_layou
 fn halton(mut i: u32, base: u32) -> f32 { let (mut f, mut r) = (1.0, 0.0); while i > 0 { f /= base as f32; r += f * (i % base) as f32; i /= base; } r }
 /// Sub-pixel camera jitter in NDC for frame `n` (8-sample Halton(2,3) pattern, centred on the pixel).
 pub fn taa_jitter(n: u32, w: u32, h: u32) -> (f32, f32) { let i = n % 8 + 1; ((halton(i, 2) - 0.5) * 2.0 / w.max(1) as f32, (halton(i, 3) - 0.5) * 2.0 / h.max(1) as f32) }
+/// Depth of field and camera motion blur are a choice, not a default: both start at 0 (a sharp image) except in portrait/backdrop shots, which
+/// are defocused on purpose. A game sets them with `player.camera.dof` / `motion_blur` (0..1); `SAILOR_DOF` / `SAILOR_MOTION_BLUR` (a number) override.
+static BLUR_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub fn set_blur(dof: f32, motion: f32) { BLUR_BITS.store(((dof.clamp(0.0, 1.0).to_bits() as u64) << 32) | motion.clamp(0.0, 1.0).to_bits() as u64, std::sync::atomic::Ordering::Relaxed); }
+pub fn blur_strength() -> (f32, f32) {
+    let b = BLUR_BITS.load(std::sync::atomic::Ordering::Relaxed); let (d, m) = (f32::from_bits((b >> 32) as u32), f32::from_bits(b as u32));
+    let env = |k: &str, base: f32| crate::envx::var(k).ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 1.0)).unwrap_or(base);
+    (env("SAILOR_DOF", if portrait_set() { 1.0 } else { d }), env("SAILOR_MOTION_BLUR", m))
+}
+/// Thickness of the air (haze, height fog, distance fog): 1 = the engine's clear look. A game sets it with `environment.air`; `SAILOR_AIR` overrides.
+static AIR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+pub fn set_air(a: f32) { AIR_BITS.store(a.clamp(0.0, 4.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+pub fn air() -> f32 { crate::envx::var("SAILOR_AIR").ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 4.0)).unwrap_or_else(|| f32::from_bits(AIR_BITS.load(std::sync::atomic::Ordering::Relaxed))) }
+/// How much the ground reads as forest floor (0 = open grass, 1 = deep forest): a game's biome sets it, `SAILOR_FOREST_FLOOR` overrides.
+static FLOOR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn set_forest_floor(f: f32) { FLOOR_BITS.store(f.clamp(0.0, 1.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+pub fn forest_floor() -> f32 { crate::envx::var("SAILOR_FOREST_FLOOR").ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 1.0)).unwrap_or_else(|| f32::from_bits(FLOOR_BITS.load(std::sync::atomic::Ordering::Relaxed))) }
 pub fn taa_enabled() -> bool { quality_tier() >= 2 && crate::envx::var("SAILOR_TAA").as_deref() != Ok("0") }
 fn ssao_bg(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, depth: &wgpu::TextureView, post: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("SSAO inputs"), layout,
@@ -511,6 +530,8 @@ impl Scene {
             heavy(&|| crate::mesh_gen::creature(INSPECT_CREATURE_SEED)), heavy(&|| crate::mesh_gen::vehicle_body()), heavy(&|| crate::mesh_gen::wheel()), heavy(&|| crate::mesh_gen::arch()),
             heavy(&|| crate::mesh_gen::vehicle_glass()), heavy(&|| crate::mesh_gen::creature(crate::mesh_gen::mythic_seed())), heavy(&|| crate::mesh_gen::vehicle_interior())] { sources.push((m, None)); }
         sources.push(((cornea.vertices, cornea.indices), None));
+        // Ids 18.. are understory plants (terrain::FERN_MESH, LOG_MESH).
+        for m in [crate::mesh_gen::fern(), crate::mesh_gen::log()] { sources.push((m, None)); }
         let meshes = sources.into_iter().map(|((v, i), subs)| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = build_lods(&device, &v, &i, &subs, &bound); Mesh {
             bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
@@ -621,7 +642,7 @@ impl Scene {
     /// its coarser parent (or finer children) stays on screen, so the ground never has holes. The very first call builds everything inline.
     fn terrain_tiles(&mut self, cam: &Camera) -> Vec<DrawItem> {
         use crate::terrain_lod::TileKey;
-        let f = crate::lod::Frustum::from_view_proj(Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: 0.3, z_far: 9000.0 }.view_proj());
+        let f = crate::lod::Frustum::from_view_proj(Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: 0.3, z_far: 9000.0, ortho_h: cam.ortho_h }.view_proj());
         let wanted = crate::terrain_lod::select(cam.eye, Some(&f));
         let (build, drop) = self.tiles.update(&wanted);
         for k in drop { for map in [&mut self.tile_slots, &mut self.grass_slots] { if let Some(slot) = map.remove(&k) { self.free_slots.push(slot); } } self.tile_plants.remove(&k); }
@@ -672,7 +693,7 @@ impl Scene {
         if terrain_lod_enabled() {
             optical_items.retain(|d| d.mesh_id != crate::terrain::TERRAIN_MESH);
             optical_items.extend(self.terrain_tiles(cam));
-            lod_cam = Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: cam.z_near.max(0.3), z_far: cam.z_far.max(9000.0) }; cam = &lod_cam;
+            lod_cam = Camera { eye: cam.eye, target: cam.target, up: cam.up, fov_y: cam.fov_y, aspect: cam.aspect, z_near: cam.z_near.max(0.3), z_far: cam.z_far.max(9000.0), ortho_h: cam.ortho_h }; cam = &lod_cam;
         }
         let items = optical_items.as_slice();
         { let dt = (self.time - self.vfx_clock).clamp(0.0, 0.1); self.vfx_clock = self.time; if dt > 0.0 { self.simulate_vfx(dt); } else { self.vfx.flush(&self.queue, &self.pt_buf); } }
@@ -691,9 +712,9 @@ impl Scene {
         let (tw, th) = self.vp_size;
         let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(1.0).into(), light_count, lights };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), 0.0, 0.0, 0.0] };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
-            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), if crate::envx::var("SAILOR_DOF").as_deref() == Ok("0") { 0.0 } else { 1.0 }, if crate::envx::var("SAILOR_MOTION_BLUR").as_deref() == Ok("0") { 0.0 } else { 1.0 }, 1.0] };
+            sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, air()] };
         self.post_prev_vp = cam.view_proj();
         self.queue.write_buffer(&self.post, 0, bytemuck::bytes_of(&pg));
         if taa_on { let mut u = [0f32; 36]; u[..16].copy_from_slice(&self.taa_prev_vp.to_cols_array()); u[16..32].copy_from_slice(&cam.view_proj().inverse().to_cols_array());
@@ -987,7 +1008,7 @@ mod tests {
     }
     #[test]
     fn gpu_layout_matches_shader_offsets() {
-        assert_eq!(std::mem::size_of::<Globals>(), 608);
+        assert_eq!(std::mem::size_of::<Globals>(), 624);
         assert_eq!(std::mem::offset_of!(Globals, light_count), 208);
         assert_eq!(std::mem::offset_of!(Globals, lights), 224);
         assert_eq!(std::mem::size_of::<GpuLight>(), 48);
@@ -1038,7 +1059,7 @@ mod tests {
 mod post_tests {
     use super::*;
     #[test] fn cascades_contain_their_camera_frustum_slice_and_get_coarser() {
-        let cam = Camera { eye: Vec3::new(3.0, 2.0, -4.0), target: Vec3::new(30.0, 0.0, 20.0), up: Vec3::Y, fov_y: 60f32.to_radians(), aspect: 16.0 / 9.0, z_near: 0.1, z_far: 400.0 };
+        let cam = Camera { eye: Vec3::new(3.0, 2.0, -4.0), target: Vec3::new(30.0, 0.0, 20.0), up: Vec3::Y, fov_y: 60f32.to_radians(), aspect: 16.0 / 9.0, z_near: 0.1, z_far: 400.0, ortho_h: None };
         let sun = SUN_DIR.normalize(); let splits = cascade_splits(cam.z_far); let mut last = 0.0;
         for i in 0..CASCADES {
             let n = if i == 0 { cam.z_near } else { splits[i - 1] * 0.85 };

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sailor</string>
+    <string name="title_activity_main">Sailor</string>
+    <string name="package_name">build.sailor.app</string>
+    <string name="custom_url_scheme">build.sailor.app</string>
+</resources>

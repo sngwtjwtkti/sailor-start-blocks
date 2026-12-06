@@ -51,6 +51,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub ui: Option<UiSpec>,
     /// In-game shop (real-money purchases), rewarded ads and interstitials. Absent = the game has none.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub monetization: Option<crate::monetize::Monetization>,
+    /// The landscape around the arena: biome, lighting mood, density and focal point. Absent = the default landscape.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub environment: Option<crate::environment::EnvSpec>,
 }
 
 /// `look` is one of the ten built-in UI looks; `splash` shows the splash screen for `splash_seconds` (1..6) when the game starts.
@@ -150,11 +152,25 @@ fn d_throw_spread() -> f32 { 0.12 }
 pub struct DashSpec { pub speed: f32, pub secs: f32, #[serde(default)] pub cooldown: f32 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
-pub enum CameraMode { #[default] Follow, TopDown, Side, Isometric, FirstPerson }
+pub enum CameraMode { #[default] Follow, TopDown, Side, Isometric, FirstPerson, Fixed }
 /// `distance` in metres (3..30, default per mode); the player can still turn Follow and FirstPerson with the arrow keys.
+/// `preset` (side_scroller, top_down, isometric, third_person, first_person, fixed_cam, racing_chase) sets mode, lens, occlusion and movement lock
+/// together and replaces `mode`; every other field then overrides one part of the preset: `projection` (perspective|orthographic), `fov` (20..110 deg),
+/// `dof` / `motion_blur` (0..1, default 0 = sharp), `at` (fixed camera position), `lock` (none|x|z: the player cannot leave that plane), `occlusion` (none|pull_in|fade).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
-pub struct CameraSpec { #[serde(default)] pub mode: CameraMode, #[serde(default)] pub distance: Option<f32> }
+pub struct CameraSpec {
+    #[serde(default)] pub mode: CameraMode, #[serde(default)] pub distance: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub preset: Option<crate::perspective::Preset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub projection: Option<crate::perspective::Projection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub fov: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub at: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub lock: Option<crate::perspective::LockAxis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub occlusion: Option<crate::perspective::Occlusion>,
+    /// Depth-of-field and camera-motion-blur strength, 0 (off, the default: a sharp image) to 1 (full). Blur is a choice, not a default.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub dof: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub motion_blur: Option<f32>,
+}
 fn d_speed() -> f32 { 6.0 }
 fn d_jump() -> f32 { 8.5 }
 fn d_health() -> f32 { 100.0 }
@@ -457,6 +473,10 @@ impl Project {
         if self.player.air_jumps > 3 { v.push(Issue::err("player.air_jumps", "air_jumps must be 0 to 3")); }
         if let Some(d) = self.player.dash { if !(8.0..=40.0).contains(&d.speed) || !(0.05..=0.6).contains(&d.secs) || !(0.0..=5.0).contains(&d.cooldown) { v.push(Issue::err("player.dash", "dash needs speed 8..40, secs 0.05..0.6, cooldown 0..5")); } }
         if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
+        for (path, x) in [("player.camera.dof", self.player.camera.dof), ("player.camera.motion_blur", self.player.camera.motion_blur)] { if let Some(x) = x { if !(0.0..=1.0).contains(&x) { v.push(Issue::err(path, "blur strength must be 0 to 1 (0 = sharp, the default)")); } } }
+        if let Some(e) = &self.environment { for (path, msg) in e.issues() { v.push(Issue::err(path, msg)); } }
+        if let Some(f) = self.player.camera.fov { if !(20.0..=110.0).contains(&f) { v.push(Issue::err("player.camera.fov", "fov must be 20 to 110 degrees")); } }
+        if let Some(a) = self.player.camera.at { let [wx, wz] = self.world.half; if !a.iter().all(|x| x.is_finite()) || a[0].abs() > wx * 3.0 || a[2].abs() > wz * 3.0 || !(0.5..=80.0).contains(&a[1]) { v.push(Issue::err("player.camera.at", "camera position must be within 3x the arena and 0.5 to 80 m high")); } }
         if !(1.0..=20.0).contains(&self.player.speed) { v.push(Issue::err("player.speed", "speed must be between 1 and 20")); }
         if let Some(c) = &self.player.vehicle {
             if !(8.0..=28.0).contains(&c.max_speed) || !(4.0..=40.0).contains(&c.accel) || !(0.8..=4.0).contains(&c.turn) || !(1.0..=20.0).contains(&c.grip) { v.push(Issue::err("player.vehicle", "vehicle needs max_speed 8..28, accel 4..40, turn 0.8..4, grip 1..20")); }

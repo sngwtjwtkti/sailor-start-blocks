@@ -25,7 +25,7 @@ pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::M
 
 /// Optional movement abilities (all off by default, so older games behave exactly as before).
 #[derive(Copy, Clone, Debug, Default)]
-pub struct Moves { pub air_jumps: u32, pub dash_speed: f32, pub dash_secs: f32, pub dash_cooldown: f32, pub air_left: u32, pub dash_t: f32, pub dash_cd: f32, pub dash_dir: Vec2 }
+pub struct Moves { pub lock: crate::perspective::LockAxis, pub lock_at: f32, pub air_jumps: u32, pub dash_speed: f32, pub dash_secs: f32, pub dash_cooldown: f32, pub air_left: u32, pub dash_t: f32, pub dash_cd: f32, pub dash_dir: Vec2 }
 
 pub struct Sim {
     pub anim: Option<crate::animdata::Driver>, pub anim_pending: Vec<String>, pub tick_from: usize, pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
@@ -364,6 +364,7 @@ impl Sim {
             v.linear.z += (want.z - v.linear.z) * k;
             if let Some(d) = self.knock.take() { v.linear.x = d.x * 7.5; v.linear.z = d.z * 7.5; v.linear.y = 4.0; } // hit response: a shove away from the guard
             if inp.jump_released && v.linear.y > 0.0 { v.linear.y -= 30.0 * dt; } // let go early, jump short
+            let lock = self.moves.lock;
             let mv = &mut self.moves;
             if b.grounded() { mv.air_left = mv.air_jumps; }
             if self.jump.update(b.grounded(), v.linear.y, inp.jump_queued, &self.tuning) { v.linear.y = pc.jump_speed; self.events.push(GameEvent::Jumped); }
@@ -375,12 +376,15 @@ impl Sim {
                 mv.dash_dir = d; mv.dash_t = mv.dash_secs; mv.dash_cd = mv.dash_cooldown + mv.dash_secs; self.events.push(GameEvent::Dashed);
             }
             if mv.dash_t > 0.0 { mv.dash_t -= dt; v.linear.x = mv.dash_dir.x * mv.dash_speed; v.linear.z = mv.dash_dir.y * mv.dash_speed; v.linear.y = v.linear.y.max(0.0); }
+            match lock { crate::perspective::LockAxis::Z => v.linear.z = 0.0, crate::perspective::LockAxis::X => v.linear.x = 0.0, crate::perspective::LockAxis::None => {} }
             let ground_speed = Vec2::new(v.linear.x, v.linear.z).length();
             if b.grounded() && ground_speed > 1.0 {
                 self.stride += ground_speed * dt;
                 if self.stride >= 1.4 { self.stride -= 1.4; self.events.push(GameEvent::Footstep); }
             }
         }
+        // Perspective lock: the player stays on the plane the camera was built for (side-scrollers never drift into the screen).
+        if let (lock, Some(e)) = (self.moves.lock, self.player) { if let Some(t) = self.ecs.transforms.get_mut(e) { match lock { crate::perspective::LockAxis::Z => t.position.z = self.moves.lock_at, crate::perspective::LockAxis::X => t.position.x = self.moves.lock_at, crate::perspective::LockAxis::None => {} } } }
         self.input.jump_queued = false; self.input.dash_queued = false;
         // Integrate.
         for &e in &ids {

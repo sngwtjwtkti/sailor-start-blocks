@@ -1,4 +1,14 @@
 # Roadmap
+## Production operations (uploaded five-system brief)
+- [x] Wire Modal GPU securely: private sailor-gpu service deployed; real authenticated A100-SXM4-80GB CUDA 12.4 calculation/readback passed; native command and private worker are connected, app unchanged.
+- [ ] Optional TRELLIS inference activation: intentionally blocked by checkpoint checksum inventory and reviewed DINOv3/RMBG/sparse-decoder permissions; not part of the GPU connectivity check.
+- [x] Native IME/composition/key-label service contracts and maintained WebAuthn verification adapter; physical platform input/biometric acceptance still pending.
+- [x] Locale number/plural/time/unit contracts, pseudolocalization and measured-bounds/RTL audit utilities; not automatic UI integration.
+- [x] Evidence-based Linux/Proton/Deck integrity compatibility matrix; no target certification claimed.
+- [x] Durable SQLite studio roles/invitations and signed bounded-retry webhook outbox; service APIs only, not live creator routes.
+- [x] Private release-ring service contracts: expiring/revocable invites/sessions, embargo, frame mosaic and feedback; not connected to published pack transport.
+- [x] Native operations compile and 21 contract tests pass; seven role/private-access requirements cases pass; Modal native executable and real A100 flow verified.
+- [ ] Earlier five-system production rollout: blocked on an authenticated native host/pack transport and real OS/biometric/Deck devices; current user narrowed the immediate work to Modal GPU wiring. See operations/README.md for exact acceptance gaps.
 - [x] Character Phase 3 (SG-002): semantic edge-flow guides, adaptive field-aligned all-quad remesh, quad valence optimisation, per-quad-tile detail bake (normal/displacement/AO), local repair + seam stitching; 74/88 gates, 265 release tests
 - [ ] Phase 3 open gates: closed edge loops around joints (0–5 per character) and eye/mouth rings (0/3) do not form; irregular vertices 11–13% (target ≤12%). Needs a lattice-based quad extraction (Instant-Meshes-style position field) or skeleton-swept limb topology instead of triangle pairing
 - [x] DCC Phase A: half-edge mesh, Euler ops, extrude/inset/bevel/loop cut/bridge/mirror, voxel booleans (sailor-engine/engine-core/src/dcc)

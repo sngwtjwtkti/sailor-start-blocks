@@ -1,0 +1,11 @@
+{
+  "appId": "build.sailor.app",
+  "appName": "Sailor",
+  "webDir": "www",
+  "server": { "url": "https://sailor.build/#/home", "cleartext": false, "allowNavigation": ["sailor.build", "*.sailor.build", "*.sailor.games", "js.stripe.com", "*.stripe.com"] },
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "PushNotifications": { "presentationOptions": ["badge", "sound", "alert"] },
+    "SplashScreen": { "launchShowDuration": 0 }
+  }
+}

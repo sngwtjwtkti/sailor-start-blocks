@@ -8,13 +8,15 @@ pub const TRUNK_MESH: u32 = 6;
 pub const CANOPY_MESH: u32 = 7;
 pub const WATER_MESH: u32 = 8;
 pub const ROCK_MESH: u32 = 9;
+/// Understory meshes, appended after the cornea mesh (id 17) so existing ids stay stable.
+pub const FERN_MESH: u32 = 18; pub const LOG_MESH: u32 = 19;
 pub const TERRAIN_MATERIAL: u32 = 5;
 pub const WATER_MATERIAL: u32 = 6;
 pub const WATER_LEVEL: f32 = -0.8;
-const EXTENT: f32 = 90.0;
+pub const EXTENT: f32 = 90.0;
 pub const LAKE: (f32, f32, f32) = (34.0, 6.0, 15.0); // centre x, z, radius
 
-fn hash(xi: i32, zi: i32, seed: u32) -> f32 {
+pub fn hash(xi: i32, zi: i32, seed: u32) -> f32 {
     let mut h = (xi as u32).wrapping_mul(374761393) ^ (zi as u32).wrapping_mul(668265263) ^ seed;
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     (h & 65535) as f32 / 65535.0
@@ -108,9 +110,9 @@ fn lathe(profile: &[(f32, f32)], seg: u32) -> (Vec<Vertex>, Vec<u32>) {
     }
     (vs, is)
 }
-pub fn trunk_mesh() -> (Vec<Vertex>, Vec<u32>) { lathe(&[(1.0, 0.0), (0.7, 1.0)], 10) }
+pub fn trunk_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::tree_trunk() }
 /// Lobed, watertight foliage crown (replaces the old two-tier cone).
-pub fn canopy_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::canopy() }
+pub fn canopy_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::tree_crown() }
 pub fn rock_mesh() -> (Vec<Vertex>, Vec<u32>) { crate::mesh_gen::rock(5) }
 
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +153,10 @@ pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
             }
             1 => { let sway = wind_sway(p.pos, t, 0.09); // bush
                 out.push(item(2, crate::material::LEAF_MATERIAL, sway_model(p.pos + Vec3::Y * 0.3 * s, sway, Vec3::new(0.9, 0.6, 0.9) * s), [0.5 * g, 0.72 * g, 0.32 * g, 1.0])); }
+            3 => { let sway = wind_sway(p.pos, t, 0.07); // fern
+                out.push(item(FERN_MESH, crate::material::LEAF_MATERIAL, sway_model(p.pos, sway, Vec3::new(1.1, 1.0, 1.1) * s), [0.36 * g, 0.62 * g, 0.28 * g, 1.0])); }
+            4 => out.push(item(LOG_MESH, crate::material::BARK_MATERIAL, Mat4::from_scale_rotation_translation(Vec3::splat(s),
+                Quat::from_rotation_y(p.tint * 6.28), p.pos - Vec3::Y * 0.04 * s), [0.5, 0.36, 0.24, 1.0])),
             _ => out.push(item(ROCK_MESH, TERRAIN_MATERIAL, Mat4::from_scale_rotation_translation(Vec3::new(1.3, 0.8, 1.1) * s,
                 Quat::from_rotation_y(p.tint * 6.0), p.pos - Vec3::Y * 0.1 * s), [1.0; 4])),
         }
@@ -204,7 +210,7 @@ mod tests {
     }
     #[test]
     fn lathe_faces_point_outward() {
-        for (vs, is) in [trunk_mesh()] {
+        for (vs, is) in [lathe(&[(1.0, 0.0), (0.7, 1.0)], 10)] {
             for t in is.chunks(3) {
                 let p = |k: usize| Vec3::from(vs[t[k] as usize].pos);
                 let face = (p(1) - p(0)).cross(p(2) - p(0));

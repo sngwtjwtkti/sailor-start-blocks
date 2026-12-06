@@ -3,6 +3,7 @@ struct Globals {
     view_proj: mat4x4<f32>, light_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>,
     ambient: vec4<f32>, sky: vec4<f32>, eye: vec4<f32>,
     light_count: vec4<f32>, lights: array<Light, 8>,
+    look: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var<storage, read> bones: array<mat4x4<f32>>;
@@ -97,7 +98,7 @@ fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xff
     let y = t_height(x, z);
     let clip0 = g.view_proj * vec4<f32>(x, y, z, 1.0);
     if (abs(clip0.x) > clip0.w * 1.35 || abs(clip0.y) > clip0.w * 1.35 || clip0.w < 0.0) { return o; }
-    if (gr(seed, 2u) > t_grass_weight(x, z)) { return o; }
+    if (gr(seed, 2u) > t_grass_weight(x, z) * (1.0 - 0.7 * g.look.x)) { return o; } // forest floors carry sparse grass
     let grow = 1.0 + 0.9 * f32(level); let ang = gr(seed, 3u) * 6.2831853; let sa = sin(ang); let ca = cos(ang);
     let side = vec3<f32>(ca, 0.0, sa); let front = vec3<f32>(-sa, 0.0, ca);
     let height = (0.22 + 0.45 * gr(seed, 4u)) * grow; let width = 0.035 * grow * (0.7 + 0.6 * gr(seed, 5u)); let bend = (0.25 + 0.5 * gr(seed, 6u)) * height;
@@ -416,8 +417,8 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         let w_lin = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz));
         let detail = dot(base, vec3<f32>(0.33)) * 1.6; // layer-0 luminance as micro detail
         let rock_n = t_noise(i.world.x * 1.3, i.world.z * 1.3 + i.world.y, 23u);
-        let grass = vec3<f32>(0.11, 0.25, 0.05) * (0.8 + detail * 0.4);
-        let dirt = vec3<f32>(0.24, 0.15, 0.08) * (0.75 + t_noise(i.world.x * 2.0, i.world.z * 2.0, 29u) * 0.5);
+        var grass = vec3<f32>(0.11, 0.25, 0.05) * (0.8 + detail * 0.4);
+        var dirt = vec3<f32>(0.24, 0.15, 0.08) * (0.75 + t_noise(i.world.x * 2.0, i.world.z * 2.0, 29u) * 0.5);
         let rock = vec3<f32>(0.20, 0.19, 0.18) * (0.6 + rock_n * 0.8) * (0.45 + dot(ta, vec3<f32>(0.33)) * 1.3);
         let snow = vec3<f32>(0.85, 0.88, 0.93);
         // Height-based layer blending: each layer has a micro-height, so transitions break up (dirt pokes through grass, rock through snow) instead of cross-fading.
@@ -425,6 +426,15 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         let top = max(max(w_lin.x + lh.x, w_lin.y + lh.y), max(w_lin.z + lh.z, w_lin.w + lh.w));
         let wb = max(w_lin + lh - vec4<f32>(top - 0.22), vec4<f32>(0.0)) * select(vec4<f32>(0.0), vec4<f32>(1.0), w_lin > vec4<f32>(0.002));
         let w = select(w_lin, wb / max(wb.x + wb.y + wb.z + wb.w, 0.0001), wb.x + wb.y + wb.z + wb.w > 0.0001);
+        // Forest floor (g.look.x): mossy, shaded ground with leaf-litter patches and dappled light, fading out toward open grass.
+        let ff = g.look.x;
+        if (ff > 0.001) {
+            let litter = smoothstep(0.42, 0.62, t_noise(i.world.x * 0.7, i.world.z * 0.7, 41u));
+            let moss = vec3<f32>(0.055, 0.15, 0.04) * (0.8 + detail * 0.5); let leaves = vec3<f32>(0.20, 0.11, 0.045) * (0.7 + t_noise(i.world.x * 4.0, i.world.z * 4.0, 43u) * 0.6);
+            let dapple = 0.62 + 0.55 * smoothstep(0.5, 0.7, t_noise(i.world.x * 0.45 + 3.0, i.world.z * 0.45, 47u));
+            grass = mix(grass, mix(moss, leaves, litter * 0.8) * dapple, ff * 0.85);
+            dirt = mix(dirt, leaves * 0.8 * dapple, ff * 0.7);
+        }
         base = grass * w.x + dirt * w.y + rock * w.z + snow * w.w;
         roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0; orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
         n = normalize(mix(n, detail_n, w.z)); // rock grain and cracks on steep faces and boulders
@@ -436,7 +446,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         roughness = 0.045; metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
     }
     if (grass_blade) {
-        let tip = i.uv.y; let root = vec3<f32>(0.020, 0.055, 0.012); let top = vec3<f32>(0.20, 0.34, 0.07) * (0.8 + i.uv.x * 1.2);
+        let tip = i.uv.y; let root = vec3<f32>(0.020, 0.055, 0.012); let top = mix(vec3<f32>(0.20, 0.34, 0.07), vec3<f32>(0.09, 0.22, 0.05), g.look.x * 0.75) * (0.8 + i.uv.x * 1.2);
         base = mix(root, top, smoothstep(0.0, 1.0, tip)); roughness = 0.55; metallic = 0.0; orm = vec3<f32>(mix(0.35, 1.0, tip), 1.0, 0.0);
         if (!front) { n = -n; }
     }
@@ -506,7 +516,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     if(skin){diffuse_irradiance+=(vec3<f32>(1.0)-env_f)*irradiance*amb*orm.r;}
     // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
     c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
-    let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055), 0.0, 1.0) * select(1.0, 0.6, water);
+    let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055 * g.eye.w), 0.0, 1.0) * select(1.0, 0.6, water);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
     var out:SurfaceOutput;
     out.color=vec4<f32>(max(c,vec3<f32>(0.0)),max(i.color.a,0.01));

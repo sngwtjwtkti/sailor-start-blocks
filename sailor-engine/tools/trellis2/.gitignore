@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+bench_out/
+*.glb
+.modal.toml
+.venv/

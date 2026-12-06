@@ -4,6 +4,11 @@
 
 pub mod garment;
 pub mod ai;
+pub mod perspective;
+pub mod environment;
+pub mod scenedir;
+pub mod art_director;
+pub mod assetkit;
 pub mod fluid;
 pub mod animlayers;
 pub mod ik;
@@ -144,3 +149,4 @@ pub mod rig;
 pub mod dynamics;
 pub mod appearance;
 pub mod look;
+pub mod modal_gpu;
