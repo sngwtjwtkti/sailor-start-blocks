@@ -12,7 +12,7 @@ pub struct HVertex { pub pos: [f32; 3], pub n: [f32; 3], pub uv: [f32; 2], pub s
 #[repr(C)] #[derive(Copy, Clone, Pod, Zeroable)]
 struct U { vp: [[f32; 4]; 4], eye: [f32; 4], lvp: [[[f32; 4]; 4]; 3], ldir: [[f32; 4]; 3], lcol: [[f32; 4]; 3], p: [f32; 4], r: [f32; 4] }
 
-pub struct HeroMesh { pub verts: Vec<HVertex>, pub idx: Vec<u32>, pub shadow_count: u32, pub glass: Vec<u32>, pub texture: image::RgbaImage, pub skin_maps: Option<(image::RgbaImage, image::RgbaImage)>, pub eye_map: Option<image::RgbaImage>, pub hair_map: Option<image::RgbaImage>, pub mat_map: Option<image::RgbaImage>, pub body_maps: Option<(image::RgbaImage, image::RgbaImage)> }
+pub struct HeroMesh { pub verts: Vec<HVertex>, pub idx: Vec<u32>, pub shadow_count: u32, pub glass: Vec<u32>, pub texture: image::RgbaImage, pub skin_maps: Option<(image::RgbaImage, image::RgbaImage)>, pub eye_map: Option<image::RgbaImage>, pub hair_map: Option<image::RgbaImage>, pub mat_map: Option<image::RgbaImage>, pub body_maps: Option<(image::RgbaImage, image::RgbaImage)>, pub fabrics: Option<crate::fabrics::FabricLib> }
 
 /// Area-weighted normals accumulated across UV-seam duplicates so seams don't show as lighting creases.
 pub fn welded_normals(pos: &[Vec3], idx: &[u32]) -> Vec<Vec3> {
@@ -96,7 +96,7 @@ pub fn build_mesh_ex(pos: &[Vec3], uv: &[[f32; 2]], idx: &[u32], region: &[f32],
     eprintln!("hero: ambient occlusion for {} vertices in {:.1}s", pos.len(), t0.elapsed().as_secs_f32());
     let verts = (0..pos.len()).map(|i| HVertex { pos: pos[i].into(), n: n[i].into(), uv: uv[i], skin: region[i], ao: ao[i], col: cols[i], mat: mats[i] }).collect();
     let shadow_count = opaque.len() as u32; opaque.extend_from_slice(&hair);
-    HeroMesh { verts, idx: opaque, shadow_count, glass, texture, skin_maps: None, eye_map: None, hair_map: None, mat_map: None, body_maps: None }
+    HeroMesh { verts, idx: opaque, shadow_count, glass, texture, skin_maps: None, eye_map: None, hair_map: None, mat_map: None, body_maps: None, fabrics: None }
 }
 
 pub struct Shot { pub name: String, pub eye: Vec3, pub target: Vec3, pub fov_deg: f32, pub w: u32, pub h: u32 }
@@ -154,6 +154,22 @@ pub fn render(mesh: &HeroMesh, shots: &[Shot], samples: u32, out_dir: &str) -> R
     let (ba, bd) = match &mesh.body_maps { Some((a, d)) => (upload(a, wgpu::TextureFormat::Rgba8UnormSrgb), upload(d, wgpu::TextureFormat::Rgba8Unorm)),
         None => (upload(&flat, wgpu::TextureFormat::Rgba8UnormSrgb), upload(&flat, wgpu::TextureFormat::Rgba8Unorm)) };
     let (ev, hv_, mv) = (opt(&mesh.eye_map, wgpu::TextureFormat::Rgba8UnormSrgb), opt(&mesh.hair_map, wgpu::TextureFormat::Rgba8UnormSrgb), opt(&mesh.mat_map, wgpu::TextureFormat::Rgba8Unorm));
+    // fabric library as 2D-array textures (colour = sRGB tint/print, nr = normal xy + roughness + tile size); one flat layer when absent
+    let upload_array = |imgs: &[&image::RgbaImage], fmt: wgpu::TextureFormat| {
+        let n = imgs.len() as u32; let (w, h) = (imgs[0].width(), imgs[0].height());
+        let levels: Vec<Vec<image::RgbaImage>> = imgs.iter().map(|i| mips(i)).collect(); let nm = levels[0].len() as u32;
+        let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("fabric array"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: n },
+            mip_level_count: nm, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: fmt, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        for (li, lv) in levels.iter().enumerate() { for (m, l) in lv.iter().enumerate() {
+            queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: m as u32, origin: wgpu::Origin3d { x: 0, y: 0, z: li as u32 }, aspect: wgpu::TextureAspect::All }, l.as_raw(),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * l.width()), rows_per_image: Some(l.height()) }, wgpu::Extent3d { width: l.width(), height: l.height(), depth_or_array_layers: 1 }); } }
+        tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
+    };
+    let (fc, fnr) = match &mesh.fabrics {
+        Some(f) if !f.color.is_empty() => (upload_array(&f.color.iter().collect::<Vec<_>>(), wgpu::TextureFormat::Rgba8UnormSrgb), upload_array(&f.nr.iter().collect::<Vec<_>>(), wgpu::TextureFormat::Rgba8Unorm)),
+        _ => (upload_array(&[&flat], wgpu::TextureFormat::Rgba8UnormSrgb), upload_array(&[&flat], wgpu::TextureFormat::Rgba8Unorm)) };
+    let fsamp = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear,
+        anisotropy_clamp: 16, address_mode_u: wgpu::AddressMode::Repeat, address_mode_v: wgpu::AddressMode::Repeat, ..Default::default() });
     let samp = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear,
         anisotropy_clamp: 16, address_mode_u: wgpu::AddressMode::ClampToEdge, address_mode_v: wgpu::AddressMode::ClampToEdge, ..Default::default() });
 
@@ -209,6 +225,9 @@ pub fn render(mesh: &HeroMesh, shots: &[Shot], samples: u32, out_dir: &str) -> R
         wgpu::BindGroupLayoutEntry { binding: 9, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
         wgpu::BindGroupLayoutEntry { binding: 10, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
         wgpu::BindGroupLayoutEntry { binding: 11, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
+        wgpu::BindGroupLayoutEntry { binding: 12, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }, count: None },
+        wgpu::BindGroupLayoutEntry { binding: 13, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }, count: None },
+        wgpu::BindGroupLayoutEntry { binding: 14, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
     ] });
     let main_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &main_layout, entries: &[
         wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&tv) },
@@ -216,7 +235,8 @@ pub fn render(mesh: &HeroMesh, shots: &[Shot], samples: u32, out_dir: &str) -> R
         wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&ssamp) },
         wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&sa) }, wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&sd) },
         wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&ev) }, wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&hv_) }, wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&mv) },
-        wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&ba) }, wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&bd) } ] });
+        wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&ba) }, wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&bd) },
+        wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&fc) }, wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&fnr) }, wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::Sampler(&fsamp) } ] });
     let main_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&main_layout], push_constant_ranges: &[] });
     let hdr_fmt = wgpu::TextureFormat::Rgba16Float;
     let vlayout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<HVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex,

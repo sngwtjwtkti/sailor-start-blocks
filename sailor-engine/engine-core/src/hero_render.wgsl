@@ -18,6 +18,9 @@ struct U {
 @group(0) @binding(9) var mat_tex: texture_2d<f32>;
 @group(0) @binding(10) var body_alb: texture_2d<f32>;
 @group(0) @binding(11) var body_det: texture_2d<f32>;
+@group(0) @binding(12) var fab_col: texture_2d_array<f32>;
+@group(0) @binding(13) var fab_nr: texture_2d_array<f32>;
+@group(0) @binding(14) var fsamp: sampler;
 
 struct VI { @location(0) pos: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) mat: f32 };
 struct VO { @builtin(position) cp: vec4<f32>, @location(0) wp: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) skin: f32, @location(4) ao: f32, @location(5) col: vec3<f32>, @location(6) @interpolate(flat) mat: f32 };
@@ -176,6 +179,23 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         // sewn-garment fabric: UVs are the flat pattern panel in metres, so weave scale is physical and never stretches.
         // fabric id in in.skin: <1.5 plain weave (cotton), <2.5 twill (chino/denim), else knit (jersey)
         let p = in.uv; let fid = in.skin;
+        if (fid > 9.5) {
+            // library fabric: real CC0 PBR maps tiled by physical size. 'tint' maps (alpha 0.5) carry only the weave pattern and take the garment colour; 'print' maps keep their dyes.
+            let layer = i32(fid + 0.5) - 10;
+            let tile = max(textureSampleLevel(fab_nr, fsamp, vec2<f32>(0.5, 0.5), layer, 10.0).a, 0.02);
+            let fuv = p / tile; let fdx = dpdx(fuv); let fdy = dpdy(fuv);
+            let fc = textureSampleGrad(fab_col, fsamp, fuv, layer, fdx, fdy);
+            let fn_ = textureSampleGrad(fab_nr, fsamp, fuv, layer, fdx, fdy);
+            albedo = select(in.col * fc.rgb * 2.0, fc.rgb, fc.a > 0.9);
+            rough_gen = clamp(fn_.b, 0.35, 1.0); sheen_amt = mix(0.35, 1.0, fn_.b);
+            let nxy = (fn_.rg * 2.0 - vec2<f32>(1.0, 1.0));
+            let nzz = sqrt(max(1.0 - dot(nxy, nxy), 0.05));
+            let dp1 = dpdx(in.wp); let dp2 = dpdy(in.wp); let du1 = dpdx(p); let du2 = dpdy(p);
+            let p2 = cross(dp2, n); let p1 = cross(n, dp1); let tt = p2 * du1.x + p1 * du2.x; let bb = p2 * du1.y + p1 * du2.y;
+            let im = inverseSqrt(max(max(dot(tt, tt), dot(bb, bb)), 1e-20));
+            let bumped = normalize(tt * im * nxy.x - bb * im * nxy.y + n * nzz);
+            if (all(bumped == bumped)) { n = bumped; }
+        } else {
         let fw = max(length(fwidth(p)), 1e-6);
         var h = 0.0; var period = 0.0011;
         if (fid < 1.5) { let f = 1.0 / period; h = sin(p.x * f * 6.2832) * sin(p.y * f * 6.2832) * 0.5 + 0.5; }
@@ -194,6 +214,7 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         let g = vec2<f32>(dpdx(h), dpdy(h)) * 0.35 * fade;
         let bumped = normalize(n - (tt * im * g.x + bb * im * g.y));
         if (all(bumped == bumped)) { n = bumped; }
+        }
     }
     else if (m == 3) { albedo = vec3<f32>(0.72, 0.68, 0.60); skin = 0.3; }
     else if (m == 4) { albedo = vec3<f32>(0.18, 0.05, 0.05); skin = 0.6; }

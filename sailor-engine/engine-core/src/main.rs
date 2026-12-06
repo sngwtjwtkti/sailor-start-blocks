@@ -373,7 +373,11 @@ fn main() {
         if std::env::args().any(|a| a == "--body-only") { return; }
         let col = garment::Collider::new(&body, &b.indices, 0.012);
         let (mut pos, mut uv, mut idx, mut cols, mut mats) = (body.clone(), vec![[0.0f32; 2]; body.len()], b.indices.clone(), vec![[0.42f32, 0.27, 0.19]; body.len()], vec![10.0f32; body.len()]);
-        let palette = [[0.16f32, 0.11, 0.06], [0.05, 0.06, 0.045], [0.30, 0.26, 0.20]]; let fabrics: Vec<f32> = argv("--fabrics").map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default();
+        let palette = [[0.16f32, 0.11, 0.06], [0.05, 0.06, 0.045], [0.30, 0.26, 0.20]]; let fablib = fabrics::default_dir().and_then(|d| fabrics::load(&d).map_err(|e| eprintln!("fabric library: {e}")).ok());
+        let fabrics: Vec<f32> = argv("--fabrics").map(|s| s.split(',').filter_map(|x| match &fablib { Some(l) => l.id(x), None => x.trim().parse().ok() }).collect()).unwrap_or_default();
+        // per-garment colour as sRGB hex ("#8a1c2b,#222"), converted to linear; falls back to the built-in palette
+        let hexcols: Vec<[f32; 3]> = argv("--colors").map(|s| s.split(',').filter_map(|h| { let h = h.trim().trim_start_matches('#'); if h.len() != 6 { return None; }
+            let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok().map(|v| { let x = v as f32 / 255.0; if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) } }); Some([c(0)?, c(2)?, c(4)?]) }).collect()).unwrap_or_default();
         let mut gregion: Vec<f32> = vec![];
         let mut collider_pos = body.clone(); let mut collider_idx = b.indices.clone(); let mut report = vec![];
         for (gi, sp) in specs.iter().enumerate() {
@@ -414,7 +418,7 @@ fn main() {
             report.push(serde_json::json!({"spec": sp, "vertices": g.pos.len(), "seam_gap_max_mm": st.max_seam_gap_mm, "body_penetrations": st.body_penetration, "max_stretch": st.max_stretch}));
             let hem_edges = { let (_, _, _, n) = garment::hem_strips(&g, 0.015, 0.0012); n };
             if let Some(r) = report.last_mut() { r["free_edges"] = serde_json::json!(hem_edges); }
-            let base = pos.len() as u32; let colr = palette[gi % palette.len()];
+            let base = pos.len() as u32; let colr = hexcols.get(gi).copied().unwrap_or(palette[gi % palette.len()]);
             for i in 0..g.pos.len() { pos.push(g.pos[i]); uv.push(g.uv[i]); cols.push(colr); mats.push(10.0); gregion.push(*fabrics.get(gi).unwrap_or(&1.0)); }
             for t in g.idx.chunks(3) { idx.extend_from_slice(&[base + t[0], base + t[1], base + t[2]]); }
             let (hp, hu, hi, free_edges) = if std::env::var("SAILOR_NO_HEMS").is_ok() { (vec![], vec![], vec![], 0) } else { garment::hem_strips(&g, 0.015, 0.0012) };
@@ -447,7 +451,7 @@ fn main() {
         let mut region = vec![1.0f32; body.len()]; region.extend(gregion);
         region.resize(pos.len(), 1.0);
         let mut hm = hero_render::build_mesh_ex(&pos, &uv, &idx, &region, &mats, &cols, image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 200, 200, 255])));
-        hm.hair_map = hair_map;
+        hm.hair_map = hair_map; hm.fabrics = fablib;
         let shots = vec![
             hero_render::Shot { name: "drape_front".into(), eye: glam::Vec3::new(0.0, 1.05, 5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
             hero_render::Shot { name: "drape_three_quarter".into(), eye: glam::Vec3::new(-2.6, 1.15, 4.5), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
