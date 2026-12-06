@@ -171,6 +171,8 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print,
         fm = np.all(comp[F] == pi, axis=1)
         pf = local[rep[F[fm]]]
         pf = pf[(pf[:, 0] != pf[:, 1]) & (pf[:, 1] != pf[:, 2]) & (pf[:, 0] != pf[:, 2])]
+        if len(pf) == 0:  # a piece without triangles cannot be simulated (degenerate panel): leave it where it is
+            log(f"  piece {pi}: no triangles, left in place"); continue
         geo = trimesh(P[vid], pf)
         rgeo = trimesh(rest[vid], pf)
         for g_ in (geo, rgeo):
@@ -186,6 +188,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print,
     for a, b in sew:
         a, b = rep[a], rep[b]
         pa, pb = comp[a], comp[b]
+        if pa not in slot_of or pb not in slot_of: continue
         if pa > pb:
             a, b, pa, pb = b, a, pb, pa
         groups.setdefault((pa, pb), []).append([local[a], local[b]])
