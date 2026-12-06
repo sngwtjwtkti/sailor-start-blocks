@@ -1,7 +1,7 @@
 //! Deterministic in-memory PBR textures: no downloads or working-directory dependencies.
 /// Map resolution. Patterns are authored on a 256-texel lattice (`BASE`) and sampled at SIZE, so raising SIZE adds
 /// detail without changing the look; micro detail (pores, fibres) is added at full resolution on top.
-pub const SIZE: u32 = 512; pub const BASE: u32 = 256; pub const SCALE: u32 = SIZE / BASE;
+pub const SIZE: u32 = 1024; pub const BASE: u32 = 512; pub const SCALE: u32 = SIZE / BASE;
 /// Mip levels down to 4×4.
 pub const MIPS: u32 = SIZE.trailing_zeros() - 1;
 /// 0 floor, 1 crate, 2 gold, 3 grid, 4 skin, 5 woven fabric, 6 weathered metal, 7 rock/bark grain, 8 leaf.
@@ -40,10 +40,10 @@ pub const MATERIALS: [Material; 18] = [
     Material { roughness: 0.1, metallic: 0.0, tiling: 3.0, layer: 1 },
     Material { roughness: 1.0, metallic: 0.0, tiling: 1.0, layer: SURFACE_MODE + 3 },
     // 14..17: concrete, wood, rubber, chipped paint (roughness/metal multiply their maps; triplanar in world space).
-    Material { roughness: 1.0, metallic: 0.0, tiling: 0.9, layer: CONCRETE_LAYER },
-    Material { roughness: 1.0, metallic: 0.0, tiling: 1.3, layer: WOOD_LAYER },
-    Material { roughness: 1.0, metallic: 0.0, tiling: 2.0, layer: RUBBER_LAYER },
-    Material { roughness: 1.0, metallic: 1.0, tiling: 1.4, layer: PAINT_LAYER },
+    Material { roughness: 1.0, metallic: 0.0, tiling: 0.6, layer: CONCRETE_LAYER },
+    Material { roughness: 1.0, metallic: 0.0, tiling: 0.9, layer: WOOD_LAYER },
+    Material { roughness: 1.0, metallic: 0.0, tiling: 2.5, layer: RUBBER_LAYER },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: PAINT_LAYER },
 ];
 pub const CONCRETE_MATERIAL: u32 = 14; pub const WOOD_MATERIAL: u32 = 15; pub const RUBBER_MATERIAL: u32 = 16; pub const PAINT_MATERIAL: u32 = 17;
 pub const GLOSSY_MATERIAL: u32 = 12; pub const GLOW_MATERIAL: u32 = 13;
@@ -89,6 +89,45 @@ pub fn fbm(x: f32, y: f32, p: u32, octaves: u32, seed: u32) -> f32 {
     }
     sum / norm
 }
+
+fn ss(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+/// Value noise with separate periods per axis (long grain along x, fine across y).
+fn vn2(x: f32, y: f32, px: u32, py: u32, seed: u32) -> f32 {
+    let (xf, yf) = (x.floor(), y.floor()); let (fx, fy) = (x - xf, y - yf);
+    let (u, v) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+    let (x0, y0, x1, y1) = ((xf as i64).rem_euclid(px as i64) as u32, (yf as i64).rem_euclid(py as i64) as u32, ((xf + 1.0) as i64).rem_euclid(px as i64) as u32, ((yf + 1.0) as i64).rem_euclid(py as i64) as u32);
+    let a = hash(x0, y0, seed) + (hash(x1, y0, seed) - hash(x0, y0, seed)) * u; let b = hash(x0, y1, seed) + (hash(x1, y1, seed) - hash(x0, y1, seed)) * u; a + (b - a) * v
+}
+/// Anisotropic tileable fBm: `px` cells across the tile in x, `py` in y, octaves doubling both.
+pub fn fbm2(x: f32, y: f32, px: u32, py: u32, octaves: u32, seed: u32) -> f32 {
+    let (mut sum, mut amp, mut norm, mut ax, mut ay) = (0.0, 0.5, 0.0, px, py);
+    for o in 0..octaves { sum += vn2(x * ax as f32 / BASE as f32, y * ay as f32 / BASE as f32, ax, ay, seed + o * 37) * amp; norm += amp; amp *= 0.5; ax *= 2; ay *= 2; }
+    sum / norm
+}
+/// Like `worley` plus the vector (in cell units) from the sample to its nearest feature point.
+fn worley_v(x: f32, y: f32, cells: u32, seed: u32) -> (f32, f32, u32, f32, f32) {
+    let k = cells as f32 / BASE as f32; let (u, v) = (x * k, y * k); let (iu, iv) = (u.floor() as i32, v.floor() as i32);
+    let (mut f1, mut f2, mut id, mut vx, mut vy) = (9.0f32, 9.0f32, 0u32, 0.0f32, 0.0f32);
+    for dj in -1..=1 { for di in -1..=1 {
+        let (cx, cy) = ((iu + di).rem_euclid(cells as i32) as u32, (iv + dj).rem_euclid(cells as i32) as u32);
+        let (px, py) = ((iu + di) as f32 + hash(cx, cy, seed), (iv + dj) as f32 + hash(cx, cy, seed + 7));
+        let d = ((px - u).powi(2) + (py - v).powi(2)).sqrt();
+        if d < f1 { f2 = f1; f1 = d; id = cx * 131 + cy; vx = u - px; vy = v - py; } else if d < f2 { f2 = d; }
+    } }
+    (f1, f2, id, vx, vy)
+}
+/// Tileable cellular noise: (nearest distance, second nearest, id of the nearest cell), distances in cell units.
+fn worley(x: f32, y: f32, cells: u32, seed: u32) -> (f32, f32, u32) {
+    let k = cells as f32 / BASE as f32; let (u, v) = (x * k, y * k); let (iu, iv) = (u.floor() as i32, v.floor() as i32);
+    let (mut f1, mut f2, mut id) = (9.0f32, 9.0f32, 0u32);
+    for dj in -1..=1 { for di in -1..=1 {
+        let (cx, cy) = ((iu + di).rem_euclid(cells as i32) as u32, (iv + dj).rem_euclid(cells as i32) as u32);
+        let (px, py) = ((iu + di) as f32 + hash(cx, cy, seed), (iv + dj) as f32 + hash(cx, cy, seed + 7));
+        let d = ((px - u).powi(2) + (py - v).powi(2)).sqrt();
+        if d < f1 { f2 = f1; f1 = d; id = cx * 131 + cy; } else if d < f2 { f2 = d; }
+    } }
+    (f1, f2, id)
+}
 /// A synthesized texel: linear albedo, height (for the normal map), roughness, metallic, cavity AO.
 #[derive(Clone, Copy)]
 pub struct Texel { pub albedo: [f32; 3], pub height: f32, pub rough: f32, pub metal: f32, pub ao: f32 }
@@ -132,50 +171,65 @@ fn synth_base(layer: u32, x: u32, y: u32, fx: f32, fy: f32) -> Texel {
             let v = 0.74 + t * 0.12 + fuzz * 0.06 - slub * 0.05 - if warp { 0.0 } else { 0.03 };
             Texel { albedo: [v; 3], height: t * 0.25 + fuzz * 0.05, rough: 0.82 + fuzz * 0.12, metal: 0.0, ao: 0.82 + t * 0.18 }
         }
-        METAL_LAYER => { // brushed steel streaks, thin scratches and rust/paint-loss patches that kill metalness
-            let brush = fbm(fx * 0.06, fy * 2.0, 8, 3, 29);
-            let scratch = { let a = (fx * 0.37 + fy * 0.81 + fbm(fx, fy, 4, 1, 31) * 18.0).sin(); (a.abs() < 0.04) as u8 as f32 };
-            let rust = ((fbm(fx, fy, 4, 4, 37) - 0.58) * 6.0).clamp(0.0, 1.0);
-            let steel = 0.56 + brush * 0.12 + scratch * 0.15; let r = [0.33, 0.15, 0.07];
-            let a = [0, 1, 2].map(|i| steel * (1.0 - rust) + r[i] * (0.8 + brush * 0.4) * rust);
-            Texel { albedo: a, height: brush * 0.03 - scratch * 0.05 + rust * 0.08, rough: (0.3 + brush * 0.12 - scratch * 0.1) * (1.0 - rust) + 0.9 * rust, metal: 1.0 - rust, ao: 1.0 - rust * 0.15 }
+        METAL_LAYER => { // brushed steel: long anisotropic grain, fine scratches, dents, patina and ragged rust patches
+            let brush = fbm2(fx, fy, 2, 240, 3, 531); let fine = fbm2(fx, fy, 3, 420, 2, 533); let dent = fbm(fx, fy, 6, 3, 535);
+            let ph = std::f32::consts::TAU * (fx * 5.0 + fy * 11.0) / BASE as f32 + fbm(fx, fy, 4, 3, 537) * 6.0; let scr = (1.0 - ph.sin().abs() * 40.0).clamp(0.0, 1.0) * ss(0.5, 0.8, fbm(fx, fy, 7, 2, 539));
+            let patina = ss(0.55, 0.8, fbm(fx, fy, 5, 4, 541)); let (f1, _, cid) = worley(fx, fy, 9, 543); let rag = fbm(fx, fy, 48, 4, 545);
+            let rust = ss(0.5, 0.62, 1.0 - f1 / 0.6 + (rag - 0.5) * 0.9) * (hash(cid, 3, 547) > 0.8) as u8 as f32;
+            let steel = 0.62 + (brush - 0.5) * 0.14 + (fine - 0.5) * 0.06 + scr * 0.16 - patina * 0.1; let r = [0.36, 0.16, 0.07];
+            let a = [0, 1, 2].map(|i| steel * (1.0 - rust) + r[i] * (0.7 + rag * 0.5) * rust);
+            Texel { albedo: a, height: (dent - 0.5) * 0.1 + (brush - 0.5) * 0.03 - scr * 0.05 + rust * 0.12, rough: (0.3 + (brush - 0.5) * 0.14 + patina * 0.18 - scr * 0.12) * (1.0 - rust) + 0.92 * rust, metal: 1.0 - rust, ao: 1.0 - rust * 0.2 }
         }
-        ROCK_LAYER => { // layered grain with speckled minerals and crack cavities
-            let g = fbm(fx, fy, 4, 5, 41); let speck = (hash(x, y, 43) > 0.93) as u8 as f32;
-            let crack = (1.0 - (fbm(fx, fy, 8, 2, 47) - 0.5).abs() * 14.0).clamp(0.0, 1.0);
-            let v = 0.38 + g * 0.3 + speck * 0.12 - crack * 0.15;
-            Texel { albedo: [v, v * 0.96, v * 0.9], height: g * 0.3 - crack * 0.2, rough: 0.78 + g * 0.15, metal: 0.0, ao: 1.0 - crack * 0.35 }
+        ROCK_LAYER => { // fractured rock: warped strata, fracture lines from cell borders, mineral grain and speckle
+            let (wx, wy) = (fx + 30.0 * (fbm(fx, fy, 3, 3, 401) - 0.5), fy + 30.0 * (fbm(fx, fy, 3, 3, 403) - 0.5));
+            let big = fbm(wx, wy, 4, 5, 405); let grain = fbm(fx, fy, 64, 4, 407); let strata = 0.5 + 0.5 * (std::f32::consts::TAU * (fy / BASE as f32 * 5.0 + (fbm(fx, fy, 3, 2, 409) - 0.5) * 0.8)).sin();
+            let (f1, f2, id) = worley(wx, wy, 9, 411); let crack = 1.0 - ss(0.0, 0.07, f2 - f1); let plate = hash(id, 5, 413);
+            let speck = (hash(x, y, 415) > 0.95) as u8 as f32;
+            let v = 0.36 + (big - 0.5) * 0.34 + (grain - 0.5) * 0.24 + strata * 0.05 + (plate - 0.5) * 0.12 - crack * 0.20 + speck * 0.10;
+            Texel { albedo: [v * 1.02, v * 0.97, v * 0.9], height: big * 0.35 + (grain - 0.5) * 0.14 + plate * 0.12 - crack * 0.5, rough: 0.8 + (grain - 0.5) * 0.2 - speck * 0.1, metal: 0.0, ao: 1.0 - crack * 0.6 }
         }
-        CONCRETE_LAYER => { // poured concrete / stucco: warm grey tone, aggregate speckle, pores, hairline cracks, damp stains
-            let tone = fbm(fx, fy, 4, 5, 71); let stain = fbm(fx, fy, 2, 3, 73); let pore = (hash(x, y, 79) > 0.965) as u8 as f32;
-            let speck = hash(x / 2, y / 2, 83); let crack = (1.0 - (fbm(fx, fy, 6, 3, 89) - 0.5).abs() * 70.0).clamp(0.0, 1.0);
-            let v = 0.52 + tone * 0.22 - stain * 0.16 + (speck - 0.5) * 0.10 - pore * 0.22 - crack * 0.1;
-            Texel { albedo: [v * 1.02, v, v * 0.95], height: tone * 0.12 + speck * 0.05 - pore * 0.12 - crack * 0.25, rough: 0.86 + (speck - 0.5) * 0.1 + stain * 0.06, metal: 0.0, ao: 1.0 - pore * 0.4 - crack * 0.4 }
+        CONCRETE_LAYER => { // poured concrete: broad tone, fine mottle, aggregate, air pits, formwork joints, hairline cracks, streaks
+            let (wx, wy) = (fx + 36.0 * (fbm(fx, fy, 3, 2, 421) - 0.5), fy + 36.0 * (fbm(fx, fy, 3, 2, 423) - 0.5));
+            let big = fbm(wx, wy, 3, 4, 425); let mid = fbm(fx, fy, 16, 4, 427); let fine = fbm(fx, fy, 96, 3, 429);
+            let board = (fy / (BASE as f32 / 4.0)).fract(); let seam = (board < 0.010 || board > 0.990) as u8 as f32;
+            let (p1, _, pid) = worley(fx, fy, 70, 431); let pore = (1.0 - p1 / 0.26).clamp(0.0, 1.0) * (hash(pid, 1, 433) > 0.6) as u8 as f32;
+            let (g1, _, gid) = worley(fx, fy, 150, 435); let agg = (1.0 - g1 / 0.34).clamp(0.0, 1.0) * (0.4 + hash(gid, 2, 437) * 0.6); let aggtone = hash(gid, 3, 439) - 0.5;
+            let cmask = ss(0.55, 0.72, fbm(fx, fy, 3, 2, 441)); let crack = (1.0 - (fbm(wx, wy, 10, 4, 443) - 0.5).abs() * 26.0).clamp(0.0, 1.0) * cmask;
+            let stain = fbm2(fx, fy, 22, 3, 3, 445) * ss(0.4, 0.8, fbm(fx, fy, 4, 2, 447));
+            let v = 0.50 + (big - 0.5) * 0.30 + (mid - 0.5) * 0.16 + (fine - 0.5) * 0.12 + aggtone * agg * 0.2 - pore * 0.28 - seam * 0.16 - crack * 0.36 - stain * 0.16;
+            Texel { albedo: [v * 1.0, v * 0.985, v * 0.94], height: (mid - 0.5) * 0.10 + (fine - 0.5) * 0.06 + agg * 0.05 - pore * 0.5 - seam * 0.5 - crack * 0.6, rough: 0.84 + (fine - 0.5) * 0.12 + stain * 0.06 - agg * 0.08, metal: 0.0, ao: 1.0 - pore * 0.55 - seam * 0.5 - crack * 0.5 }
         }
-        WOOD_LAYER => { // four planks across the tile: long grain, per-plank tone, dark seams, rare knots
-            let plank = y / 64; let ptone = hash(plank, 3, 97); let along = fx;
-            let ring = (fy * 0.9 + fbm(fx * 0.04, fy, 4, 3, 101) * 14.0 + ptone * 40.0 + (fbm(fx, fy, 2, 2, 107) - 0.5) * 6.0).sin();
-            let grain = 0.5 + 0.5 * ring; let fine = fbm(along * 0.02, fy * 6.0, 16, 3, 109);
-            let seam = ((y % 64) < 2) as u8 as f32; let kx = hash(plank, 5, 113); let knot = (1.0 - (((fx - kx * 256.0).powi(2) + ((fy % 64.0) - 32.0).powi(2) * 4.0).sqrt() / 14.0)).clamp(0.0, 1.0) * (kx > 0.7) as u8 as f32;
-            let v = 0.55 + ptone * 0.2 + grain * 0.12 + fine * 0.1 - seam * 0.35 - knot * 0.25;
-            Texel { albedo: [v * 1.0, v * 0.9, v * 0.78], height: grain * 0.06 + fine * 0.05 - seam * 0.4 - knot * 0.1, rough: 0.58 + fine * 0.2 + seam * 0.3, metal: 0.0, ao: 1.0 - seam * 0.6 - knot * 0.2 }
+        WOOD_LAYER => { // four boards across the tile: warped growth rings, long fibres, dash pores, per-board tone, seams and knots
+            let pyf = fy / (BASE as f32 / 4.0); let pid = pyf.floor() as u32 % 4; let pf = pyf.fract(); let tone = hash(pid, 7, 451); let gx = fx + hash(pid, 9, 453) * BASE as f32;
+            let warp = (fbm2(gx, fy, 3, 8, 3, 455) - 0.5) * 1.6; let ring = 0.5 + 0.5 * (std::f32::consts::TAU * (pf * (4.0 + tone * 3.0) + warp)).sin();
+            let fiber = fbm2(gx, fy, 5, 200, 3, 457); let fine = fbm2(gx, fy, 20, 360, 2, 459); let pore = (fbm2(gx, fy, 40, 260, 2, 461) > 0.74) as u8 as f32;
+            let seam = (pf < 0.014 || pf > 0.986) as u8 as f32; let kx = hash(pid, 11, 463) * BASE as f32; let dxk = (fx - kx).abs().min(BASE as f32 - (fx - kx).abs()); let dyk = (pf - 0.5) * (BASE as f32 / 4.0);
+            let knot = (1.0 - ((dxk * dxk * 0.25 + dyk * dyk).sqrt() / 16.0)).clamp(0.0, 1.0) * (hash(pid, 12, 465) > 0.6) as u8 as f32;
+            let v = 0.56 + tone * 0.14 + ring * 0.12 + (fiber - 0.5) * 0.24 + (fine - 0.5) * 0.08 - pore * 0.14 - seam * 0.3 - knot * 0.3;
+            Texel { albedo: [v, v * 0.87, v * 0.7], height: ring * 0.05 + fiber * 0.06 + (fine - 0.5) * 0.03 - pore * 0.22 - seam * 0.6 - knot * 0.08, rough: 0.52 + fine * 0.22 + pore * 0.2 + seam * 0.3, metal: 0.0, ao: 1.0 - seam * 0.7 - pore * 0.25 - knot * 0.1 }
         }
-        RUBBER_LAYER => { // matte moulded rubber/grip: fine grit and faint scuffs
-            let grit = hash(x, y, 127); let scuff = (1.0 - ((fx * 0.3 + fy * 0.7 + fbm(fx, fy, 4, 2, 131) * 12.0).sin()).abs() * 14.0).clamp(0.0, 1.0) * fbm(fx, fy, 3, 2, 137);
-            let v = 0.7 + (grit - 0.5) * 0.16 - scuff * 0.2;
-            Texel { albedo: [v; 3], height: grit * 0.1 - scuff * 0.05, rough: 0.72 + grit * 0.15 + scuff * 0.1, metal: 0.0, ao: 0.85 + grit * 0.15 }
+        RUBBER_LAYER => { // moulded rubber: pebbled micro-texture, mottled tone, faint scuffs
+            let (f1, _, id) = worley(fx, fy, 130, 471); let peb = (1.0 - f1 / 0.75).clamp(0.0, 1.0); let mot = fbm(fx, fy, 8, 3, 473); let grit = hash(x, y, 475);
+            let scuff = (1.0 - ((std::f32::consts::TAU * (fx * 3.0 + fy * 8.0) / BASE as f32 + fbm(fx, fy, 6, 3, 477) * 7.0).sin()).abs() * 18.0).clamp(0.0, 1.0) * ss(0.5, 0.8, fbm(fx, fy, 5, 2, 479));
+            let v = 0.6 + (mot - 0.5) * 0.14 + (hash(id, 1, 481) - 0.5) * 0.10 + scuff * 0.14;
+            Texel { albedo: [v; 3], height: peb * 0.18 + (grit - 0.5) * 0.03 - scuff * 0.04, rough: 0.78 - peb * 0.12 + (grit - 0.5) * 0.12 - scuff * 0.2, metal: 0.0, ao: 0.78 + peb * 0.22 }
         }
-        PAINT_LAYER => { // painted steel: even coat with chips down to bare metal, grime streaks and tiny pits
-            let chips = fbm(fx, fy, 6, 4, 139); let chip = ((chips - 0.62) * 9.0).clamp(0.0, 1.0); let streak = fbm(fx * 0.5, fy * 0.05, 4, 3, 149);
-            let pit = (hash(x, y, 151) > 0.985) as u8 as f32; let coat = 0.82 - streak * 0.16;
-            let bare = 0.48 + fbm(fx * 0.06, fy * 2.0, 8, 2, 157) * 0.1;
-            Texel { albedo: [coat * (1.0 - chip) + bare * chip; 3], height: chip * -0.12 + pit * -0.08 + chips * 0.03, rough: (0.42 + streak * 0.2) * (1.0 - chip) + 0.4 * chip, metal: chip, ao: 1.0 - pit * 0.3 - chip * 0.1 }
+        PAINT_LAYER => { // painted steel: orange peel, ragged chips down to bare metal with rust halos, scratches, vertical grime
+            let peel = fbm(fx, fy, 160, 2, 491); let (f1, _, cid) = worley(fx, fy, 12, 493); let rag = fbm(fx, fy, 56, 4, 495);
+            let m = 1.0 - f1 / 0.62 + (rag - 0.5) * 0.9; let live = (hash(cid, 3, 497) > 0.78) as u8 as f32; let chip = ss(0.42, 0.52, m) * live; let halo = (ss(0.22, 0.42, m) - ss(0.42, 0.52, m)).max(0.0) * live;
+            let ph = std::f32::consts::TAU * (fx * 4.0 + fy * 9.0) / BASE as f32 + fbm(fx, fy, 4, 3, 499) * 5.0; let scr = (1.0 - ph.sin().abs() * 38.0).clamp(0.0, 1.0) * ss(0.55, 0.85, fbm(fx, fy, 6, 2, 501));
+            let streak = fbm2(fx, fy, 30, 3, 3, 503);
+            let coat = 0.84 - streak * 0.18 + (peel - 0.5) * 0.04; let bare = 0.5 + (fbm2(fx, fy, 4, 160, 2, 505) - 0.5) * 0.16; let rust = [0.38, 0.17, 0.07];
+            let paint = coat * (1.0 - scr * 0.5); let a = [0, 1, 2].map(|i| (paint * (1.0 - chip) + bare * chip) * (1.0 - halo * 0.6) + rust[i] * halo * 0.9);
+            Texel { albedo: a, height: chip * -0.2 + (peel - 0.5) * 0.03 - scr * 0.06 + halo * 0.03, rough: (0.42 + streak * 0.2 + (peel - 0.5) * 0.06) * (1.0 - chip) + 0.36 * chip + halo * 0.4, metal: chip * (1.0 - halo), ao: 1.0 - chip * 0.15 - scr * 0.1 }
         }
-        _ => { // LEAF: overlapping leaf cells with mottling and darker veins between them
-            let cell = fbm(fx, fy, 8, 1, 53); let mot = fbm(fx, fy, 4, 3, 59);
-            let vein = (1.0 - (cell - 0.5).abs() * 10.0).clamp(0.0, 1.0);
-            let v = 0.72 + mot * 0.2 - vein * 0.18;
-            Texel { albedo: [v * 0.95, v, v * 0.85], height: cell * 0.25 - vein * 0.1, rough: 0.6 + mot * 0.2, metal: 0.0, ao: 1.0 - vein * 0.2 }
+        _ => { // LEAF: overlapping leaves with midrib, side veins, per-leaf tone and dark overlaps
+            let (f1, f2, id, vx, vy) = worley_v(fx, fy, 30, 511); let ang = hash(id, 2, 513) * std::f32::consts::TAU; let (c, sn) = (ang.cos(), ang.sin());
+            let (a, b) = (vx * c + vy * sn, -vx * sn + vy * c); let inside = (1.0 - (a * a * 1.6 + b * b * 5.5).sqrt() / 0.9).clamp(0.0, 1.0);
+            let rib = (1.0 - ss(0.0, 0.05, b.abs())) * (a.abs() < 0.8) as u8 as f32; let side = (1.0 - ((a * 26.0 + b.abs() * 22.0).sin()).abs() * 3.0).clamp(0.0, 1.0) * inside * 0.5;
+            let tone = hash(id, 3, 515); let mot = fbm(fx, fy, 24, 4, 517); let overlap = 1.0 - ss(0.0, 0.09, f2 - f1);
+            let v = 0.62 + (tone - 0.5) * 0.3 + (mot - 0.5) * 0.18 - overlap * 0.25 - rib * 0.1 - side * 0.05;
+            Texel { albedo: [v * 0.92, v, v * 0.78], height: inside * 0.3 - rib * 0.15 - side * 0.08 - overlap * 0.3, rough: 0.52 + mot * 0.18 + rib * 0.1, metal: 0.0, ao: 1.0 - overlap * 0.5 - rib * 0.1 }
         }
     }
 }
@@ -190,15 +244,16 @@ pub fn generate() -> Textures {
         std::thread::scope(|s| for (k, chunk) in grid.chunks_mut((rows * SIZE) as usize).enumerate() { s.spawn(move || {
             for (i, texel) in chunk.iter_mut().enumerate() { let i = k as u32 * rows * SIZE + i as u32; let (x, y) = (i % SIZE, i / SIZE);
                 *texel = if layer < SKIN_LAYER { legacy(layer, x, y) } else { synth(layer, x, y) }; } }); });
+        let (hmin, hmax) = grid.iter().fold((f32::MAX, f32::MIN), |a, t| (a.0.min(t.height), a.1.max(t.height))); let hspan = (hmax - hmin).max(1e-4);
         let h = |x: i32, y: i32| grid[(y.rem_euclid(SIZE as i32) * SIZE as i32 + x.rem_euclid(SIZE as i32)) as usize].height;
         for y in 0..SIZE as i32 { for x in 0..SIZE as i32 {
             let s = &grid[(y * SIZE as i32 + x) as usize];
             if layer < SKIN_LAYER { t.albedo.extend(s.albedo.map(|f| (f * 255.0) as u8)); } else { t.albedo.extend(s.albedo.map(|c| q(c.max(0.0).powf(1.0 / 2.2)))); }
             t.albedo.push(255);
-            let k = 2.0 * SCALE as f32;
+            let k = 2.0 * SCALE as f32 * (BASE as f32 / 256.0);
             let n = glam::Vec3::new(-(h(x + 1, y) - h(x - 1, y)) * k, -(h(x, y + 1) - h(x, y - 1)) * k, 1.0).normalize();
             t.normal.extend(n.to_array().map(|f| q(f * 0.5 + 0.5))); t.normal.push(255);
-            t.orm.extend([q(s.ao), q(s.rough), q(s.metal), 255]);
+            t.orm.extend([q(s.ao), q(s.rough), q(s.metal), q((s.height - hmin) / hspan)]); // alpha = height 0..1 (parallax, cavity and wear masks)
         } }
     }
     t
