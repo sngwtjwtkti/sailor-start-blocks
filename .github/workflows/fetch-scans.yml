@@ -1,0 +1,17 @@
+name: fetch-scan-materials
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install pillow
+      - run: python3 tools/materials/fetch_scans.py sailor-engine/engine-core/assets/scans
+      - run: |
+          git config user.name "sailor-bot"; git config user.email "bot@users.noreply.github.com"
+          git checkout -b scan-data
+          git add sailor-engine/engine-core/assets/scans
+          git commit -m "CC0 scan materials from ambientCG (1024px)"
+          git push -f origin scan-data
