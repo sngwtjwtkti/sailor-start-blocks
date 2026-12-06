@@ -8,6 +8,7 @@ pub mod environment;
 pub mod scenedir;
 pub mod art_director;
 pub mod assetkit;
+pub mod assetlib;
 pub mod fluid;
 pub mod animlayers;
 pub mod ik;

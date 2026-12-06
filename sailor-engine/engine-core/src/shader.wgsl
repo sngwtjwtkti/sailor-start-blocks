@@ -162,11 +162,12 @@ fn shade(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, roughness: f
 }
 const SHADOW_DISC: array<vec2<f32>, 12> = array<vec2<f32>, 12>(vec2<f32>(-0.326, -0.406), vec2<f32>(-0.840, -0.074), vec2<f32>(-0.696, 0.457), vec2<f32>(-0.203, 0.621),
     vec2<f32>(0.962, -0.195), vec2<f32>(0.473, -0.480), vec2<f32>(0.519, 0.767), vec2<f32>(0.185, -0.893), vec2<f32>(0.507, 0.064), vec2<f32>(0.896, 0.412), vec2<f32>(-0.322, -0.933), vec2<f32>(-0.792, -0.598));
-fn sample_cascade(ci: i32, world: vec3<f32>, ndl: f32) -> f32 {
+fn sample_cascade(ci: i32, world0: vec3<f32>, ndl: f32, nrm: vec3<f32>) -> f32 {
+    let world = world0 + nrm * cascades.info[ci].x * (0.5 + 2.2 * (1.0 - ndl)); // normal-offset: the fix for acne stripes on flat ground under a low sun
     let clip = cascades.m[ci] * vec4<f32>(world, 1.0); let p = clip.xyz / clip.w; let uv = p.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
     if (p.z <= 0.0 || p.z >= 1.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return 1.0; }
     let texel = cascades.info[ci].x; let range = cascades.info[ci].y;
-    let bias = texel * (0.7 + 1.6 * (1.0 - ndl)) / range;
+    let bias = texel * (1.0 + 2.4 * (1.0 - ndl)) / range;
     let ang = 6.2831853 * fract(sin(dot(world.xz * 37.1 + world.y * 11.3, vec2<f32>(12.9898, 78.233))) * 43758.5453);
     let cs = cos(ang); let sn = sin(ang); let radius = 1.8 / 2048.0; var result = 0.0;
     for (var k = 0; k < 12; k++) {
@@ -176,13 +177,13 @@ fn sample_cascade(ci: i32, world: vec3<f32>, ndl: f32) -> f32 {
     return result / 12.0;
 }
 // Cascaded sun shadow: pick by distance from the eye, blend into the next cascade near each split, fade out past the last.
-fn visibility(world: vec3<f32>, ndl: f32) -> f32 {
+fn visibility(world: vec3<f32>, ndl: f32, nrm: vec3<f32>) -> f32 {
     let d = length(world - g.eye.xyz); var ci = 0;
     if (d > cascades.splits.x) { ci = 1; } if (d > cascades.splits.y) { ci = 2; }
     if (d > cascades.splits.z) { return 1.0; }
-    var v = sample_cascade(ci, world, ndl);
+    var v = sample_cascade(ci, world, ndl, nrm);
     let t = smoothstep(0.82, 1.0, d / cascades.splits[ci]);
-    if (t > 0.0) { if (ci < 2) { v = mix(v, sample_cascade(ci + 1, world, ndl), t); } else { v = mix(v, 1.0, t); } }
+    if (t > 0.0) { if (ci < 2) { v = mix(v, sample_cascade(ci + 1, world, ndl, nrm), t); } else { v = mix(v, 1.0, t); } }
     return v;
 }
 // --- Mirrors of terrain.rs (noise, moisture, splat_weights, water_wave); keep in sync. ---
@@ -279,7 +280,7 @@ fn hair_spec(n: vec3<f32>, tangent: vec3<f32>, l: vec3<f32>, v: vec3<f32>, base:
     return (vec3<f32>(r*f) + exp(-absorption*0.65)*tt*(1.0-f)*(1.0-f) + exp(-absorption*1.4)*trt*f*(1.0-f)*(1.0-f)) * visibility * 0.18;
 }
 // Pre-integrated curved-surface diffusion, CPU-authored RGB profile in material layer 13.
-const SKIN_LUT_LAYER: i32 = 13;
+const SKIN_LUT_LAYER: i32 = 17;
 fn skin_light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, base: vec3<f32>, rough: f32, curvature: f32) -> vec3<f32> {
     let ndl = max(dot(n,l),0.0);
     // Blend two specular-only lobes; don't add a second Lambert layer or exceed their total weight.
@@ -297,6 +298,7 @@ fn skin_thickness(p:vec3<f32>,region:i32)->f32 {
     let nose=exp(-pow(p.x/0.014,2.0)-pow((p.y-g.ambient.y+0.035)/0.018,2.0));
     return mix(mix(5.0,1.0,ear),0.8,max(nose,select(0.0,1.0,region==13)));
 }
+fn grit(p: vec2<f32>) -> f32 { return t_noise(p.x * 30.0, p.y * 30.0, 83u) * 0.5 + t_noise(p.x * 90.0, p.y * 90.0, 89u) * 0.35 + t_noise(p.x * 1.2, p.y * 1.2, 97u) * 0.25; }
 struct SurfaceOutput { @location(0) color:vec4<f32>, @location(1) irradiance:vec4<f32>, @location(2) pigment:vec4<f32> };
 const HUMANOID_FLAG: u32 = 1024u;
 fn surface(i: VOut, front: bool) -> SurfaceOutput {
@@ -316,7 +318,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     // Synthesized detail layer, always sampled (uniform control flow): character skin/cloth, world metal/rock/leaf, terrain rock.
     let humanoid = (i.surface & HUMANOID_FLAG) != 0u;
     let region = i.region; // flat material regions; uv.y remains the smoothly varying paint/iris coordinate
-    let world_tri = layer >= 6 && layer <= 8;
+    let world_tri = layer >= 6 && layer <= 12;
     var dl = layer; var dp = i.world * i.params.z * 0.5; var tn = n;
     if (humanoid) { let skinlike = region == 0 || region == 13; dl = select(5, 4, skinlike); dp = i.obj * select(9.0, 5.0, skinlike); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
     if (terrain) { dl = 7; dp = i.world * 0.55; }
@@ -413,6 +415,11 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     if (world_tri) {
         base = ta * pow(i.color.rgb, vec3<f32>(2.2)); roughness = clamp(i.params.x * to.g, 0.07, 1.0); metallic = clamp(i.params.y * to.b, 0.0, 1.0);
         orm = vec3<f32>(to.r, 1.0, 0.0); n = detail_n;
+        // Break up tiling and ground the object: slow tone drift, grime pooling near the ground, rain streaks down upper faces.
+        let drift = t_noise(i.world.x * 0.21 + i.world.z * 0.17, i.world.y * 0.23, 71u);
+        let grime = 1.0 - 0.4 * exp(-max(i.world.y, 0.0) / 0.45);
+        let streak = 1.0 - 0.16 * smoothstep(0.55, 0.9, t_noise((i.world.x + i.world.z) * 3.1, i.world.y * 0.12, 77u)) * smoothstep(0.5, 3.0, i.world.y);
+        base *= mix(0.8, 1.14, drift) * grime * streak;
     }
     if (terrain) {
         let w_lin = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz));
@@ -440,7 +447,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0;
         if (g.ground2.w > 0.5) { // the game's own ground: two tones in soft patches, over everything flat; steep slopes keep rock
             let pn = t_noise(i.world.x * 0.35, i.world.z * 0.35, 53u) * 0.6 + t_noise(i.world.x * 1.7, i.world.z * 1.7, 59u) * 0.4;
-            let own = mix(g.ground.rgb, g.ground2.rgb, smoothstep(0.35, 0.65, pn)) * (0.85 + detail * 0.3);
+            let own = mix(g.ground.rgb, g.ground2.rgb, smoothstep(0.35, 0.65, pn)) * (0.88 + 0.24 * t_noise(i.world.x * 2.3, i.world.z * 2.3, 61u) * t_noise(i.world.x * 0.9, i.world.z * 0.9, 67u));
             let flat = smoothstep(0.55, 0.8, n.y);
             base = mix(base, own, flat); roughness = mix(roughness, g.ground.w, flat);
         } orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
@@ -459,7 +466,12 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     }
     // Degenerate/missing tangents (zero length, NaN) would produce NaN normals -> speckle; fall back to the geometric normal.
     let t_raw = i.tangent.xyz - n * dot(n, i.tangent.xyz); let t_len = length(t_raw);
-    let normal_sample = normalize(textureSample(normal_map, material_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0));
+    var normal_sample = normalize(textureSample(normal_map, material_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0));
+    if (terrain && g.ground2.w > 0.5) { // the game's own ground: fine grit from multi-scale noise instead of the tiled floor texture, whose stripes read as ripples
+        let q = i.world.xz; let e = 0.02;
+        let gx = grit(q + vec2<f32>(e, 0.0)) - grit(q - vec2<f32>(e, 0.0)); let gz = grit(q + vec2<f32>(0.0, e)) - grit(q - vec2<f32>(0.0, e));
+        normal_sample = normalize(vec3<f32>(-gx * 0.28, -gz * 0.28, 1.0));
+    }
     if (!water && !grass_blade && !humanoid && !world_tri && t_len > 0.0001 && t_len == t_len) {
         let tangent = t_raw / t_len; let bitangent = cross(n, tangent) * select(-1.0, 1.0, i.tangent.w >= 0.0);
         let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
@@ -471,7 +483,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001);
     let dielectric=select(0.04,pow((1.376-1.0)/(1.376+1.0),2.0),cornea);
     let f0 = mix(vec3<f32>(dielectric), base, metallic);
-    let sun_vis = visibility(i.world + normalize(i.normal) * 0.04, ndl);
+    let sun_vis = visibility(i.world + normalize(i.normal) * 0.04, ndl, normalize(i.normal));
     var direct = shade(n, v, l, base, roughness, metallic, f0, coat);
     if (skin) { direct = skin_light(n,v,l,base,roughness,curvature); }
     if (hair) { direct = base * sqrt(max(1.0-pow(dot(normalize(i.tangent.xyz),l),2.0),0.0)) * 0.12 / 3.14159265; }
