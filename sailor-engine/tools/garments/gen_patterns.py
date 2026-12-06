@@ -51,7 +51,7 @@ def shirt_long(d):
     d['collar']['f_collar']['v']='CircleNeckHalf'; d['collar']['fc_depth']['v']=0.5
 def tee_fitted(d):
     d['meta']['upper']['v']='Shirt'; d['meta']['wb']['v']=None; d['meta']['bottom']['v']=None
-    d['shirt']['length']['v']=1.6; d['shirt']['width']['v']=1.13
+    d['shirt']['length']['v']=1.45; d['shirt']['width']['v']=1.13
     d['sleeve']['sleeveless']['v']=False; d['sleeve']['length']['v']=0.35; d['sleeve']['end_width']['v']=1.0
     d['collar']['f_collar']['v']='CircleNeckHalf'; d['collar']['fc_depth']['v']=0.45
 def skirt_flare(d):
