@@ -4,7 +4,7 @@ outfit.json: {"garments":[{"name":"my_jacket","upper":"Shirt","wb":null,"bottom"
 Every value is validated against GarmentCode's own ranges/options (clamped or rejected, never silently invented).
 `python design_outfit.py --schema` prints the full list of knobs the designer may use."""
 import copy, json, os, sys, yaml
-GC = os.environ.get("GARMENTCODE", "/tmp/gc/GarmentCode")
+GC = os.environ.get("GARMENTCODE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "GarmentCode"))
 sys.path.insert(0, GC); os.chdir(GC)
 from assets.garment_programs.meta_garment import MetaGarment
 from assets.bodies.body_params import BodyParameters
@@ -50,6 +50,10 @@ def build(outfit, out_dir, arm=48.2):
         apply(d, g.get("set", {}), log)
         mg = MetaGarment(g["name"], body, d); p = mg.assembly()
         p.serialize(out_dir, tag="", to_subfolder=True, with_3d=False, with_text=False, view_ids=False)
+        if g.get("open_front"):  # hang open (vest, cardigan, jacket): drop the centre-front stitch, keep every other seam
+            sp = os.path.join(out_dir, g["name"], f"{g['name']}_specification.json"); spec = json.load(open(sp)); st = spec["pattern"]["stitches"]
+            keep = [x for x in st if {x[0]["panel"], x[1]["panel"]} != {"left_ftorso", "right_ftorso"}]
+            log.append(f"open front: removed {len(st) - len(keep)} centre-front stitch(es)"); spec["pattern"]["stitches"] = keep; json.dump(spec, open(sp, "w"))
         names.append(g["name"]); notes.append({"garment": g["name"], "notes": log})
     return names, notes
 
