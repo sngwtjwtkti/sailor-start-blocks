@@ -43,3 +43,9 @@
 - `tools/garments/text_to_outfit.py`: sentence -> design JSON (Anthropic API with the knob schema and fabric list, one repair retry; or `--design file`; or `--offline` keyword rules over the known-good designs) -> validation against GarmentCode ranges, library fabrics and #rrggbb -> specs -> request.json -> sailor-cloth (sew, drape, render, gate). Not yet exercised with a live API key (none in CI); the offline and design-file paths are tested.
 - `design_outfit.py`: `open_front` option for vests/jackets. New designs `designs/outer.json`: vest_open, jacket_short, tee_crop (run 41, GPU: outfits vest, jacket2, crop).
 - Known remaining: small dark specks at trouser/sleeve hems; hair part line, brows, lashes; PR 12 merge blocked by the auto-mode classifier.
+
+## 2026-12-06 (Sun night, later) — runs 41–43
+- Run 41 PASS and admitted: `vest_open` (open-front vest over trousers+shirt, 2 penetrations) and `tee_crop` (over skirt_flare, 0 penetrations, seam gap 2.7 mm). Catalog: 14 garments. This also replaces the failing tee_fitted-over-skirt_flare case with a working cropped tee.
+- Jacket with sleeves still FAILS the gate in all 7 variants tried (runs 41–43: sleeve angle, armhole shape, ruffle 1.0–1.2, standing shoulder, short and full sleeves). Best: `jacket_b` (angled armhole, ruffle 1.2) 1 penetration but seam gap 4.75 mm and stretch 1.70; short-sleeve `jacket_b3` seam gap 6.5 mm, 7 penetrations. The seams that stay open are the sleeve/armhole seams over the shirt's sleeve. Gate not loosened. Next: sleeve patterns cut from the body's arm measurements (backlog item 4), or a shirt with a narrower sleeve under the jacket.
+- Post: bloom capped (tap clamp 0.6, weight 0.22) - white cloth no longer sits in a fog halo.
+- GPU runs used: 43 (the plan said 40; each run is a few GPU-seconds per garment on Modal L4).
