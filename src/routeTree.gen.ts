@@ -40,8 +40,8 @@ import { Route as ApiStripeConfigRouteImport } from './routes/api/stripe.config'
 import { Route as GxGameIdPackRouteImport } from './routes/gx.$gameId.$pack'
 import { Route as ApiPublicAdsEventRouteImport } from './routes/api/public/ads.event'
 import { Route as ApiPublicAssetlinksSlugRouteImport } from './routes/api/public/assetlinks.$slug'
-import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
 import { Route as ApiPublicNotifyEventRouteImport } from './routes/api/public/notify.event'
+import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push.subscribe'
 import { Route as ApiPublicShopCheckoutRouteImport } from './routes/api/public/shop.checkout'
 import { Route as ApiPublicShopOwnedRouteImport } from './routes/api/public/shop.owned'
 import { Route as ApiPublicShopPlayRouteImport } from './routes/api/public/shop.play'
@@ -205,14 +205,14 @@ const ApiPublicAssetlinksSlugRoute = ApiPublicAssetlinksSlugRouteImport.update({
   path: '/api/public/assetlinks/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicPushSubscribeRoute = ApiPublicPushSubscribeRouteImport.update({
-  id: '/api/public/push/subscribe',
-  path: '/api/public/push/subscribe',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPublicNotifyEventRoute = ApiPublicNotifyEventRouteImport.update({
   id: '/api/public/notify/event',
   path: '/api/public/notify/event',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicPushSubscribeRoute = ApiPublicPushSubscribeRouteImport.update({
+  id: '/api/public/push/subscribe',
+  path: '/api/public/push/subscribe',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicShopCheckoutRoute = ApiPublicShopCheckoutRouteImport.update({
@@ -273,8 +273,8 @@ export interface FileRoutesByFullPath {
   '/gx/$gameId/$pack': typeof GxGameIdPackRoute
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
-  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/notify/event': typeof ApiPublicNotifyEventRoute
+  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/shop/play': typeof ApiPublicShopPlayRoute
@@ -313,8 +313,8 @@ export interface FileRoutesByTo {
   '/gx/$gameId/$pack': typeof GxGameIdPackRoute
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
-  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/notify/event': typeof ApiPublicNotifyEventRoute
+  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/shop/play': typeof ApiPublicShopPlayRoute
@@ -354,8 +354,8 @@ export interface FileRoutesById {
   '/gx/$gameId/$pack': typeof GxGameIdPackRoute
   '/api/public/ads/event': typeof ApiPublicAdsEventRoute
   '/api/public/assetlinks/$slug': typeof ApiPublicAssetlinksSlugRoute
-  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/notify/event': typeof ApiPublicNotifyEventRoute
+  '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/shop/checkout': typeof ApiPublicShopCheckoutRoute
   '/api/public/shop/owned': typeof ApiPublicShopOwnedRoute
   '/api/public/shop/play': typeof ApiPublicShopPlayRoute
@@ -396,8 +396,8 @@ export interface FileRouteTypes {
     | '/gx/$gameId/$pack'
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
-    | '/api/public/push/subscribe'
     | '/api/public/notify/event'
+    | '/api/public/push/subscribe'
     | '/api/public/shop/checkout'
     | '/api/public/shop/owned'
     | '/api/public/shop/play'
@@ -436,8 +436,8 @@ export interface FileRouteTypes {
     | '/gx/$gameId/$pack'
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
-    | '/api/public/push/subscribe'
     | '/api/public/notify/event'
+    | '/api/public/push/subscribe'
     | '/api/public/shop/checkout'
     | '/api/public/shop/owned'
     | '/api/public/shop/play'
@@ -476,8 +476,8 @@ export interface FileRouteTypes {
     | '/gx/$gameId/$pack'
     | '/api/public/ads/event'
     | '/api/public/assetlinks/$slug'
-    | '/api/public/push/subscribe'
     | '/api/public/notify/event'
+    | '/api/public/push/subscribe'
     | '/api/public/shop/checkout'
     | '/api/public/shop/owned'
     | '/api/public/shop/play'
@@ -517,8 +517,8 @@ export interface RootRouteChildren {
   GxGameIdPackRoute: typeof GxGameIdPackRoute
   ApiPublicAdsEventRoute: typeof ApiPublicAdsEventRoute
   ApiPublicAssetlinksSlugRoute: typeof ApiPublicAssetlinksSlugRoute
-  ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
   ApiPublicNotifyEventRoute: typeof ApiPublicNotifyEventRoute
+  ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
   ApiPublicShopCheckoutRoute: typeof ApiPublicShopCheckoutRoute
   ApiPublicShopOwnedRoute: typeof ApiPublicShopOwnedRoute
   ApiPublicShopPlayRoute: typeof ApiPublicShopPlayRoute
@@ -745,18 +745,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicAssetlinksSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/push/subscribe': {
-      id: '/api/public/push/subscribe'
-      path: '/api/public/push/subscribe'
-      fullPath: '/api/public/push/subscribe'
-      preLoaderRoute: typeof ApiPublicPushSubscribeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/notify/event': {
       id: '/api/public/notify/event'
       path: '/api/public/notify/event'
       fullPath: '/api/public/notify/event'
       preLoaderRoute: typeof ApiPublicNotifyEventRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/push/subscribe': {
+      id: '/api/public/push/subscribe'
+      path: '/api/public/push/subscribe'
+      fullPath: '/api/public/push/subscribe'
+      preLoaderRoute: typeof ApiPublicPushSubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/shop/checkout': {
@@ -829,8 +829,8 @@ const rootRouteChildren: RootRouteChildren = {
   GxGameIdPackRoute: GxGameIdPackRoute,
   ApiPublicAdsEventRoute: ApiPublicAdsEventRoute,
   ApiPublicAssetlinksSlugRoute: ApiPublicAssetlinksSlugRoute,
-  ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
   ApiPublicNotifyEventRoute: ApiPublicNotifyEventRoute,
+  ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
   ApiPublicShopCheckoutRoute: ApiPublicShopCheckoutRoute,
   ApiPublicShopOwnedRoute: ApiPublicShopOwnedRoute,
   ApiPublicShopPlayRoute: ApiPublicShopPlayRoute,
