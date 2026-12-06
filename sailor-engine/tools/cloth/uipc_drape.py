@@ -291,8 +291,15 @@ def run(d, out_dir, log=print):
         shutil.copy(f"{out_dir}/garment_{gi}.a{r['attempt']}.obj", f"{out_dir}/garment_{gi}.obj")
         for f_ in pathlib.Path(out_dir).glob(f"garment_{gi}.a*.obj"): f_.unlink()
         report.append(r)
+        # fabric has thickness: the next layer sees this one 6 mm thicker, pushed outward along its normals (away from the body)
+        Nn = vertex_normals(X, F); out = np.zeros(len(X), bool)
+        for i in range(0, len(X), 512):
+            dd = X[i:i + 512, None, :] - bv[None, :, :]
+            j = np.argmin((dd ** 2).sum(-1), axis=1)
+            out[i:i + 512] = ((X[i:i + 512] - bv[j]) * Nn[i:i + 512]).sum(-1) >= 0
+        Nn[~out] *= -1
         obsF = np.vstack([obsF, F + len(obsV)])
-        obsV = np.vstack([obsV, X])
+        obsV = np.vstack([obsV, X + Nn * 0.006])
     json.dump(report, open(f"{out_dir}/uipc_report.json", "w"), indent=1)
     return report
 
