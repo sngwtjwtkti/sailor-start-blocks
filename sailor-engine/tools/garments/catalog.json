@@ -8,8 +8,8 @@
    "layer": 0,
    "seam_gap_max_mm": 1.13,
    "body_penetrations": 0,
-   "max_stretch": 1.358,
-   "gate_run": "sailor-cloth run 16",
+   "max_stretch": 1.36,
+   "gate_run": "/tmp/c41/cloth-41/catalog.json",
    "body": "anny 1.72 m"
   },
   {
@@ -17,10 +17,10 @@
    "spec": "shirt_specification.json",
    "spec_fnv64": "5940bdbc580e6f7f",
    "layer": 1,
-   "seam_gap_max_mm": 3.93,
+   "seam_gap_max_mm": 1.15,
    "body_penetrations": 0,
-   "max_stretch": 1.38,
-   "gate_run": "sailor-cloth run 16",
+   "max_stretch": 1.214,
+   "gate_run": "/tmp/c41/cloth-41/catalog.json",
    "body": "anny 1.72 m"
   },
   {
@@ -63,8 +63,8 @@
    "layer": 0,
    "seam_gap_max_mm": 1.12,
    "body_penetrations": 0,
-   "max_stretch": 1.19,
-   "gate_run": "sailor-cloth run 38 (summer2), drop -1.4 cm",
+   "max_stretch": 1.189,
+   "gate_run": "/tmp/c41/cloth-41/catalog.json",
    "body": "anny 1.72 m"
   },
   {
@@ -131,6 +131,28 @@
    "body_penetrations": 0,
    "max_stretch": 1.273,
    "gate_run": "/tmp/c39/cloth-39/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "tee_crop",
+   "spec": "tee_crop_specification.json",
+   "spec_fnv64": "dff8635830812204",
+   "layer": 1,
+   "seam_gap_max_mm": 2.73,
+   "body_penetrations": 0,
+   "max_stretch": 1.371,
+   "gate_run": "/tmp/c41/cloth-41/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "vest_open",
+   "spec": "vest_open_specification.json",
+   "spec_fnv64": "61967c0f7ee11341",
+   "layer": 2,
+   "seam_gap_max_mm": 0.0,
+   "body_penetrations": 2,
+   "max_stretch": 1.454,
+   "gate_run": "/tmp/c41/cloth-41/catalog.json",
    "body": "anny 1.72 m"
   }
  ]
