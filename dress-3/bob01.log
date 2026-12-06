@@ -1,0 +1,15 @@
+sailor-engine/tools/garments/specs/skirt_specification.json: 4 panels, 4629 vertices, 8689 triangles, 238 seam pairs
+drape 26.4s: seam gap max 1.14 mm mean 0.08 mm, 0 body penetrations, max stretch 1.45, 0 self-collision pushes
+sailor-engine/tools/garments/specs/tee_specification.json: 8 panels, 2975 vertices, 5308 triangles, 261 seam pairs
+drape 16.0s: seam gap max 1.13 mm mean 0.08 mm, 0 body penetrations, max stretch 1.34, 0 self-collision pushes
+mh-hair bob01: 5961 vertices, 8474 triangles
+hero: ambient occlusion for 29357 vertices in 0.5s
+hero: rendering on llvmpipe (LLVM 22.1.2, 256 bits)
+hero: drape_front 1000x1250 x16 samples in 4.2s
+hero: drape_three_quarter 1000x1250 x16 samples in 4.0s
+hero: drape_back 1000x1250 x16 samples in 3.8s
+hero: drape_detail 1000x1000 x16 samples in 5.7s
+out/bob01/drape_front.png
+out/bob01/drape_three_quarter.png
+out/bob01/drape_back.png
+out/bob01/drape_detail.png
