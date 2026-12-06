@@ -344,7 +344,7 @@ pub fn smooth_normals(pos: &[Vec3], tris: &[[u32; 3]]) -> Vec<Vec3> {
     for t in tris { let f = (pos[t[1] as usize] - pos[t[0] as usize]).cross(pos[t[2] as usize] - pos[t[0] as usize]); for i in t { n[*i as usize] += f; } }
     n.into_iter().map(|v| v.normalize_or(Vec3::Y)).collect()
 }
-fn pack(pos: &[Vec3], nrm: &[Vec3], tris: &[[u32; 3]]) -> (Vec<Vertex>, Vec<u32>) {
+pub(crate) fn pack(pos: &[Vec3], nrm: &[Vec3], tris: &[[u32; 3]]) -> (Vec<Vertex>, Vec<u32>) {
     let v = pos.iter().zip(nrm).map(|(p, n)| vert(*p, *n, [p.x * 0.5 + p.z * 0.5, p.y + p.z * 0.3])).collect();
     (v, tris.iter().flatten().copied().collect())
 }

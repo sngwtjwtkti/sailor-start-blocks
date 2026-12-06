@@ -25,6 +25,8 @@ struct Globals {
     light_count: [f32; 4], lights: [GpuLight; MAX_LIGHTS],
     /// x = forest-floor look 0..1 (mossy ground, leaf litter, dappled light), yzw reserved.
     look: [f32; 4],
+    /// Ground override: rgb (linear) + roughness; `ground2` = patch rgb + 1 when active (0 = the normal terrain splat).
+    ground: [f32; 4], ground2: [f32; 4],
 }
 #[repr(C)]
 #[derive(Copy, Clone, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -65,7 +67,7 @@ pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
 /// Everything the CPU builds for one terrain tile; produced on worker threads.
 pub struct BuiltTile { key: crate::terrain_lod::TileKey, tile: (Vec<Vertex>, Vec<u32>), grass: Option<(Vec<Vertex>, Vec<u32>)>, plants: Vec<crate::terrain::Plant> }
 fn build_tile(key: crate::terrain_lod::TileKey) -> BuiltTile {
-    BuiltTile { key, tile: crate::terrain_lod::tile_mesh(key), grass: if grass_gpu_enabled() { None } else { crate::vegetation::grass_mesh(key) }, plants: crate::vegetation::plants(key) }
+    BuiltTile { key, tile: crate::terrain_lod::tile_mesh(key), grass: if grass_gpu_enabled() { None } else { crate::vegetation::grass_mesh(key) }, plants: if WILD.load(std::sync::atomic::Ordering::Relaxed) { crate::vegetation::plants(key) } else { vec![] } }
 }
 fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, std::sync::mpsc::Receiver<BuiltTile>) {
     let (req_tx, req_rx) = std::sync::mpsc::channel(); let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -95,6 +97,9 @@ pub fn ao_settings() -> [f32; 4] {
 /// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the physical atmosphere (crate::atmosphere) for a view direction.
 pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { crate::atmosphere::radiance(dir, -sun_dir) }
 /// `subs`: index ranges with an optional array-layer override (multi-material imported assets).
+static MODELS: std::sync::Mutex<Vec<(Vec<Vertex>, Vec<u32>)>> = std::sync::Mutex::new(Vec::new());
+/// Registers the project's shape recipes; call before the renderer is created.
+pub fn set_models(m: Vec<(Vec<Vertex>, Vec<u32>)>) { *MODELS.lock().unwrap() = m; }
 struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)>, bound: crate::cull::Bound, lods: Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> }
 /// Coarser index sets for static, dense meshes (vertex clustering over the original vertex buffer); two levels, none for small or skinned meshes.
 fn build_lods(device: &wgpu::Device, v: &[Vertex], i: &[u32], subs: &[(std::ops::Range<u32>, Option<u32>)], bound: &crate::cull::Bound) -> Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> {
@@ -331,6 +336,16 @@ static AIR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 pub fn set_air(a: f32) { AIR_BITS.store(a.clamp(0.0, 4.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
 pub fn air() -> f32 { std::env::var("SAILOR_AIR").ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 4.0)).unwrap_or_else(|| f32::from_bits(AIR_BITS.load(std::sync::atomic::Ordering::Relaxed))) }
 /// How much the ground reads as forest floor (0 = open grass, 1 = deep forest): a game's biome sets it, `SAILOR_FOREST_FLOOR` overrides.
+static WILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Whether the distant landscape grows its own trees and rocks (`environment.plants`).
+pub fn set_wild(on: bool) { WILD.store(on, std::sync::atomic::Ordering::Relaxed); }
+static GROUND: std::sync::Mutex<([f32; 4], [f32; 4])> = std::sync::Mutex::new(([0.0; 4], [0.0; 4]));
+/// The game's own ground (snow, asphalt, sand...): base colour + roughness, patch colour + on/off. Colours are sRGB here, linear on the GPU.
+pub fn set_ground(g: Option<&crate::environment::Ground>) {
+    let lin = |c: [f32; 3]| [c[0].powf(2.2), c[1].powf(2.2), c[2].powf(2.2)];
+    *GROUND.lock().unwrap() = match g { Some(g) => { let (a, b) = (lin(g.color), lin(g.patch)); ([a[0], a[1], a[2], g.rough], [b[0], b[1], b[2], 1.0]) } None => ([0.0; 4], [0.0; 4]) };
+}
+fn ground_look() -> ([f32; 4], [f32; 4]) { *GROUND.lock().unwrap() }
 static FLOOR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub fn set_forest_floor(f: f32) { FLOOR_BITS.store(f.clamp(0.0, 1.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
 pub fn forest_floor() -> f32 { std::env::var("SAILOR_FOREST_FLOOR").ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 1.0)).unwrap_or_else(|| f32::from_bits(FLOOR_BITS.load(std::sync::atomic::Ordering::Relaxed))) }
@@ -523,6 +538,8 @@ impl Scene {
         sources.push(((cornea.vertices, cornea.indices), None));
         // Ids 18.. are understory plants (terrain::FERN_MESH, LOG_MESH).
         for m in [crate::mesh_gen::fern(), crate::mesh_gen::log()] { sources.push((m, None)); }
+        // Ids 20.. are the game's own shape recipes (sdfmodel::FIRST_MODEL_MESH), in name order; terrain tiles take the slots after them.
+        for m in std::mem::take(&mut *MODELS.lock().unwrap()) { sources.push((m, None)); }
         let meshes = sources.into_iter().map(|((v, i), subs)| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = build_lods(&device, &v, &i, &subs, &bound); Mesh {
             bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
@@ -702,7 +719,7 @@ impl Scene {
         let (tw, th) = self.vp_size;
         let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), 0.0, 0.0, 0.0] };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), 0.0, 0.0, 0.0], ground: ground_look().0, ground2: ground_look().1 };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, air()] };
         self.post_prev_vp = cam.view_proj();
@@ -967,7 +984,7 @@ mod tests {
     }
     #[test]
     fn gpu_layout_matches_shader_offsets() {
-        assert_eq!(std::mem::size_of::<Globals>(), 624);
+        assert_eq!(std::mem::size_of::<Globals>(), 656);
         assert_eq!(std::mem::offset_of!(Globals, light_count), 208);
         assert_eq!(std::mem::offset_of!(Globals, lights), 224);
         assert_eq!(std::mem::size_of::<GpuLight>(), 48);

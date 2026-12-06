@@ -104,3 +104,6 @@
 
 - Air thickness (height fog, distance fog) is `environment.air` 0..4 (1 = the old look, 2-3 mist; `SAILOR_AIR` overrides): it rides in `PostGlobals.lens.w` and `Globals.eye.w` (`renderer::air`) — why: moody forests need mist on demand, and those two slots were spare.
 - Forest floor look is `Globals.look.x` (`renderer::forest_floor`, biome-driven via `Biome::floor`, `SAILOR_FOREST_FLOOR` overrides): mossy ground, leaf-litter patches, dappled light, darker blades and 70% sparser GPU grass — why: dense pale grass hid the ground and every biome read as savanna.
+
+- Any object is a shape recipe (`Project.models`, sdfmodel.rs): a JSON tree of primitives, booleans, transforms, repeat, blotch and noise meshed by surface nets; each model takes two mesh ids from 20 (body, then `lights` drawn emissive, material 13 / shader mode 103, colour = light) in name order; templates use `model`, `surface`, `glow`; a model's y is the ground point — why: worlds need endless object types without engine changes.
+- `environment.ground` replaces the terrain splat on flat ground (`Globals.ground/ground2`) and hides blades; `environment.plants:false` turns off all wild trees/rocks/grass — why: cities, ice fields and deserts must not inherit forest scenery.
