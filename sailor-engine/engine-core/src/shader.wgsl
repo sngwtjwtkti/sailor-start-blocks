@@ -318,7 +318,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     // Synthesized detail layer, always sampled (uniform control flow): character skin/cloth, world metal/rock/leaf, terrain rock.
     let humanoid = (i.surface & HUMANOID_FLAG) != 0u;
     let region = i.region; // flat material regions; uv.y remains the smoothly varying paint/iris coordinate
-    let world_tri = layer >= 6 && layer <= 12;
+    let world_tri = (layer >= 6 && layer <= 12) || layer >= 18;
     var dl = layer; var dp = i.world * i.params.z * 0.5; var tn = n;
     if (humanoid) { let skinlike = region == 0 || region == 13; dl = select(5, 4, skinlike); dp = i.obj * select(9.0, 5.0, skinlike); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
     if (terrain) { dl = 7; dp = i.world * 0.55; }

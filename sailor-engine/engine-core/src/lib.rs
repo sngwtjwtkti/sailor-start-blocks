@@ -89,6 +89,7 @@ pub mod monetization;
 pub mod scene;
 pub mod streaming;
 pub mod material;
+pub mod scans;
 pub mod mesh;
 pub mod mesh_gen;
 pub mod sdfmodel;

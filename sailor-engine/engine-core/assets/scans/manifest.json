@@ -1,0 +1,274 @@
+[
+ {
+  "id": "concrete049",
+  "dir": "Concrete049",
+  "category": "concrete",
+  "tags": [
+   "concrete"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "b12d70bd3b15c4df6c571642c93d77477c058cbefe3a9e6486fc95ea9015b95a"
+ },
+ {
+  "id": "concrete034",
+  "dir": "Concrete034",
+  "category": "concrete",
+  "tags": [
+   "concrete"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "4d489c6916d1be8a1c01db84e6a3034684acc24c023e1152437b35edb41ab580"
+ },
+ {
+  "id": "asphalt033",
+  "dir": "Asphalt033",
+  "category": "asphalt",
+  "tags": [
+   "asphalt"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "cedfa61409d417aaf6b4d168076b026d84eef30755be796cb846ead0a4a65a52"
+ },
+ {
+  "id": "bricks105",
+  "dir": "Bricks105",
+  "category": "bricks",
+  "tags": [
+   "bricks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "ccb112e2891ed3be63cc2ecfcf9265242f463b7c4573de01159be47f51ac2380"
+ },
+ {
+  "id": "bricks108a",
+  "dir": "Bricks108A",
+  "category": "bricks",
+  "tags": [
+   "bricks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "737edd2a427c1986b358d0efba08f1e4caaf7aef2fc54f4cd7082ee0e23dd23b"
+ },
+ {
+  "id": "wood099",
+  "dir": "Wood099",
+  "category": "wood",
+  "tags": [
+   "wood"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "46b4bcc98c145e8a4e46268cc6675b865b1b3c7ca361da5ae68daa6fa6500ed4"
+ },
+ {
+  "id": "planks040",
+  "dir": "Planks040",
+  "category": "planks",
+  "tags": [
+   "planks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "be6f35b6f8efe6c6b497eea9d002062fc01bcd0ab3d5c0eb5cddd8dbd209092b"
+ },
+ {
+  "id": "metal063",
+  "dir": "Metal063",
+  "category": "metal",
+  "tags": [
+   "metal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "fed338de7006bb6ddff4253480673718b36b5a33b871e26d90a97cdb4faa0b84"
+ },
+ {
+  "id": "paintedmetal004",
+  "dir": "PaintedMetal004",
+  "category": "paintedmetal",
+  "tags": [
+   "paintedmetal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "d0cc240e9486570a4a6686d49dfb2b12fadad22655e1c1d14a445d5e50d37117"
+ },
+ {
+  "id": "plaster001",
+  "dir": "Plaster001",
+  "category": "plaster",
+  "tags": [
+   "plaster"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "d2417dcfb51f8b91185ebe8d67b04e603d1b274ac5fe6fe6c22a2fe052b041c1"
+ },
+ {
+  "id": "plaster007",
+  "dir": "Plaster007",
+  "category": "plaster",
+  "tags": [
+   "plaster"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "b1529a440f0ed65e68fac968ca22b75827505f0a0df24da637841854196350e2"
+ },
+ {
+  "id": "rock064",
+  "dir": "Rock064",
+  "category": "rock",
+  "tags": [
+   "rock"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "5331720ecc13843caa261b9fc83c5b870ae77a380928bd55a1c4cc6581b861c8"
+ },
+ {
+  "id": "tiles141",
+  "dir": "Tiles141",
+  "category": "tiles",
+  "tags": [
+   "tiles"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "e829c17f0e16cb7f1c29c373f097ea8387cca815e7e00ba5727e86734b99fb7a"
+ },
+ {
+  "id": "pavingstones153",
+  "dir": "PavingStones153",
+  "category": "pavingstones",
+  "tags": [
+   "pavingstones"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "557ac6746daf51393d16d06fc32c1ae98e282b3f485a40b69290266f914cd512"
+ },
+ {
+  "id": "gravel041",
+  "dir": "Gravel041",
+  "category": "gravel",
+  "tags": [
+   "gravel"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "0e4adf030a7ca0ff1f99a72ef991e5630338f1850dbe0e71bf9201dcaf7187c3"
+ },
+ {
+  "id": "marble012",
+  "dir": "Marble012",
+  "category": "marble",
+  "tags": [
+   "marble"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "d30b2880324b2f8ccaa7aa098dd62e38c7988dea16c47b34deabca150e94b9ba"
+ }
+]
