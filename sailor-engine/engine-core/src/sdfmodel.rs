@@ -195,7 +195,7 @@ pub fn game_meshes(models: &std::collections::BTreeMap<String, ModelSpec>) -> Ve
     let mut out = vec![]; let mut table = std::collections::BTreeMap::new();
     for (k, m) in models.values().enumerate() {
         let mut shift = |(mut v, i): (Vec<Vertex>, Vec<u32>)| { for x in &mut v { x.pos[1] -= m.height * 0.5; } (v, i) };
-        out.push(shift(m.build()));
+        let body = shift(m.build()); out.push(if body.1.is_empty() { speck() } else { body }); // a recipe thinner than its sampling step meshes to nothing: draw a speck, never an empty buffer
         match &m.lights {
             Some(l) => { let (v, i) = shift(m.build_node(&l.shape)); if i.is_empty() { out.push(speck()); } else { out.push((v, i)); }
                 let g = l.glow.powf(1.0 / 2.2); table.insert(FIRST_MODEL_MESH + 2 * k as u32 + 1, [l.color[0] * g, l.color[1] * g, l.color[2] * g, 1.0]); }
