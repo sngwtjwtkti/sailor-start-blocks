@@ -2,6 +2,7 @@
 //! No window or OS code lives here; `src/main.rs` is the thin binary on top.
 #![allow(dead_code)]
 
+pub mod mhclo;
 pub mod garment;
 pub mod ai;
 pub mod perspective;
