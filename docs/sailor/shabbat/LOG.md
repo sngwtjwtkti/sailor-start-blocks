@@ -35,3 +35,11 @@
 - All 6 garments PASS (0 body penetrations, seam gap <= 1.32 mm, stretch <= 1.44, drop <= 4.5 cm). Catalog now holds 12 garments.
 - `sailor-fabrics` workflow succeeded: CC0 ambientCG 2K PBR sets (colour, normal, roughness, AO) are on `gpu-results:assets-fabrics/`. Not wired into the cloth shader yet.
 - Still open: jacket and tee_fitted fail the gate (not catalogued); fabric maps in shader; LLM sentence -> design JSON step; character (hair part line, brows, lashes). PR 12 merge is blocked by the auto-mode classifier and needs Dave.
+
+## 2026-12-06 (Sun night) — fabrics in the shader, vendored GarmentCode, text-to-outfit
+- Fabric library: 15 CC0 ambientCG fabrics (1024 px colour/normal/roughness) in `tools/fabrics/library/` (+ `build_library.py`). Engine module `fabrics.rs` loads them into 2D-array textures; `hero_render.wgsl` samples them by physical tile size (metres). "tint" fabrics keep only the weave pattern and take the garment colour; "print" fabrics (plaid, gingham, check) keep their dyes. `--fabrics` accepts library names, `--colors` takes sRGB hex per garment. Run 40 (render-only, drapes of run 39 reused, 0 GPU cost) shows plaid, wool suiting, crepe and satin.
+- `run_catalog.sh`: request.json `"reuse": "cloth-N"` re-renders earlier drapes without a GPU run.
+- GarmentCode vendored (MIT) in `tools/garments/vendor/GarmentCode` (4.8 MB). The regenerated specs match the committed ones panel for panel (stitch listing order varies, so catalogued spec bytes are never overwritten).
+- `tools/garments/text_to_outfit.py`: sentence -> design JSON (Anthropic API with the knob schema and fabric list, one repair retry; or `--design file`; or `--offline` keyword rules over the known-good designs) -> validation against GarmentCode ranges, library fabrics and #rrggbb -> specs -> request.json -> sailor-cloth (sew, drape, render, gate). Not yet exercised with a live API key (none in CI); the offline and design-file paths are tested.
+- `design_outfit.py`: `open_front` option for vests/jackets. New designs `designs/outer.json`: vest_open, jacket_short, tee_crop (run 41, GPU: outfits vest, jacket2, crop).
+- Known remaining: small dark specks at trouser/sleeve hems; hair part line, brows, lashes; PR 12 merge blocked by the auto-mode classifier.
