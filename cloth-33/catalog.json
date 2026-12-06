@@ -1,0 +1,28 @@
+{
+ "limits": {
+  "seam_gap_max_mm": 4.0,
+  "body_penetrations": 8,
+  "max_stretch": 1.6
+ },
+ "catalog": [
+  {
+   "garment": "skirt_flare",
+   "outfit": "summer2",
+   "layer": 0,
+   "seam_gap_max_mm": 0.0,
+   "body_penetrations": 0,
+   "max_stretch": 1.212,
+   "gpu_seconds": 15.6
+  },
+  {
+   "garment": "tee_fitted",
+   "outfit": "summer2",
+   "layer": 1,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.35,
+   "gpu_seconds": 4.2
+  }
+ ],
+ "rejected": []
+}
