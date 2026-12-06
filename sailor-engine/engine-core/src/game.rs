@@ -49,6 +49,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub animation: Option<crate::animdata::AnimSpec>,
     /// The landscape around the arena: biome, lighting mood, density and focal point. Absent = the default landscape.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub environment: Option<crate::environment::EnvSpec>,
+    /// Shape recipes: named custom objects (buildings, robots, ice spires...) that templates can use with `model`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub models: BTreeMap<String, crate::sdfmodel::ModelSpec>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -119,6 +121,11 @@ fn d_health() -> f32 { 100.0 }
 pub enum Shape { Box, Sphere }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Surface { Plain, Metal, Rock, Leaf, Glossy }
+impl Surface { pub fn material(self) -> u32 { use crate::material::*; match self { Surface::Plain => 1, Surface::Metal => METAL_MATERIAL, Surface::Rock => BARK_MATERIAL, Surface::Leaf => LEAF_MATERIAL, Surface::Glossy => GLOSSY_MATERIAL } } }
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Physics { Static, Dynamic }
 
@@ -136,6 +143,13 @@ pub struct Template {
     #[serde(default = "d_color")] pub color: [f32; 4],
     /// Names used by rules, conditions and the HUD to find things.
     #[serde(default)] pub tags: Vec<String>,
+    /// Draw this named shape recipe (from `models`) instead of a box/sphere. Collision uses the recipe's own bounds (size is ignored);
+    /// a placement's y is the ground point under the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub model: Option<String>,
+    /// What the surface is made of. Default: the plain look of the shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub surface: Option<Surface>,
+    /// Light the object gives off (neon, screens, lava): 0 = none, 1 = bright, up to 20 = blinding. Only the colour tint is used, so pick a vivid colour.
+    #[serde(default)] pub glow: f32,
     #[serde(default)] pub behavior: Behavior,
     /// Omit for a ghost (you walk through it; rules still see touches). "static" = solid wall, "dynamic" = pushable physics prop.
     #[serde(default)] pub physics: Option<Physics>,
@@ -401,8 +415,12 @@ impl Project {
         let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).collect();
         let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
         let ctx = Ctx { strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
+        for (name, m) in &self.models { for s in m.issues() { v.push(Issue::err(format!("models.{name}"), s)); } }
+        if self.models.len() > 24 { v.push(Issue::err("models", "at most 24 models per game")); }
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
+            if let Some(m) = &t.model { if !self.models.contains_key(m) { v.push(Issue::err(format!("{p}.model"), format!("unknown model '{m}'. Defined models: {}", names(self.models.keys())))); } }
+            if !(fin(t.glow) && (0.0..=20.0).contains(&t.glow)) { v.push(Issue::err(format!("{p}.glow"), "glow must be 0 to 20")); }
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }
             if t.tags.is_empty() && t.on_touch.is_empty() && t.behavior_is_static() && t.physics.is_none() { v.push(Issue::warn(&p, "has no tags, no on_touch and does nothing: nothing can refer to it")); }
             match &t.behavior {

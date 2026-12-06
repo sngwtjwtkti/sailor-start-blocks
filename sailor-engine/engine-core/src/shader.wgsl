@@ -4,6 +4,7 @@ struct Globals {
     ambient: vec4<f32>, sky: vec4<f32>, eye: vec4<f32>,
     light_count: vec4<f32>, lights: array<Light, 8>,
     look: vec4<f32>,
+    ground: vec4<f32>, ground2: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var<storage, read> bones: array<mat4x4<f32>>;
@@ -98,7 +99,7 @@ fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xff
     let y = t_height(x, z);
     let clip0 = g.view_proj * vec4<f32>(x, y, z, 1.0);
     if (abs(clip0.x) > clip0.w * 1.35 || abs(clip0.y) > clip0.w * 1.35 || clip0.w < 0.0) { return o; }
-    if (gr(seed, 2u) > t_grass_weight(x, z) * (1.0 - 0.7 * g.look.x)) { return o; } // forest floors carry sparse grass
+    if (g.ground2.w > 0.5 || gr(seed, 2u) > t_grass_weight(x, z) * (1.0 - 0.7 * g.look.x)) { return o; } // forest floors carry sparse grass
     let grow = 1.0 + 0.9 * f32(level); let ang = gr(seed, 3u) * 6.2831853; let sa = sin(ang); let ca = cos(ang);
     let side = vec3<f32>(ca, 0.0, sa); let front = vec3<f32>(-sa, 0.0, ca);
     let height = (0.22 + 0.45 * gr(seed, 4u)) * grow; let width = 0.035 * grow * (0.7 + 0.6 * gr(seed, 5u)); let bend = (0.25 + 0.5 * gr(seed, 6u)) * height;
@@ -436,7 +437,13 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
             dirt = mix(dirt, leaves * 0.8 * dapple, ff * 0.7);
         }
         base = grass * w.x + dirt * w.y + rock * w.z + snow * w.w;
-        roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0; orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
+        roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0;
+        if (g.ground2.w > 0.5) { // the game's own ground: two tones in soft patches, over everything flat; steep slopes keep rock
+            let pn = t_noise(i.world.x * 0.35, i.world.z * 0.35, 53u) * 0.6 + t_noise(i.world.x * 1.7, i.world.z * 1.7, 59u) * 0.4;
+            let own = mix(g.ground.rgb, g.ground2.rgb, smoothstep(0.35, 0.65, pn)) * (0.85 + detail * 0.3);
+            let flat = smoothstep(0.55, 0.8, n.y);
+            base = mix(base, own, flat); roughness = mix(roughness, g.ground.w, flat);
+        } orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
         n = normalize(mix(n, detail_n, w.z)); // rock grain and cracks on steep faces and boulders
     }
     if (water) {
@@ -516,6 +523,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     if(skin){diffuse_irradiance+=(vec3<f32>(1.0)-env_f)*irradiance*amb*orm.r;}
     // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
     c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
+    if (mode == 103) { c = pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); } // emissive: the colour is the light itself (HDR, so bloom picks it up)
     let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055 * g.eye.w), 0.0, 1.0) * select(1.0, 0.6, water);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);
     var out:SurfaceOutput;

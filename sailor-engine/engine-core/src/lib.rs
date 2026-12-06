@@ -90,6 +90,7 @@ pub mod streaming;
 pub mod material;
 pub mod mesh;
 pub mod mesh_gen;
+pub mod sdfmodel;
 pub mod character;
 pub mod character_shading;
 pub mod character_topology;

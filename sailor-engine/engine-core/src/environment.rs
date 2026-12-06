@@ -41,13 +41,24 @@ pub struct EnvSpec {
     /// Thickness of the air: haze, fog and mist, 0..4 (1 = today's clear look, 2-3 = misty morning, 0 = crystal clear).
     #[serde(default = "d_air")] pub air: f32,
     #[serde(default = "d_seed")] pub seed: u32,
+    /// Replace the natural plant scatter: `false` gives a bare world (cities, ice fields, deserts) that the game fills with its own models.
+    #[serde(default = "d_true")] pub plants: bool,
+    /// The ground itself (snow, asphalt, sand, lava rock...). Absent = natural grass, dirt and rock by height.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub ground: Option<Ground>,
     /// Ground position `[x, z]` the scene is composed toward (default: straight ahead of the player start, down -Z).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub focal: Option<[f32; 2]>,
 }
+fn d_true() -> bool { true }
+/// Two ground tones that mix in soft patches, plus how shiny the surface is (0.05 = wet glass, 1 = dry dust).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Ground { pub color: [f32; 3], pub patch: [f32; 3], #[serde(default = "d_ground_rough")] pub rough: f32 }
+fn d_ground_rough() -> f32 { 0.8 }
+impl Ground { pub fn issues(&self) -> Vec<String> { let mut v = vec![]; if self.color.iter().chain(self.patch.iter()).any(|c| !(0.0..=1.0).contains(c)) { v.push("ground colours are 0..1 per channel".into()); } if !(0.04..=1.0).contains(&self.rough) { v.push("ground rough must be 0.04..1".into()); } v } }
 fn d_density() -> f32 { 1.0 }
 fn d_air() -> f32 { 1.0 }
 fn d_seed() -> u32 { 1 }
-impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, air: 1.0, seed: 1, focal: None } } }
+impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, air: 1.0, seed: 1, plants: true, ground: None, focal: None } } }
 
 impl EnvSpec {
     /// The `SAILOR_TIME_OF_DAY` value for this environment (`day`, `dusk`, `night` or an hour), if it sets one.
@@ -62,6 +73,7 @@ impl EnvSpec {
         if !(0.0..=4.0).contains(&self.air) { v.push(("environment.air", "air must be 0 to 4 (1 = clear day, 2-3 = mist)")); }
         if let Some(h) = self.hour { if !(0.0..24.0).contains(&h) { v.push(("environment.hour", "hour must be 0 to 24")); } }
         if let Some(f) = self.focal { if !f.iter().all(|x| x.is_finite() && x.abs() <= crate::terrain::EXTENT * 0.9) { v.push(("environment.focal", "focal point must lie inside the landscape (within 81 m of the centre)")); } }
+        if let Some(g) = &self.ground { if g.color.iter().chain(g.patch.iter()).any(|c| !(0.0..=1.0).contains(c)) { v.push(("environment.ground", "ground colours are 0..1 per channel")); } if !(0.04..=1.0).contains(&g.rough) { v.push(("environment.ground.rough", "rough must be 0.04 to 1")); } }
         v
     }
 }

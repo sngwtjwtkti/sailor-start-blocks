@@ -97,7 +97,7 @@ pub fn compose_best(env: &EnvSpec, half: [f32; 2]) -> (Vec<Plant>, Layout, crate
 
 /// The landscape a game should be drawn with, thinned to fit `class`; None for games without an `environment` (they keep the default).
 pub fn for_project(p: &crate::game::Project, class: DeviceClass) -> Option<Vec<Plant>> {
-    let env = p.environment.as_ref()?; let (plants, lay, _) = compose_best(env, p.world.half); Some(fit(&plants, &lay, class))
+    let env = p.environment.as_ref()?; if !env.plants { return Some(vec![]); } let (plants, lay, _) = compose_best(env, p.world.half); Some(fit(&plants, &lay, class))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
