@@ -216,8 +216,15 @@ pub fn hem_strips(g: &Garment, width: f32, thick: f32) -> (Vec<Vec3>, Vec<[f32; 
         let n = (q[1].0 - q[0].0).cross(q[2].0 - q[0].0); let base = pos.len() as u32;
         for (p, u) in q { pos.push(p); uv.push(u); }
         if n.dot(want) >= 0.0 { idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]); } else { idx.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]); } };
+    // only long free-edge chains are hems: short ones (dart tips, seam ends) are not, and a hem strip there shows up as a dark speck
+    let mut par: Vec<usize> = (0..g.pos.len()).collect();
+    fn find(p: &mut Vec<usize>, a: usize) -> usize { let mut r = a; while p[r] != r { r = p[r]; } let mut x = a; while p[x] != r { let nx = p[x]; p[x] = r; x = nx; } r }
+    let mut chain_len: HashMap<usize, f32> = HashMap::new();
+    for &(u, v) in dir.keys() { if !dir.contains_key(&(v, u)) { let (a, b) = (find(&mut par, u as usize), find(&mut par, v as usize)); if a != b { par[a] = b; } } }
+    for &(u, v) in dir.keys() { if !dir.contains_key(&(v, u)) { let r = find(&mut par, u as usize); *chain_len.entry(r).or_default() += g.pos[u as usize].distance(g.pos[v as usize]); } }
     for (&(u, v), &w) in &dir {
         if dir.contains_key(&(v, u)) { continue; }
+        if chain_len.get(&find(&mut par, u as usize)).copied().unwrap_or(0.0) < 0.15 { continue; }
         if sewn[u as usize] && sewn[v as usize] { // a free edge ending in a seam corner still gets a hem; only a real seam edge (its partners also form an edge) does not
             let is_seam = partners.get(&u).map_or(false, |pu| pu.iter().any(|&a| partners.get(&v).map_or(false, |pv| pv.iter().any(|&b| a == b || dir.contains_key(&(a, b)) || dir.contains_key(&(b, a))))));
             if is_seam { continue; } }
