@@ -424,8 +424,28 @@ fn main() {
             std::fs::write(format!("{out}/garment_{gi}.obj"), obj).ok();
         }
         std::fs::write(format!("{out}/drape.json"), serde_json::to_string_pretty(&report).unwrap_or_default()).ok();
+        let mut hair_map: Option<image::RgbaImage> = None; // MakeHuman CC0 hair (cards bound to the base mesh), shaded with the engine's two-lobe hair model
+        if let Some(hd) = argv("--mh-hair") {
+            let name = std::path::Path::new(&hd).file_name().and_then(|s| s.to_str()).unwrap_or("hair").to_string();
+            let mc = mhclo::parse(&std::fs::read_to_string(format!("{hd}/{name}.mhclo")).unwrap_or_else(|e| fail(format!("{hd}: {e}")))).unwrap_or_else(|e| fail(e));
+            let fitted = mhclo::fit(&mc, &body).unwrap_or_else(|e| fail(e));
+            let ob = mhclo::parse_obj(&std::fs::read_to_string(format!("{hd}/{}", mc.obj_file)).unwrap_or_else(|e| fail(format!("{hd}: {e}"))));
+            let tex = image::open(format!("{hd}/{name}_diffuse.png")).unwrap_or_else(|e| fail(format!("{hd}: {e}"))).to_rgba8();
+            let base = pos.len() as u32; let mut map: std::collections::HashMap<(u32, u32), u32> = Default::default(); let mut tan: Vec<glam::Vec3> = vec![];
+            for tr in &ob.tris { let mut ids = [0u32; 3];
+                for k in 0..3 { let key = tr[k]; ids[k] = *map.entry(key).or_insert_with(|| { let i = pos.len() as u32; pos.push(fitted[key.0 as usize]); uv.push(ob.vt.get(key.1 as usize).copied().unwrap_or([0.0, 0.0])); cols.push([0.0, 1.0, 0.0]); mats.push(8.0); gregion.push(1.0); tan.push(glam::Vec3::ZERO); i }); }
+                let (p0, p1, p2) = (pos[ids[0] as usize], pos[ids[1] as usize], pos[ids[2] as usize]); let (u0, u1, u2) = (uv[ids[0] as usize], uv[ids[1] as usize], uv[ids[2] as usize]);
+                let (e1, e2, dv1, dv2) = (p1 - p0, p2 - p0, u1[1] - u0[1], u2[1] - u0[1]); let d = e1 * dv2 - e2 * dv1; // direction in which uv.y grows (down the strand)
+                for k in 0..3 { tan[(ids[k] - base) as usize] += d; }
+                idx.extend_from_slice(&ids); }
+            for (i, tg) in tan.iter().enumerate() { let n = tg.normalize_or_zero(); cols[base as usize + i] = if n == glam::Vec3::ZERO { [0.0, -1.0, 0.0] } else { [n.x, n.y, n.z] }; }
+            eprintln!("mh-hair {name}: {} vertices, {} triangles", pos.len() as u32 - base, ob.tris.len()); hair_map = Some(tex);
+        }
+        // everything above this line is pushed to the combined arrays; `region` must cover every vertex
         let mut region = vec![1.0f32; body.len()]; region.extend(gregion);
-        let hm = hero_render::build_mesh_ex(&pos, &uv, &idx, &region, &mats, &cols, image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 200, 200, 255])));
+        region.resize(pos.len(), 1.0);
+        let mut hm = hero_render::build_mesh_ex(&pos, &uv, &idx, &region, &mats, &cols, image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 200, 200, 255])));
+        hm.hair_map = hair_map;
         let shots = vec![
             hero_render::Shot { name: "drape_front".into(), eye: glam::Vec3::new(0.0, 1.05, 5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
             hero_render::Shot { name: "drape_three_quarter".into(), eye: glam::Vec3::new(-2.6, 1.15, 4.5), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
