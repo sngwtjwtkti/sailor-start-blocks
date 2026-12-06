@@ -1,0 +1,70 @@
+{
+ "limits": {
+  "seam_gap_max_mm": 4.0,
+  "body_penetrations": 8,
+  "max_stretch": 1.6
+ },
+ "catalog": [
+  {
+   "garment": "straight_pants",
+   "outfit": "casual",
+   "layer": 0,
+   "seam_gap_max_mm": 1.15,
+   "body_penetrations": 0,
+   "max_stretch": 1.437,
+   "gpu_seconds": 7.4,
+   "drop_cm": 0.6
+  },
+  {
+   "garment": "square_tee",
+   "outfit": "casual",
+   "layer": 1,
+   "seam_gap_max_mm": 1.32,
+   "body_penetrations": 0,
+   "max_stretch": 1.335,
+   "gpu_seconds": 7.6,
+   "drop_cm": -2.5
+  },
+  {
+   "garment": "pencil_skirt",
+   "outfit": "formal",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.317,
+   "gpu_seconds": 3.0,
+   "drop_cm": 1.1
+  },
+  {
+   "garment": "fitted_blouse",
+   "outfit": "formal",
+   "layer": 1,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.327,
+   "gpu_seconds": 4.3,
+   "drop_cm": -4.1
+  },
+  {
+   "garment": "godet_skirt",
+   "outfit": "party",
+   "layer": 0,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.441,
+   "gpu_seconds": 4.0,
+   "drop_cm": 4.5
+  },
+  {
+   "garment": "strapless_top",
+   "outfit": "party",
+   "layer": 1,
+   "seam_gap_max_mm": 0.83,
+   "body_penetrations": 0,
+   "max_stretch": 1.273,
+   "gpu_seconds": 3.6,
+   "drop_cm": 3.4
+  }
+ ],
+ "rejected": []
+}

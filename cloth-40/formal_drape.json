@@ -1,0 +1,18 @@
+[
+  {
+    "body_penetrations": 0,
+    "free_edges": 121,
+    "max_stretch": 1.3170297145843506,
+    "seam_gap_max_mm": 1.127150297164917,
+    "spec": "sailor-engine/tools/garments/specs/pencil_skirt_specification.json",
+    "vertices": 4317
+  },
+  {
+    "body_penetrations": 0,
+    "free_edges": 138,
+    "max_stretch": 1.3271784782409668,
+    "seam_gap_max_mm": 1.1333048343658447,
+    "spec": "sailor-engine/tools/garments/specs/fitted_blouse_specification.json",
+    "vertices": 3933
+  }
+]
