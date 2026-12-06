@@ -1,0 +1,18 @@
+[
+  {
+    "body_penetrations": 0,
+    "free_edges": 162,
+    "max_stretch": 11.474477767944336,
+    "seam_gap_max_mm": 246.13677978515625,
+    "spec": "sailor-engine/tools/garments/specs/skirt_flare_specification.json",
+    "vertices": 6018
+  },
+  {
+    "body_penetrations": 0,
+    "free_edges": 158,
+    "max_stretch": 1.3317174911499023,
+    "seam_gap_max_mm": 1.1356793642044067,
+    "spec": "sailor-engine/tools/garments/specs/tee_fitted_specification.json",
+    "vertices": 2979
+  }
+]
