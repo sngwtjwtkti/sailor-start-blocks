@@ -21,3 +21,11 @@
 - Tried and rejected: pushing those vertices out afterwards (stretch 2-3x, now opt-in via SAILOR_RESOLVE); a python penetration estimator (wrong).
 - Next ideas for the jacket: pattern change (sleeve/armhole shape from body measurements, backlog item 4), or a stiffer/shorter jacket variant; do not loosen the gate.
 - GPU runs used: ~29 of 40.
+
+## 2026-12-06 (Sun evening) — v2 garments (runs 30–38)
+- Hems now cover free edges that end at seam corners, only on long chains (short dart/seam ends no longer show specks).
+- New gate rule: a garment must stay held up (drop_cm <= 8). It caught a skirt that fell to the floor and still "passed" every other check.
+- v2 designs: shirt_long (proper hip length) and skirt_flare (waistband + flare) PASS and are in tools/garments/catalog.json (6 garments now: trousers, shirt, skirt, tee, shirt_long, skirt_flare). Good-looking outfit: trousers + shirt_long (cloth-32 renders).
+- tee_fitted (v2 tee) still FAILS over skirt_flare: 11-15 vertices at the left hip (0.19, 0.96 m), 20 mm into a lump at the skirt waistband closure; same spot at every tee length, so it is the skirt there, not the tee.
+- jacket_open still fails (see above). Penetration estimate in the attempts now tracks the engine count (7-15 vs 11-15).
+- GPU runs used: 38 of 40. Stopping cloth runs here; 2 left in reserve.

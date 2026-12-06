@@ -44,6 +44,28 @@
    "max_stretch": 1.33,
    "gate_run": "sailor-cloth run 16",
    "body": "anny 1.72 m"
+  },
+  {
+   "garment": "shirt_long",
+   "spec": "shirt_long_specification.json",
+   "spec_fnv64": "6ce865028d4b70db",
+   "layer": 1,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.287,
+   "gate_run": "sailor-cloth run 32 (office2)",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "skirt_flare",
+   "spec": "skirt_flare_specification.json",
+   "spec_fnv64": "648d850e36e8c7a8",
+   "layer": 0,
+   "seam_gap_max_mm": 1.12,
+   "body_penetrations": 0,
+   "max_stretch": 1.19,
+   "gate_run": "sailor-cloth run 38 (summer2), drop -1.4 cm",
+   "body": "anny 1.72 m"
   }
  ]
 }
