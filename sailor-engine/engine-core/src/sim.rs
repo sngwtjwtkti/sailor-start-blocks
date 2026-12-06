@@ -487,9 +487,11 @@ impl Sim {
                 // Physics proxy is a box; the mesh lives in metre-scale bind coordinates from its feet.
                 glam::Mat4::from_rotation_translation(t.rotation, t.position - Vec3::Y * 0.9)
             } else { t.model_matrix() };
-            Some(DrawItem { mesh_id: r.mesh_id, material_id: r.material_id, model, color: r.color,
-                skin: rig.map_or_else(Vec::new, |r| r.skin_matrices.clone()) })
-        }).collect()
+            let main = DrawItem { mesh_id: r.mesh_id, material_id: r.material_id, model, color: r.color,
+                skin: rig.map_or_else(Vec::new, |r| r.skin_matrices.clone()) };
+            let glow = crate::sdfmodel::lights_of(r.mesh_id).map(|(id, c)| DrawItem { mesh_id: id, material_id: crate::material::GLOW_MATERIAL, model, color: [c[0], c[1], c[2], r.color[3]], skin: vec![] });
+            Some(std::iter::once(main).chain(glow).collect::<Vec<_>>())
+        }).flatten().collect()
     }
     /// Dynamic accent lights for the frame: pulsing gold glow on each live coin, a cyan beacon over each trigger zone,
     /// and warm headlights plus a roof marker on the imported vehicle slot (mesh 4). Capped at lighting::MAX_LIGHTS.

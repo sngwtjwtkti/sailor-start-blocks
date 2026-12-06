@@ -1,0 +1,4021 @@
+[
+ {
+  "id": "skateboard",
+  "category": "skate",
+  "tags": [
+   "skate",
+   "board",
+   "prop"
+  ],
+  "size": [
+   0.9,
+   0.2,
+   0.26
+  ],
+  "parts": [
+   {
+    "name": "deck",
+    "role": "wood",
+    "at": [
+     0,
+     0.075,
+     0
+    ],
+    "half": [
+     0.43,
+     0.11
+    ],
+    "height": 0.12,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.015,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.3,
+         0.015,
+         0.1
+        ],
+        "round": 0.012
+       }
+      },
+      {
+       "t": "mirror",
+       "axis": "x",
+       "of": {
+        "t": "move",
+        "by": [
+         0.36,
+         0.045,
+         0
+        ],
+        "of": {
+         "t": "rotate",
+         "deg": [
+          0,
+          0,
+          22
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.075,
+           0.015,
+           0.1
+          ],
+          "round": 0.012
+         }
+        }
+       }
+      }
+     ],
+     "smooth": 0.02
+    },
+    "step": 0.014,
+    "wears": 0.6
+   },
+   {
+    "name": "grip",
+    "role": "grip",
+    "at": [
+     0,
+     0.105,
+     0
+    ],
+    "half": [
+     0.32,
+     0.095
+    ],
+    "height": 0.04,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.01,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.3,
+       0.01,
+       0.092
+      ],
+      "round": 0.006
+     }
+    },
+    "step": 0.01
+   },
+   {
+    "name": "truck_front",
+    "role": "metal",
+    "at": [
+     0.22,
+     0,
+     0
+    ],
+    "half": [
+     0.05,
+     0.11
+    ],
+    "height": 0.08,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "capsule",
+       "a": [
+        0,
+        0.031,
+        -0.09
+       ],
+       "b": [
+        0,
+        0.031,
+        0.09
+       ],
+       "r": 0.02
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.052,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.03,
+         0.02,
+         0.03
+        ],
+        "round": 0.004
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.068,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.04,
+         0.007,
+         0.05
+        ],
+        "round": 0.003
+       }
+      }
+     ],
+     "smooth": 0.01
+    },
+    "step": 0.008,
+    "wears": 0.3
+   },
+   {
+    "name": "truck_back",
+    "role": "metal",
+    "at": [
+     -0.22,
+     0,
+     0
+    ],
+    "half": [
+     0.05,
+     0.11
+    ],
+    "height": 0.08,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "capsule",
+       "a": [
+        0,
+        0.031,
+        -0.09
+       ],
+       "b": [
+        0,
+        0.031,
+        0.09
+       ],
+       "r": 0.02
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.052,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.03,
+         0.02,
+         0.03
+        ],
+        "round": 0.004
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.068,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.04,
+         0.007,
+         0.05
+        ],
+        "round": 0.003
+       }
+      }
+     ],
+     "smooth": 0.01
+    },
+    "step": 0.008,
+    "wears": 0.3
+   },
+   {
+    "name": "wheel_fl",
+    "role": "rubber",
+    "at": [
+     0.22,
+     0,
+     0.105
+    ],
+    "half": [
+     0.032,
+     0.022
+    ],
+    "height": 0.064,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.031,
+      0
+     ],
+     "of": {
+      "t": "rotate",
+      "deg": [
+       90,
+       0,
+       0
+      ],
+      "of": {
+       "t": "cylinder",
+       "r": 0.03,
+       "half_h": 0.02
+      }
+     }
+    },
+    "step": 0.01
+   },
+   {
+    "name": "wheel_fr",
+    "role": "rubber",
+    "at": [
+     0.22,
+     0,
+     -0.105
+    ],
+    "half": [
+     0.032,
+     0.022
+    ],
+    "height": 0.064,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.031,
+      0
+     ],
+     "of": {
+      "t": "rotate",
+      "deg": [
+       90,
+       0,
+       0
+      ],
+      "of": {
+       "t": "cylinder",
+       "r": 0.03,
+       "half_h": 0.02
+      }
+     }
+    },
+    "step": 0.01
+   },
+   {
+    "name": "wheel_bl",
+    "role": "rubber",
+    "at": [
+     -0.22,
+     0,
+     0.105
+    ],
+    "half": [
+     0.032,
+     0.022
+    ],
+    "height": 0.064,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.031,
+      0
+     ],
+     "of": {
+      "t": "rotate",
+      "deg": [
+       90,
+       0,
+       0
+      ],
+      "of": {
+       "t": "cylinder",
+       "r": 0.03,
+       "half_h": 0.02
+      }
+     }
+    },
+    "step": 0.01
+   },
+   {
+    "name": "wheel_br",
+    "role": "rubber",
+    "at": [
+     -0.22,
+     0,
+     -0.105
+    ],
+    "half": [
+     0.032,
+     0.022
+    ],
+    "height": 0.064,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.031,
+      0
+     ],
+     "of": {
+      "t": "rotate",
+      "deg": [
+       90,
+       0,
+       0
+      ],
+      "of": {
+       "t": "cylinder",
+       "r": 0.03,
+       "half_h": 0.02
+      }
+     }
+    },
+    "step": 0.01
+   }
+  ],
+  "sockets": [
+   {
+    "name": "stand",
+    "at": [
+     0,
+     0.125,
+     0
+    ],
+    "kind": "stand"
+   },
+   {
+    "name": "nose",
+    "at": [
+     0.4,
+     0.15,
+     0
+    ],
+    "kind": "grind"
+   }
+  ]
+ },
+ {
+  "id": "quarter_pipe",
+  "category": "skate",
+  "tags": [
+   "skate",
+   "ramp",
+   "solid"
+  ],
+  "size": [
+   3.0,
+   1.5,
+   2.4
+  ],
+  "parts": [
+   {
+    "name": "surface",
+    "role": "concrete",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     1.5,
+     1.2
+    ],
+    "height": 1.4,
+    "shape": {
+     "t": "subtract",
+     "from": {
+      "t": "move",
+      "by": [
+       0,
+       0.7,
+       0
+      ],
+      "of": {
+       "t": "box",
+       "half": [
+        1.5,
+        0.7,
+        1.2
+       ],
+       "round": 0.0
+      }
+     },
+     "cut": [
+      {
+       "t": "union",
+       "of": [
+        {
+         "t": "move",
+         "by": [
+          -1.2,
+          1.4,
+          0
+         ],
+         "of": {
+          "t": "rotate",
+          "deg": [
+           90,
+           0,
+           0
+          ],
+          "of": {
+           "t": "cylinder",
+           "r": 1.4,
+           "half_h": 1.6
+          }
+         }
+        },
+        {
+         "t": "move",
+         "by": [
+          -1.45,
+          0.7,
+          0
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.3,
+           0.8999999999999999,
+           1.4
+          ],
+          "round": 0.0
+         }
+        }
+       ],
+       "smooth": 0.0
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.05,
+    "solid": true,
+    "wears": 0.5
+   },
+   {
+    "name": "coping",
+    "role": "metal",
+    "at": [
+     0.19999999999999996,
+     1.36,
+     0
+    ],
+    "half": [
+     0.07,
+     1.2
+    ],
+    "height": 0.12,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.06,
+      0
+     ],
+     "of": {
+      "t": "capsule",
+      "a": [
+       0,
+       0,
+       -1.16
+      ],
+      "b": [
+       0,
+       0,
+       1.16
+      ],
+      "r": 0.04
+     }
+    },
+    "step": 0.02,
+    "wears": 0.2
+   }
+  ],
+  "sockets": [
+   {
+    "name": "drop_in",
+    "at": [
+     0.2,
+     1.4,
+     0
+    ],
+    "kind": "stand"
+   },
+   {
+    "name": "lip",
+    "at": [
+     0.2,
+     1.4,
+     0.8
+    ],
+    "kind": "grind"
+   }
+  ]
+ },
+ {
+  "id": "grind_rail",
+  "category": "skate",
+  "tags": [
+   "skate",
+   "rail",
+   "solid"
+  ],
+  "size": [
+   3.0,
+   0.56,
+   0.3
+  ],
+  "parts": [
+   {
+    "name": "bar",
+    "role": "metal",
+    "at": [
+     0,
+     0.46,
+     0
+    ],
+    "half": [
+     1.5,
+     0.06
+    ],
+    "height": 0.1,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.04,
+      0
+     ],
+     "of": {
+      "t": "capsule",
+      "a": [
+       -1.45,
+       0,
+       0
+      ],
+      "b": [
+       1.45,
+       0,
+       0
+      ],
+      "r": 0.035
+     }
+    },
+    "step": 0.02,
+    "wears": 0.15
+   },
+   {
+    "name": "posts",
+    "role": "metal",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     1.5,
+     0.1
+    ],
+    "height": 0.5,
+    "shape": {
+     "t": "repeat",
+     "of": {
+      "t": "union",
+      "of": [
+       {
+        "t": "move",
+        "by": [
+         0,
+         0.23,
+         0
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          0.03,
+          0.23,
+          0.03
+         ],
+         "round": 0.004
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         0,
+         0.012,
+         0
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          0.09,
+          0.012,
+          0.09
+         ],
+         "round": 0.0
+        }
+       }
+      ],
+      "smooth": 0.0
+     },
+     "step": [
+      1.4,
+      0,
+      0
+     ],
+     "count": [
+      3,
+      1,
+      1
+     ]
+    },
+    "step": 0.012,
+    "wears": 0.15
+   }
+  ],
+  "sockets": [
+   {
+    "name": "grind_start",
+    "at": [
+     -1.45,
+     0.5,
+     0
+    ],
+    "kind": "grind"
+   },
+   {
+    "name": "grind_end",
+    "at": [
+     1.45,
+     0.5,
+     0
+    ],
+    "kind": "grind"
+   }
+  ]
+ },
+ {
+  "id": "bench",
+  "category": "street",
+  "tags": [
+   "street",
+   "seat",
+   "solid"
+  ],
+  "size": [
+   1.8,
+   0.86,
+   0.54
+  ],
+  "parts": [
+   {
+    "name": "seat",
+    "role": "wood",
+    "at": [
+     0,
+     0.4,
+     0
+    ],
+    "half": [
+     0.9,
+     0.25
+    ],
+    "height": 0.06,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.03,
+      0
+     ],
+     "of": {
+      "t": "repeat",
+      "of": {
+       "t": "box",
+       "half": [
+        0.9,
+        0.025,
+        0.07
+       ],
+       "round": 0.008
+      },
+      "step": [
+       0,
+       0,
+       0.16
+      ],
+      "count": [
+       1,
+       1,
+       3
+      ]
+     }
+    },
+    "step": 0.015,
+    "solid": true,
+    "wears": 0.6
+   },
+   {
+    "name": "back",
+    "role": "wood",
+    "at": [
+     0,
+     0.55,
+     -0.22
+    ],
+    "half": [
+     0.9,
+     0.04
+    ],
+    "height": 0.3,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.15,
+      0
+     ],
+     "of": {
+      "t": "repeat",
+      "of": {
+       "t": "box",
+       "half": [
+        0.9,
+        0.05,
+        0.022
+       ],
+       "round": 0.008
+      },
+      "step": [
+       0,
+       0.14,
+       0
+      ],
+      "count": [
+       1,
+       2,
+       1
+      ]
+     }
+    },
+    "step": 0.012,
+    "wears": 0.6
+   },
+   {
+    "name": "frame",
+    "role": "metal",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     0.9,
+     0.25
+    ],
+    "height": 0.8,
+    "shape": {
+     "t": "mirror",
+     "axis": "x",
+     "of": {
+      "t": "union",
+      "of": [
+       {
+        "t": "move",
+        "by": [
+         0.8,
+         0.22,
+         0
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          0.03,
+          0.22,
+          0.2
+         ],
+         "round": 0.005
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         0.8,
+         0.4,
+         -0.2
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          0.03,
+          0.4,
+          0.03
+         ],
+         "round": 0.005
+        }
+       }
+      ],
+      "smooth": 0.0
+     }
+    },
+    "step": 0.015,
+    "wears": 0.2
+   }
+  ],
+  "sockets": [
+   {
+    "name": "sit",
+    "at": [
+     0,
+     0.45,
+     0
+    ],
+    "kind": "sit"
+   }
+  ]
+ },
+ {
+  "id": "street_lamp",
+  "category": "street",
+  "tags": [
+   "street",
+   "light",
+   "prop"
+  ],
+  "size": [
+   1.4,
+   4.9,
+   0.4
+  ],
+  "parts": [
+   {
+    "name": "pole",
+    "role": "metal",
+    "at": [
+     -0.5,
+     0,
+     0
+    ],
+    "half": [
+     0.12,
+     0.12
+    ],
+    "height": 4.8,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        2.4,
+        0
+       ],
+       "of": {
+        "t": "cylinder",
+        "r": 0.07,
+        "half_h": 2.4
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.06,
+        0
+       ],
+       "of": {
+        "t": "cylinder",
+        "r": 0.13,
+        "half_h": 0.06
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.03,
+    "solid": true,
+    "wears": 0.2
+   },
+   {
+    "name": "arm",
+    "role": "metal",
+    "at": [
+     -0.1,
+     4.6,
+     0
+    ],
+    "half": [
+     0.45,
+     0.08
+    ],
+    "height": 0.2,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.1,
+      0
+     ],
+     "of": {
+      "t": "capsule",
+      "a": [
+       -0.4,
+       0,
+       0
+      ],
+      "b": [
+       0.4,
+       0,
+       0
+      ],
+      "r": 0.04
+     }
+    },
+    "step": 0.02
+   },
+   {
+    "name": "head",
+    "role": "plastic",
+    "at": [
+     0.4,
+     4.52,
+     0
+    ],
+    "half": [
+     0.24,
+     0.12
+    ],
+    "height": 0.14,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.07,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.2,
+       0.05,
+       0.1
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.02
+   },
+   {
+    "name": "bulb",
+    "role": "glow",
+    "at": [
+     0.4,
+     4.46,
+     0
+    ],
+    "half": [
+     0.18,
+     0.09
+    ],
+    "height": 0.08,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.04,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.16,
+       0.025,
+       0.07
+      ],
+      "round": 0.01
+     }
+    },
+    "step": 0.015
+   }
+  ]
+ },
+ {
+  "id": "ledge",
+  "category": "skate",
+  "tags": [
+   "skate",
+   "ledge",
+   "solid"
+  ],
+  "size": [
+   2.4,
+   0.5,
+   0.8
+  ],
+  "parts": [
+   {
+    "name": "block",
+    "role": "concrete",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     1.2,
+     0.4
+    ],
+    "height": 0.46,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.23,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       1.2,
+       0.23,
+       0.4
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.04,
+    "solid": true,
+    "wears": 0.6
+   },
+   {
+    "name": "edge",
+    "role": "metal",
+    "at": [
+     0,
+     0.44,
+     0.36
+    ],
+    "half": [
+     1.2,
+     0.04
+    ],
+    "height": 0.06,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.03,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       1.2,
+       0.025,
+       0.03
+      ],
+      "round": 0.004
+     }
+    },
+    "step": 0.012,
+    "wears": 0.2
+   }
+  ]
+ },
+ {
+  "id": "traffic_cone",
+  "category": "street",
+  "tags": [
+   "street",
+   "prop",
+   "cone"
+  ],
+  "size": [
+   0.4,
+   0.72,
+   0.4
+  ],
+  "parts": [
+   {
+    "name": "body",
+    "role": "paint_accent",
+    "at": [
+     0,
+     0.03,
+     0
+    ],
+    "half": [
+     0.17,
+     0.17
+    ],
+    "height": 0.66,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.33,
+      0
+     ],
+     "of": {
+      "t": "cone",
+      "r": 0.16,
+      "half_h": 0.33
+     }
+    },
+    "step": 0.02,
+    "wears": 0.1
+   },
+   {
+    "name": "base",
+    "role": "plastic",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     0.2,
+     0.2
+    ],
+    "height": 0.04,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.02,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.19,
+       0.02,
+       0.19
+      ],
+      "round": 0.008
+     }
+    },
+    "step": 0.01
+   }
+  ]
+ },
+ {
+  "id": "trash_can",
+  "category": "street",
+  "tags": [
+   "street",
+   "prop",
+   "solid"
+  ],
+  "size": [
+   0.64,
+   1.0,
+   0.64
+  ],
+  "parts": [
+   {
+    "name": "body",
+    "role": "metal",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     0.3,
+     0.3
+    ],
+    "height": 0.88,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.44,
+      0
+     ],
+     "of": {
+      "t": "subtract",
+      "from": {
+       "t": "cylinder",
+       "r": 0.28,
+       "half_h": 0.44
+      },
+      "cut": [
+       {
+        "t": "move",
+        "by": [
+         0,
+         0.1,
+         0
+        ],
+        "of": {
+         "t": "cylinder",
+         "r": 0.25,
+         "half_h": 0.4
+        }
+       }
+      ],
+      "smooth": 0.0
+     }
+    },
+    "step": 0.02,
+    "solid": true,
+    "wears": 0.3
+   },
+   {
+    "name": "lid",
+    "role": "plastic",
+    "at": [
+     0,
+     0.86,
+     0
+    ],
+    "half": [
+     0.31,
+     0.31
+    ],
+    "height": 0.12,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.04,
+      0
+     ],
+     "of": {
+      "t": "union",
+      "of": [
+       {
+        "t": "cylinder",
+        "r": 0.3,
+        "half_h": 0.04
+       },
+       {
+        "t": "move",
+        "by": [
+         0,
+         0.06,
+         0
+        ],
+        "of": {
+         "t": "sphere",
+         "r": 0.1
+        }
+       }
+      ],
+      "smooth": 0.0
+     }
+    },
+    "step": 0.015
+   }
+  ]
+ },
+ {
+  "id": "street_tree",
+  "category": "street",
+  "tags": [
+   "street",
+   "tree",
+   "solid"
+  ],
+  "size": [
+   3.6,
+   5.4,
+   3.6
+  ],
+  "parts": [
+   {
+    "name": "trunk",
+    "role": "wood",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     0.3,
+     0.3
+    ],
+    "height": 3.2,
+    "shape": {
+     "t": "taper",
+     "top": 0.45,
+     "of": {
+      "t": "move",
+      "by": [
+       0,
+       1.5,
+       0
+      ],
+      "of": {
+       "t": "cylinder",
+       "r": 0.2,
+       "half_h": 1.5
+      }
+     }
+    },
+    "step": 0.04,
+    "solid": true,
+    "wears": 0.8
+   },
+   {
+    "name": "canopy",
+    "role": "foliage",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     1.8,
+     1.8
+    ],
+    "height": 5.3,
+    "shape": {
+     "t": "noise",
+     "amp": 0.3,
+     "freq": 1.0,
+     "seed": 9,
+     "of": {
+      "t": "union",
+      "of": [
+       {
+        "t": "move",
+        "by": [
+         0,
+         3.4,
+         0
+        ],
+        "of": {
+         "t": "sphere",
+         "r": 1.5
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         0.9,
+         3.0,
+         0.4
+        ],
+        "of": {
+         "t": "sphere",
+         "r": 1.1
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         -0.8,
+         3.3,
+         -0.4
+        ],
+        "of": {
+         "t": "sphere",
+         "r": 1.2
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         0.1,
+         4.2,
+         -0.3
+        ],
+        "of": {
+         "t": "sphere",
+         "r": 1.0
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         -0.2,
+         2.8,
+         0.9
+        ],
+        "of": {
+         "t": "sphere",
+         "r": 1.0
+        }
+       }
+      ],
+      "smooth": 0.5
+     }
+    },
+    "step": 0.1,
+    "max_tris": 30000
+   }
+  ]
+ },
+ {
+  "id": "planter",
+  "category": "street",
+  "tags": [
+   "street",
+   "plant",
+   "solid"
+  ],
+  "size": [
+   1.4,
+   1.1,
+   0.7
+  ],
+  "parts": [
+   {
+    "name": "box",
+    "role": "concrete",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     0.7,
+     0.35
+    ],
+    "height": 0.5,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.25,
+      0
+     ],
+     "of": {
+      "t": "subtract",
+      "from": {
+       "t": "box",
+       "half": [
+        0.7,
+        0.25,
+        0.35
+       ],
+       "round": 0.03
+      },
+      "cut": [
+       {
+        "t": "move",
+        "by": [
+         0,
+         0.15,
+         0
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          0.62,
+          0.2,
+          0.27
+         ],
+         "round": 0.0
+        }
+       }
+      ],
+      "smooth": 0.0
+     }
+    },
+    "step": 0.03,
+    "solid": true,
+    "wears": 0.5
+   },
+   {
+    "name": "bush",
+    "role": "foliage",
+    "at": [
+     0,
+     0.35,
+     0
+    ],
+    "half": [
+     0.62,
+     0.3
+    ],
+    "height": 0.7,
+    "shape": {
+     "t": "noise",
+     "amp": 0.08,
+     "freq": 4.0,
+     "seed": 3,
+     "of": {
+      "t": "union",
+      "of": [
+       {
+        "t": "move",
+        "by": [
+         -0.25,
+         0.3,
+         0
+        ],
+        "of": {
+         "t": "ellipsoid",
+         "radii": [
+          0.38,
+          0.3,
+          0.26
+         ]
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         0.25,
+         0.28,
+         0
+        ],
+        "of": {
+         "t": "ellipsoid",
+         "radii": [
+          0.34,
+          0.28,
+          0.25
+         ]
+        }
+       }
+      ],
+      "smooth": 0.1
+     }
+    },
+    "step": 0.03
+   }
+  ]
+ },
+ {
+  "id": "crate_stack",
+  "category": "street",
+  "tags": [
+   "street",
+   "prop",
+   "solid"
+  ],
+  "size": [
+   1.6,
+   1.0,
+   1.0
+  ],
+  "parts": [
+   {
+    "name": "crates",
+    "role": "wood",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     0.8,
+     0.5
+    ],
+    "height": 1.0,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        -0.35,
+        0.25,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.25,
+         0.25,
+         0.25
+        ],
+        "round": 0.03
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0.25,
+        0.25,
+        0.05
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.25,
+         0.25,
+         0.25
+        ],
+        "round": 0.03
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        -0.05,
+        0.75,
+        0.0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.25,
+         0.25,
+         0.25
+        ],
+        "round": 0.03
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.02,
+    "solid": true,
+    "wears": 0.7
+   }
+  ]
+ },
+ {
+  "id": "barrier",
+  "category": "street",
+  "tags": [
+   "street",
+   "prop",
+   "solid"
+  ],
+  "size": [
+   2.0,
+   1.1,
+   0.5
+  ],
+  "parts": [
+   {
+    "name": "rail",
+    "role": "paint_primary",
+    "at": [
+     0,
+     0.3,
+     0
+    ],
+    "half": [
+     1.0,
+     0.25
+    ],
+    "height": 0.8,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.6,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         1.0,
+         0.1,
+         0.03
+        ],
+        "round": 0.01
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.35,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         1.0,
+         0.1,
+         0.03
+        ],
+        "round": 0.01
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.02
+   },
+   {
+    "name": "legs",
+    "role": "metal",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     1.0,
+     0.25
+    ],
+    "height": 0.9,
+    "shape": {
+     "t": "mirror",
+     "axis": "x",
+     "of": {
+      "t": "move",
+      "by": [
+       0.9,
+       0.45,
+       0
+      ],
+      "of": {
+       "t": "union",
+       "of": [
+        {
+         "t": "box",
+         "half": [
+          0.03,
+          0.45,
+          0.03
+         ],
+         "round": 0.005
+        },
+        {
+         "t": "move",
+         "by": [
+          0,
+          -0.43,
+          0.15
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.03,
+           0.02,
+           0.15
+          ],
+          "round": 0.0
+         }
+        },
+        {
+         "t": "move",
+         "by": [
+          0,
+          -0.43,
+          -0.15
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.03,
+           0.02,
+           0.15
+          ],
+          "round": 0.0
+         }
+        }
+       ],
+       "smooth": 0.0
+      }
+     }
+    },
+    "step": 0.015,
+    "solid": true,
+    "wears": 0.2
+   }
+  ]
+ },
+ {
+  "id": "building_tall",
+  "category": "building",
+  "tags": [
+   "building",
+   "solid",
+   "backdrop"
+  ],
+  "size": [
+   10.8,
+   20.4,
+   12.200000000000001
+  ],
+  "parts": [
+   {
+    "name": "wall",
+    "role": "concrete",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     5.4,
+     4.4
+    ],
+    "height": 18.6,
+    "shape": {
+     "t": "subtract",
+     "from": {
+      "t": "union",
+      "of": [
+       {
+        "t": "move",
+        "by": [
+         0,
+         9.0,
+         0
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          5.0,
+          9.0,
+          4.0
+         ],
+         "round": 0.05
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         0,
+         18.15,
+         0.1
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          5.25,
+          0.15,
+          4.2
+         ],
+         "round": 0.0
+        }
+       }
+      ],
+      "smooth": 0.0
+     },
+     "cut": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        9.9,
+        4.0
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "box",
+         "half": [
+          0.7,
+          0.9,
+          0.35
+         ],
+         "round": 0.02
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         4,
+         5,
+         1
+        ]
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.1,
+    "solid": true,
+    "wears": 0.4,
+    "max_tris": 60000
+   },
+   {
+    "name": "panes",
+    "role": "glass",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     5.4,
+     4.4
+    ],
+    "height": 18.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      9.9,
+      4.0
+     ],
+     "of": {
+      "t": "repeat",
+      "of": {
+       "t": "move",
+       "by": [
+        0,
+        0,
+        -0.05
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.62,
+         0.82,
+         0.12
+        ],
+        "round": 0.02
+       }
+      },
+      "step": [
+       2.2,
+       2.9,
+       0
+      ],
+      "count": [
+       4,
+       5,
+       1
+      ]
+     }
+    },
+    "step": 0.1,
+    "max_tris": 30000
+   },
+   {
+    "name": "lit",
+    "role": "window_lit",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     5.4,
+     4.4
+    ],
+    "height": 18.6,
+    "shape": {
+     "t": "intersect",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        9.9,
+        4.0
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "move",
+         "by": [
+          0,
+          0,
+          0.02
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.62,
+           0.82,
+           0.12
+          ],
+          "round": 0.02
+         }
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         4,
+         5,
+         1
+        ]
+       }
+      },
+      {
+       "t": "blotch",
+       "freq": [
+        0.35,
+        0.3,
+        0.35
+       ],
+       "keep": 0.42,
+       "seed": 4
+      }
+     ]
+    },
+    "step": 0.1,
+    "max_tris": 30000
+   },
+   {
+    "name": "trim",
+    "role": "trim",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     5.4,
+     4.4
+    ],
+    "height": 18.6,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "subtract",
+       "from": {
+        "t": "move",
+        "by": [
+         0,
+         9.9,
+         4.0
+        ],
+        "of": {
+         "t": "repeat",
+         "of": {
+          "t": "box",
+          "half": [
+           0.88,
+           1.06,
+           0.16
+          ],
+          "round": 0.03
+         },
+         "step": [
+          2.2,
+          2.9,
+          0
+         ],
+         "count": [
+          4,
+          5,
+          1
+         ]
+        }
+       },
+       "cut": [
+        {
+         "t": "move",
+         "by": [
+          0,
+          9.9,
+          4.0
+         ],
+         "of": {
+          "t": "repeat",
+          "of": {
+           "t": "box",
+           "half": [
+            0.7,
+            0.9,
+            0.6
+           ],
+           "round": 0.0
+          },
+          "step": [
+           2.2,
+           2.9,
+           0
+          ],
+          "count": [
+           4,
+           5,
+           1
+          ]
+         }
+        }
+       ],
+       "smooth": 0.0
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        9.9,
+        4.0
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "move",
+         "by": [
+          0,
+          -1.1,
+          0.1
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.98,
+           0.07,
+           0.22
+          ],
+          "round": 0.02
+         }
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         4,
+         5,
+         1
+        ]
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.3,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         5.12,
+         0.3,
+         4.12
+        ],
+        "round": 0.03
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        17.95,
+        0.05
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         5.3,
+         0.09,
+         4.3
+        ],
+        "round": 0.02
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.07,
+    "wears": 0.3,
+    "max_tris": 60000
+   },
+   {
+    "name": "door",
+    "role": "wood",
+    "at": [
+     -3.4,
+     0,
+     4.02
+    ],
+    "half": [
+     0.62,
+     0.12
+    ],
+    "height": 2.4,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      1.15,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.55,
+       1.15,
+       0.07
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.03,
+    "wears": 0.5
+   },
+   {
+    "name": "shopglass",
+    "role": "glass",
+    "at": [
+     -0.3999999999999999,
+     0,
+     4.0
+    ],
+    "half": [
+     2.3000000000000003,
+     0.1
+    ],
+    "height": 2.9,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      1.7,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       2.2,
+       1.05,
+       0.06
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.04
+   },
+   {
+    "name": "awning",
+    "role": "paint_primary",
+    "at": [
+     -0.3999999999999999,
+     2.7,
+     4.75
+    ],
+    "half": [
+     3.1,
+     0.95
+    ],
+    "height": 1.0,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.5,
+      0
+     ],
+     "of": {
+      "t": "rotate",
+      "deg": [
+       22,
+       0,
+       0
+      ],
+      "of": {
+       "t": "box",
+       "half": [
+        3.0,
+        0.04,
+        0.8
+       ],
+       "round": 0.015
+      }
+     }
+    },
+    "step": 0.03
+   },
+   {
+    "name": "sign",
+    "role": "glow",
+    "at": [
+     -0.3999999999999999,
+     3.7,
+     4.12
+    ],
+    "half": [
+     1.7,
+     0.1
+    ],
+    "height": 0.7,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.35,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       1.6,
+       0.28,
+       0.04
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.03
+   },
+   {
+    "name": "pipe",
+    "role": "metal",
+    "at": [
+     4.6,
+     0,
+     4.16
+    ],
+    "half": [
+     0.1,
+     0.1
+    ],
+    "height": 18,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      9.0,
+      0
+     ],
+     "of": {
+      "t": "cylinder",
+      "r": 0.06,
+      "half_h": 9.0
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "roof",
+    "role": "metal",
+    "at": [
+     0,
+     18.3,
+     0
+    ],
+    "half": [
+     5.0,
+     4.0
+    ],
+    "height": 2.0,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        -2.0,
+        0.9,
+        -0.8
+       ],
+       "of": {
+        "t": "cylinder",
+        "r": 0.9,
+        "half_h": 0.9
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        1.75,
+        0.35,
+        0.4
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.7,
+         0.35,
+         0.5
+        ],
+        "round": 0.04
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0.5,
+        0.6,
+        -2.0
+       ],
+       "of": {
+        "t": "cylinder",
+        "r": 0.2,
+        "half_h": 0.6
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.05,
+    "wears": 0.3
+   },
+   {
+    "name": "ac0",
+    "role": "metal",
+    "at": [
+     -2.2,
+     15.399999999999999,
+     4.3
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "ac1",
+    "role": "metal",
+    "at": [
+     2.2,
+     12.5,
+     4.3
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "ac2",
+    "role": "metal",
+    "at": [
+     0.0,
+     3.8000000000000007,
+     4.3
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   }
+  ]
+ },
+ {
+  "id": "building_mid",
+  "category": "building",
+  "tags": [
+   "building",
+   "solid",
+   "backdrop"
+  ],
+  "size": [
+   14.8,
+   13.4,
+   12.200000000000001
+  ],
+  "parts": [
+   {
+    "name": "wall",
+    "role": "concrete",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     7.4,
+     4.4
+    ],
+    "height": 11.6,
+    "shape": {
+     "t": "subtract",
+     "from": {
+      "t": "union",
+      "of": [
+       {
+        "t": "move",
+        "by": [
+         0,
+         5.5,
+         0
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          7.0,
+          5.5,
+          4.0
+         ],
+         "round": 0.05
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         0,
+         11.15,
+         0.1
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          7.25,
+          0.15,
+          4.2
+         ],
+         "round": 0.0
+        }
+       }
+      ],
+      "smooth": 0.0
+     },
+     "cut": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        6.050000000000001,
+        4.0
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "box",
+         "half": [
+          0.7,
+          0.9,
+          0.35
+         ],
+         "round": 0.02
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         6,
+         3,
+         1
+        ]
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.1,
+    "solid": true,
+    "wears": 0.4,
+    "max_tris": 60000
+   },
+   {
+    "name": "panes",
+    "role": "glass",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     7.4,
+     4.4
+    ],
+    "height": 11.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      6.050000000000001,
+      4.0
+     ],
+     "of": {
+      "t": "repeat",
+      "of": {
+       "t": "move",
+       "by": [
+        0,
+        0,
+        -0.05
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.62,
+         0.82,
+         0.12
+        ],
+        "round": 0.02
+       }
+      },
+      "step": [
+       2.2,
+       2.9,
+       0
+      ],
+      "count": [
+       6,
+       3,
+       1
+      ]
+     }
+    },
+    "step": 0.1,
+    "max_tris": 30000
+   },
+   {
+    "name": "lit",
+    "role": "window_lit",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     7.4,
+     4.4
+    ],
+    "height": 11.6,
+    "shape": {
+     "t": "intersect",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        6.050000000000001,
+        4.0
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "move",
+         "by": [
+          0,
+          0,
+          0.02
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.62,
+           0.82,
+           0.12
+          ],
+          "round": 0.02
+         }
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         6,
+         3,
+         1
+        ]
+       }
+      },
+      {
+       "t": "blotch",
+       "freq": [
+        0.35,
+        0.3,
+        0.35
+       ],
+       "keep": 0.42,
+       "seed": 4
+      }
+     ]
+    },
+    "step": 0.1,
+    "max_tris": 30000
+   },
+   {
+    "name": "trim",
+    "role": "trim",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     7.4,
+     4.4
+    ],
+    "height": 11.6,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "subtract",
+       "from": {
+        "t": "move",
+        "by": [
+         0,
+         6.050000000000001,
+         4.0
+        ],
+        "of": {
+         "t": "repeat",
+         "of": {
+          "t": "box",
+          "half": [
+           0.88,
+           1.06,
+           0.16
+          ],
+          "round": 0.03
+         },
+         "step": [
+          2.2,
+          2.9,
+          0
+         ],
+         "count": [
+          6,
+          3,
+          1
+         ]
+        }
+       },
+       "cut": [
+        {
+         "t": "move",
+         "by": [
+          0,
+          6.050000000000001,
+          4.0
+         ],
+         "of": {
+          "t": "repeat",
+          "of": {
+           "t": "box",
+           "half": [
+            0.7,
+            0.9,
+            0.6
+           ],
+           "round": 0.0
+          },
+          "step": [
+           2.2,
+           2.9,
+           0
+          ],
+          "count": [
+           6,
+           3,
+           1
+          ]
+         }
+        }
+       ],
+       "smooth": 0.0
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        6.050000000000001,
+        4.0
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "move",
+         "by": [
+          0,
+          -1.1,
+          0.1
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.98,
+           0.07,
+           0.22
+          ],
+          "round": 0.02
+         }
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         6,
+         3,
+         1
+        ]
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.3,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         7.12,
+         0.3,
+         4.12
+        ],
+        "round": 0.03
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        10.95,
+        0.05
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         7.3,
+         0.09,
+         4.3
+        ],
+        "round": 0.02
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.07,
+    "wears": 0.3,
+    "max_tris": 60000
+   },
+   {
+    "name": "door",
+    "role": "wood",
+    "at": [
+     -5.4,
+     0,
+     4.02
+    ],
+    "half": [
+     0.62,
+     0.12
+    ],
+    "height": 2.4,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      1.15,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.55,
+       1.15,
+       0.07
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.03,
+    "wears": 0.5
+   },
+   {
+    "name": "shopglass",
+    "role": "glass",
+    "at": [
+     -2.4000000000000004,
+     0,
+     4.0
+    ],
+    "half": [
+     2.3000000000000003,
+     0.1
+    ],
+    "height": 2.9,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      1.7,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       2.2,
+       1.05,
+       0.06
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.04
+   },
+   {
+    "name": "awning",
+    "role": "paint_primary",
+    "at": [
+     -2.4000000000000004,
+     2.7,
+     4.75
+    ],
+    "half": [
+     3.1,
+     0.95
+    ],
+    "height": 1.0,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.5,
+      0
+     ],
+     "of": {
+      "t": "rotate",
+      "deg": [
+       22,
+       0,
+       0
+      ],
+      "of": {
+       "t": "box",
+       "half": [
+        3.0,
+        0.04,
+        0.8
+       ],
+       "round": 0.015
+      }
+     }
+    },
+    "step": 0.03
+   },
+   {
+    "name": "sign",
+    "role": "glow",
+    "at": [
+     -2.4000000000000004,
+     3.7,
+     4.12
+    ],
+    "half": [
+     1.7,
+     0.1
+    ],
+    "height": 0.7,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.35,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       1.6,
+       0.28,
+       0.04
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.03
+   },
+   {
+    "name": "pipe",
+    "role": "metal",
+    "at": [
+     6.6,
+     0,
+     4.16
+    ],
+    "half": [
+     0.1,
+     0.1
+    ],
+    "height": 11,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      5.5,
+      0
+     ],
+     "of": {
+      "t": "cylinder",
+      "r": 0.06,
+      "half_h": 5.5
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "roof",
+    "role": "metal",
+    "at": [
+     0,
+     11.3,
+     0
+    ],
+    "half": [
+     7.0,
+     4.0
+    ],
+    "height": 2.0,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        -2.8000000000000003,
+        0.9,
+        -0.8
+       ],
+       "of": {
+        "t": "cylinder",
+        "r": 0.9,
+        "half_h": 0.9
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        2.4499999999999997,
+        0.35,
+        0.4
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.7,
+         0.35,
+         0.5
+        ],
+        "round": 0.04
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0.7000000000000001,
+        0.6,
+        -2.0
+       ],
+       "of": {
+        "t": "cylinder",
+        "r": 0.2,
+        "half_h": 0.6
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.05,
+    "wears": 0.3
+   },
+   {
+    "name": "ac0",
+    "role": "metal",
+    "at": [
+     -4.4,
+     8.65,
+     4.3
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "ac1",
+    "role": "metal",
+    "at": [
+     4.4,
+     5.750000000000001,
+     4.3
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "ac2",
+    "role": "metal",
+    "at": [
+     -2.2,
+     2.850000000000001,
+     4.3
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   }
+  ]
+ },
+ {
+  "id": "building_low",
+  "category": "building",
+  "tags": [
+   "building",
+   "solid",
+   "backdrop"
+  ],
+  "size": [
+   12.8,
+   9.4,
+   11.2
+  ],
+  "parts": [
+   {
+    "name": "wall",
+    "role": "concrete",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     6.4,
+     3.9
+    ],
+    "height": 7.6,
+    "shape": {
+     "t": "subtract",
+     "from": {
+      "t": "union",
+      "of": [
+       {
+        "t": "move",
+        "by": [
+         0,
+         3.5,
+         0
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          6.0,
+          3.5,
+          3.5
+         ],
+         "round": 0.05
+        }
+       },
+       {
+        "t": "move",
+        "by": [
+         0,
+         7.15,
+         0.1
+        ],
+        "of": {
+         "t": "box",
+         "half": [
+          6.25,
+          0.15,
+          3.7
+         ],
+         "round": 0.0
+        }
+       }
+      ],
+      "smooth": 0.0
+     },
+     "cut": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        3.8500000000000005,
+        3.5
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "box",
+         "half": [
+          0.7,
+          0.9,
+          0.35
+         ],
+         "round": 0.02
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         4,
+         2,
+         1
+        ]
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.1,
+    "solid": true,
+    "wears": 0.4,
+    "max_tris": 60000
+   },
+   {
+    "name": "panes",
+    "role": "glass",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     6.4,
+     3.9
+    ],
+    "height": 7.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      3.8500000000000005,
+      3.5
+     ],
+     "of": {
+      "t": "repeat",
+      "of": {
+       "t": "move",
+       "by": [
+        0,
+        0,
+        -0.05
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.62,
+         0.82,
+         0.12
+        ],
+        "round": 0.02
+       }
+      },
+      "step": [
+       2.2,
+       2.9,
+       0
+      ],
+      "count": [
+       4,
+       2,
+       1
+      ]
+     }
+    },
+    "step": 0.1,
+    "max_tris": 30000
+   },
+   {
+    "name": "lit",
+    "role": "window_lit",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     6.4,
+     3.9
+    ],
+    "height": 7.6,
+    "shape": {
+     "t": "intersect",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        0,
+        3.8500000000000005,
+        3.5
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "move",
+         "by": [
+          0,
+          0,
+          0.02
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.62,
+           0.82,
+           0.12
+          ],
+          "round": 0.02
+         }
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         4,
+         2,
+         1
+        ]
+       }
+      },
+      {
+       "t": "blotch",
+       "freq": [
+        0.35,
+        0.3,
+        0.35
+       ],
+       "keep": 0.55,
+       "seed": 9
+      }
+     ]
+    },
+    "step": 0.1,
+    "max_tris": 30000
+   },
+   {
+    "name": "trim",
+    "role": "trim",
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "half": [
+     6.4,
+     3.9
+    ],
+    "height": 7.6,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "subtract",
+       "from": {
+        "t": "move",
+        "by": [
+         0,
+         3.8500000000000005,
+         3.5
+        ],
+        "of": {
+         "t": "repeat",
+         "of": {
+          "t": "box",
+          "half": [
+           0.88,
+           1.06,
+           0.16
+          ],
+          "round": 0.03
+         },
+         "step": [
+          2.2,
+          2.9,
+          0
+         ],
+         "count": [
+          4,
+          2,
+          1
+         ]
+        }
+       },
+       "cut": [
+        {
+         "t": "move",
+         "by": [
+          0,
+          3.8500000000000005,
+          3.5
+         ],
+         "of": {
+          "t": "repeat",
+          "of": {
+           "t": "box",
+           "half": [
+            0.7,
+            0.9,
+            0.6
+           ],
+           "round": 0.0
+          },
+          "step": [
+           2.2,
+           2.9,
+           0
+          ],
+          "count": [
+           4,
+           2,
+           1
+          ]
+         }
+        }
+       ],
+       "smooth": 0.0
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        3.8500000000000005,
+        3.5
+       ],
+       "of": {
+        "t": "repeat",
+        "of": {
+         "t": "move",
+         "by": [
+          0,
+          -1.1,
+          0.1
+         ],
+         "of": {
+          "t": "box",
+          "half": [
+           0.98,
+           0.07,
+           0.22
+          ],
+          "round": 0.02
+         }
+        },
+        "step": [
+         2.2,
+         2.9,
+         0
+        ],
+        "count": [
+         4,
+         2,
+         1
+        ]
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        0.3,
+        0
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         6.12,
+         0.3,
+         3.62
+        ],
+        "round": 0.03
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0,
+        6.95,
+        0.05
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         6.3,
+         0.09,
+         3.8
+        ],
+        "round": 0.02
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.07,
+    "wears": 0.3,
+    "max_tris": 60000
+   },
+   {
+    "name": "door",
+    "role": "wood",
+    "at": [
+     -4.4,
+     0,
+     3.52
+    ],
+    "half": [
+     0.62,
+     0.12
+    ],
+    "height": 2.4,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      1.15,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.55,
+       1.15,
+       0.07
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.03,
+    "wears": 0.5
+   },
+   {
+    "name": "shopglass",
+    "role": "glass",
+    "at": [
+     -1.4000000000000004,
+     0,
+     3.5
+    ],
+    "half": [
+     2.3000000000000003,
+     0.1
+    ],
+    "height": 2.9,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      1.7,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       2.2,
+       1.05,
+       0.06
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.04
+   },
+   {
+    "name": "awning",
+    "role": "paint_primary",
+    "at": [
+     -1.4000000000000004,
+     2.7,
+     4.25
+    ],
+    "half": [
+     3.1,
+     0.95
+    ],
+    "height": 1.0,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.5,
+      0
+     ],
+     "of": {
+      "t": "rotate",
+      "deg": [
+       22,
+       0,
+       0
+      ],
+      "of": {
+       "t": "box",
+       "half": [
+        3.0,
+        0.04,
+        0.8
+       ],
+       "round": 0.015
+      }
+     }
+    },
+    "step": 0.03
+   },
+   {
+    "name": "sign",
+    "role": "glow",
+    "at": [
+     -1.4000000000000004,
+     3.7,
+     3.62
+    ],
+    "half": [
+     1.7,
+     0.1
+    ],
+    "height": 0.7,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.35,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       1.6,
+       0.28,
+       0.04
+      ],
+      "round": 0.02
+     }
+    },
+    "step": 0.03
+   },
+   {
+    "name": "pipe",
+    "role": "metal",
+    "at": [
+     5.6,
+     0,
+     3.66
+    ],
+    "half": [
+     0.1,
+     0.1
+    ],
+    "height": 7,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      3.5,
+      0
+     ],
+     "of": {
+      "t": "cylinder",
+      "r": 0.06,
+      "half_h": 3.5
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "roof",
+    "role": "metal",
+    "at": [
+     0,
+     7.3,
+     0
+    ],
+    "half": [
+     6.0,
+     3.5
+    ],
+    "height": 2.0,
+    "shape": {
+     "t": "union",
+     "of": [
+      {
+       "t": "move",
+       "by": [
+        -2.4000000000000004,
+        0.9,
+        -0.7000000000000001
+       ],
+       "of": {
+        "t": "cylinder",
+        "r": 0.9,
+        "half_h": 0.9
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        2.0999999999999996,
+        0.35,
+        0.35000000000000003
+       ],
+       "of": {
+        "t": "box",
+        "half": [
+         0.7,
+         0.35,
+         0.5
+        ],
+        "round": 0.04
+       }
+      },
+      {
+       "t": "move",
+       "by": [
+        0.6000000000000001,
+        0.6,
+        -1.75
+       ],
+       "of": {
+        "t": "cylinder",
+        "r": 0.2,
+        "half_h": 0.6
+       }
+      }
+     ],
+     "smooth": 0.0
+    },
+    "step": 0.05,
+    "wears": 0.3
+   },
+   {
+    "name": "ac0",
+    "role": "metal",
+    "at": [
+     -2.2,
+     5.000000000000001,
+     3.8
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "ac1",
+    "role": "metal",
+    "at": [
+     2.2,
+     2.1000000000000005,
+     3.8
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   },
+   {
+    "name": "ac2",
+    "role": "metal",
+    "at": [
+     0.0,
+     2.1000000000000005,
+     3.8
+    ],
+    "half": [
+     0.42,
+     0.36
+    ],
+    "height": 0.6,
+    "shape": {
+     "t": "move",
+     "by": [
+      0,
+      0.3,
+      0
+     ],
+     "of": {
+      "t": "box",
+      "half": [
+       0.36,
+       0.26,
+       0.3
+      ],
+      "round": 0.03
+     }
+    },
+    "step": 0.03,
+    "wears": 0.3
+   }
+  ]
+ }
+]

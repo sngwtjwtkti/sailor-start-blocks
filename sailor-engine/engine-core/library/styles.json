@@ -1,0 +1,380 @@
+[
+ {
+  "id": "street_realistic",
+  "name": "Street, late afternoon (realistic)",
+  "wear": 0.012,
+  "hour": 17.2,
+  "air": 1.5,
+  "ground": {
+   "color": [
+    0.17,
+    0.17,
+    0.18
+   ],
+   "patch": [
+    0.27,
+    0.26,
+    0.25
+   ],
+   "rough": 0.72
+  },
+  "roles": {
+   "wood": {
+    "color": [
+     0.8,
+     0.62,
+     0.42
+    ],
+    "surface": "wood"
+   },
+   "grip": {
+    "color": [
+     0.12,
+     0.12,
+     0.13
+    ],
+    "surface": "rubber"
+   },
+   "metal": {
+    "color": [
+     0.9,
+     0.92,
+     0.95
+    ],
+    "surface": "metal"
+   },
+   "rubber": {
+    "color": [
+     1.0,
+     0.95,
+     0.82
+    ],
+    "surface": "rubber"
+   },
+   "concrete": {
+    "color": [
+     0.95,
+     0.94,
+     0.9
+    ],
+    "surface": "concrete"
+   },
+   "plastic": {
+    "color": [
+     0.3,
+     0.32,
+     0.36
+    ],
+    "surface": "rubber"
+   },
+   "paint_primary": {
+    "color": [
+     0.85,
+     0.16,
+     0.12
+    ],
+    "surface": "paint"
+   },
+   "paint_accent": {
+    "color": [
+     1.0,
+     0.55,
+     0.1
+    ],
+    "surface": "paint"
+   },
+   "glow": {
+    "color": [
+     1.0,
+     0.8,
+     0.52
+    ],
+    "glow": 2.6
+   },
+   "glass": {
+    "color": [
+     0.09,
+     0.12,
+     0.16
+    ],
+    "surface": "glossy"
+   },
+   "window_lit": {
+    "color": [
+     1.0,
+     0.76,
+     0.42
+    ],
+    "glow": 0.7
+   },
+   "trim": {
+    "color": [
+     0.9,
+     0.88,
+     0.82
+    ],
+    "surface": "concrete"
+   },
+   "foliage": {
+    "color": [
+     0.45,
+     0.62,
+     0.3
+    ],
+    "surface": "leaf"
+   }
+  }
+ },
+ {
+  "id": "toy_cartoon",
+  "name": "Toy plaza (cartoon)",
+  "wear": 0.0,
+  "hour": 12.0,
+  "air": 0.5,
+  "ground": {
+   "color": [
+    0.55,
+    0.78,
+    0.62
+   ],
+   "patch": [
+    0.66,
+    0.88,
+    0.72
+   ],
+   "rough": 0.9
+  },
+  "roles": {
+   "wood": {
+    "color": [
+     0.1,
+     0.78,
+     0.85
+    ],
+    "surface": "glossy"
+   },
+   "grip": {
+    "color": [
+     0.3,
+     0.25,
+     0.7
+    ],
+    "surface": "rubber"
+   },
+   "metal": {
+    "color": [
+     0.86,
+     0.88,
+     0.95
+    ],
+    "surface": "glossy"
+   },
+   "rubber": {
+    "color": [
+     1.0,
+     0.4,
+     0.62
+    ],
+    "surface": "rubber"
+   },
+   "concrete": {
+    "color": [
+     1.0,
+     0.88,
+     0.62
+    ],
+    "surface": "concrete"
+   },
+   "plastic": {
+    "color": [
+     0.5,
+     0.35,
+     0.95
+    ],
+    "surface": "glossy"
+   },
+   "paint_primary": {
+    "color": [
+     1.0,
+     0.3,
+     0.3
+    ],
+    "surface": "glossy"
+   },
+   "paint_accent": {
+    "color": [
+     1.0,
+     0.7,
+     0.1
+    ],
+    "surface": "glossy"
+   },
+   "glow": {
+    "color": [
+     1.0,
+     0.95,
+     0.5
+    ],
+    "glow": 1.6
+   },
+   "glass": {
+    "color": [
+     0.55,
+     0.82,
+     1.0
+    ],
+    "surface": "glossy"
+   },
+   "window_lit": {
+    "color": [
+     1.0,
+     0.95,
+     0.45
+    ],
+    "glow": 1.1
+   },
+   "trim": {
+    "color": [
+     1.0,
+     1.0,
+     0.95
+    ],
+    "surface": "concrete"
+   },
+   "foliage": {
+    "color": [
+     0.3,
+     0.85,
+     0.35
+    ],
+    "surface": "glossy"
+   }
+  }
+ },
+ {
+  "id": "night_neon",
+  "name": "Neon dusk (stylised; true night needs emissive lighting)",
+  "wear": 0.004,
+  "hour": 17.9,
+  "air": 1.6,
+  "ground": {
+   "color": [
+    0.06,
+    0.065,
+    0.09
+   ],
+   "patch": [
+    0.12,
+    0.13,
+    0.18
+   ],
+   "rough": 0.15
+  },
+  "roles": {
+   "wood": {
+    "color": [
+     0.2,
+     0.16,
+     0.34
+    ],
+    "surface": "wood"
+   },
+   "grip": {
+    "color": [
+     0.04,
+     0.04,
+     0.06
+    ],
+    "surface": "rubber"
+   },
+   "metal": {
+    "color": [
+     0.28,
+     0.32,
+     0.45
+    ],
+    "surface": "glossy"
+   },
+   "rubber": {
+    "color": [
+     0.1,
+     0.9,
+     1.0
+    ],
+    "glow": 1.8
+   },
+   "concrete": {
+    "color": [
+     0.3,
+     0.3,
+     0.45
+    ],
+    "surface": "concrete"
+   },
+   "plastic": {
+    "color": [
+     0.12,
+     0.1,
+     0.2
+    ],
+    "surface": "glossy"
+   },
+   "paint_primary": {
+    "color": [
+     1.0,
+     0.1,
+     0.55
+    ],
+    "glow": 2.2
+   },
+   "paint_accent": {
+    "color": [
+     0.1,
+     0.95,
+     1.0
+    ],
+    "glow": 2.2
+   },
+   "glow": {
+    "color": [
+     1.0,
+     0.45,
+     0.8
+    ],
+    "glow": 3.0
+   },
+   "glass": {
+    "color": [
+     0.03,
+     0.05,
+     0.1
+    ],
+    "surface": "glossy"
+   },
+   "window_lit": {
+    "color": [
+     0.1,
+     0.9,
+     1.0
+    ],
+    "glow": 2.2
+   },
+   "trim": {
+    "color": [
+     0.45,
+     0.45,
+     0.6
+    ],
+    "surface": "concrete"
+   },
+   "foliage": {
+    "color": [
+     0.1,
+     0.4,
+     0.45
+    ],
+    "surface": "leaf"
+   }
+  }
+ }
+]

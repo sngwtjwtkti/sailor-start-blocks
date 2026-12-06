@@ -1,0 +1,533 @@
+{
+ "sailor": 1,
+ "name": "Material sheet",
+ "world": {
+  "half": [
+   30,
+   30
+  ],
+  "walls": false
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   8
+  ],
+  "speed": 6
+ },
+ "win_when": {
+  "test": "var",
+  "name": "score",
+  "op": ">=",
+  "value": 1
+ },
+ "templates": {
+  "plain_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.6,
+    0.6,
+    0.6,
+    1
+   ],
+   "surface": "plain",
+   "physics": "static",
+   "tags": [
+    "plain_sphere"
+   ]
+  },
+  "plain_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.6,
+    0.6,
+    0.6,
+    1
+   ],
+   "surface": "plain",
+   "physics": "static",
+   "tags": [
+    "plain_box"
+   ]
+  },
+  "metal_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.9,
+    0.92,
+    0.95,
+    1
+   ],
+   "surface": "metal",
+   "physics": "static",
+   "tags": [
+    "metal_sphere"
+   ]
+  },
+  "metal_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.9,
+    0.92,
+    0.95,
+    1
+   ],
+   "surface": "metal",
+   "physics": "static",
+   "tags": [
+    "metal_box"
+   ]
+  },
+  "rock_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.8,
+    0.78,
+    0.74,
+    1
+   ],
+   "surface": "rock",
+   "physics": "static",
+   "tags": [
+    "rock_sphere"
+   ]
+  },
+  "rock_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.8,
+    0.78,
+    0.74,
+    1
+   ],
+   "surface": "rock",
+   "physics": "static",
+   "tags": [
+    "rock_box"
+   ]
+  },
+  "leaf_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.5,
+    0.7,
+    0.35,
+    1
+   ],
+   "surface": "leaf",
+   "physics": "static",
+   "tags": [
+    "leaf_sphere"
+   ]
+  },
+  "leaf_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.5,
+    0.7,
+    0.35,
+    1
+   ],
+   "surface": "leaf",
+   "physics": "static",
+   "tags": [
+    "leaf_box"
+   ]
+  },
+  "glossy_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.8,
+    0.2,
+    0.2,
+    1
+   ],
+   "surface": "glossy",
+   "physics": "static",
+   "tags": [
+    "glossy_sphere"
+   ]
+  },
+  "glossy_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.8,
+    0.2,
+    0.2,
+    1
+   ],
+   "surface": "glossy",
+   "physics": "static",
+   "tags": [
+    "glossy_box"
+   ]
+  },
+  "concrete_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.95,
+    0.94,
+    0.9,
+    1
+   ],
+   "surface": "concrete",
+   "physics": "static",
+   "tags": [
+    "concrete_sphere"
+   ]
+  },
+  "concrete_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.95,
+    0.94,
+    0.9,
+    1
+   ],
+   "surface": "concrete",
+   "physics": "static",
+   "tags": [
+    "concrete_box"
+   ]
+  },
+  "wood_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.85,
+    0.65,
+    0.45,
+    1
+   ],
+   "surface": "wood",
+   "physics": "static",
+   "tags": [
+    "wood_sphere"
+   ]
+  },
+  "wood_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.85,
+    0.65,
+    0.45,
+    1
+   ],
+   "surface": "wood",
+   "physics": "static",
+   "tags": [
+    "wood_box"
+   ]
+  },
+  "rubber_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.3,
+    0.3,
+    0.32,
+    1
+   ],
+   "surface": "rubber",
+   "physics": "static",
+   "tags": [
+    "rubber_sphere"
+   ]
+  },
+  "rubber_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.3,
+    0.3,
+    0.32,
+    1
+   ],
+   "surface": "rubber",
+   "physics": "static",
+   "tags": [
+    "rubber_box"
+   ]
+  },
+  "paint_sphere": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.8,
+    0.25,
+    0.15,
+    1
+   ],
+   "surface": "paint",
+   "physics": "static",
+   "tags": [
+    "paint_sphere"
+   ]
+  },
+  "paint_box": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "color": [
+    0.8,
+    0.25,
+    0.15,
+    1
+   ],
+   "surface": "paint",
+   "physics": "static",
+   "tags": [
+    "paint_box"
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "plain_sphere",
+   "at": [
+    -5.0,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "plain_box",
+   "at": [
+    -5.0,
+    0.5,
+    -6
+   ]
+  },
+  {
+   "template": "metal_sphere",
+   "at": [
+    -3.75,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "metal_box",
+   "at": [
+    -3.75,
+    0.5,
+    -6
+   ]
+  },
+  {
+   "template": "rock_sphere",
+   "at": [
+    -2.5,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "rock_box",
+   "at": [
+    -2.5,
+    0.5,
+    -6
+   ]
+  },
+  {
+   "template": "leaf_sphere",
+   "at": [
+    -1.25,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "leaf_box",
+   "at": [
+    -1.25,
+    0.5,
+    -6
+   ]
+  },
+  {
+   "template": "glossy_sphere",
+   "at": [
+    0.0,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "glossy_box",
+   "at": [
+    0.0,
+    0.5,
+    -6
+   ]
+  },
+  {
+   "template": "concrete_sphere",
+   "at": [
+    1.25,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "concrete_box",
+   "at": [
+    1.25,
+    0.5,
+    -6
+   ]
+  },
+  {
+   "template": "wood_sphere",
+   "at": [
+    2.5,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "wood_box",
+   "at": [
+    2.5,
+    0.5,
+    -6
+   ]
+  },
+  {
+   "template": "rubber_sphere",
+   "at": [
+    3.75,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "rubber_box",
+   "at": [
+    3.75,
+    0.5,
+    -6
+   ]
+  },
+  {
+   "template": "paint_sphere",
+   "at": [
+    5.0,
+    1.6,
+    -6
+   ]
+  },
+  {
+   "template": "paint_box",
+   "at": [
+    5.0,
+    0.5,
+    -6
+   ]
+  }
+ ],
+ "environment": {
+  "hour": 11,
+  "air": 0.6,
+  "plants": false,
+  "ground": {
+   "color": [
+    0.3,
+    0.3,
+    0.32
+   ],
+   "patch": [
+    0.35,
+    0.35,
+    0.38
+   ],
+   "rough": 0.7
+  }
+ }
+}

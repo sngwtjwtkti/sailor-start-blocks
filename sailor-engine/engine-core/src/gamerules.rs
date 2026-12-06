@@ -203,10 +203,13 @@ impl GameRuntime {
         let t = p.templates.get(name)?;
         if self.ents.len() >= MAX_ENTITIES || !pos.is_finite() { return None; }
         let body = match t.physics { Some(Physics::Static) => BodyType::Static, Some(Physics::Dynamic) => BodyType::dynamic(5.0, 0.2, 0.6), None => BodyType::Kinematic };
-        let e = match t.shape { Shape::Sphere => sim.spawn_sphere(pos, t.size[0], body, t.color), Shape::Box => sim.spawn_box(pos, v3(t.size), body, t.color) };
+        let (shape, size) = dims(&p, t);
+        let pos = if t.model.is_some() { pos + Vec3::new(0.0, size[1], 0.0) } else { pos }; // models stand on the placement point
+        let e = match shape { Shape::Sphere => sim.spawn_sphere(pos, size[0], body, t.color), Shape::Box => sim.spawn_box(pos, v3(size), body, t.color) };
+        dress(sim, e, &p, t);
         if t.physics.is_none() { sim.ecs.colliders.remove(e); }
         if t.spin != 0.0 { if let Some(v) = sim.ecs.velocities.get_mut(e) { v.angular.y = t.spin; } }
-        let radius = match t.shape { Shape::Sphere => t.size[0], Shape::Box => t.size[0].max(t.size[2]) } + t.reach.unwrap_or(0.3);
+        let radius = match shape { Shape::Sphere => size[0], Shape::Box => size[0].max(size[2]) } + t.reach.unwrap_or(0.3);
         let pv = match (&t.behavior, vel) { (Behavior::Projectile { .. }, Some(v)) => v, (Behavior::Projectile { velocity }, None) => v3(*velocity), _ => Vec3::ZERO };
         self.ents.push(Ent { id: e, template: name.to_string(), tags: t.tags.clone(), home: pos, age: 0.0, radius, hy: pos.y, health: t.health, life: t.lifetime,
             wp: 0, phase: self.rnd() * 6.28, goal: pos, regoal: 0.0, vel: pv, moves: t.physics.is_none(), throw_t: 1.0 + self.rnd() * 2.0 });
@@ -590,10 +593,11 @@ impl GameRuntime {
         for e in &mut self.ents {
             let t = &new.templates[&e.template];
             e.tags = t.tags.clone(); e.life = t.lifetime; e.health = match (e.health, t.health) { (Some(h), Some(m)) => Some(h.min(m)), (None, Some(m)) => Some(m), _ => None };
-            e.radius = match t.shape { Shape::Sphere => t.size[0], Shape::Box => t.size[0].max(t.size[2]) } + t.reach.unwrap_or(0.3);
-            if let Some(r) = sim.ecs.renderables.get_mut(e.id) { r.color = t.color; }
-            if let Some(tr) = sim.ecs.transforms.get_mut(e.id) { tr.scale = match t.shape { Shape::Sphere => Vec3::splat(t.size[0] * 2.0), Shape::Box => v3(t.size) * 2.0 }; }
-            if let Some(c) = sim.ecs.colliders.get_mut(e.id) { *c = match t.shape { Shape::Sphere => Collider::Sphere { radius: t.size[0] }, Shape::Box => Collider::Aabb { half_extents: v3(t.size) } }; }
+            let (shape, size) = dims(&new, t);
+            e.radius = match shape { Shape::Sphere => size[0], Shape::Box => size[0].max(size[2]) } + t.reach.unwrap_or(0.3);
+            if let Some(tr) = sim.ecs.transforms.get_mut(e.id) { tr.scale = match shape { Shape::Sphere => Vec3::splat(size[0] * 2.0), Shape::Box => v3(size) * 2.0 }; }
+            dress(sim, e.id, &new, t);
+            if let Some(c) = sim.ecs.colliders.get_mut(e.id) { *c = match shape { Shape::Sphere => Collider::Sphere { radius: size[0] }, Shape::Box => Collider::Aabb { half_extents: v3(size) } }; }
             if let Some(v) = sim.ecs.velocities.get_mut(e.id) { v.angular.y = t.spin; }
             rep.kept += 1;
         }
@@ -964,6 +968,23 @@ mod tests {
         for i in 0..400u32 { s.input = Input { move_input: Vec2::new(0.0, if i < 120 { 1.0 } else { 0.3 }), jump_queued: jumps.contains(&i), jump_released: false, ..Input::default() }; s.step(); best = best.max(s.player_pos().y); }
         best
     }
+    #[test] fn shape_recipes_become_meshes_glow_and_stand_on_the_ground() {
+        let model = json!({ "half": [2, 2], "height": 8, "shape": { "t": "box", "half": [1, 4, 1] }, "lights": { "shape": { "t": "box", "half": [0.3, 4, 1.1] }, "color": [1, 0.2, 0.8], "glow": 4 } });
+        let v = base(json!([]), json!({ "models": { "zz": model.clone(), "aa": model },
+            "templates": { "orb": { "tags": ["orb"], "size": [0.3, 0.3, 0.3] }, "tower": { "model": "zz", "tags": ["t"], "physics": "static", "surface": "glossy" }, "lamp": { "tags": ["l"], "size": [0.2, 0.2, 0.2], "glow": 6 } },
+            "objects": [ { "template": "tower", "at": [5, 0, 5] }, { "template": "lamp", "at": [1, 1, 1] } ] }));
+        let _ = crate::sdfmodel::game_meshes(&Project::from_json(&v.to_string()).unwrap().0.models);
+        let s = sim_of(v);
+        let me = s.ecs.entities().find(|e| s.ecs.renderables.get(*e).map_or(false, |r| r.mesh_id >= crate::sdfmodel::FIRST_MODEL_MESH)).expect("a model entity");
+        let r = s.ecs.renderables.get(me).unwrap();
+        assert_eq!(r.mesh_id, crate::sdfmodel::FIRST_MODEL_MESH + 2, "zz sorts after aa, and each model takes two ids");
+        assert_eq!(r.material_id, crate::material::GLOSSY_MATERIAL);
+        assert!((s.ecs.transforms.get(me).unwrap().position.y - 4.0).abs() < 1e-4, "y is the ground point: the centre sits at half the height");
+        let items = s.draw_list(); assert!(items.iter().any(|d| d.mesh_id == crate::sdfmodel::FIRST_MODEL_MESH + 3 && d.material_id == crate::material::GLOW_MATERIAL), "its lights are drawn emissive");
+        assert!(items.iter().any(|d| d.material_id == crate::material::GLOW_MATERIAL && d.color[0] > 1.0), "a glowing template is brighter than paint");
+        assert!(errors(base(json!([]), json!({ "templates": { "x": { "model": "nope", "tags": ["x"] } } }))).contains("unknown model"));
+        assert!(errors(base(json!([]), json!({ "templates": { "x": { "glow": 50, "tags": ["x"] } } }))).contains("glow"));
+    }
     #[test] fn double_jump_reaches_what_a_single_jump_cannot() {
         let one = climb(&mut moves_game(json!({ "start": [0, 0, 0] }), 2.6), &[100, 106, 112]);
         let two = climb(&mut moves_game(json!({ "start": [0, 0, 0], "air_jumps": 1 }), 2.6), &[100, 112]);
@@ -1015,4 +1036,19 @@ mod tests {
         let e = Project::from_json(&base(json!([ { "when": { "on": "event", "name": "jump" }, "do": [ { "act": "animate", "trigger": "slash" } ] } ]), json!({ "animation": anim })).to_string()).unwrap_err();
         assert!(e.iter().any(|i| i.message.contains("no animation transition waits for 'slash'")), "{e:?}");
     }
+}
+
+/// The shape and half-size a template really uses: a model's own bounds, or the template's box/sphere.
+fn dims(p: &Project, t: &Template) -> (Shape, [f32; 3]) {
+    match t.model.as_ref().and_then(|m| p.models.get(m)) { Some(m) => (Shape::Box, [m.half[0], m.height * 0.5, m.half[1]]), None => (t.shape, t.size) }
+}
+/// Mesh, material and glow for a spawned thing (models, surfaces, emissive colour).
+fn dress(sim: &mut Sim, e: EntityId, p: &Project, t: &Template) {
+    let mesh = t.model.as_ref().and_then(|m| crate::sdfmodel::mesh_id(&p.models, m));
+    let Some(r) = sim.ecs.renderables.get_mut(e) else { return };
+    r.color = t.color;
+    if let Some(id) = mesh { r.mesh_id = id; r.material_id = 1; }
+    if let Some(s) = t.surface { r.material_id = s.material(); }
+    if t.glow > 0.0 { let k = t.glow.powf(1.0 / 2.2); r.material_id = crate::material::GLOW_MATERIAL; r.color = [t.color[0] * k, t.color[1] * k, t.color[2] * k, t.color[3]]; }
+    if mesh.is_some() { if let Some(tr) = sim.ecs.transforms.get_mut(e) { tr.scale = Vec3::ONE; } }
 }

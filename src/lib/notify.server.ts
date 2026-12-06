@@ -30,7 +30,7 @@ export async function notifyUser(o: { userId: string; event: string; gameId?: st
   const { data: subs } = await db.from("user_push_subscriptions").select("id,endpoint,p256dh,auth").eq("user_id", o.userId).limit(20);
   const list = (subs ?? []) as Sub[];
   const vapid = { subject: "mailto:hello@sailor.game", publicKey: VAPID_PUBLIC_KEY, privateKey: priv };
-  const msg = { data: { title: o.title, body: o.body, url: o.url || "/", game: o.gameId || undefined, tag: o.event + (o.gameId ? ":" + o.gameId : "") }, options: { ttl: 86400, urgency: "normal" as const } };
+  const msg = { data: { title: o.title, body: o.body, url: o.url || "/", ...(o.gameId ? { game: o.gameId } : {}), tag: o.event + (o.gameId ? ":" + o.gameId : "") }, options: { ttl: 86400, urgency: "normal" as const } };
   let sent = 0;
   const dead: string[] = [];
   await Promise.all(list.map(async (s) => {
