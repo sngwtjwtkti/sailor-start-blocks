@@ -3,6 +3,7 @@
 # Then catalog_gate.py admits only garments that pass. No fallback to any other solver.
 set -uo pipefail
 REQ=sailor-engine/tools/cloth/request.json
+export SAILOR_ALLOW_UNCATALOGUED=1  # candidates are being tested for admission
 ENG=sailor-engine/engine-core/target/release/engine-core
 BODY=/tmp/anny/src/anny/data/mpfb2
 mkdir -p out

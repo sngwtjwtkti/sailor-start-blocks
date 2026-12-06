@@ -229,6 +229,24 @@ pub fn hem_strips(g: &Garment, width: f32, thick: f32) -> (Vec<Vec3>, Vec<[f32; 
     (pos, uv, idx, free)
 }
 
+
+/// FNV-1a 64 of a garment spec, as listed in tools/garments/catalog.json.
+pub fn spec_hash(json: &str) -> String { let mut h: u64 = 0xcbf29ce484222325; for c in json.as_bytes() { h = (h ^ *c as u64).wrapping_mul(0x100000001b3); } format!("{h:016x}") }
+
+#[cfg(test)]
+mod catalog_tests {
+    #[test]
+    fn catalogued_specs_match_their_hashes_and_jacket_is_absent() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/garments/");
+        let cat: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{root}catalog.json")).unwrap()).unwrap();
+        let list = cat["garments"].as_array().unwrap(); assert!(list.len() >= 4);
+        for g in list { let spec = std::fs::read_to_string(format!("{root}specs/{}", g["spec"].as_str().unwrap())).unwrap();
+            assert_eq!(super::spec_hash(&spec), g["spec_fnv64"].as_str().unwrap(), "{} changed after it was gated", g["garment"]); }
+        let jacket = std::fs::read_to_string(format!("{root}specs/jacket_open_specification.json")).unwrap();
+        assert!(!list.iter().any(|g| g["spec_fnv64"] == super::spec_hash(&jacket).as_str()), "ungated jacket must not be catalogued");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

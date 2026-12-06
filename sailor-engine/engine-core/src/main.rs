@@ -369,6 +369,13 @@ fn main() {
         let mut collider_pos = body.clone(); let mut collider_idx = b.indices.clone(); let mut report = vec![];
         for (gi, sp) in specs.iter().enumerate() {
             let json = std::fs::read_to_string(sp).unwrap_or_else(|e| fail(format!("{sp}: {e}")));
+            if std::env::var("SAILOR_ALLOW_UNCATALOGUED").is_err() { // the engine only dresses characters with garments that passed the gate
+                let cat = std::env::var("SAILOR_CATALOG").unwrap_or(if std::path::Path::new("tools/garments/catalog.json").exists() { "tools/garments/catalog.json".into() } else { "sailor-engine/tools/garments/catalog.json".into() });
+                let h = garment::spec_hash(&json);
+                let ok = std::fs::read_to_string(&cat).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                    .map(|v| v["garments"].as_array().map_or(false, |a| a.iter().any(|g| g["spec_fnv64"] == h.as_str()))).unwrap_or(false);
+                if !ok { fail(format!("{sp}: not in the garment catalog ({cat}); it has not passed the gate, so the engine refuses to dress a character with it")); }
+            }
             let t0 = std::time::Instant::now();
             let mut g = garment::build(&json, 1.6, &|p| p).unwrap_or_else(|e| fail(e));
             let cached = std::env::var("SAILOR_DRAPE_CACHE").ok().and_then(|d| std::fs::read_to_string(format!("{d}/garment_{gi}.obj")).ok());

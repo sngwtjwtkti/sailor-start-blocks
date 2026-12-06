@@ -1,0 +1,49 @@
+{
+ "note": "Only garments that passed tools/cloth/catalog_gate.py are listed. The engine refuses any other spec (hash must match).",
+ "garments": [
+  {
+   "garment": "trousers",
+   "spec": "trousers_specification.json",
+   "spec_fnv64": "8a3a9eaae271b042",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.358,
+   "gate_run": "sailor-cloth run 16",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "shirt",
+   "spec": "shirt_specification.json",
+   "spec_fnv64": "5940bdbc580e6f7f",
+   "layer": 1,
+   "seam_gap_max_mm": 3.93,
+   "body_penetrations": 0,
+   "max_stretch": 1.38,
+   "gate_run": "sailor-cloth run 16",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "skirt",
+   "spec": "skirt_specification.json",
+   "spec_fnv64": "ac53c75c7a246e30",
+   "layer": 0,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.448,
+   "gate_run": "sailor-cloth run 16",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "tee",
+   "spec": "tee_specification.json",
+   "spec_fnv64": "6467f008a937fe09",
+   "layer": 1,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.33,
+   "gate_run": "sailor-cloth run 16",
+   "body": "anny 1.72 m"
+  }
+ ]
+}
