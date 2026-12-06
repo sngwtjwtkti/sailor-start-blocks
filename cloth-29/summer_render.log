@@ -1,0 +1,16 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/skirt_specification.json: 4 panels, 4629 vertices, 8689 triangles, 238 seam pairs
+drape 23.2s: seam gap max 1.14 mm mean 0.08 mm, 0 body penetrations, max stretch 1.45, 0 self-collision pushes
+sailor-engine/tools/garments/specs/tee_specification.json: 8 panels, 2975 vertices, 5308 triangles, 261 seam pairs
+drape 14.9s: seam gap max 1.13 mm mean 0.08 mm, 0 body penetrations, max stretch 1.34, 0 self-collision pushes
+hero: ambient occlusion for 23396 vertices in 0.4s
+hero: rendering on llvmpipe (LLVM 22.1.2, 256 bits)
+hero: drape_front 1000x1250 x32 samples in 6.3s
+hero: drape_three_quarter 1000x1250 x32 samples in 6.1s
+hero: drape_back 1000x1250 x32 samples in 5.8s
+hero: drape_detail 1000x1000 x32 samples in 9.1s
+out/summer/render/drape_front.png
+out/summer/render/drape_three_quarter.png
+out/summer/render/drape_back.png
+out/summer/render/drape_detail.png
