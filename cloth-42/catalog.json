@@ -1,0 +1,117 @@
+{
+ "limits": {
+  "seam_gap_max_mm": 4.0,
+  "body_penetrations": 8,
+  "max_stretch": 1.6
+ },
+ "catalog": [
+  {
+   "garment": "trousers",
+   "outfit": "jk_a",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.356,
+   "gpu_seconds": 5.7,
+   "drop_cm": 0.7
+  },
+  {
+   "garment": "shirt",
+   "outfit": "jk_a",
+   "layer": 1,
+   "seam_gap_max_mm": 1.15,
+   "body_penetrations": 0,
+   "max_stretch": 1.219,
+   "gpu_seconds": 8.0,
+   "drop_cm": -4.3
+  },
+  {
+   "garment": "trousers",
+   "outfit": "jk_b",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.345,
+   "gpu_seconds": 5.7,
+   "drop_cm": 0.8
+  },
+  {
+   "garment": "shirt",
+   "outfit": "jk_b",
+   "layer": 1,
+   "seam_gap_max_mm": 1.15,
+   "body_penetrations": 0,
+   "max_stretch": 1.228,
+   "gpu_seconds": 7.7,
+   "drop_cm": -4.5
+  },
+  {
+   "garment": "trousers",
+   "outfit": "jk_c",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.353,
+   "gpu_seconds": 5.6,
+   "drop_cm": 0.7
+  },
+  {
+   "garment": "shirt",
+   "outfit": "jk_c",
+   "layer": 1,
+   "seam_gap_max_mm": 1.15,
+   "body_penetrations": 0,
+   "max_stretch": 1.206,
+   "gpu_seconds": 8.9,
+   "drop_cm": -4.5
+  }
+ ],
+ "rejected": [
+  {
+   "garment": "jacket_a",
+   "outfit": "jk_a",
+   "layer": 2,
+   "seam_gap_max_mm": 4.13,
+   "body_penetrations": 20,
+   "max_stretch": 1.468,
+   "gpu_seconds": 18.3,
+   "drop_cm": -5.2,
+   "reasons": [
+    "seam_gap_max_mm 4.13002872467041 > 4.0",
+    "body_penetrations 20 > 8",
+    "seams did not close during the simulation"
+   ]
+  },
+  {
+   "garment": "jacket_b",
+   "outfit": "jk_b",
+   "layer": 2,
+   "seam_gap_max_mm": 4.75,
+   "body_penetrations": 1,
+   "max_stretch": 1.697,
+   "gpu_seconds": 15.9,
+   "drop_cm": -4.7,
+   "reasons": [
+    "seam_gap_max_mm 4.747122764587402 > 4.0",
+    "max_stretch 1.6967408657073975 > 1.6",
+    "seams did not close during the simulation"
+   ]
+  },
+  {
+   "garment": "jacket_c",
+   "outfit": "jk_c",
+   "layer": 2,
+   "seam_gap_max_mm": 4.72,
+   "body_penetrations": 10,
+   "max_stretch": 1.604,
+   "gpu_seconds": 11.7,
+   "drop_cm": -5.1,
+   "reasons": [
+    "seam_gap_max_mm 4.72379732131958 > 4.0",
+    "body_penetrations 10 > 8",
+    "max_stretch 1.60396409034729 > 1.6",
+    "seams did not close during the simulation"
+   ]
+  }
+ ]
+}
