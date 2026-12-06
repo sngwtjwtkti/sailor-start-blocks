@@ -301,8 +301,10 @@ def run(d, out_dir, log=print):
             j = np.argmin((dd ** 2).sum(-1), axis=1)
             out[i:i + 512] = ((X[i:i + 512] - bv[j]) * Nn[i:i + 512]).sum(-1) >= 0
         Nn[~out] *= -1
-        obsF = np.vstack([obsF, F + len(obsV)])
-        obsV = np.vstack([obsV, X + Nn * 0.006])
+        used = np.unique(F); remap = np.full(len(X), -1, dtype=np.int64); remap[used] = np.arange(len(used))  # isolated vertices (degenerate panels) would make the obstacle invalid
+        Ft = remap[F]; Ft = Ft[(Ft[:, 0] != Ft[:, 1]) & (Ft[:, 1] != Ft[:, 2]) & (Ft[:, 0] != Ft[:, 2])]
+        obsF = np.vstack([obsF, Ft + len(obsV)])
+        obsV = np.vstack([obsV, (X + Nn * 0.006)[used]])
     json.dump(report, open(f"{out_dir}/uipc_report.json", "w"), indent=1)
     return report
 
