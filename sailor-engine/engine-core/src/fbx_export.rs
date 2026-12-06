@@ -130,7 +130,7 @@ mod tests {
     use glam::Vec3;
     fn tiny() -> BodyData {
         use crate::anny_import::Bone;
-        BodyData { positions: vec![[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.1, 0.1, 0.0]], indices: vec![0, 1, 2, 2, 1, 3],
+        BodyData { orig_index: vec![], positions: vec![[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.1, 0.1, 0.0]], indices: vec![0, 1, 2, 2, 1, 3],
             bones: vec![Bone { name: "Root".into(), parent: None, head: [0.0; 3], tail: [0.0, 0.1, 0.0] }, Bone { name: "a".into(), parent: Some(0), head: [0.0, 0.1, 0.0], tail: [0.0, 0.2, 0.0] }],
             skin: vec![[(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)], [(0, 0.5), (1, 0.5), (0, 0.0), (0, 0.0)], [(1, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)], [(1, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)]] }
     }

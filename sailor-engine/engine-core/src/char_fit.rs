@@ -253,7 +253,7 @@ mod pose_tests {
         let (Ok(d), Ok(g)) = (std::env::var("SAILOR_ANNY_DIR"), std::env::var("SAILOR_GLB")) else { return };
         let body0 = crate::anny_import::load_dir(&d).unwrap(); let t = load_glb(&g).unwrap();
         let fit = fit_body(&body0, &t, 12); let (fb, sets) = add_twist_bones(&fit.body); let rig = transfer_weights(&fb, &t);
-        let mesh = crate::anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
+        let mesh = crate::anny_import::BodyData { orig_index: vec![], positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
         let rest = rest_positions(&mesh);
         let mut p = Pose::rest(&mesh);
         let set = |p: &mut Pose, n: &str, q: Quat| { p.rots[bone_index(&mesh, n).unwrap()] = q; };

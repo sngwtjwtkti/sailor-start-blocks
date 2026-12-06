@@ -428,7 +428,10 @@ fn main() {
         if let Some(hd) = argv("--mh-hair") {
             let name = std::path::Path::new(&hd).file_name().and_then(|s| s.to_str()).unwrap_or("hair").to_string();
             let mc = mhclo::parse(&std::fs::read_to_string(format!("{hd}/{name}.mhclo")).unwrap_or_else(|e| fail(format!("{hd}: {e}")))).unwrap_or_else(|e| fail(e));
-            let fitted = mhclo::fit(&mc, &body).unwrap_or_else(|e| fail(e));
+            // MakeHuman assets bind to the original MPFB2 base numbering; the body here is compacted, so rebuild that numbering (NaN = not a body vertex)
+            let top = b.orig_index.iter().copied().max().unwrap_or(0) as usize + 1; let mut basev = vec![glam::Vec3::NAN; top.max(20000)];
+            for (i, &o) in b.orig_index.iter().enumerate() { basev[o as usize] = body[i]; }
+            let fitted = mhclo::fit(&mc, &basev).unwrap_or_else(|e| fail(e));
             let ob = mhclo::parse_obj(&std::fs::read_to_string(format!("{hd}/{}", mc.obj_file)).unwrap_or_else(|e| fail(format!("{hd}: {e}"))));
             let tex = image::open(format!("{hd}/{name}_diffuse.png")).unwrap_or_else(|e| fail(format!("{hd}: {e}"))).to_rgba8();
             let base = pos.len() as u32; let mut map: std::collections::HashMap<(u32, u32), u32> = Default::default(); let mut tan: Vec<glam::Vec3> = vec![];
@@ -466,7 +469,7 @@ fn main() {
         let fit = char_fit::fit_body(&body0, &target, 12);
         let (fb, sets) = body_rig::add_twist_bones(&fit.body);
         let rig = char_fit::transfer_weights(&fb, &target);
-        let mesh = anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
+        let mesh = anny_import::BodyData { orig_index: vec![], positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
         let region = hero_render::skin_region(&mesh.bones, &mesh.skin);
         // --ict <FaceXModel dir>: replace the generated face with the fitted ICT head (eyes, teeth, lashes, 52-shape rig base)
         let mut skin_maps = None; let mut hair_map = None; let mut eye_map = None; let mut body_maps = None; let mut gate: Vec<(String, bool, String)> = vec![];
@@ -690,7 +693,7 @@ fn main() {
                 gate.push(("face_samples_over_20k".into(), a.target_points > 20_000, format!("{}", a.target_points)));
                 gate.push(("hair_cards_over_3000".into(), a.hair_cards >= 3000, format!("{}", a.hair_cards)));
                 gate.push(("skin_maps_4k".into(), a.maps.albedo.width() >= 4096, format!("{}x{}", a.maps.albedo.width(), a.maps.albedo.height())));
-                (anny_import::BodyData { positions: a.pos.iter().map(|p| p.to_array()).collect(), indices: a.idx.clone(), bones: mesh.bones.clone(), skin: a.skin.clone() }, a.uv, a.mats, a.cols, a.region, a.eyes)
+                (anny_import::BodyData { orig_index: vec![], positions: a.pos.iter().map(|p| p.to_array()).collect(), indices: a.idx.clone(), bones: mesh.bones.clone(), skin: a.skin.clone() }, a.uv, a.mats, a.cols, a.region, a.eyes)
             }
             None => { let n = mesh.positions.len(); (mesh, rig.uv.clone(), vec![0.0; n], vec![[1.0; 3]; n], region, vec![]) }
         };
@@ -751,7 +754,7 @@ fn main() {
         let fit = char_fit::fit_body(&body0, &target, 12);
         let (fb, sets) = body_rig::add_twist_bones(&fit.body);
         let rig = char_fit::transfer_weights(&fb, &target);
-        let mesh = anny_import::BodyData { positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
+        let mesh = anny_import::BodyData { orig_index: vec![], positions: rig.pos.iter().map(|p| p.to_array()).collect(), indices: rig.idx.clone(), bones: rig.bones.clone(), skin: rig.skin.clone() };
         let clip = std::env::args().skip_while(|a| a != "--bvh").nth(1).map(|f| {
             let src = mocap_import::parse_bvh(&std::fs::read_to_string(&f).unwrap_or_else(|e| fail(format!("{f}: {e}")))).unwrap_or_else(|e| fail(e));
             let mut rt = body_rig::retarget_to_body(&src, &mesh);

@@ -12,6 +12,7 @@ pub fn parse(txt: &str) -> Result<Mhclo, String> {
     let mut m = Mhclo::default(); let mut in_verts = false;
     for line in txt.lines() { let l = line.trim(); if l.is_empty() || l.starts_with('#') { continue; }
         let w: Vec<&str> = l.split_whitespace().collect();
+        if in_verts && w[0].chars().next().map_or(false, |c| c.is_ascii_alphabetic()) { match w[0] { "material" => m.material = w[1].into(), _ => {} } continue; } // keys may follow the vertex block
         if in_verts { match w.len() {
             1 => m.binds.push(Bind::Exact(w[0].parse().map_err(|_| format!("bad vertex line: {l}"))?)),
             9 => { let p = |i: usize| w[i].parse::<f32>().map_err(|_| format!("bad number in: {l}"));
@@ -29,7 +30,7 @@ pub fn parse(txt: &str) -> Result<Mhclo, String> {
 
 /// Positions of every asset vertex (in the asset OBJ's vertex order) on `body` (the base mesh vertices, same indexing as MakeHuman's base).
 pub fn fit(m: &Mhclo, body: &[Vec3]) -> Result<Vec<Vec3>, String> {
-    let at = |i: u32| body.get(i as usize).copied().ok_or_else(|| format!("asset binds base vertex {i}, but the body has only {} vertices (different base mesh)", body.len()));
+    let at = |i: u32| body.get(i as usize).copied().filter(|v| v.is_finite()).ok_or_else(|| format!("asset binds base vertex {i}, but the body has only {} vertices (different base mesh)", body.len()));
     let mut s = [1.0f32; 3];
     for k in 0..3 { if let Some((a, b, f)) = m.scale[k] { let (pa, pb) = (at(a)?, at(b)?); s[k] = (pa[k] - pb[k]).abs() / f.max(1e-9); } }
     let sc = Vec3::new(s[0], s[1], s[2]);
@@ -63,6 +64,10 @@ mod tests {
         // body twice as wide: the whole asset, including its offset, doubles
         assert!((b[0] - a[0] * 2.0).length() < 1e-4, "{:?} vs {:?}", b[0], a[0]);
         assert!(fit(&m, &base(1.0)[..2]).is_err(), "a different base mesh is refused, not silently mis-fitted");
+    }
+    #[test]
+    fn keys_after_the_vertex_block_are_not_vertices() {
+        let m = parse("verts 0\nmaterial hat.mhmat\n0 1 2 1 0 0 0 0 0\n").unwrap(); assert_eq!(m.binds.len(), 1); assert_eq!(m.material, "hat.mhmat");
     }
     #[test]
     fn obj_quads_become_triangles_with_uvs() {
