@@ -33,7 +33,7 @@ pub struct ModelSpec {
     #[serde(default)] pub detail: Detail,
     /// Triangle cap (default 14000, max 60000): the sampling is coarsened until the mesh fits.
     #[serde(default)] pub max_tris: Option<u32>,
-    /// Sampling step in metres (0.04..2) for fine detail such as window panes; features should be at least two steps thick. Overrides `detail`.
+    /// Sampling step in metres (0.008..2) for fine detail such as window panes; features should be at least two steps thick. Overrides `detail`.
     #[serde(default)] pub step: Option<f32>,
     /// Parts of the same object that give off light (lit windows, neon tubes, robot eyes, lava cracks), drawn emissive in their own colour.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub lights: Option<Lights>,
@@ -119,7 +119,7 @@ impl Node {
             Node::Scale { by, of } => { let s = by.max(1e-3); of.d(p / s, h) * s }
             Node::Mirror { axis, of } => of.d(match axis { Axis::X => Vec3::new(p.x.abs(), p.y, p.z), Axis::Z => Vec3::new(p.x, p.y, p.z.abs()) }, h),
             Node::Repeat { of, step, count } => {
-                let q = |v: f32, s: f32, n: u32| { if n <= 1 || s <= 1e-4 { 0.0 } else { let half = (n - 1) as f32 * 0.5; let c = (v / s + half).round().clamp(0.0, (n - 1) as f32); v - (c - half) * s } };
+                let q = |v: f32, s: f32, n: u32| { if n <= 1 || s <= 1e-4 { v } else { let half = (n - 1) as f32 * 0.5; let c = (v / s + half).round().clamp(0.0, (n - 1) as f32); v - (c - half) * s } };
                 of.d(Vec3::new(q(p.x, step[0], count[0]), q(p.y, step[1], count[1]), q(p.z, step[2], count[2])), h)
             }
             Node::Taper { of, top } => { let s = (1.0 + (top - 1.0) * (p.y / h.max(1e-3)).clamp(0.0, 1.0)).max(0.05); of.d(Vec3::new(p.x / s, p.y, p.z / s), h) * s.min(1.0) }
@@ -161,7 +161,7 @@ impl ModelSpec {
         let mut out = vec![];
         if !(self.half[0] > 0.0 && self.half[1] > 0.0 && self.half[0] <= 60.0 && self.half[1] <= 60.0) { out.push("half must be 0..60 metres on both axes".into()); }
         if !(self.height > 0.0 && self.height <= 120.0) { out.push("height must be 0..120 metres".into()); }
-        if let Some(s) = self.step { if !(0.04..=2.0).contains(&s) { out.push("step must be 0.04..2 metres".into()); } }
+        if let Some(s) = self.step { if !(0.008..=2.0).contains(&s) { out.push("step must be 0.008..2 metres".into()); } else if 2.0 * self.half[0] * 2.0 * self.half[1] * self.height / (s * s * s) > 8.0e6 { out.push("this step is too fine for the build volume (over 8 million samples): raise the step or shrink the volume".into()); } }
         if let Some(t) = self.max_tris { if !(500..=60000).contains(&t) { out.push("max_tris must be 500..60000".into()); } }
         let (mut count, mut deepest) = (0, 0); self.shape.walk(1, &mut count, &mut deepest, &mut out);
         if let Some(l) = &self.lights { l.shape.walk(1, &mut count, &mut deepest, &mut out); if !(0.2..=20.0).contains(&l.glow) || l.color.iter().any(|c| !(0.0..=1.0).contains(c)) { out.push("lights: glow 0.2..20, colour 0..1 per channel".into()); } }
@@ -176,7 +176,7 @@ impl ModelSpec {
         let (hx, hz, h) = (self.half[0], self.half[1], self.height);
         let budget = match self.detail { Detail::Low => 40_000.0, Detail::Normal => 120_000.0, Detail::High => 300_000.0 };
         let cap = self.max_tris.unwrap_or(14_000).min(60_000) as usize;
-        let mut step = self.step.unwrap_or_else(|| ((2.0 * hx * 2.0 * hz * h) / budget).cbrt()).max(0.04);
+        let mut step = self.step.unwrap_or_else(|| ((2.0 * hx * 2.0 * hz * h) / budget).cbrt()).max(0.008);
         for _ in 0..8 {
             let pad = step * 1.37; // keeps sample points off the clip planes, which would otherwise pinch the surface
             // The clip box keeps the surface off the sampling bounds, so the mesh is always closed.

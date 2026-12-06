@@ -5,7 +5,9 @@ pub const SIZE: u32 = 512; pub const BASE: u32 = 256; pub const SCALE: u32 = SIZ
 /// Mip levels down to 4×4.
 pub const MIPS: u32 = SIZE.trailing_zeros() - 1;
 /// 0 floor, 1 crate, 2 gold, 3 grid, 4 skin, 5 woven fabric, 6 weathered metal, 7 rock/bark grain, 8 leaf.
-pub const LAYERS: u32 = 9;
+pub const LAYERS: u32 = 13;
+/// 9 concrete/stucco, 10 painted wood planks, 11 rubber, 12 chipped paint over bare metal.
+pub const CONCRETE_LAYER: u32 = 9; pub const WOOD_LAYER: u32 = 10; pub const RUBBER_LAYER: u32 = 11; pub const PAINT_LAYER: u32 = 12;
 pub const SKIN_LAYER: u32 = 4; pub const FABRIC_LAYER: u32 = 5; pub const METAL_LAYER: u32 = 6; pub const ROCK_LAYER: u32 = 7; pub const LEAF_LAYER: u32 = 8;
 /// Layers 4.. hold the imported .glb asset's per-material maps (or neutral fallbacks), one per slot.
 pub const IMPORTED_LAYER: u32 = LAYERS;
@@ -17,7 +19,7 @@ pub const TOTAL_LAYERS: u32 = SKIN_LUT_LAYER + 1;
 pub struct Material { pub roughness: f32, pub metallic: f32, pub tiling: f32, pub layer: u32 }
 /// Layers at or above this are surface modes the shader shades procedurally (terrain splat, water), not texture layers.
 pub const SURFACE_MODE: u32 = 100;
-pub const MATERIALS: [Material; 14] = [
+pub const MATERIALS: [Material; 18] = [
     Material { roughness: 0.95, metallic: 0.0, tiling: 40.0, layer: 0 },
     Material { roughness: 0.78, metallic: 0.0, tiling: 3.0, layer: 1 },
     Material { roughness: 0.27, metallic: 0.95, tiling: 2.0, layer: 2 },
@@ -37,7 +39,13 @@ pub const MATERIALS: [Material; 14] = [
     // 12: glossy lacquer/ice/wet stone (smooth, plain base). 13: emissive (shader mode 103: colour is light, not paint).
     Material { roughness: 0.1, metallic: 0.0, tiling: 3.0, layer: 1 },
     Material { roughness: 1.0, metallic: 0.0, tiling: 1.0, layer: SURFACE_MODE + 3 },
+    // 14..17: concrete, wood, rubber, chipped paint (roughness/metal multiply their maps; triplanar in world space).
+    Material { roughness: 1.0, metallic: 0.0, tiling: 0.9, layer: CONCRETE_LAYER },
+    Material { roughness: 1.0, metallic: 0.0, tiling: 1.3, layer: WOOD_LAYER },
+    Material { roughness: 1.0, metallic: 0.0, tiling: 2.0, layer: RUBBER_LAYER },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.4, layer: PAINT_LAYER },
 ];
+pub const CONCRETE_MATERIAL: u32 = 14; pub const WOOD_MATERIAL: u32 = 15; pub const RUBBER_MATERIAL: u32 = 16; pub const PAINT_MATERIAL: u32 = 17;
 pub const GLOSSY_MATERIAL: u32 = 12; pub const GLOW_MATERIAL: u32 = 13;
 pub const GRASS_MATERIAL: u32 = 11;
 pub const METAL_MATERIAL: u32 = 8; pub const BARK_MATERIAL: u32 = 9; pub const LEAF_MATERIAL: u32 = 10;
@@ -137,6 +145,31 @@ fn synth_base(layer: u32, x: u32, y: u32, fx: f32, fy: f32) -> Texel {
             let crack = (1.0 - (fbm(fx, fy, 8, 2, 47) - 0.5).abs() * 14.0).clamp(0.0, 1.0);
             let v = 0.38 + g * 0.3 + speck * 0.12 - crack * 0.15;
             Texel { albedo: [v, v * 0.96, v * 0.9], height: g * 0.3 - crack * 0.2, rough: 0.78 + g * 0.15, metal: 0.0, ao: 1.0 - crack * 0.35 }
+        }
+        CONCRETE_LAYER => { // poured concrete / stucco: warm grey tone, aggregate speckle, pores, hairline cracks, damp stains
+            let tone = fbm(fx, fy, 4, 5, 71); let stain = fbm(fx, fy, 2, 3, 73); let pore = (hash(x, y, 79) > 0.965) as u8 as f32;
+            let speck = hash(x / 2, y / 2, 83); let crack = (1.0 - (fbm(fx, fy, 6, 3, 89) - 0.5).abs() * 70.0).clamp(0.0, 1.0);
+            let v = 0.52 + tone * 0.22 - stain * 0.16 + (speck - 0.5) * 0.10 - pore * 0.22 - crack * 0.1;
+            Texel { albedo: [v * 1.02, v, v * 0.95], height: tone * 0.12 + speck * 0.05 - pore * 0.12 - crack * 0.25, rough: 0.86 + (speck - 0.5) * 0.1 + stain * 0.06, metal: 0.0, ao: 1.0 - pore * 0.4 - crack * 0.4 }
+        }
+        WOOD_LAYER => { // four planks across the tile: long grain, per-plank tone, dark seams, rare knots
+            let plank = y / 64; let ptone = hash(plank, 3, 97); let along = fx;
+            let ring = (fy * 0.9 + fbm(fx * 0.04, fy, 4, 3, 101) * 14.0 + ptone * 40.0 + (fbm(fx, fy, 2, 2, 107) - 0.5) * 6.0).sin();
+            let grain = 0.5 + 0.5 * ring; let fine = fbm(along * 0.02, fy * 6.0, 16, 3, 109);
+            let seam = ((y % 64) < 2) as u8 as f32; let kx = hash(plank, 5, 113); let knot = (1.0 - (((fx - kx * 256.0).powi(2) + ((fy % 64.0) - 32.0).powi(2) * 4.0).sqrt() / 14.0)).clamp(0.0, 1.0) * (kx > 0.7) as u8 as f32;
+            let v = 0.55 + ptone * 0.2 + grain * 0.12 + fine * 0.1 - seam * 0.35 - knot * 0.25;
+            Texel { albedo: [v * 1.0, v * 0.9, v * 0.78], height: grain * 0.06 + fine * 0.05 - seam * 0.4 - knot * 0.1, rough: 0.58 + fine * 0.2 + seam * 0.3, metal: 0.0, ao: 1.0 - seam * 0.6 - knot * 0.2 }
+        }
+        RUBBER_LAYER => { // matte moulded rubber/grip: fine grit and faint scuffs
+            let grit = hash(x, y, 127); let scuff = (1.0 - ((fx * 0.3 + fy * 0.7 + fbm(fx, fy, 4, 2, 131) * 12.0).sin()).abs() * 14.0).clamp(0.0, 1.0) * fbm(fx, fy, 3, 2, 137);
+            let v = 0.7 + (grit - 0.5) * 0.16 - scuff * 0.2;
+            Texel { albedo: [v; 3], height: grit * 0.1 - scuff * 0.05, rough: 0.72 + grit * 0.15 + scuff * 0.1, metal: 0.0, ao: 0.85 + grit * 0.15 }
+        }
+        PAINT_LAYER => { // painted steel: even coat with chips down to bare metal, grime streaks and tiny pits
+            let chips = fbm(fx, fy, 6, 4, 139); let chip = ((chips - 0.62) * 9.0).clamp(0.0, 1.0); let streak = fbm(fx * 0.5, fy * 0.05, 4, 3, 149);
+            let pit = (hash(x, y, 151) > 0.985) as u8 as f32; let coat = 0.82 - streak * 0.16;
+            let bare = 0.48 + fbm(fx * 0.06, fy * 2.0, 8, 2, 157) * 0.1;
+            Texel { albedo: [coat * (1.0 - chip) + bare * chip; 3], height: chip * -0.12 + pit * -0.08 + chips * 0.03, rough: (0.42 + streak * 0.2) * (1.0 - chip) + 0.4 * chip, metal: chip, ao: 1.0 - pit * 0.3 - chip * 0.1 }
         }
         _ => { // LEAF: overlapping leaf cells with mottling and darker veins between them
             let cell = fbm(fx, fy, 8, 1, 53); let mot = fbm(fx, fy, 4, 3, 59);

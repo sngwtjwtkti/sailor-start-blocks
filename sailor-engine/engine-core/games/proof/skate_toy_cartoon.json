@@ -1,0 +1,245 @@
+{
+ "sailor": 1,
+ "name": "Skate plaza",
+ "description": "A small skate plaza built only from library assets.",
+ "style": "toy_cartoon",
+ "world": {
+  "half": [
+   30,
+   30
+  ],
+  "walls": false
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   12
+  ],
+  "speed": 6.0,
+  "camera": {
+   "mode": "follow"
+  }
+ },
+ "win_when": {
+  "test": "var",
+  "name": "score",
+  "op": ">=",
+  "value": 1
+ },
+ "objective": [
+  {
+   "text": "Skate the plaza"
+  }
+ ],
+ "assets": [
+  {
+   "asset": "quarter_pipe",
+   "at": [
+    -6,
+    0,
+    -7
+   ]
+  },
+  {
+   "asset": "grind_rail",
+   "at": [
+    4.5,
+    0,
+    -5
+   ]
+  },
+  {
+   "asset": "ledge",
+   "at": [
+    9,
+    0,
+    -9
+   ]
+  },
+  {
+   "asset": "bench",
+   "at": [
+    -1,
+    0,
+    -13
+   ]
+  },
+  {
+   "asset": "street_lamp",
+   "at": [
+    -11,
+    0,
+    -11
+   ]
+  },
+  {
+   "asset": "street_lamp",
+   "at": [
+    13,
+    0,
+    -4
+   ]
+  },
+  {
+   "asset": "trash_can",
+   "at": [
+    2.5,
+    0,
+    -13.5
+   ]
+  },
+  {
+   "asset": "traffic_cone",
+   "at": [
+    1.0,
+    0,
+    -3.0
+   ]
+  },
+  {
+   "asset": "traffic_cone",
+   "at": [
+    1.6,
+    0,
+    -2.6
+   ]
+  },
+  {
+   "asset": "traffic_cone",
+   "at": [
+    7.5,
+    0,
+    -3.0
+   ]
+  },
+  {
+   "asset": "building_tall",
+   "at": [
+    -17,
+    0,
+    -27
+   ]
+  },
+  {
+   "asset": "building_mid",
+   "at": [
+    -2,
+    0,
+    -28
+   ]
+  },
+  {
+   "asset": "building_tall",
+   "at": [
+    13,
+    0,
+    -27
+   ]
+  },
+  {
+   "asset": "building_low",
+   "at": [
+    26,
+    0,
+    -20
+   ]
+  },
+  {
+   "asset": "building_low",
+   "at": [
+    -27,
+    0,
+    -18
+   ]
+  },
+  {
+   "asset": "street_tree",
+   "at": [
+    -9,
+    0,
+    -16
+   ]
+  },
+  {
+   "asset": "street_tree",
+   "at": [
+    7,
+    0,
+    -17
+   ]
+  },
+  {
+   "asset": "street_tree",
+   "at": [
+    20,
+    0,
+    -10
+   ]
+  },
+  {
+   "asset": "planter",
+   "at": [
+    -4,
+    0,
+    -15
+   ]
+  },
+  {
+   "asset": "planter",
+   "at": [
+    5,
+    0,
+    -15.5
+   ]
+  },
+  {
+   "asset": "crate_stack",
+   "at": [
+    12,
+    0,
+    -12
+   ]
+  },
+  {
+   "asset": "barrier",
+   "at": [
+    -10,
+    0,
+    2
+   ]
+  },
+  {
+   "asset": "barrier",
+   "at": [
+    -7.7,
+    0,
+    2
+   ]
+  },
+  {
+   "asset": "skateboard",
+   "at": [
+    0.0,
+    0,
+    -1.0
+   ]
+  },
+  {
+   "asset": "skateboard",
+   "at": [
+    -3.2,
+    0,
+    -3.0
+   ]
+  },
+  {
+   "asset": "skateboard",
+   "at": [
+    3.0,
+    0,
+    0.2
+   ]
+  }
+ ]
+}

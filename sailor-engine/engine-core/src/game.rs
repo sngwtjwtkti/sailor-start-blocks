@@ -51,6 +51,10 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub environment: Option<crate::environment::EnvSpec>,
     /// Shape recipes: named custom objects (buildings, robots, ice spires...) that templates can use with `model`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub models: BTreeMap<String, crate::sdfmodel::ModelSpec>,
+    /// A style pack from the asset library (`street_realistic`, `toy_cartoon`...): dresses every library asset and sets the ground, light and air unless `environment` is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub style: Option<String>,
+    /// Library assets to place (skateboard, ramp, rail, bench...). Each is built from parts that the style pack dresses.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub assets: Vec<crate::assetlib::AssetUse>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -122,14 +126,16 @@ pub enum Shape { Box, Sphere }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum Surface { Plain, Metal, Rock, Leaf, Glossy }
-impl Surface { pub fn material(self) -> u32 { use crate::material::*; match self { Surface::Plain => 1, Surface::Metal => METAL_MATERIAL, Surface::Rock => BARK_MATERIAL, Surface::Leaf => LEAF_MATERIAL, Surface::Glossy => GLOSSY_MATERIAL } } }
+pub enum Surface { Plain, Metal, Rock, Leaf, Glossy, Concrete, Wood, Rubber, Paint }
+impl Surface { pub fn material(self) -> u32 { use crate::material::*; match self { Surface::Plain => 1, Surface::Metal => METAL_MATERIAL, Surface::Rock => BARK_MATERIAL, Surface::Leaf => LEAF_MATERIAL, Surface::Glossy => GLOSSY_MATERIAL, Surface::Concrete => CONCRETE_MATERIAL, Surface::Wood => WOOD_MATERIAL, Surface::Rubber => RUBBER_MATERIAL, Surface::Paint => PAINT_MATERIAL } } }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Physics { Static, Dynamic }
 
 impl Template {
+    /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
+    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![] } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -384,7 +390,8 @@ pub const BUILTIN_VARS: [&str; 3] = ["score", "health", "time"];
 impl Project {
     /// Parse and validate. On failure every problem is listed with a path and a plain-English fix.
     pub fn from_json(text: &str) -> Result<(Project, Vec<Issue>), Vec<Issue>> {
-        let p: Project = serde_json::from_str(text).map_err(|e| vec![Issue::err(format!("line {} column {}", e.line(), e.column()), format!("{e}. Check spelling of field names and that every value has the right type; see SAILOR_PROJECT_CONTRACT.md"))])?;
+        let mut p: Project = serde_json::from_str(text).map_err(|e| vec![Issue::err(format!("line {} column {}", e.line(), e.column()), format!("{e}. Check spelling of field names and that every value has the right type; see SAILOR_PROJECT_CONTRACT.md"))])?;
+        crate::assetlib::expand(&mut p)?;
         let issues = p.validate();
         if issues.iter().any(|i| i.severity == "error") { Err(issues) } else { Ok((p, issues)) }
     }
