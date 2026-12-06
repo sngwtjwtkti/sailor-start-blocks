@@ -1,0 +1,125 @@
+garment 0
+  0 seam pairs welded flat, 173 to sew, 4 pieces
+  piece 0: moved 3.3 cm back to clear the body/layers
+  piece 1: moved 2.0 cm back to clear the body/layers
+  frame 30: max seam gap 3.2 mm, 2s
+  frame 60: max seam gap 3.2 mm, 3s
+  frame 90: max seam gap 3.2 mm, 4s
+  frame 120: max seam gap 3.2 mm, 4s
+  frame 150: max seam gap 3.2 mm, 5s
+  frame 180: max seam gap 3.2 mm, 5s
+  frame 210: max seam gap 3.2 mm, 6s
+  frame 240: max seam gap 3.2 mm, 7s
+  frame 270: max seam gap 3.2 mm, 7s
+  frame 300: max seam gap 3.2 mm, 7s
+  frame 330: max seam gap 3.2 mm, 8s
+  stretch straight from the simulation: 1.13
+  stretch p99.9 1.11, worst edges (ratio, x/y/z m): 1.13 at [0.15, 1.035, -0.025]; 1.13 at [-0.113, 1.024, 0.015]; 1.12 at [0.16, 1.015, -0.035]; 1.12 at [-0.136, 1.06, -0.09]
+  stretch after closing seam pairs: 1.19
+  stretch after lifting: 1.19
+  -> {'attempt': 0, 'garment': 0, 'frames': 330, 'seconds': 7.9, 'max_seam_gap_mm': 1.12, 'max_edge_stretch': 1.189, 'sewn': True, 'drop_cm': -1.4}
+  penetration estimate (to compare with the engine's count): 0
+garment 1
+  35 seam pairs welded flat, 213 to sew, 7 pieces
+  piece 1: moved 5.3 cm back to clear the body/layers
+  piece 4: moved 0.2 cm back to clear the body/layers
+  piece 5: moved 5.3 cm back to clear the body/layers
+  frame 30: max seam gap 6.7 mm, 1s
+  frame 60: max seam gap 6.8 mm, 2s
+  frame 90: max seam gap 6.7 mm, 2s
+  frame 120: max seam gap 6.7 mm, 2s
+  frame 150: max seam gap 6.7 mm, 2s
+  frame 180: max seam gap 6.7 mm, 2s
+  frame 210: max seam gap 6.7 mm, 3s
+  frame 240: max seam gap 6.7 mm, 3s
+  frame 270: max seam gap 6.7 mm, 3s
+  frame 300: max seam gap 6.6 mm, 3s
+  frame 330: max seam gap 6.6 mm, 4s
+  stretch straight from the simulation: 1.37
+  stretch p99.9 1.34, worst edges (ratio, x/y/z m): 1.37 at [0.171, 1.247, -0.073]; 1.36 at [-0.104, 1.435, -0.133]; 1.35 at [0.188, 1.322, -0.151]; 1.35 at [0.113, 1.433, -0.137]
+  stretch after closing seam pairs: 1.39
+  stretch after lifting: 1.39
+  -> {'attempt': 0, 'garment': 1, 'frames': 330, 'seconds': 4.0, 'max_seam_gap_mm': 2.32, 'max_edge_stretch': 1.385, 'sewn': True, 'drop_cm': -1.6}
+  penetration estimate (to compare with the engine's count): 7
+  35 seam pairs welded flat, 213 to sew, 7 pieces
+  piece 1: moved 5.3 cm back to clear the body/layers
+  piece 4: moved 0.2 cm back to clear the body/layers
+  piece 5: moved 5.3 cm back to clear the body/layers
+  frame 30: max seam gap 11.9 mm, 2s
+  frame 60: max seam gap 11.9 mm, 2s
+  frame 90: max seam gap 11.9 mm, 2s
+  frame 120: max seam gap 11.9 mm, 2s
+  frame 150: max seam gap 11.9 mm, 2s
+  frame 180: max seam gap 11.9 mm, 3s
+  frame 210: max seam gap 11.8 mm, 3s
+  frame 240: max seam gap 11.8 mm, 3s
+  frame 270: max seam gap 11.8 mm, 3s
+  frame 300: max seam gap 11.8 mm, 3s
+  frame 330: max seam gap 11.8 mm, 4s
+  frame 360: max seam gap 11.8 mm, 4s
+  frame 390: max seam gap 11.8 mm, 4s
+  frame 420: max seam gap 11.8 mm, 4s
+  frame 450: max seam gap 11.8 mm, 5s
+  frame 480: max seam gap 11.8 mm, 5s
+  frame 510: max seam gap 11.8 mm, 5s
+  frame 540: max seam gap 11.8 mm, 5s
+  frame 570: max seam gap 11.8 mm, 5s
+  frame 600: max seam gap 11.8 mm, 6s
+  frame 630: max seam gap 11.8 mm, 6s
+  frame 660: max seam gap 11.8 mm, 6s
+  frame 690: max seam gap 11.8 mm, 6s
+  frame 720: max seam gap 11.8 mm, 6s
+  frame 750: max seam gap 11.7 mm, 7s
+  frame 780: max seam gap 11.7 mm, 7s
+  frame 810: max seam gap 11.7 mm, 7s
+  frame 840: max seam gap 11.7 mm, 7s
+  frame 870: max seam gap 11.7 mm, 7s
+  frame 900: max seam gap 11.7 mm, 8s
+  stretch straight from the simulation: 1.43
+  stretch p99.9 1.36, worst edges (ratio, x/y/z m): 1.43 at [0.195, 0.942, -0.009]; 1.41 at [0.18, 1.262, -0.107]; 1.39 at [0.176, 1.23, -0.087]; 1.39 at [0.178, 0.973, -0.003]
+  stretch after closing seam pairs: 1.45
+  stretch after lifting: 1.45
+  -> {'attempt': 1, 'garment': 1, 'frames': 900, 'seconds': 7.8, 'max_seam_gap_mm': 2.61, 'max_edge_stretch': 1.446, 'sewn': False, 'drop_cm': -2.1}
+  penetration estimate (to compare with the engine's count): 15
+  35 seam pairs welded flat, 213 to sew, 7 pieces
+  piece 1: moved 5.3 cm back to clear the body/layers
+  piece 4: moved 0.2 cm back to clear the body/layers
+  piece 5: moved 5.3 cm back to clear the body/layers
+  frame 30: max seam gap 6.5 mm, 1s
+  frame 60: max seam gap 6.5 mm, 2s
+  frame 90: max seam gap 6.5 mm, 2s
+  frame 120: max seam gap 6.5 mm, 2s
+  frame 150: max seam gap 6.5 mm, 2s
+  frame 180: max seam gap 6.4 mm, 2s
+  frame 210: max seam gap 6.4 mm, 3s
+  frame 240: max seam gap 6.4 mm, 3s
+  frame 270: max seam gap 6.4 mm, 3s
+  frame 300: max seam gap 6.4 mm, 3s
+  frame 330: max seam gap 6.4 mm, 3s
+  stretch straight from the simulation: 1.49
+  stretch p99.9 1.35, worst edges (ratio, x/y/z m): 1.49 at [0.195, 0.934, -0.011]; 1.38 at [0.176, 1.262, -0.107]; 1.38 at [0.179, 1.309, -0.145]; 1.37 at [0.176, 0.958, 0.004]
+  stretch after closing seam pairs: 1.54
+  stretch after lifting: 1.54
+  -> {'attempt': 2, 'garment': 1, 'frames': 330, 'seconds': 3.6, 'max_seam_gap_mm': 1.15, 'max_edge_stretch': 1.539, 'sewn': True, 'drop_cm': -1.6}
+  penetration estimate (to compare with the engine's count): 9
+  35 seam pairs welded flat, 213 to sew, 7 pieces
+  piece 1: moved 5.3 cm back to clear the body/layers
+  piece 4: moved 0.2 cm back to clear the body/layers
+  piece 5: moved 5.3 cm back to clear the body/layers
+  frame 30: max seam gap 4.6 mm, 2s
+  frame 60: max seam gap 4.5 mm, 2s
+  frame 90: max seam gap 4.5 mm, 2s
+  frame 120: max seam gap 4.5 mm, 2s
+  frame 150: max seam gap 4.2 mm, 3s
+  frame 180: max seam gap 4.2 mm, 3s
+  frame 210: max seam gap 4.2 mm, 3s
+  frame 240: max seam gap 4.3 mm, 3s
+  frame 270: max seam gap 4.3 mm, 4s
+  frame 300: max seam gap 4.3 mm, 4s
+  frame 330: max seam gap 4.3 mm, 4s
+  stretch straight from the simulation: 1.39
+  stretch p99.9 1.35, worst edges (ratio, x/y/z m): 1.39 at [0.18, 1.259, -0.107]; 1.38 at [0.184, 0.977, -0.012]; 1.38 at [0.182, 1.307, -0.144]; 1.37 at [0.191, 0.946, -0.011]
+  stretch after closing seam pairs: 1.42
+  stretch after lifting: 1.42
+  -> {'attempt': 3, 'garment': 1, 'frames': 330, 'seconds': 4.3, 'max_seam_gap_mm': 1.13, 'max_edge_stretch': 1.415, 'sewn': True, 'drop_cm': -1.7}
+  penetration estimate (to compare with the engine's count): 11
