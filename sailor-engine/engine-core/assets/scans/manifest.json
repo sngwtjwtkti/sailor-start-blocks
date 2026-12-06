@@ -1,0 +1,1039 @@
+[
+ {
+  "id": "concrete049",
+  "dir": "Concrete049",
+  "category": "concrete",
+  "tags": [
+   "concrete"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "b12d70bd3b15c4df6c571642c93d77477c058cbefe3a9e6486fc95ea9015b95a"
+ },
+ {
+  "id": "concrete048",
+  "dir": "Concrete048",
+  "category": "concrete",
+  "tags": [
+   "concrete"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "3ab46d3c1e73d3a922afe610f4c8b6d0608690d303fdf9a880a0ae5114037ebf"
+ },
+ {
+  "id": "concrete034",
+  "dir": "Concrete034",
+  "category": "concrete",
+  "tags": [
+   "concrete"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "4d489c6916d1be8a1c01db84e6a3034684acc24c023e1152437b35edb41ab580"
+ },
+ {
+  "id": "concrete047a",
+  "dir": "Concrete047A",
+  "category": "concrete",
+  "tags": [
+   "concrete"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "05f44a0e1d9855c9c8d7e5a090361e260dba0dafe4b1c23dad533f0605e9b727"
+ },
+ {
+  "id": "asphalt033",
+  "dir": "Asphalt033",
+  "category": "asphalt",
+  "tags": [
+   "asphalt"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "cedfa61409d417aaf6b4d168076b026d84eef30755be796cb846ead0a4a65a52"
+ },
+ {
+  "id": "asphalt031",
+  "dir": "Asphalt031",
+  "category": "asphalt",
+  "tags": [
+   "asphalt"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "150171077b70e3f91cf57499d5d41261f5cdcaa560cea12deece957f14c89b76"
+ },
+ {
+  "id": "asphalt025c",
+  "dir": "Asphalt025C",
+  "category": "asphalt",
+  "tags": [
+   "asphalt"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "97c867f6ca886463a903808ce09f20e5f196a8031f14522a1303782a795576e7"
+ },
+ {
+  "id": "bricks113a",
+  "dir": "Bricks113A",
+  "category": "bricks",
+  "tags": [
+   "bricks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "01c917b4ec321220b4fd1cb7112f21b3224c25de4905d0046c05f0c3a4da46e2"
+ },
+ {
+  "id": "bricks105",
+  "dir": "Bricks105",
+  "category": "bricks",
+  "tags": [
+   "bricks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "ccb112e2891ed3be63cc2ecfcf9265242f463b7c4573de01159be47f51ac2380"
+ },
+ {
+  "id": "bricks108a",
+  "dir": "Bricks108A",
+  "category": "bricks",
+  "tags": [
+   "bricks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "737edd2a427c1986b358d0efba08f1e4caaf7aef2fc54f4cd7082ee0e23dd23b"
+ },
+ {
+  "id": "bricks106a",
+  "dir": "Bricks106A",
+  "category": "bricks",
+  "tags": [
+   "bricks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "9fe7164fb78de17e4d87a2f2be47a59f9a6c0ed780ffa52ba59d5d4af312858c"
+ },
+ {
+  "id": "wood099",
+  "dir": "Wood099",
+  "category": "wood",
+  "tags": [
+   "wood"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "46b4bcc98c145e8a4e46268cc6675b865b1b3c7ca361da5ae68daa6fa6500ed4"
+ },
+ {
+  "id": "wood098",
+  "dir": "Wood098",
+  "category": "wood",
+  "tags": [
+   "wood"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "8e9bf49c722875efae1ce5b3c51cc528fbf74017bd5b14d270a94d14aeef1b68"
+ },
+ {
+  "id": "wood097",
+  "dir": "Wood097",
+  "category": "wood",
+  "tags": [
+   "wood"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "dd78d56a6c4d1c754064cbf5cf48134f18896812f600cd616a6e7955e0e4deef"
+ },
+ {
+  "id": "wood096",
+  "dir": "Wood096",
+  "category": "wood",
+  "tags": [
+   "wood"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "2651c4db92d0dd15e509a3894d5a54ff35b7ef8e19ad16d6ef4b4ed47268d381"
+ },
+ {
+  "id": "planks040",
+  "dir": "Planks040",
+  "category": "planks",
+  "tags": [
+   "planks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "be6f35b6f8efe6c6b497eea9d002062fc01bcd0ab3d5c0eb5cddd8dbd209092b"
+ },
+ {
+  "id": "planks037a",
+  "dir": "Planks037A",
+  "category": "planks",
+  "tags": [
+   "planks"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "b13741795709a6021f5506c5d05a0ae1d09685c5cf854700504741a012d86a35"
+ },
+ {
+  "id": "metal064",
+  "dir": "Metal064",
+  "category": "metal",
+  "tags": [
+   "metal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "7e19998c080db97662a207b46cff6a7982a12256f74f04d02f265698ad089420"
+ },
+ {
+  "id": "metal063",
+  "dir": "Metal063",
+  "category": "metal",
+  "tags": [
+   "metal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "fed338de7006bb6ddff4253480673718b36b5a33b871e26d90a97cdb4faa0b84"
+ },
+ {
+  "id": "metal049a",
+  "dir": "Metal049A",
+  "category": "metal",
+  "tags": [
+   "metal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "ff78275d121da10645f216e2274fafb6ba91d8f3085ffec4212174859cb8da6b"
+ },
+ {
+  "id": "metal055a",
+  "dir": "Metal055A",
+  "category": "metal",
+  "tags": [
+   "metal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "f4ab0660a0df6f436f95e0a197b6d41e97045614655969f917fdb67e85f15eba"
+ },
+ {
+  "id": "paintedmetal004",
+  "dir": "PaintedMetal004",
+  "category": "paintedmetal",
+  "tags": [
+   "paintedmetal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "d0cc240e9486570a4a6686d49dfb2b12fadad22655e1c1d14a445d5e50d37117"
+ },
+ {
+  "id": "paintedmetal006",
+  "dir": "PaintedMetal006",
+  "category": "paintedmetal",
+  "tags": [
+   "paintedmetal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "51dd7166ee6b04ecdb4774fa447bc07f0356152f2be409a3dc4d6d65d25bfffe"
+ },
+ {
+  "id": "paintedmetal016",
+  "dir": "PaintedMetal016",
+  "category": "paintedmetal",
+  "tags": [
+   "paintedmetal"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "25aa8e35658deedb1154573830c5c02fc89826ef6bd7bb8fe79177aa95fd7868"
+ },
+ {
+  "id": "plaster001",
+  "dir": "Plaster001",
+  "category": "plaster",
+  "tags": [
+   "plaster"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "d2417dcfb51f8b91185ebe8d67b04e603d1b274ac5fe6fe6c22a2fe052b041c1"
+ },
+ {
+  "id": "plaster007",
+  "dir": "Plaster007",
+  "category": "plaster",
+  "tags": [
+   "plaster"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "b1529a440f0ed65e68fac968ca22b75827505f0a0df24da637841854196350e2"
+ },
+ {
+  "id": "plaster002",
+  "dir": "Plaster002",
+  "category": "plaster",
+  "tags": [
+   "plaster"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "12cbc65f0b7f6f5fdcd800f59286675bb9d87a2bac77088fa4598500cb936705"
+ },
+ {
+  "id": "rock064",
+  "dir": "Rock064",
+  "category": "rock",
+  "tags": [
+   "rock"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "5331720ecc13843caa261b9fc83c5b870ae77a380928bd55a1c4cc6581b861c8"
+ },
+ {
+  "id": "rock063",
+  "dir": "Rock063",
+  "category": "rock",
+  "tags": [
+   "rock"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "c8cae43b96fce2f98f848bfd77a8ef6f434fe3ec3b245d5e4ddc650dcca076d4"
+ },
+ {
+  "id": "rock058",
+  "dir": "Rock058",
+  "category": "rock",
+  "tags": [
+   "rock"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "4a0ee2b5722a06280da66268873859b8fbf20bf5dd426ffa1948410be95607f9"
+ },
+ {
+  "id": "rock051",
+  "dir": "Rock051",
+  "category": "rock",
+  "tags": [
+   "rock"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "5ffa23bc1f8c1acc36218fc086c10388ccebd7a9adb21586ef8c29ccc7b249a3"
+ },
+ {
+  "id": "ground111",
+  "dir": "Ground111",
+  "category": "ground",
+  "tags": [
+   "ground"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "93ffb6004d525a11b1a40b368d5e93b9f1cab2ac806d2d97200b7dbc6f6d46ba"
+ },
+ {
+  "id": "ground110",
+  "dir": "Ground110",
+  "category": "ground",
+  "tags": [
+   "ground"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "1c752a81ac049f5893797dd7e4e6d96de1721663d2fbc68fca17ed1085a24402"
+ },
+ {
+  "id": "ground109",
+  "dir": "Ground109",
+  "category": "ground",
+  "tags": [
+   "ground"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "0d5f8ddfc1ad98c53765535cb8530be48a9692e9930ec939275ca4125cb026d0"
+ },
+ {
+  "id": "tiles141",
+  "dir": "Tiles141",
+  "category": "tiles",
+  "tags": [
+   "tiles"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "e829c17f0e16cb7f1c29c373f097ea8387cca815e7e00ba5727e86734b99fb7a"
+ },
+ {
+  "id": "tiles143",
+  "dir": "Tiles143",
+  "category": "tiles",
+  "tags": [
+   "tiles"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "5bc57ceaade2b27753fc7479c2eafdd7746a7312adf1df8e6a36cad0c0c505bf"
+ },
+ {
+  "id": "tiles139",
+  "dir": "Tiles139",
+  "category": "tiles",
+  "tags": [
+   "tiles"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "c35601db955a47b887ce97736909c293c47b7fe5d5e06b6dc87ba4b908c02c52"
+ },
+ {
+  "id": "pavingstones153",
+  "dir": "PavingStones153",
+  "category": "pavingstones",
+  "tags": [
+   "pavingstones"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "557ac6746daf51393d16d06fc32c1ae98e282b3f485a40b69290266f914cd512"
+ },
+ {
+  "id": "pavingstones152",
+  "dir": "PavingStones152",
+  "category": "pavingstones",
+  "tags": [
+   "pavingstones"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "0ed3f9731ac6fd07d96212d5cd942a64ebe8de41c90f63a708509580055ef65f"
+ },
+ {
+  "id": "pavingstones151",
+  "dir": "PavingStones151",
+  "category": "pavingstones",
+  "tags": [
+   "pavingstones"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "751db90b64d4cc6e4b2bd2d9473d2abc5ef6b33be7ca510c0fb956fed41cb9d5"
+ },
+ {
+  "id": "roofingtiles013a",
+  "dir": "RoofingTiles013A",
+  "category": "roofingtiles",
+  "tags": [
+   "roofingtiles"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "3e3179d10bb3b8fc97ebd6d349652077ec4f495e723e6e350d73f665f30626bb"
+ },
+ {
+  "id": "roofingtiles014a",
+  "dir": "RoofingTiles014A",
+  "category": "roofingtiles",
+  "tags": [
+   "roofingtiles"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "fa48b7108796d4ea7f7b7d9264caec2b67fb9313668f2df718437cae1d7202f9"
+ },
+ {
+  "id": "gravel043",
+  "dir": "Gravel043",
+  "category": "gravel",
+  "tags": [
+   "gravel"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "bb477c4923b5f9585649529d08d71661fec381dd5d8183283f1934952e47917c"
+ },
+ {
+  "id": "gravel041",
+  "dir": "Gravel041",
+  "category": "gravel",
+  "tags": [
+   "gravel"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "0e4adf030a7ca0ff1f99a72ef991e5630338f1850dbe0e71bf9201dcaf7187c3"
+ },
+ {
+  "id": "fabric087",
+  "dir": "Fabric087",
+  "category": "fabric",
+  "tags": [
+   "fabric"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "ac932711f82779930c7bc4ac943c5b9a9948886159cfd8566b2df4d74c599a5a"
+ },
+ {
+  "id": "fabric086",
+  "dir": "Fabric086",
+  "category": "fabric",
+  "tags": [
+   "fabric"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "a7150e66607844702e0f9ea624ad7ea2d9f7e0d7e10ae0b8796af4ff76693109"
+ },
+ {
+  "id": "fabric085",
+  "dir": "Fabric085",
+  "category": "fabric",
+  "tags": [
+   "fabric"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "4bf75eb302e9b001671d415953716cfd2e2911ada2bdcce80be83d914168c42e"
+ },
+ {
+  "id": "rubber004",
+  "dir": "Rubber004",
+  "category": "rubber",
+  "tags": [
+   "rubber"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "6d561a83b2d80737e8cd6a7a0522a09ade52947cefb495075c89641fde273ad4"
+ },
+ {
+  "id": "leather037",
+  "dir": "Leather037",
+  "category": "leather",
+  "tags": [
+   "leather"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "7ab48384cb6cf62180985720cbb6e0e1eb701b5baedebb62ac6312561326b0d3"
+ },
+ {
+  "id": "marble012",
+  "dir": "Marble012",
+  "category": "marble",
+  "tags": [
+   "marble"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "d30b2880324b2f8ccaa7aa098dd62e38c7988dea16c47b34deabca150e94b9ba"
+ },
+ {
+  "id": "marble016",
+  "dir": "Marble016",
+  "category": "marble",
+  "tags": [
+   "marble"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "5a22e61a410295435fef43d82bbc741deccd5a56b88d0e684488c4f83637d878"
+ },
+ {
+  "id": "snow015",
+  "dir": "Snow015",
+  "category": "snow",
+  "tags": [
+   "snow"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "c0d566e844961ac6655c562600889fbb5e3290fee321e1f3af21b9a858fe55e4"
+ },
+ {
+  "id": "snow014",
+  "dir": "Snow014",
+  "category": "snow",
+  "tags": [
+   "snow"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "0372c33463e39b0de4d9fbb68b9fb7511cc27174b914940dbac86f3e7723debd"
+ },
+ {
+  "id": "ice003",
+  "dir": "Ice003",
+  "category": "ice",
+  "tags": [
+   "ice"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "766b5d437a681f6c58eb7127f73fa8791ebf7a790a1dddf875dbe008ea36d8a1"
+ },
+ {
+  "id": "ice002",
+  "dir": "Ice002",
+  "category": "ice",
+  "tags": [
+   "ice"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "ff82ea7a04c5f537f22ceec1124e931e6971d59826ca415a6bd1d7312b549d0b"
+ },
+ {
+  "id": "grass005",
+  "dir": "Grass005",
+  "category": "grass",
+  "tags": [
+   "grass"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "d38cfd598e9acdddd2c478f5ead9a571c65be3501590af08fc755a0caba05ac7"
+ },
+ {
+  "id": "grass004",
+  "dir": "Grass004",
+  "category": "grass",
+  "tags": [
+   "grass"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "f26a326ae2f83d01b091fc3a9751a10ab242c87854fd68926b1f852030c53222"
+ },
+ {
+  "id": "moss002",
+  "dir": "Moss002",
+  "category": "moss",
+  "tags": [
+   "moss"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "53a4ae2c2547908f9ece46774c0bf50714aa4e05ed453332930cdfb39cd6e5f1"
+ },
+ {
+  "id": "corrugatedsteel009",
+  "dir": "CorrugatedSteel009",
+  "category": "corrugatedsteel",
+  "tags": [
+   "corrugatedsteel"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "1d3a29be1fd011fb40f8f7a7b740e22bf0607f6aedc49f8369a306e21480a22b"
+ },
+ {
+  "id": "corrugatedsteel007a",
+  "dir": "CorrugatedSteel007A",
+  "category": "corrugatedsteel",
+  "tags": [
+   "corrugatedsteel"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": true,
+   "ao": true,
+   "height": true
+  },
+  "sha256": "be966647d42bea0be0b84cf0d532997e5588299d6e614e37ab4d890639015b67"
+ },
+ {
+  "id": "wallpaper001a",
+  "dir": "Wallpaper001A",
+  "category": "wallpaper",
+  "tags": [
+   "wallpaper"
+  ],
+  "source": "ambientCG",
+  "licence": "CC0-1.0",
+  "tile_m": 2.0,
+  "maps": {
+   "metal": false,
+   "ao": false,
+   "height": true
+  },
+  "sha256": "d5a1bb9ac427fa4bf6ad89de1ac7eed4cd61a45222ffdf803d8222b298bbcab7"
+ }
+]
