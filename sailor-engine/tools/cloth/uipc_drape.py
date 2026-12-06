@@ -232,6 +232,12 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print)
         Ed = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0)
         return float((np.linalg.norm(Y[Ed[:, 0]] - Y[Ed[:, 1]], axis=1) / np.maximum(np.linalg.norm(rest[Ed[:, 0]] - rest[Ed[:, 1]], axis=1), 1e-9)).max())
     log(f"  stretch straight from the simulation: {stretch_of(X):.2f}")
+    def worst(Y, k=4):
+        Ed = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0)
+        r = np.linalg.norm(Y[Ed[:, 0]] - Y[Ed[:, 1]], axis=1) / np.maximum(np.linalg.norm(rest[Ed[:, 0]] - rest[Ed[:, 1]], axis=1), 1e-9)
+        o = np.argsort(-r)[:k]
+        log(f"  stretch p99.9 {np.percentile(r, 99.9):.2f}, worst edges (ratio, x/y/z m): " + "; ".join(f"{r[i]:.2f} at {np.round((Y[Ed[i,0]]+Y[Ed[i,1]])/2,3).tolist()}" for i in o))
+    worst(X)
     # close each seam pair at its midpoint; a vertex on several pairs (corner) takes the mean of its pairs' midpoints.
     # (never chain pairs into big clusters: that collapses cloth and stretches the neighbouring edges)
     A, B = rep[sew[:, 0]], rep[sew[:, 1]]
