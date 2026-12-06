@@ -126,8 +126,8 @@ pub enum Shape { Box, Sphere }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum Surface { Plain, Metal, Rock, Leaf, Glossy, Concrete, Wood, Rubber, Paint }
-impl Surface { pub fn material(self) -> u32 { use crate::material::*; match self { Surface::Plain => 1, Surface::Metal => METAL_MATERIAL, Surface::Rock => BARK_MATERIAL, Surface::Leaf => LEAF_MATERIAL, Surface::Glossy => GLOSSY_MATERIAL, Surface::Concrete => CONCRETE_MATERIAL, Surface::Wood => WOOD_MATERIAL, Surface::Rubber => RUBBER_MATERIAL, Surface::Paint => PAINT_MATERIAL } } }
+pub enum Surface { Plain, Metal, Rock, Leaf, Glossy, Concrete, Wood, Rubber, Paint, Asphalt, Brick, Plaster, Tile, Paving, Gravel, Marble, Planks, Stone }
+impl Surface { pub fn material(self) -> u32 { use crate::material::*; match self { Surface::Plain => 1, Surface::Metal => METAL_MATERIAL, Surface::Rock => BARK_MATERIAL, Surface::Leaf => LEAF_MATERIAL, Surface::Glossy => GLOSSY_MATERIAL, Surface::Concrete => CONCRETE_MATERIAL, Surface::Wood => WOOD_MATERIAL, Surface::Rubber => RUBBER_MATERIAL, Surface::Paint => PAINT_MATERIAL, Surface::Asphalt => SCAN_MATERIAL, Surface::Brick => SCAN_MATERIAL + 1, Surface::Plaster => SCAN_MATERIAL + 9, Surface::Tile => SCAN_MATERIAL + 12, Surface::Paving => SCAN_MATERIAL + 13, Surface::Gravel => SCAN_MATERIAL + 14, Surface::Marble => SCAN_MATERIAL + 15, Surface::Planks => SCAN_MATERIAL + 6, Surface::Stone => SCAN_MATERIAL + 11 } } }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

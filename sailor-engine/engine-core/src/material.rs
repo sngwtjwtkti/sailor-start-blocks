@@ -13,13 +13,15 @@ pub const SKIN_LAYER: u32 = 4; pub const FABRIC_LAYER: u32 = 5; pub const METAL_
 pub const IMPORTED_LAYER: u32 = LAYERS;
 pub const IMPORTED_SLOTS: u32 = 4;
 pub const SKIN_LUT_LAYER: u32 = LAYERS + IMPORTED_SLOTS;
-pub const TOTAL_LAYERS: u32 = SKIN_LUT_LAYER + 1;
+/// Photographic scan layers (see scans.rs) follow the skin lookup so existing layer ids never move.
+pub const SCAN_LAYER: u32 = SKIN_LUT_LAYER + 1; pub const SCAN_COUNT: u32 = 16;
+pub const TOTAL_LAYERS: u32 = SCAN_LAYER + SCAN_COUNT;
 
 #[derive(Copy, Clone)]
 pub struct Material { pub roughness: f32, pub metallic: f32, pub tiling: f32, pub layer: u32 }
 /// Layers at or above this are surface modes the shader shades procedurally (terrain splat, water), not texture layers.
 pub const SURFACE_MODE: u32 = 100;
-pub const MATERIALS: [Material; 18] = [
+pub const MATERIALS: [Material; 34] = [
     Material { roughness: 0.95, metallic: 0.0, tiling: 40.0, layer: 0 },
     Material { roughness: 0.78, metallic: 0.0, tiling: 3.0, layer: 1 },
     Material { roughness: 0.27, metallic: 0.95, tiling: 2.0, layer: 2 },
@@ -31,7 +33,7 @@ pub const MATERIALS: [Material; 18] = [
     Material { roughness: 0.05, metallic: 0.0, tiling: 1.0, layer: SURFACE_MODE + 1 },
     // 7..10: synthesized surfaces. Roughness/metallic multiply the ORM maps; layers >= METAL_LAYER project triplanar in world space.
     Material { roughness: 1.0, metallic: 0.0, tiling: 1.0, layer: SKIN_LAYER },
-    Material { roughness: 1.0, metallic: 1.0, tiling: 1.2, layer: METAL_LAYER },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 7 },
     Material { roughness: 1.0, metallic: 0.0, tiling: 1.6, layer: ROCK_LAYER },
     Material { roughness: 1.0, metallic: 0.0, tiling: 2.5, layer: LEAF_LAYER },
     // 11: grass blades (shader mode 102: wind sway, root-to-tip colour, no texture).
@@ -40,11 +42,29 @@ pub const MATERIALS: [Material; 18] = [
     Material { roughness: 0.1, metallic: 0.0, tiling: 3.0, layer: 1 },
     Material { roughness: 1.0, metallic: 0.0, tiling: 1.0, layer: SURFACE_MODE + 3 },
     // 14..17: concrete, wood, rubber, chipped paint (roughness/metal multiply their maps; triplanar in world space).
-    Material { roughness: 1.0, metallic: 0.0, tiling: 0.6, layer: CONCRETE_LAYER },
-    Material { roughness: 1.0, metallic: 0.0, tiling: 0.9, layer: WOOD_LAYER },
+    Material { roughness: 1.0, metallic: 0.0, tiling: 1.0, layer: SCAN_LAYER + 3 },
+    Material { roughness: 1.0, metallic: 0.0, tiling: 1.0, layer: SCAN_LAYER + 5 },
     Material { roughness: 1.0, metallic: 0.0, tiling: 2.5, layer: RUBBER_LAYER },
-    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: PAINT_LAYER },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 8 },
+    // 18..33: the scan layers in scans.rs order, 2 m per tile at tiling 1.0.
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 0 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 1 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 2 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 3 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 4 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 5 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 6 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 7 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 8 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 9 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 10 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 11 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 12 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 13 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 14 },
+    Material { roughness: 1.0, metallic: 1.0, tiling: 1.0, layer: SCAN_LAYER + 15 },
 ];
+pub const SCAN_MATERIAL: u32 = 18;
 pub const CONCRETE_MATERIAL: u32 = 14; pub const WOOD_MATERIAL: u32 = 15; pub const RUBBER_MATERIAL: u32 = 16; pub const PAINT_MATERIAL: u32 = 17;
 pub const GLOSSY_MATERIAL: u32 = 12; pub const GLOW_MATERIAL: u32 = 13;
 pub const GRASS_MATERIAL: u32 = 11;

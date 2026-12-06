@@ -388,6 +388,7 @@ impl Scene {
         // The diffusion lookup follows imported slots; existing asset layer IDs never move.
         t.albedo.extend(crate::character_shading::diffusion_map(material::SIZE));
         for _ in 0..material::SIZE * material::SIZE { t.normal.extend([128,128,255,255]); t.orm.extend([255,255,0,255]); }
+        for l in crate::scans::all() { t.albedo.extend(&l.albedo); t.normal.extend(&l.normal); t.orm.extend(&l.orm); }
         assert_eq!(t.albedo.len(), (material::SIZE * material::SIZE * 4 * material::TOTAL_LAYERS) as usize);
         let albedo = array_texture(&device, &queue, &t.albedo, wgpu::TextureFormat::Rgba8UnormSrgb);
         let normal = array_texture(&device, &queue, &t.normal, wgpu::TextureFormat::Rgba8Unorm);
