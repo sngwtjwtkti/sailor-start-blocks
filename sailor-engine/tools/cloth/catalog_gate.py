@@ -18,10 +18,12 @@ for od in sorted(p for p in root.iterdir() if p.is_dir()):
     for gi, (g, r) in enumerate(zip(e, u)):
         name = pathlib.Path(g["spec"]).name.replace("_specification.json", "")
         why = [f"{k} {g[k]} > {v}" for k, v in LIMITS.items() if g.get(k, 1e9) > v]
+        if r.get("drop_cm", 0) > 8.0:
+            why.append(f"garment slid {r['drop_cm']} cm below where it should be held (> 8 cm): it is not supported by the body")
         if not r.get("sewn"):
             why.append("seams did not close during the simulation")
         item = {"garment": name, "outfit": od.name, "layer": gi, "seam_gap_max_mm": round(g["seam_gap_max_mm"], 2),
-                "body_penetrations": g["body_penetrations"], "max_stretch": round(g["max_stretch"], 3), "gpu_seconds": r["seconds"]}
+                "body_penetrations": g["body_penetrations"], "max_stretch": round(g["max_stretch"], 3), "gpu_seconds": r["seconds"], "drop_cm": r.get("drop_cm")}
         (failed if why else catalog).append({**item, **({"reasons": why} if why else {})})
 json.dump({"limits": LIMITS, "catalog": catalog, "rejected": failed}, open(root / "catalog.json", "w"), indent=1)
 for c in catalog:

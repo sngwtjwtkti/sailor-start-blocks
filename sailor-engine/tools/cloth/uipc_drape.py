@@ -135,6 +135,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print,
     rest = P.copy()  # panels are rigid placements of the flat pattern, so the placed shape is the unstrained rest shape
     log(f"  {len(seams) - len(sew)} seam pairs welded flat, {len(sew)} to sew, {len(np.unique(comp))} pieces")
     P = separate(P, comp, obstacle_V, log=log)
+    top0 = float(P[:, 1].max())  # where the pattern puts its top edge: a garment that is not held up ends far below it
     if attempt:  # the GPU solve is sensitive to the start: a different tiny jitter gives a different, equally honest sample
         P = P + np.random.default_rng(attempt).normal(0, 0.0004, P.shape)
 
@@ -271,7 +272,7 @@ def drape_one(gi, d, obstacle_V, obstacle_F, out_dir, max_frames=900, log=print,
         o.writelines(vtf)
     st = np.linalg.norm(X[F[:, 0]] - X[F[:, 1]], axis=1) / np.maximum(np.linalg.norm(rest[F[:, 0]] - rest[F[:, 1]], axis=1), 1e-9)
     return X, F, {"attempt": attempt, "garment": gi, "frames": f + 1, "seconds": round(time.time() - t0, 1), "max_seam_gap_mm": round(float(gap), 2),
-                  "max_edge_stretch": round(float(st.max()), 3), "sewn": settled is not None}
+                  "max_edge_stretch": round(float(st.max()), 3), "sewn": settled is not None, "drop_cm": round((top0 - float(X[:, 1].max())) * 100, 1)}
 
 
 def run(d, out_dir, log=print):
