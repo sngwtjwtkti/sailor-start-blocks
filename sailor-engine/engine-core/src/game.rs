@@ -416,7 +416,7 @@ impl Project {
         let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
         let ctx = Ctx { strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
         for (name, m) in &self.models { for s in m.issues() { v.push(Issue::err(format!("models.{name}"), s)); } }
-        if self.models.len() > 24 { v.push(Issue::err("models", "at most 24 models per game")); }
+        if self.models.len() > 96 { v.push(Issue::err("models", "at most 96 models per game")); }
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
             if let Some(m) = &t.model { if !self.models.contains_key(m) { v.push(Issue::err(format!("{p}.model"), format!("unknown model '{m}'. Defined models: {}", names(self.models.keys())))); } }
