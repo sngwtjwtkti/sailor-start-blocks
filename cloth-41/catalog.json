@@ -1,0 +1,96 @@
+{
+ "limits": {
+  "seam_gap_max_mm": 4.0,
+  "body_penetrations": 8,
+  "max_stretch": 1.6
+ },
+ "catalog": [
+  {
+   "garment": "skirt_flare",
+   "outfit": "crop",
+   "layer": 0,
+   "seam_gap_max_mm": 1.12,
+   "body_penetrations": 0,
+   "max_stretch": 1.189,
+   "gpu_seconds": 8.0,
+   "drop_cm": -1.4
+  },
+  {
+   "garment": "tee_crop",
+   "outfit": "crop",
+   "layer": 1,
+   "seam_gap_max_mm": 2.73,
+   "body_penetrations": 0,
+   "max_stretch": 1.371,
+   "gpu_seconds": 6.7,
+   "drop_cm": -4.7
+  },
+  {
+   "garment": "trousers",
+   "outfit": "jacket2",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.356,
+   "gpu_seconds": 5.6,
+   "drop_cm": 0.8
+  },
+  {
+   "garment": "shirt",
+   "outfit": "jacket2",
+   "layer": 1,
+   "seam_gap_max_mm": 1.15,
+   "body_penetrations": 0,
+   "max_stretch": 1.23,
+   "gpu_seconds": 8.3,
+   "drop_cm": -4.9
+  },
+  {
+   "garment": "trousers",
+   "outfit": "vest",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.36,
+   "gpu_seconds": 5.6,
+   "drop_cm": 0.8
+  },
+  {
+   "garment": "shirt",
+   "outfit": "vest",
+   "layer": 1,
+   "seam_gap_max_mm": 1.15,
+   "body_penetrations": 0,
+   "max_stretch": 1.214,
+   "gpu_seconds": 7.7,
+   "drop_cm": -4.3
+  },
+  {
+   "garment": "vest_open",
+   "outfit": "vest",
+   "layer": 2,
+   "seam_gap_max_mm": 0.0,
+   "body_penetrations": 2,
+   "max_stretch": 1.454,
+   "gpu_seconds": 5.6,
+   "drop_cm": -6.5
+  }
+ ],
+ "rejected": [
+  {
+   "garment": "jacket_short",
+   "outfit": "jacket2",
+   "layer": 2,
+   "seam_gap_max_mm": 4.01,
+   "body_penetrations": 14,
+   "max_stretch": 1.494,
+   "gpu_seconds": 17.3,
+   "drop_cm": -4.3,
+   "reasons": [
+    "seam_gap_max_mm 4.007056713104248 > 4.0",
+    "body_penetrations 14 > 8",
+    "seams did not close during the simulation"
+   ]
+  }
+ ]
+}
