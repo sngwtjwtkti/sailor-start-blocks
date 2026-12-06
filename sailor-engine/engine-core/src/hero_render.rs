@@ -363,9 +363,9 @@ fn aces(c: vec3<f32>) -> vec3<f32> {
     for (var r = 1; r <= 3; r++) { for (var a = 0; a < 8; a++) {
         let ang = f32(a) * 0.785398 + f32(r) * 0.4; let o = vec2<f32>(cos(ang), sin(ang)) * f32(r) * 6.0;
         let q = clamp(vec2<i32>(p.xy + o), vec2<i32>(0), vec2<i32>(dims) - vec2<i32>(1));
-        glow += max(textureLoad(src, q, 0).rgb * 1.45 - vec3<f32>(1.0), vec3<f32>(0.0));
+        glow += clamp(textureLoad(src, q, 0).rgb * 1.45 - vec3<f32>(1.0), vec3<f32>(0.0), vec3<f32>(0.6)); // capped: bright white cloth must not leave a fog halo
     } }
-    c += glow / 24.0 * 0.35;
+    c += glow / 24.0 * 0.22;
     let q = p.xy / dims - vec2<f32>(0.5);
     c *= 1.0 - 0.35 * dot(q, q) * 1.6;
     var o = aces(c);
