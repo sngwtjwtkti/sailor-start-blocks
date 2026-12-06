@@ -29,3 +29,9 @@
 - tee_fitted (v2 tee) still FAILS over skirt_flare: 11-15 vertices at the left hip (0.19, 0.96 m), 20 mm into a lump at the skirt waistband closure; same spot at every tee length, so it is the skirt there, not the tee.
 - jacket_open still fails (see above). Penetration estimate in the attempts now tracks the engine count (7-15 vs 11-15).
 - GPU runs used: 38 of 40. Stopping cloth runs here; 2 left in reserve.
+
+## 2026-12-06 — Run 39: text-to-outfit designs pass the gate
+- New `tools/garments/design_outfit.py`: validated GarmentCode knobs -> specs. Three designs (formal, casual, party) went through sewing + libuipc drape + gate in one run.
+- All 6 garments PASS (0 body penetrations, seam gap <= 1.32 mm, stretch <= 1.44, drop <= 4.5 cm). Catalog now holds 12 garments.
+- `sailor-fabrics` workflow succeeded: CC0 ambientCG 2K PBR sets (colour, normal, roughness, AO) are on `gpu-results:assets-fabrics/`. Not wired into the cloth shader yet.
+- Still open: jacket and tee_fitted fail the gate (not catalogued); fabric maps in shader; LLM sentence -> design JSON step; character (hair part line, brows, lashes). PR 12 merge is blocked by the auto-mode classifier and needs Dave.

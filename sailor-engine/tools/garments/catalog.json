@@ -66,6 +66,72 @@
    "max_stretch": 1.19,
    "gate_run": "sailor-cloth run 38 (summer2), drop -1.4 cm",
    "body": "anny 1.72 m"
+  },
+  {
+   "garment": "straight_pants",
+   "spec": "straight_pants_specification.json",
+   "spec_fnv64": "ef9a990404968aca",
+   "layer": 0,
+   "seam_gap_max_mm": 1.15,
+   "body_penetrations": 0,
+   "max_stretch": 1.437,
+   "gate_run": "/tmp/c39/cloth-39/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "square_tee",
+   "spec": "square_tee_specification.json",
+   "spec_fnv64": "7a14f55e8e733d8c",
+   "layer": 1,
+   "seam_gap_max_mm": 1.32,
+   "body_penetrations": 0,
+   "max_stretch": 1.335,
+   "gate_run": "/tmp/c39/cloth-39/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "pencil_skirt",
+   "spec": "pencil_skirt_specification.json",
+   "spec_fnv64": "2a099c6d120ecf5f",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.317,
+   "gate_run": "/tmp/c39/cloth-39/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "fitted_blouse",
+   "spec": "fitted_blouse_specification.json",
+   "spec_fnv64": "ec004e83fd6fcc3b",
+   "layer": 1,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.327,
+   "gate_run": "/tmp/c39/cloth-39/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "godet_skirt",
+   "spec": "godet_skirt_specification.json",
+   "spec_fnv64": "1d91eaa79802e14f",
+   "layer": 0,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.441,
+   "gate_run": "/tmp/c39/cloth-39/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "strapless_top",
+   "spec": "strapless_top_specification.json",
+   "spec_fnv64": "b2477e60934cdc45",
+   "layer": 1,
+   "seam_gap_max_mm": 0.83,
+   "body_penetrations": 0,
+   "max_stretch": 1.273,
+   "gate_run": "/tmp/c39/cloth-39/catalog.json",
+   "body": "anny 1.72 m"
   }
  ]
 }
