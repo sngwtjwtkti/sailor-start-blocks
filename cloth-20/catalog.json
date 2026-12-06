@@ -1,0 +1,63 @@
+{
+ "limits": {
+  "seam_gap_max_mm": 4.0,
+  "body_penetrations": 8,
+  "max_stretch": 1.6
+ },
+ "catalog": [
+  {
+   "garment": "trousers",
+   "outfit": "office",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.357,
+   "gpu_seconds": 5.9
+  },
+  {
+   "garment": "skirt",
+   "outfit": "summer",
+   "layer": 0,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.449,
+   "gpu_seconds": 2.9
+  },
+  {
+   "garment": "tee",
+   "outfit": "summer",
+   "layer": 1,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.352,
+   "gpu_seconds": 4.3
+  }
+ ],
+ "rejected": [
+  {
+   "garment": "shirt",
+   "outfit": "office",
+   "layer": 1,
+   "seam_gap_max_mm": 5.57,
+   "body_penetrations": 0,
+   "max_stretch": 1.454,
+   "gpu_seconds": 11.5,
+   "reasons": [
+    "seam_gap_max_mm 5.568563461303711 > 4.0",
+    "seams did not close during the simulation"
+   ]
+  },
+  {
+   "garment": "jacket_open",
+   "outfit": "office",
+   "layer": 2,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 14,
+   "max_stretch": 1.38,
+   "gpu_seconds": 8.6,
+   "reasons": [
+    "body_penetrations 14 > 8"
+   ]
+  }
+ ]
+}
