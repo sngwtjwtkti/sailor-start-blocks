@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum OpKind {
     Root { j: usize, ch: usize, loops: Vec<usize> },
     Fk { joints: Vec<(usize, usize, Option<Vec3>)> },
-    Limb { chain: Vec<usize>, fk: Vec<usize>, ikfk: usize, tgt: usize, pole: usize, roll: Option<usize>, rest_pole: Vec3 },
+    Limb { chain: Vec<usize>, fk: Vec<usize>, ikfk: usize, tgt: usize, pole: usize, roll: Option<usize>, rest_pole: Vec3, bend: (f32, f32) },
     Spline { chain: Vec<usize>, fk: Vec<usize>, tip: usize, twist: usize, wave: Option<usize>, fracs: Vec<f32>, deltas: Vec<Vec3>, t0: Vec3, t1: Vec3, reach: f32 },
     Wing { chain: Vec<usize>, fk: Vec<usize>, fold: usize },
     Twist { helpers: Vec<(usize, Option<usize>, Vec3, usize)>, amount: usize },
@@ -118,7 +118,7 @@ pub fn compile(f: &Forged, sk: &Skeleton) -> Result<ControlRig, String> {
                 let rest_pole = m + bend.normalize() * l1;
                 for &j in &js { owned.insert(j); }
                 limbs.push((b.ops.len(), js.clone()));
-                b.push(sk, bl, SolverKind::TwoBoneIk, &js, &[], &[], OpKind::Limb { chain: js.clone(), fk, ikfk, tgt, pole, roll, rest_pole });
+                b.push(sk, bl, SolverKind::TwoBoneIk, &js, &[], &[], OpKind::Limb { chain: js.clone(), fk, ikfk, tgt, pole, roll, rest_pole, bend: bend_range(sk, &js) });
             }
             ChainKind::Spine | ChainKind::Neck | ChainKind::Tail if js.len() >= 2 && ok => {
                 let wave = c.kind == ChainKind::Tail;
@@ -266,4 +266,20 @@ pub fn install(f: &mut Forged, cr: &ControlRig) {
     f.bundle.graph_hash = Some(h.clone());
     let mut p = cr.program.clone(); p.graph_hash = Some(h);
     f.rig = p;
+}
+
+
+/// Allowed flexion range (radians) of a limb's mid joint, from its first hinge DOF and the rest
+/// bend. Ranges narrower than 0.1 rad are treated as placeholders, not limits, so they never lock a limb.
+pub fn bend_range(sk: &Skeleton, js: &[usize]) -> (f32, f32) {
+    use std::f32::consts::PI;
+    let free = (0.0, PI - 0.02);
+    let (a, m, e) = (sk.joints[js[0]].head, sk.joints[js[1]].head, sk.joints[js[2]].head);
+    let bend0 = super::solve::bend_angle(a, m, e);
+    let Some(d) = sk.joints[js[1]].dofs.first() else { return free };
+    let (lo, hi) = (d.min.min(d.max), d.min.max(d.max));
+    let flex = lo.abs().max(hi.abs());
+    if flex < 0.1 { return free; }
+    let ext = if lo < 0.0 && hi > 0.0 { lo.abs().min(hi.abs()) } else { 0.0 };
+    ((bend0 - ext).max(0.0), (bend0 + flex).min(PI - 0.02))
 }

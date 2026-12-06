@@ -133,7 +133,8 @@
 
 ## Sailor Engine Phase 5 (animator control rig)
 - Done: metarig compiler (root, IK/FK limbs with pole + foot roll/bank, spline spine, waving tails with springs, wing fold, FK/sliders, twist + jaw drivers, look-at, 52 face channels, closed loops), exact forward/backward solving, clip bake with key reduction, glTF/USD/Blender export, SG-004 (123/123).
-- Open: IK ignores joint DOF limits; Blender script not run inside Blender here; no toe joints in pilot plans.
+- Done (7 Dec 2026): limb IK now respects the mid joint's hinge range (`two_bone_limited`, `bend_range`); SG-004 gate `ik_respects_joint_limits` sweeps 192 targets per limb: 0 violations (with limits off: 124/192 violate, worst 0.49 rad). SG-004 is 128/128 on the six pilots in release.
+- Open: Blender script not run inside Blender here; no toe joints in pilot plans; the legacy real-time rig (`rigging::two_bone_ik`, used by ik.rs/mocap.rs/animation.rs) still has no joint limits.
 
 ## Sailor Engine Phase 6 (motion & performance)
 - Done: ActionSpec compiler (multi-phase intent + style/emotion tags), rig-conditioned synthesizer for any morphology (biped/quadruped/winged/mech/serpent), foot locking, reach-driven crouch, exact ballistic flight + momentum, static balance, obstacle steering, braking steps, follow-the-leader slithering, layer stack (breathing/fidget, contacts re-solved), state-machine crossfades, Hermite curve editor, SG-005 (227/227).
@@ -148,13 +149,13 @@
 - [x] Expose the character package builder via `--build-character`; classify it as a character package, not a game scene.
 - [x] Record seven frontier workstreams and fixed acceptance gates in `docs/sailor/NATIVE_ENGINE_MIGRATION.md`.
 - [x] Add root migration guardrails without deleting existing Lovable, Godot, Railway worker, billing, checkpoint or publishing instructions.
-- [ ] Run `cargo fmt --check`, `cargo test --release` and `cargo clippy --all-targets --all-features` in `sailor-engine/engine-core`; no Rust compiler/toolchain is available in this workspace, so these have not been run here.
+- [ ] Run `cargo fmt --check`, `cargo test --release` and `cargo clippy --all-targets --all-features` in `sailor-engine/engine-core`. 7 Dec 2026: `cargo build --release` and `cargo test --lib` compile cleanly (21 warnings) and `rig::` tests pass 24/24; the full lib suite is slow in debug and has not completed in one run, and fmt/clippy have not been run.
 - [ ] Run sample character builds for a humanoid and a non-humanoid archetype; save the complete packages and reports with exact commit hashes.
 - [ ] Run SG-001–SG-005 against this exact branch head; preserve fixed thresholds and record all remaining failures.
 - [ ] Route all character and asset generators through the editable DCC kernel; close UV, exact-boolean and rounded-bevel gaps.
 - [ ] Fix SG-002 closed face/joint loop and pole-ratio failures without lowering gates.
 - [ ] Fix SG-003 humanoid fold-rate failures, mouth opening and anatomical joint limits.
-- [ ] Enforce DOF limits in IK; add toe controls and validate Blender/USD/glTF exports inside target applications.
+- [x] Enforce DOF limits in the control-rig limb IK (7 Dec 2026, SG-004 128/128). [ ] Same limits in the legacy real-time IK, toe controls, and validate Blender/USD/glTF exports inside target applications.
 - [ ] Improve contact-preserving animation transitions and implement real collision-aware navigation; learned motion priors remain unavailable until actual weights and inference runtime exist.
 - [ ] Converge the high-fidelity real-time CharacterParams renderer with canonical graph/geometry/rig; do not maintain two independent character identities or asset formats.
 - [ ] Recover the actual deployed `start-build` function source and deployment configuration; it was not found in the checked main repository tree.
