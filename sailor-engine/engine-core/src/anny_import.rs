@@ -12,6 +12,8 @@ pub struct BodyData {
     pub positions: Vec<[f32; 3]>,
     /// For each (compacted) body vertex, its index in the original MPFB2 base mesh: MakeHuman assets (.mhclo) bind to that numbering.
     pub orig_index: Vec<u32>,
+    /// Every vertex of the original base mesh (metres, mesh axes untouched), including helper geometry that MakeHuman hair and skirts bind to.
+    pub base_all: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
     pub bones: Vec<Bone>,
     /// Up to 4 influences per vertex: (bone index, weight), weights sum to 1.
@@ -86,7 +88,7 @@ pub fn build(obj: &str, rig_json: &str, weights_json: &str) -> Result<BodyData, 
         for (k, x) in l.iter().enumerate() { o[k] = (x.0, if t > 0.0 { x.1 / t } else { 0.0 }); }
         o
     }).collect();
-    Ok(BodyData { orig_index: order.iter().map(|&i| i as u32).collect(), positions, indices, bones, skin })
+    Ok(BodyData { base_all: all.iter().map(|p| [p[0] * s, p[1] * s, p[2] * s]).collect(), orig_index: order.iter().map(|&i| i as u32).collect(), positions, indices, bones, skin })
 }
 
 pub fn load_dir(dir: &str) -> Result<BodyData, String> {
