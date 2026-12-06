@@ -1,0 +1,32 @@
+[
+ {
+  "attempt": 0,
+  "garment": 0,
+  "frames": 330,
+  "seconds": 5.7,
+  "max_seam_gap_mm": 1.13,
+  "max_edge_stretch": 1.243,
+  "sewn": true,
+  "penetrations_est": 0
+ },
+ {
+  "attempt": 5,
+  "garment": 1,
+  "frames": 330,
+  "seconds": 9.0,
+  "max_seam_gap_mm": 1.15,
+  "max_edge_stretch": 1.205,
+  "sewn": true,
+  "penetrations_est": 553
+ },
+ {
+  "attempt": 5,
+  "garment": 2,
+  "frames": 330,
+  "seconds": 10.2,
+  "max_seam_gap_mm": 1.14,
+  "max_edge_stretch": 1.447,
+  "sewn": true,
+  "penetrations_est": 2518
+ }
+]
