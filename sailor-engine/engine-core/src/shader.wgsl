@@ -323,11 +323,16 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     if (humanoid) { let skinlike = region == 0 || region == 13; dl = select(5, 4, skinlike); dp = i.obj * select(9.0, 5.0, skinlike); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
     if (terrain) { dl = 7; dp = i.world * 0.55; }
     let tw = tri_weights(select(n, tn, humanoid));
-    let ta = textureSample(albedo_map, material_sampler, dp.zy, dl).rgb * tw.x + textureSample(albedo_map, material_sampler, dp.xz, dl).rgb * tw.y + textureSample(albedo_map, material_sampler, dp.xy, dl).rgb * tw.z;
-    let to = textureSample(orm_map, material_sampler, dp.zy, dl).rgb * tw.x + textureSample(orm_map, material_sampler, dp.xz, dl).rgb * tw.y + textureSample(orm_map, material_sampler, dp.xy, dl).rgb * tw.z;
-    let tnx = textureSample(normal_map, material_sampler, dp.zy, dl).xyz * 2.0 - 1.0;
-    let tny = textureSample(normal_map, material_sampler, dp.xz, dl).xyz * 2.0 - 1.0;
-    let tnz = textureSample(normal_map, material_sampler, dp.xy, dl).xyz * 2.0 - 1.0;
+    // Parallax (bump offset): each triplanar projection shifts its lookup along the view direction by the height map, so relief has depth up close.
+    let vw = normalize(g.eye.xyz - i.world); let ps = select(0.0, 0.035, world_tri);
+    let hx0 = textureSample(orm_map, material_sampler, dp.zy, dl).a; let hy0 = textureSample(orm_map, material_sampler, dp.xz, dl).a; let hz0 = textureSample(orm_map, material_sampler, dp.xy, dl).a;
+    let px = dp.zy - vw.zy / max(abs(vw.x), 0.3) * (hx0 - 0.5) * ps; let py = dp.xz - vw.xz / max(abs(vw.y), 0.3) * (hy0 - 0.5) * ps; let pz = dp.xy - vw.xy / max(abs(vw.z), 0.3) * (hz0 - 0.5) * ps;
+    let ta = textureSample(albedo_map, material_sampler, px, dl).rgb * tw.x + textureSample(albedo_map, material_sampler, py, dl).rgb * tw.y + textureSample(albedo_map, material_sampler, pz, dl).rgb * tw.z;
+    let to4 = textureSample(orm_map, material_sampler, px, dl) * tw.x + textureSample(orm_map, material_sampler, py, dl) * tw.y + textureSample(orm_map, material_sampler, pz, dl) * tw.z;
+    let to = to4.rgb; let height = to4.a;
+    let tnx = textureSample(normal_map, material_sampler, px, dl).xyz * 2.0 - 1.0;
+    let tny = textureSample(normal_map, material_sampler, py, dl).xyz * 2.0 - 1.0;
+    let tnz = textureSample(normal_map, material_sampler, pz, dl).xyz * 2.0 - 1.0;
     let detail_n = tri_normal(n, tri_weights(n), tnx, tny, tnz);
     // Uniform derivative evaluation avoids derivative-uniformity violations across material boundaries.
     let mh=micro_relief(i.obj,region==13);
@@ -420,6 +425,10 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         let grime = 1.0 - 0.4 * exp(-max(i.world.y, 0.0) / 0.45);
         let streak = 1.0 - 0.16 * smoothstep(0.55, 0.9, t_noise((i.world.x + i.world.z) * 3.1, i.world.y * 0.12, 77u)) * smoothstep(0.5, 3.0, i.world.y);
         base *= mix(0.8, 1.14, drift) * grime * streak;
+        // Height-driven weathering: dirt settles in the low parts, and edges (mesh curvature) wear through on the high parts.
+        base = mix(base, base * vec3<f32>(0.62, 0.57, 0.5), (1.0 - smoothstep(0.12, 0.5, height)) * 0.45);
+        let edge = clamp(curvature * 1000.0 * 0.04, 0.0, 1.0) * smoothstep(0.3, 0.75, height);
+        base = mix(base, min(base * 1.4 + vec3<f32>(0.03), vec3<f32>(1.0)), edge * 0.7); roughness = clamp(roughness - 0.22 * edge, 0.07, 1.0);
     }
     if (terrain) {
         let w_lin = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz));
