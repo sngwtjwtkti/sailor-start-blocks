@@ -207,6 +207,7 @@ pub fn drape(g: &mut Garment, body: &Collider, thickness: f32, steps: usize) -> 
 /// inside, so edges never read as cut paper. Returns (positions, uvs, triangles, number of free edges).
 pub fn hem_strips(g: &Garment, width: f32, thick: f32) -> (Vec<Vec3>, Vec<[f32; 2]>, Vec<u32>, usize) {
     let mut sewn = vec![false; g.pos.len()]; for (a, b) in &g.seams { sewn[*a as usize] = true; sewn[*b as usize] = true; }
+    let mut partners: HashMap<u32, Vec<u32>> = HashMap::new(); for (a, b) in &g.seams { partners.entry(*a).or_default().push(*b); partners.entry(*b).or_default().push(*a); }
     // directed edge -> (third vertex); an edge is free when its reverse never appears
     let mut dir: HashMap<(u32, u32), u32> = HashMap::new();
     for t in g.idx.chunks(3) { for k in 0..3 { dir.insert((t[k], t[(k + 1) % 3]), t[(k + 2) % 3]); } }
@@ -217,7 +218,9 @@ pub fn hem_strips(g: &Garment, width: f32, thick: f32) -> (Vec<Vec3>, Vec<[f32; 
         if n.dot(want) >= 0.0 { idx.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]); } else { idx.extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]); } };
     for (&(u, v), &w) in &dir {
         if dir.contains_key(&(v, u)) { continue; }
-        if sewn[u as usize] || sewn[v as usize] { continue; }
+        if sewn[u as usize] && sewn[v as usize] { // a free edge ending in a seam corner still gets a hem; only a real seam edge (its partners also form an edge) does not
+            let is_seam = partners.get(&u).map_or(false, |pu| pu.iter().any(|&a| partners.get(&v).map_or(false, |pv| pv.iter().any(|&b| a == b || dir.contains_key(&(a, b)) || dir.contains_key(&(b, a))))));
+            if is_seam { continue; } }
         free += 1;
         let (pu, pv, pw) = (g.pos[u as usize], g.pos[v as usize], g.pos[w as usize]);
         let n = (pv - pu).cross(pw - pu).normalize_or_zero(); let e = (pv - pu).normalize_or_zero();
