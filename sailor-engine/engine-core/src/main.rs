@@ -439,8 +439,8 @@ fn main() {
                 let mc = mhclo::parse(&std::fs::read_to_string(format!("{hd}/{name}.mhclo")).unwrap_or_else(|e| fail(format!("{hd}: {e}")))).unwrap_or_else(|e| fail(e));
                 let fitted = mhclo::fit(&mc, &basev).unwrap_or_else(|e| fail(e));
                 let ob = mhclo::parse_obj(&std::fs::read_to_string(format!("{hd}/{}", mc.obj_file)).unwrap_or_else(|e| fail(format!("{hd}: {e}"))));
-                let tex_path = ["_diffuse.png", ".png"].iter().map(|x| format!("{hd}/{name}{x}")).find(|p| std::path::Path::new(p).exists()).unwrap_or_else(|| fail(format!("{hd}: no texture for {name}")));
-                let tex = image::open(&tex_path).unwrap_or_else(|e| fail(format!("{tex_path}: {e}"))).to_rgba8();
+                let tex_path = ["_diffuse.png", ".png"].iter().map(|x| format!("{hd}/{name}{x}")).find(|p| std::path::Path::new(p).exists());
+                let tex = match tex_path { Some(tp) => image::open(&tp).unwrap_or_else(|e| fail(format!("{tp}: {e}"))).to_rgba8(), None if mat == 11.0 => image::RgbaImage::new(1, 1), None => fail(format!("{hd}: no texture for {name}")) };
                 let base = pos.len() as u32; let mut map: std::collections::HashMap<(u32, u32), u32> = Default::default(); let mut tan: Vec<glam::Vec3> = vec![];
                 for tr in &ob.tris { let mut ids = [0u32; 3];
                     for k in 0..3 { let key = tr[k]; ids[k] = *map.entry(key).or_insert_with(|| { let i = pos.len() as u32; pos.push(fitted[key.0 as usize]); uv.push(ob.vt.get(key.1 as usize).copied().unwrap_or([0.0, 0.0])); cols.push([0.0, 1.0, 0.0]); mats.push(mat); gregion.push(1.0); tan.push(glam::Vec3::ZERO); i }); }
