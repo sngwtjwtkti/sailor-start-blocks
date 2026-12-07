@@ -1,6 +1,6 @@
 //! Motion data core: a plain FK skeleton, motion clips, forward kinematics, leg IK, and a procedural walk generator.
 //! Conventions: Y up, character faces +Z, left is +X. Every motion tool (QA, fixers, retargeting) works on these types.
-use crate::rigging::two_bone_ik;
+use crate::rigging::{two_bone_ik_limited, KNEE_BEND};
 use glam::{Quat, Vec3};
 
 pub const HIPS: usize = 0; pub const SPINE: usize = 1; pub const HEAD: usize = 2;
@@ -55,7 +55,7 @@ pub fn rest_frame(s: &Skel) -> Frame { Frame { root: s.rest[0], rots: vec![Quat:
 pub fn solve_leg(s: &Skel, f: &mut Frame, thigh: usize, target: Vec3, pole: Option<Vec3>) {
     let (knee, foot) = (thigh + 1, thigh + 2); let k = fk(s, f);
     let (root, mid, end) = (k.pos[thigh], k.pos[knee], k.pos[foot]);
-    let (nm, ne) = two_bone_ik(root, mid, end, target, pole.unwrap_or(mid));
+    let (nm, ne) = two_bone_ik_limited(root, mid, end, target, pole.unwrap_or(mid), KNEE_BEND);
     let (od, nd) = ((mid - root).normalize_or_zero(), (nm - root).normalize_or_zero());
     if od == Vec3::ZERO || nd == Vec3::ZERO { return; }
     let dq = Quat::from_rotation_arc(od, nd); let wr_t = (dq * k.rot[thigh]).normalize();

@@ -35,6 +35,8 @@ jobs:
       - name: Compile all engine targets
         run: cargo check --manifest-path sailor-engine/engine-core/Cargo.toml --all-targets
 
+      - name: Install a software Vulkan driver for the GPU tests
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1
       - name: Run engine tests
         run: cargo test --manifest-path sailor-engine/engine-core/Cargo.toml -- --nocapture
 
