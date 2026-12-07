@@ -107,8 +107,8 @@
    "layer": 1,
    "seam_gap_max_mm": 1.13,
    "body_penetrations": 0,
-   "max_stretch": 1.327,
-   "gate_run": "/tmp/c39/cloth-39/catalog.json",
+   "max_stretch": 1.343,
+   "gate_run": "/tmp/c44/cloth-44/catalog.json",
    "body": "anny 1.72 m"
   },
   {
@@ -153,6 +153,61 @@
    "body_penetrations": 2,
    "max_stretch": 1.454,
    "gate_run": "/tmp/c41/cloth-41/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "slit_pencil",
+   "spec": "slit_pencil_specification.json",
+   "spec_fnv64": "3b79780bd8be4b01",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.304,
+   "gate_run": "/tmp/c44/cloth-44/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "boat_top",
+   "spec": "boat_top_specification.json",
+   "spec_fnv64": "896f50ddddb1b492",
+   "layer": 1,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.267,
+   "gate_run": "/tmp/c44/cloth-44/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "slim_pants",
+   "spec": "slim_pants_specification.json",
+   "spec_fnv64": "7a44f40925f7e7a7",
+   "layer": 0,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.311,
+   "gate_run": "/tmp/c44/cloth-44/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "vneck_fitted",
+   "spec": "vneck_fitted_specification.json",
+   "spec_fnv64": "b7e2a76ae1bc242b",
+   "layer": 1,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.308,
+   "gate_run": "/tmp/c44/cloth-44/catalog.json",
+   "body": "anny 1.72 m"
+  },
+  {
+   "garment": "tiered_skirt",
+   "spec": "tiered_skirt_specification.json",
+   "spec_fnv64": "3672b9d2b03769ad",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.322,
+   "gate_run": "/tmp/c44/cloth-44/catalog.json",
    "body": "anny 1.72 m"
   }
  ]
