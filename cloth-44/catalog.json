@@ -1,0 +1,96 @@
+{
+ "limits": {
+  "seam_gap_max_mm": 4.0,
+  "body_penetrations": 8,
+  "max_stretch": 1.6
+ },
+ "catalog": [
+  {
+   "garment": "slit_pencil",
+   "outfit": "slit",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.304,
+   "gpu_seconds": 3.1,
+   "drop_cm": 1.2
+  },
+  {
+   "garment": "boat_top",
+   "outfit": "slit",
+   "layer": 1,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.267,
+   "gpu_seconds": 5.1,
+   "drop_cm": -4.1
+  },
+  {
+   "garment": "tank_scoop",
+   "outfit": "swing",
+   "layer": 1,
+   "seam_gap_max_mm": 0.83,
+   "body_penetrations": 0,
+   "max_stretch": 1.303,
+   "gpu_seconds": 2.8,
+   "drop_cm": -5.4
+  },
+  {
+   "garment": "slim_pants",
+   "outfit": "tailored",
+   "layer": 0,
+   "seam_gap_max_mm": 1.14,
+   "body_penetrations": 0,
+   "max_stretch": 1.311,
+   "gpu_seconds": 5.2,
+   "drop_cm": 1.6
+  },
+  {
+   "garment": "vneck_fitted",
+   "outfit": "tailored",
+   "layer": 1,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.308,
+   "gpu_seconds": 3.9,
+   "drop_cm": -4.4
+  },
+  {
+   "garment": "tiered_skirt",
+   "outfit": "tiered",
+   "layer": 0,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.322,
+   "gpu_seconds": 8.0,
+   "drop_cm": 1.8
+  },
+  {
+   "garment": "fitted_blouse",
+   "outfit": "tiered",
+   "layer": 1,
+   "seam_gap_max_mm": 1.13,
+   "body_penetrations": 0,
+   "max_stretch": 1.343,
+   "gpu_seconds": 5.2,
+   "drop_cm": -4.7
+  }
+ ],
+ "rejected": [
+  {
+   "garment": "swing_skirt",
+   "outfit": "swing",
+   "layer": 0,
+   "seam_gap_max_mm": 205.72,
+   "body_penetrations": 0,
+   "max_stretch": 24.699,
+   "gpu_seconds": 7.9,
+   "drop_cm": -2.6,
+   "reasons": [
+    "seam_gap_max_mm 205.72181701660156 > 4.0",
+    "max_stretch 24.698808670043945 > 1.6",
+    "seams did not close during the simulation"
+   ]
+  }
+ ]
+}

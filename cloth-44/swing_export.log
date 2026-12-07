@@ -1,0 +1,5 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/swing_skirt_specification.json: 4 panels, 3780 vertices, 6892 triangles, 131 seam pairs
+sailor-engine/tools/garments/specs/tank_scoop_specification.json: 4 panels, 1848 vertices, 3268 triangles, 129 seam pairs
+exported sim scene to out/swing/scene

@@ -1,0 +1,16 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/slim_pants_specification.json: 6 panels, 6141 vertices, 11401 triangles, 408 seam pairs
+drape 20.7s: seam gap max 1.14 mm mean 0.06 mm, 0 body penetrations, max stretch 1.31, 0 self-collision pushes
+sailor-engine/tools/garments/specs/vneck_fitted_specification.json: 8 panels, 2718 vertices, 4814 triangles, 246 seam pairs
+drape 8.6s: seam gap max 1.13 mm mean 0.09 mm, 0 body penetrations, max stretch 1.31, 0 self-collision pushes
+hero: ambient occlusion for 25395 vertices in 0.3s
+hero: rendering on llvmpipe (LLVM 22.1.2, 256 bits)
+hero: drape_front 1000x1250 x32 samples in 5.6s
+hero: drape_three_quarter 1000x1250 x32 samples in 4.9s
+hero: drape_back 1000x1250 x32 samples in 4.7s
+hero: drape_detail 1000x1000 x32 samples in 7.1s
+out/tailored/render/drape_front.png
+out/tailored/render/drape_three_quarter.png
+out/tailored/render/drape_back.png
+out/tailored/render/drape_detail.png

@@ -1,0 +1,18 @@
+[
+  {
+    "body_penetrations": 0,
+    "free_edges": 232,
+    "max_stretch": 24.698808670043945,
+    "seam_gap_max_mm": 205.72181701660156,
+    "spec": "sailor-engine/tools/garments/specs/swing_skirt_specification.json",
+    "vertices": 3780
+  },
+  {
+    "body_penetrations": 0,
+    "free_edges": 194,
+    "max_stretch": 1.3030006885528564,
+    "seam_gap_max_mm": 0.8337181806564331,
+    "spec": "sailor-engine/tools/garments/specs/tank_scoop_specification.json",
+    "vertices": 1848
+  }
+]

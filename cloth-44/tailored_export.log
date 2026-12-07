@@ -1,0 +1,5 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/slim_pants_specification.json: 6 panels, 6141 vertices, 11401 triangles, 408 seam pairs
+sailor-engine/tools/garments/specs/vneck_fitted_specification.json: 8 panels, 2718 vertices, 4814 triangles, 246 seam pairs
+exported sim scene to out/tailored/scene

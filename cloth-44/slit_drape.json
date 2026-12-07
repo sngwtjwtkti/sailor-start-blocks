@@ -1,0 +1,18 @@
+[
+  {
+    "body_penetrations": 0,
+    "free_edges": 138,
+    "max_stretch": 1.3035274744033813,
+    "seam_gap_max_mm": 1.1273188591003418,
+    "spec": "sailor-engine/tools/garments/specs/slit_pencil_specification.json",
+    "vertices": 4556
+  },
+  {
+    "body_penetrations": 0,
+    "free_edges": 156,
+    "max_stretch": 1.267077922821045,
+    "seam_gap_max_mm": 1.13025963306427,
+    "spec": "sailor-engine/tools/garments/specs/boat_top_specification.json",
+    "vertices": 4457
+  }
+]

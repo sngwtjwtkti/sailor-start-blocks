@@ -1,0 +1,5 @@
+upperarm_l: arm angle below horizontal 48.2 deg
+upperarm_r: arm angle below horizontal 48.2 deg
+sailor-engine/tools/garments/specs/slit_pencil_specification.json: 4 panels, 4556 vertices, 8534 triangles, 234 seam pairs
+sailor-engine/tools/garments/specs/boat_top_specification.json: 8 panels, 4457 vertices, 8250 triangles, 260 seam pairs
+exported sim scene to out/slit/scene

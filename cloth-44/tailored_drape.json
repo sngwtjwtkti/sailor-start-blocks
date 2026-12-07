@@ -1,0 +1,18 @@
+[
+  {
+    "body_penetrations": 0,
+    "free_edges": 101,
+    "max_stretch": 1.3109002113342285,
+    "seam_gap_max_mm": 1.1361631155014038,
+    "spec": "sailor-engine/tools/garments/specs/slim_pants_specification.json",
+    "vertices": 6141
+  },
+  {
+    "body_penetrations": 0,
+    "free_edges": 162,
+    "max_stretch": 1.3080662488937378,
+    "seam_gap_max_mm": 1.134216547012329,
+    "spec": "sailor-engine/tools/garments/specs/vneck_fitted_specification.json",
+    "vertices": 2718
+  }
+]
