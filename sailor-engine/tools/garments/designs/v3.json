@@ -1,0 +1,8 @@
+{"garments":[
+ {"name":"slim_pants","upper":null,"wb":"StraightWB","bottom":"Pants","set":{"pants.length":0.9,"pants.width":1.0,"pants.flare":0.62,"pants.rise":0.95}},
+ {"name":"vneck_fitted","upper":"FittedShirt","set":{"shirt.length":1.25,"sleeve.sleeveless":false,"sleeve.length":0.3,"sleeve.end_width":0.9,"collar.f_collar":"VNeckHalf","collar.fc_depth":0.9}},
+ {"name":"swing_skirt","upper":null,"wb":"StraightWB","bottom":"SkirtCircle","set":{"flare-skirt.length":0.4,"flare-skirt.suns":0.6}},
+ {"name":"tank_scoop","upper":"FittedShirt","set":{"shirt.length":1.2,"sleeve.sleeveless":true,"collar.f_collar":"CircleNeckHalf","collar.fc_depth":0.9,"collar.b_collar":"CircleNeckHalf","collar.bc_depth":0.5}},
+ {"name":"tiered_skirt","upper":null,"wb":"StraightWB","bottom":"SkirtLevels","set":{"levels-skirt.num_levels":3,"levels-skirt.level":"Skirt2","levels-skirt.level_ruffle":1.25,"levels-skirt.length":0.55,"levels-skirt.base_length_frac":0.4}},
+ {"name":"slit_pencil","upper":null,"wb":"StraightWB","bottom":"PencilSkirt","set":{"pencil-skirt.length":0.55,"pencil-skirt.back_slit":0.3}},
+ {"name":"boat_top","upper":"Shirt","set":{"shirt.length":1.35,"shirt.width":1.12,"sleeve.sleeveless":false,"sleeve.length":0.55,"sleeve.end_width":0.85,"collar.f_collar":"TrapezoidNeckHalf","collar.fc_depth":0.35}}]}
