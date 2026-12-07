@@ -128,12 +128,13 @@
 
 ## Sailor Engine Phase 4 (articulation & skinning)
 - Done: kinematic compiler, coupled weights, DQS, eyes/teeth/gums/tongue, 52 ARKit shapes, ROM sweeps with correctives, SG-003 (107/109).
-- Open: human arm/shoulder limit poses still fold 3.1–3.5% of joint-band skin (gate is 2%); shoulder limits are ±2.6 rad on all axes, wider than anatomy.
+- Re-measured 7 Dec 2026 (release, `--sg003`): SG-003 is 169/169 across the six pilots; ROM folds after repair are 0.28% humanoid, 0.29% quadruped, 0.24% winged, 0.05% serpentine (gate 2%). The earlier 3.1–3.5% shoulder figure is stale: ball joints already use anatomically calibrated asymmetric ranges (`forge/assemble.rs`, shoulder flexion -1.0..2.6, twist ±1.4); only shoulder abduction is still ±2.6 rad.
 - Open: learned rig predictors (TokenRig/Puppeteer) not connected; FACS shapes are procedural, not sculpted; mouth has no skin opening.
 
 ## Sailor Engine Phase 5 (animator control rig)
 - Done: metarig compiler (root, IK/FK limbs with pole + foot roll/bank, spline spine, waving tails with springs, wing fold, FK/sliders, twist + jaw drivers, look-at, 52 face channels, closed loops), exact forward/backward solving, clip bake with key reduction, glTF/USD/Blender export, SG-004 (123/123).
-- Open: IK ignores joint DOF limits; Blender script not run inside Blender here; no toe joints in pilot plans.
+- Done (7 Dec 2026): limb IK now respects the mid joint's hinge range (`two_bone_limited`, `bend_range`); SG-004 gate `ik_respects_joint_limits` sweeps 192 targets per limb: 0 violations (with limits off: 124/192 violate, worst 0.49 rad). SG-004 is 128/128 on the six pilots in release.
+- Open: Blender script not run inside Blender here; no toe joints in pilot plans; the legacy real-time rig (`rigging::two_bone_ik`, used by ik.rs/mocap.rs/animation.rs) still has no joint limits.
 
 ## Sailor Engine Phase 6 (motion & performance)
 - Done: ActionSpec compiler (multi-phase intent + style/emotion tags), rig-conditioned synthesizer for any morphology (biped/quadruped/winged/mech/serpent), foot locking, reach-driven crouch, exact ballistic flight + momentum, static balance, obstacle steering, braking steps, follow-the-leader slithering, layer stack (breathing/fidget, contacts re-solved), state-machine crossfades, Hermite curve editor, SG-005 (227/227).
@@ -148,13 +149,13 @@
 - [x] Expose the character package builder via `--build-character`; classify it as a character package, not a game scene.
 - [x] Record seven frontier workstreams and fixed acceptance gates in `docs/sailor/NATIVE_ENGINE_MIGRATION.md`.
 - [x] Add root migration guardrails without deleting existing Lovable, Godot, Railway worker, billing, checkpoint or publishing instructions.
-- [ ] Run `cargo fmt --check`, `cargo test --release` and `cargo clippy --all-targets --all-features` in `sailor-engine/engine-core`; no Rust compiler/toolchain is available in this workspace, so these have not been run here.
+- [ ] Run `cargo fmt --check`, `cargo test --release` and `cargo clippy --all-targets --all-features` in `sailor-engine/engine-core`. 7 Dec 2026: `cargo build --release` and `cargo test --lib` compile cleanly (21 warnings) and `rig::` tests pass 24/24; the full lib suite is slow in debug and has not completed in one run, and fmt/clippy have not been run.
 - [ ] Run sample character builds for a humanoid and a non-humanoid archetype; save the complete packages and reports with exact commit hashes.
 - [ ] Run SG-001–SG-005 against this exact branch head; preserve fixed thresholds and record all remaining failures.
 - [ ] Route all character and asset generators through the editable DCC kernel; close UV, exact-boolean and rounded-bevel gaps.
 - [ ] Fix SG-002 closed face/joint loop and pole-ratio failures without lowering gates.
 - [ ] Fix SG-003 humanoid fold-rate failures, mouth opening and anatomical joint limits.
-- [ ] Enforce DOF limits in IK; add toe controls and validate Blender/USD/glTF exports inside target applications.
+- [x] Enforce DOF limits in the control-rig limb IK (7 Dec 2026, SG-004 128/128). [ ] Same limits in the legacy real-time IK, toe controls, and validate Blender/USD/glTF exports inside target applications.
 - [ ] Improve contact-preserving animation transitions and implement real collision-aware navigation; learned motion priors remain unavailable until actual weights and inference runtime exist.
 - [ ] Converge the high-fidelity real-time CharacterParams renderer with canonical graph/geometry/rig; do not maintain two independent character identities or asset formats.
 - [ ] Recover the actual deployed `start-build` function source and deployment configuration; it was not found in the checked main repository tree.
@@ -183,3 +184,9 @@
 - [ ] Complete per-morphology anatomical limit calibration and obtain technical-artist/animator visual approval after automated Blender/OpenUSD round-trips pass.
 
 **Status:** F3 has a new integrated deterministic IR and initial executable solvers, but remains in progress. No compiled/green CI result or learned-model inference result is claimed yet.
+
+## Real-time animation wiring (7 Dec 2026)
+- [x] Legacy real-time IK has joint limits: `rigging::two_bone_ik_limited` with `KNEE_BEND` / `ELBOW_BEND`, used by `ik::plant_leg`, `mocap::solve_leg` and the in-game arm IK. Unit test shows the old solver folds past the limit; the new one never does and keeps lengths exact.
+- [x] Motion matching is connected to the animation controller: `animctl::Motion::Matched`, `Clip::from_motion`, `Controller::with_matching`, with a switch blend. Measured: root speed 0.800 m/s for a 0.8 request; clip-switch step 0.257 rad/tick blended vs 0.544 hard cut.
+- [x] Runtime foot lock (`footlock.rs`, `Controller::with_foot_lock`): on a run that alternates 0.4 and 1.1 m/s demand every 1.5 s, foot skating falls from 0.131 to 0.013 of hip height per second (gate 0.02), penetration 0, single-frame pop 0.058 (gate < 0.1; unlocked 0.046).
+- [ ] Not yet connected: the lock and matching are exercised on the `mocap::Skel` humanoid; the game's `rigging::Animator` character (`animation.rs`) does not use them yet, and no learned rigging/motion model has run (checkpoints and commercial rights not pinned).

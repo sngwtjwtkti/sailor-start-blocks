@@ -4,7 +4,7 @@
 //! offset channels on top, so backward sets the solver's own controls (IK target/pole, spline tip)
 //! and solves the offsets joint by joint against an already-matched parent: round trips are exact.
 use super::metarig::{ControlRig, OpKind};
-use super::solve::{arc, fabrik, twist, two_bone, Spline, Spring};
+use super::solve::{arc, fabrik, twist, two_bone_limited, Spline, Spring};
 use crate::articulate::deform::Xf;
 use glam::{EulerRot, Quat, Vec3};
 
@@ -83,7 +83,7 @@ impl ControlRig {
                     if let Some((t, _)) = tgt { set_euler(v, b, t.rot[j]); if let Some(a) = slider { v[b + 3] = t.trans[j].dot(a); } }
                     p.rot[j] = euler(v, b); if let Some(a) = slider { p.trans[j] = a * v[b + 3]; }
                 },
-                OpKind::Limb { chain, fk, ikfk, tgt: tc, pole, roll, rest_pole } => {
+                OpKind::Limb { chain, fk, ikfk, tgt: tc, pole, roll, rest_pole, bend } => {
                     let xp = self.parent_xf(&p, chain[0]);
                     if let Some((t, mode)) = tgt {
                         match mode {
@@ -125,7 +125,7 @@ impl ControlRig {
                     }
                     let pl = xp.apply(*rest_pole + v3(v, *pole));
                     let (b0, c0) = (a + xp.r * (bind(1) - bind(0)), a + xp.r * (bind(2) - bind(0)));
-                    let (m, e, _) = two_bone(a, b0, c0, target, pl);
+                    let (m, e, _) = two_bone_limited(a, b0, c0, target, pl, *bend);
                     for (k, goal) in [m, e].into_iter().enumerate() {
                         let j = chain[k]; let lik = self.aim(&p, j, bind(k + 1), goal);
                         if let Some((t, _)) = tgt { if w >= 1.0 { set_euler(v, fk[k], lik.inverse() * t.rot[j]); } }

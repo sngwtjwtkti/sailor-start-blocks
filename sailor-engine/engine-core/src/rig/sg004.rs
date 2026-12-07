@@ -137,6 +137,27 @@ pub fn score(f: &Forged, rig: &ControlRig) -> (Vec<Gate>, RigStats, Exports) {
         gate(&mut g, "ik_pole_follows", pole_ok, format!("mid joint bends toward a swung pole on all {nlimb} limbs: {pole_ok}"));
         gate(&mut g, "ik_unreachable_stable", unreach_ok, "targets 3× out of reach give a straight, finite, length-preserving limb".into());
     }
+    // Joint limits: sweep IK targets from folded to far out, in many directions; the mid joint's
+    // flexion must stay inside the DOF-derived range and bone lengths must stay exact.
+    {
+        let (mut worst, mut n, mut viol, mut lenbad) = (0.0f32, 0usize, 0usize, 0.0f32);
+        for o in &rig.ops { if let OpKind::Limb { chain, ikfk, tgt, bend, .. } = &o.kind {
+            let (a, m, e) = (sk.joints[chain[0]].head, sk.joints[chain[1]].head, sk.joints[chain[2]].head);
+            let len = (m - a).length() + (e - m).length();
+            for i in 0..48 {
+                let u = i as f32 / 47.0; let ang = u * 9.0; let dist = (0.05 + u * 2.2) * len;
+                let dir = Vec3::new(ang.sin() * 0.6, -ang.cos(), ang.cos() * 0.5 + ang.sin() * 0.3).normalize_or_zero();
+                let want = a + dir * dist; let off = want - e;
+                let mut v = rig.defaults.clone(); v[*ikfk] = 1.0; v[*tgt] = off.x; v[tgt + 1] = off.y; v[tgt + 2] = off.z;
+                let p = rig.forward(&v);
+                let (a2, m2, e2) = (rig.head(&p, chain[0]), rig.head(&p, chain[1]), rig.head(&p, chain[2]));
+                let b2 = super::solve::bend_angle(a2, m2, e2); n += 1;
+                let over = (bend.0 - b2).max(b2 - bend.1).max(0.0); worst = worst.max(over); if over > 2e-3 { viol += 1; }
+                lenbad = lenbad.max(bone_len_err(rig, &p));
+            }
+        } }
+        if n > 0 { gate(&mut g, "ik_respects_joint_limits", viol == 0 && lenbad < 1e-4, format!("{n} swept targets; {viol} outside the mid-joint range, worst overshoot {:.4} rad, worst bone-length error {:.2e} m", worst, lenbad)); }
+    }
     if nlegs > 0 { gate(&mut g, "foot_roll_pivots", roll_err < mm && heel_err < mm && rose, format!("toe stays {:.3} mm, heel {:.3} mm, heel lifts {rose}", roll_err * 1e3, heel_err * 1e3)); }
 
     // Splines.

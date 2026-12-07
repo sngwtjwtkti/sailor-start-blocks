@@ -57,6 +57,34 @@ pub fn two_bone_ik(root: Vec3, mid: Vec3, end: Vec3, target: Vec3, pole: Vec3) -
     (new_mid, root + dir * reach)
 }
 
+/// Human-like hinge ranges (radians of flexion, 0 = straight) for the real-time characters.
+pub const KNEE_BEND: (f32, f32) = (0.0, 2.55);
+pub const ELBOW_BEND: (f32, f32) = (0.0, 2.65);
+
+/// Flexion at the mid joint: 0 when straight, pi when folded flat.
+pub fn bend_angle(root: Vec3, mid: Vec3, end: Vec3) -> f32 {
+    let (u, w) = ((root - mid).normalize_or_zero(), (end - mid).normalize_or_zero());
+    std::f32::consts::PI - u.dot(w).clamp(-1.0, 1.0).acos()
+}
+
+/// `two_bone_ik` that keeps the mid joint inside `bend = (min, max)` flexion. A target that would
+/// hyper-extend or over-fold the joint is moved along the same line to the nearest distance the joint
+/// allows, so a knee or elbow never bends the wrong way and segment lengths stay exact.
+pub fn two_bone_ik_limited(root: Vec3, mid: Vec3, end: Vec3, target: Vec3, pole: Vec3, bend: (f32, f32)) -> (Vec3, Vec3) {
+    let (a, b) = ((mid - root).length(), (end - mid).length());
+    let to = target - root; let dist = to.length();
+    if !(dist > 1e-6) || !to.is_finite() || a < 1e-6 || b < 1e-6 { return (mid, end); }
+    let (lo_d, hi_d) = ((a - b).abs() + 1e-4, a + b - 1e-4);
+    let reach = dist.clamp(lo_d, hi_d);
+    let cos_i = ((a * a + b * b - reach * reach) / (2.0 * a * b)).clamp(-1.0, 1.0);
+    let now = std::f32::consts::PI - cos_i.acos();
+    let (lo, hi) = (bend.0.min(bend.1).max(0.0), bend.0.max(bend.1).min(std::f32::consts::PI));
+    let want = now.clamp(lo, hi);
+    if (want - now).abs() < 1e-7 { return two_bone_ik(root, mid, end, target, pole); }
+    let d = (a * a + b * b + 2.0 * a * b * want.cos()).max(0.0).sqrt().clamp(lo_d, hi_d);
+    two_bone_ik(root, mid, end, root + (to / dist) * d, pole)
+}
+
 /// Critically-tunable damped spring for secondary motion (straps, hair, capes). Semi-implicit Euler, fixed-step safe.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring { pub pos: Vec3, pub vel: Vec3, pub stiffness: f32, pub damping: f32 }
@@ -216,5 +244,25 @@ mod tests {
         assert_eq!(a.evaluate(15).1[6], 1.0);
         a.play(None, 0.2); a.step(0.1);
         assert!((a.evaluate(15).1[6] - 0.5).abs() < 1e-4, "fades back out");
+    }
+
+    #[test] fn limited_ik_keeps_knee_and_elbow_inside_their_range_with_exact_lengths() {
+        let (r, m, e) = (Vec3::ZERO, Vec3::Y * -0.42, Vec3::Y * -0.84);
+        let (mut lo, mut hi, mut unlimited_hi) = (f32::MAX, f32::MIN, f32::MIN);
+        for i in 0..600 {
+            let u = i as f32 / 599.0; let ang = u * 12.0; let dist = 0.02 + u * 1.6;
+            let t = Vec3::new(ang.sin() * 0.7, -ang.cos() * 0.9, ang.sin() * ang.cos() * 0.5).normalize_or_zero() * dist;
+            let (nm, ne) = two_bone_ik_limited(r, m, e, t, Vec3::Z, KNEE_BEND);
+            assert!(((nm - r).length() - 0.42).abs() < 1e-4 && ((ne - nm).length() - 0.42).abs() < 1e-4, "lengths exact at {i}");
+            let b = bend_angle(r, nm, ne); lo = lo.min(b); hi = hi.max(b);
+            let (um, ue) = two_bone_ik(r, m, e, t, Vec3::Z); unlimited_hi = unlimited_hi.max(bend_angle(r, um, ue));
+        }
+        assert!(lo >= KNEE_BEND.0 - 1e-3 && hi <= KNEE_BEND.1 + 1e-3, "bend {lo:.3}..{hi:.3}");
+        assert!(unlimited_hi > KNEE_BEND.1 + 0.3, "the old solver does fold past the limit ({unlimited_hi:.2} rad), so this test exercises the clamp");
+    }
+    #[test] fn limited_ik_equals_unlimited_inside_the_range() {
+        let (r, m, e) = (Vec3::ZERO, Vec3::Y * -0.42, Vec3::Y * -0.84); let t = Vec3::new(0.1, -0.6, 0.2);
+        let a = two_bone_ik(r, m, e, t, Vec3::Z); let b = two_bone_ik_limited(r, m, e, t, Vec3::Z, ELBOW_BEND);
+        assert!((a.0 - b.0).length() < 1e-6 && (a.1 - b.1).length() < 1e-6);
     }
 }

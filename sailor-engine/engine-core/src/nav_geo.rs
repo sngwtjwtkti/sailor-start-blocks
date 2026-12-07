@@ -56,7 +56,6 @@ pub fn bake(tris: &[[Vec3; 3]], min: Vec2, max: Vec2, p: &NavParams) -> NavBake 
     } } }
     let mut grid = NavGrid::new(w, h, p.cell, min);
     for y in 0..h { for x in 0..w { if blocked[(y * w + x) as usize] { grid.set_blocked(x, y, true); } } }
-    for (i, b) in blocked.iter().enumerate() { if *b { heights[i] = heights[i]; } }
     NavBake { grid, heights }
 }
 

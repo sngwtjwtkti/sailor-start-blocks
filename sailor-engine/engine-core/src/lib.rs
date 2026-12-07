@@ -1,3 +1,5 @@
+// 6.28 / 0.7071 are deliberate fixed constants in replay-hashed and rendered output; replacing them with exact consts would change deterministic results.
+#![allow(clippy::approx_constant)]
 //! Sailor Engine as a library: everything the player, the command-line tools and the judge share.
 //! No window or OS code lives here; `src/main.rs` is the thin binary on top.
 #![allow(dead_code)]
@@ -63,6 +65,7 @@ pub mod judge;
 pub mod mocap;
 pub mod motion_qa;
 pub mod motion_fix;
+pub mod footlock;
 pub mod skin_qa;
 pub mod fit_humanoid;
 pub mod transport;

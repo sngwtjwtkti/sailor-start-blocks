@@ -1,6 +1,6 @@
 //! Parent-before-child skeletons, inverse binds and deterministic fixed-step locomotion.
 use glam::{Mat4, Quat, Vec3};
-use crate::rigging::{two_bone_ik, Animator, Clip, Spring};
+use crate::rigging::{two_bone_ik_limited, Animator, Clip, Spring, ELBOW_BEND};
 
 #[derive(Clone, Debug)]
 pub struct Joint {
@@ -162,7 +162,7 @@ impl Rig {
             let p = |j: usize, w: &[Mat4]| w[j].w_axis.truncate();
             let (r, m, e) = (p(6, &world), p(7, &world), p(8, &world));
             let pole = m + Vec3::new(0.3, -0.4, 0.5);
-            let (nm, ne) = two_bone_ik(r, m, e, target, pole);
+            let (nm, ne) = two_bone_ik_limited(r, m, e, target, pole, ELBOW_BEND);
             rotations[6] = rotations[6] * self.aim_local(6, &world, m - r, nm - r);
             for i in 6..9 { self.eval_joint(i, &rotations, &mut world); }
             let m = p(7, &world);
