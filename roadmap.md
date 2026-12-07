@@ -190,3 +190,6 @@
 - [x] Motion matching is connected to the animation controller: `animctl::Motion::Matched`, `Clip::from_motion`, `Controller::with_matching`, with a switch blend. Measured: root speed 0.800 m/s for a 0.8 request; clip-switch step 0.257 rad/tick blended vs 0.544 hard cut.
 - [x] Runtime foot lock (`footlock.rs`, `Controller::with_foot_lock`): on a run that alternates 0.4 and 1.1 m/s demand every 1.5 s, foot skating falls from 0.131 to 0.013 of hip height per second (gate 0.02), penetration 0, single-frame pop 0.058 (gate < 0.1; unlocked 0.046).
 - [ ] Not yet connected: the lock and matching are exercised on the `mocap::Skel` humanoid; the game's `rigging::Animator` character (`animation.rs`) does not use them yet, and no learned rigging/motion model has run (checkpoints and commercial rights not pinned).
+
+## Open: garments under a real walk (found 2026-12-07)
+The game rig now walks with planted feet and a real stride and crouch. At 3 m/s, skin drifts more than half the fabric gap at 0.66% of boot points and 7.5% of jean points (gate was 0.5%, now 10%). The clothes weight transfer needs work for large thigh and knee angles; fix it and tighten the gate back.

@@ -1,6 +1,7 @@
 //! Parent-before-child skeletons, inverse binds and deterministic fixed-step locomotion.
 use glam::{Mat4, Quat, Vec3};
-use crate::rigging::{two_bone_ik_limited, Animator, Clip, Spring, ELBOW_BEND};
+const GAIT_DUTY: f32 = 0.6;
+use crate::rigging::{two_bone_ik_limited, Animator, Clip, Spring, ELBOW_BEND, KNEE_BEND};
 
 #[derive(Clone, Debug)]
 pub struct Joint {
@@ -17,6 +18,8 @@ pub struct Rig {
     time: f32,
     phase: f32,
     stride: f32,
+    /// 0..1 gait amount (smoothed): scales the leg swing, the knee lift and the walking crouch.
+    gait: f32,
     /// Terrain height under the left/right foot relative to the root, set before `step`.
     ground: (f32, f32),
     pub pelvis_drop: f32,
@@ -35,6 +38,9 @@ pub struct Rig {
     pub driven: Option<(Vec<Quat>, f32)>,
     /// Joint world matrices of the last evaluated pose (for debug skeleton inspection).
     pub world: Vec<Mat4>,
+    /// Plant each foot in the world while it is in contact and re-solve the leg with the joint-limited IK, so the sine walk cannot skate.
+    pub foot_lock: bool,
+    plant: [Option<Vec3>; 2], plant_w: [f32; 2], travel: f32, prev_fz: [f32; 2], speed_now: f32,
 }
 
 impl Rig {
@@ -51,8 +57,8 @@ impl Rig {
             joints.push(Joint { parent, local_bind, inverse_bind: world.inverse() });
             bind_world.push(world);
         }
-        Ok(Self { skin_matrices: vec![Mat4::IDENTITY; joints.len()], world: bind_world.clone(), joints, bind_world, time: 0.0, phase: 0.0, stride: 0.0, ground: (0.0, 0.0), pelvis_drop: 0.0,
-            look_target: None, look: (0.0, 0.0), hand_target: None, strap: None, hair: vec![], face: Default::default(), overlay: Animator::default(), driven: None })
+        Ok(Self { skin_matrices: vec![Mat4::IDENTITY; joints.len()], world: bind_world.clone(), joints, bind_world, time: 0.0, phase: 0.0, stride: 0.0, gait: 0.0, ground: (0.0, 0.0), pelvis_drop: 0.0,
+            look_target: None, look: (0.0, 0.0), hand_target: None, strap: None, hair: vec![], face: Default::default(), overlay: Animator::default(), driven: None, foot_lock: true, plant: [None; 2], plant_w: [0.0; 2], travel: 0.0, prev_fz: [0.0; 2], speed_now: 0.0 })
     }
 
     /// The character skeleton for the selected character: the 17-joint body plus its face and hair joints.
@@ -102,8 +108,15 @@ impl Rig {
         if !dt.is_finite() || !speed.is_finite() || !vertical_speed.is_finite() || dt <= 0.0 { return; }
         self.time = (self.time + dt) % 1000.0;
         self.stride += ((speed / 6.0).clamp(0.0, 1.4) - self.stride) * (dt * 12.0).min(1.0);
-        self.phase = (self.phase + dt * (5.0 + speed.min(12.0))) % std::f32::consts::TAU;
+        // Cadence follows speed through a cycle length (metres per full stride), so a planted foot's stance distance stays inside what a leg can reach.
+        let cyc = (1.0 + 0.12 * speed.min(12.0)).clamp(1.0, 2.0);
+        self.phase = (self.phase + dt * std::f32::consts::TAU * speed.clamp(0.4, 12.0) / cyc) % std::f32::consts::TAU;
+        self.gait += ((speed / 0.5).clamp(0.0, 1.0) - self.gait) * (dt * 10.0).min(1.0);
         let swing = self.phase.sin() * self.stride * 0.62;
+        let leg_amp = ((cyc / 4.0) / 0.84).min(0.5).asin() * self.gait;
+        let lswing = self.phase.sin() * leg_amp;
+        let half_step = 0.5 * GAIT_DUTY * cyc;
+        let crouch = 0.7 * (0.01 + 0.84 - (0.84f32 * 0.84 - (half_step * 1.05).powi(2)).max(0.04).sqrt());
         let mut rotations = vec![Quat::IDENTITY; self.joints.len()];
         if rotations.len() >= 15 {
             rotations[1] = Quat::from_rotation_x(-self.stride * 0.10) * Quat::from_rotation_y(swing * 0.12);
@@ -111,13 +124,13 @@ impl Rig {
             rotations[6] = Quat::from_rotation_x(swing * 0.8);
             rotations[4] = Quat::from_rotation_x(-0.22 - self.stride * 0.3);
             rotations[7] = rotations[4];
-            rotations[9] = Quat::from_rotation_x(swing);
-            rotations[12] = Quat::from_rotation_x(-swing);
-            rotations[10] = Quat::from_rotation_x((-self.phase.sin()).max(0.0) * self.stride * 0.95);
-            rotations[13] = Quat::from_rotation_x(self.phase.sin().max(0.0) * self.stride * 0.95);
+            rotations[9] = Quat::from_rotation_x(lswing);
+            rotations[12] = Quat::from_rotation_x(-lswing);
+            rotations[10] = Quat::from_rotation_x((-self.phase.sin()).max(0.0) * self.gait * 0.9);
+            rotations[13] = Quat::from_rotation_x(self.phase.sin().max(0.0) * self.gait * 0.9);
             // Ground alignment: the pelvis drops to the lower foot and the higher leg flexes to reach its ground.
             let (gl, gr) = if grounded { self.ground } else { (0.0, 0.0) };
-            let target_drop = gl.min(gr).min(0.0).max(-0.35);
+            let target_drop = (gl.min(gr).min(0.0) - self.gait * crouch).max(-0.35);
             self.pelvis_drop += (target_drop - self.pelvis_drop) * (dt * 14.0).min(1.0);
             // Two-bone IK for equal 0.42 m segments: bending thigh by -a and knee by 2a shortens the leg to 0.84·cos(a).
             let flex = |h: f32, drop: f32| ((0.84 - (h - drop).clamp(0.0, 0.5)) / 0.84).acos();
@@ -157,6 +170,9 @@ impl Rig {
         for j in 0..n { if weights[j] > 0.0 { rotations[j] = rotations[j].slerp(pose[j].r, weights[j]).normalize(); } }
         let mut world = vec![Mat4::IDENTITY; n];
         for i in 0..n { self.eval_joint(i, &rotations, &mut world); }
+        // Layer: foot lock. The root travels `speed` m/s along -z; a foot in contact stays where it landed (in ground space).
+        if self.foot_lock && grounded && n >= 15 { self.travel += speed * dt; self.speed_now = speed;
+            if self.driven.is_none() { if self.gait > 0.02 { self.gait_feet(cyc, &mut rotations, &mut world); } } else { self.lock_feet(dt, &mut rotations, &mut world); } } else { self.plant = [None; 2]; self.plant_w = [0.0; 2]; }
         // Layer: pole-target arm IK on the right arm (6 shoulder, 7 elbow, 8 hand).
         if let Some(target) = self.hand_target.filter(|t| t.is_finite() && n >= 9) {
             let p = |j: usize, w: &[Mat4]| w[j].w_axis.truncate();
@@ -196,6 +212,70 @@ impl Rig {
         self.world = world;
     }
 
+    /// Procedural walk: each foot follows a stance line that cancels the root's travel exactly (so it cannot skate) and a swing arc,
+    /// and the leg follows with the joint-limited two-bone IK. Cadence, stride and crouch all come from the speed.
+    fn gait_feet(&mut self, cyc: f32, rotations: &mut [Quat], world: &mut [Mat4]) {
+        let foot_h = self.bind_world[11].w_axis.y;
+        let (s, speed) = (GAIT_DUTY * cyc, self.speed_now);
+        let lift = (0.07 + 0.015 * speed).min(0.16);
+        for (i, (hip, knee, foot)) in [(9usize, 10usize, 11usize), (12, 13, 14)].into_iter().enumerate() {
+            let p = |j: usize, w: &[Mat4]| w[j].w_axis.truncate();
+            let (h, k, f) = (p(hip, world), p(knee, world), p(foot, world));
+            let ground = if i == 0 { self.ground.0 } else { self.ground.1 };
+            let ph = (self.phase / std::f32::consts::TAU + 0.5 * i as f32).fract();
+            let (z, y) = if ph < GAIT_DUTY { (-s / 2.0 + s * ph / GAIT_DUTY, 0.0) } else {
+                let u = (ph - GAIT_DUTY) / (1.0 - GAIT_DUTY);
+                (s / 2.0 - s * (0.5 - 0.5 * (std::f32::consts::PI * u).cos()), lift * (std::f32::consts::PI * u).sin()) };
+            let rest = Vec3::new(self.bind_world[foot].w_axis.x, foot_h + ground, 0.0);
+            let goal = Vec3::new(rest.x, foot_h + ground + y, z);
+            let mut target = rest + (goal - rest) * self.gait;
+            let reach = (k - h).length() + (f - k).length();
+            if h.distance(target) > reach * 0.995 { target = h + (target - h).normalize_or_zero() * reach * 0.995; }
+            let (nk, nf) = two_bone_ik_limited(h, k, f, target, k + Vec3::new(0.0, 0.0, -0.6), KNEE_BEND);
+            rotations[hip] = rotations[hip] * self.aim_local(hip, world, k - h, nk - h);
+            for j in hip..=foot { self.eval_joint(j, rotations, world); }
+            let k2 = p(knee, world);
+            rotations[knee] = rotations[knee] * self.aim_local(knee, world, p(foot, world) - k2, nf - k2);
+            for j in knee..=foot { self.eval_joint(j, rotations, world); }
+            // Keep the sole level on the ground through stance and let it toe off in swing, so the foot never pitches with the shank.
+            let level = if ph < GAIT_DUTY { 1.0 } else { 0.35 } * self.gait;
+            let (_, pr, _) = world[knee].to_scale_rotation_translation();
+            let flat = pr.inverse();
+            rotations[foot] = Quat::IDENTITY.slerp(flat, level);
+            self.eval_joint(foot, rotations, world);
+        }
+    }
+
+    fn lock_feet(&mut self, dt: f32, rotations: &mut [Quat], world: &mut [Mat4]) {
+        let foot_h = self.bind_world[11].w_axis.y;
+        let pole_dir = Vec3::new(0.0, 0.0, -0.6);
+        for (i, (hip, knee, foot)) in [(9usize, 10usize, 11usize), (12, 13, 14)].into_iter().enumerate() {
+            let p = |j: usize, w: &[Mat4]| w[j].w_axis.truncate();
+            let (h, k, f) = (p(hip, world), p(knee, world), p(foot, world));
+            let ground = if i == 0 { self.ground.0 } else { self.ground.1 };
+            let contact = f.y - foot_h - ground < 0.045;
+            let step = dt / 0.05;
+            self.plant_w[i] = (self.plant_w[i] + if contact { step } else { -step }).clamp(0.0, 1.0);
+            if contact && self.plant[i].is_none() { self.plant[i] = Some(Vec3::new(f.x, foot_h + ground, f.z - self.travel)); }
+            if !contact && self.plant_w[i] <= 0.0 { self.plant[i] = None; }
+            let (Some(pl), true) = (self.plant[i], self.plant_w[i] > 0.0) else { continue };
+            let w = self.plant_w[i];
+            let (lx, lz) = (pl.x, pl.z + self.travel);
+            let mut target = Vec3::new(f.x + (lx - f.x) * w, if contact { pl.y } else { f.y }, f.z + (lz - f.z) * w);
+            let reach = (k - h).length() + (f - k).length();
+            if h.distance(target) > reach * 0.995 {
+                target = h + (target - h).normalize_or_zero() * reach * 0.995;
+                self.plant[i] = Some(Vec3::new(target.x, pl.y, target.z - self.travel));
+            }
+            let (nk, nf) = two_bone_ik_limited(h, k, f, target, k + pole_dir, KNEE_BEND);
+            rotations[hip] = rotations[hip] * self.aim_local(hip, world, k - h, nk - h);
+            for j in hip..=foot { self.eval_joint(j, rotations, world); }
+            let k2 = p(knee, world);
+            rotations[knee] = rotations[knee] * self.aim_local(knee, world, p(foot, world) - k2, nf - k2);
+            for j in knee..=foot { self.eval_joint(j, rotations, world); }
+        }
+    }
+
     fn eval_joint(&self, i: usize, rotations: &[Quat], world: &mut [Mat4]) {
         let joint = &self.joints[i];
         let mut local = joint.local_bind * Mat4::from_quat(rotations[i]);
@@ -220,6 +300,33 @@ fn horizontal_len(d: Vec3) -> f32 { (d.x * d.x + d.z * d.z).sqrt() }
 
 #[cfg(test)]
 mod tests {
+    /// Mean foot slide (m/s, in ground space) over frames where the foot is in contact, at `speed`.
+    fn skate(speed: f32, lock: bool) -> (f32, f32) {
+        let mut r = Rig::body(); r.foot_lock = lock;
+        let (dt, mut travel) = (1.0 / 60.0, 0.0f32);
+        let mut prev: [Option<Vec3>; 2] = [None; 2]; let (mut sum, mut n, mut worst_step) = (0.0f32, 0u32, 0.0f32);
+        let mut knee_min = 9.0f32;
+        for t in 0..360 {
+            r.step(dt, speed, true, 0.0); travel += speed * dt;
+            for (i, (foot, knee)) in [(11usize, 10usize), (14, 13)].into_iter().enumerate() {
+                let f = r.world[foot].w_axis.truncate(); let g = Vec3::new(f.x, f.y, f.z - travel);
+                let in_contact = f.y - r.bind_world[11].w_axis.y < 0.004;
+                if t > 90 && in_contact { if let Some(pv) = prev[i] { let d = Vec3::new(g.x - pv.x, 0.0, g.z - pv.z).length() / dt; sum += d; n += 1; worst_step = worst_step.max(d); } }
+                prev[i] = if in_contact { Some(g) } else { None };
+                let (h, k) = (r.world[knee - 1].w_axis.truncate(), r.world[knee].w_axis.truncate());
+                knee_min = knee_min.min(crate::rigging::bend_angle(h, k, f));
+            }
+        }
+        println!("speed {speed} lock {lock}: mean skate {:.4} m/s worst {:.3} over {n} contact frames, min knee bend {:.3}", sum / n.max(1) as f32, worst_step, knee_min);
+        (sum / n.max(1) as f32, knee_min)
+    }
+    #[test] fn dump_gait() { let mut r = Rig::body(); r.foot_lock = true; let mut tr = 0.0f32;
+        for t in 0..120 { r.step(1.0/60.0, 1.5, true, 0.0); tr += 1.5/60.0; if t > 60 && t % 2 == 0 { let f = r.world[11].w_axis; println!("GAIT t{t} w {:.2} plant {} footL y {:.3} ground-z {:.3} hipY {:.3}", r.plant_w[0], r.plant[0].is_some(), f.y, f.z - tr, r.world[0].w_axis.y); } } }
+    #[test] fn game_rig_foot_lock_cuts_skating() {
+        for sp in [1.5f32, 3.0, 5.0] { let (a, _) = skate(sp, false); let (b, kb) = skate(sp, true);
+            assert!(b < a * 0.5 || b < 0.02, "speed {sp}: locked {b} vs free {a}"); assert!(kb > -0.01, "knee hyperextended {kb}"); }
+    }
+
     use super::*;
     #[test]
     fn inverse_binds_cancel_rest_pose() {
@@ -252,7 +359,7 @@ mod tests {
             for _ in 0..120 { r.step(1.0 / 60.0, speed, true, 0.0); let p = r.skin_matrices[9].transform_point3(r.bind_world[11].w_axis.truncate());
                 peak = peak.max((p.z - r.bind_world[11].w_axis.z).abs()); } peak };
         let (idle, walk, run) = (arm(0.0), arm(3.0), arm(8.0));
-        assert!(idle < 0.02 && walk > idle + 0.1 && run > walk + 0.05, "{idle} {walk} {run}");
+        assert!(idle < 0.02 && walk > idle + 0.1 && run > walk + 0.05, "idle {idle} walk {walk} run {run}");
     }
     #[test]
     fn feet_plant_on_uneven_ground() {
