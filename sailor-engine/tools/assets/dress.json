@@ -1,1 +1,1 @@
-{"run": 3, "from": "cloth-29", "outfit": "summer", "specs": ["skirt_specification.json", "tee_specification.json"], "fabrics": "1,3", "hairs": ["long01", "short02", "bob01", "ponytail01"]}
+{"run": 4, "from": "cloth-40", "outfit": "party", "specs": ["godet_skirt_specification.json", "strapless_top_specification.json"], "fabrics": "crepe,satin", "colors": "#8a1c2b,#1c1c22", "brows": "eyebrow004", "lashes": "eyelashes02", "eye_color": "brown_eye", "hairs": ["short02", "long01"]}

@@ -169,6 +169,10 @@ fn skin_mask(c: vec3<f32>) -> f32 {
         if (all(bumped == bumped)) { n = bumped; }
         albedo *= clamp(cavity, 0.7, 1.0);
     }
+    else if (m == 11) {
+        // MakeHuman eyeball: planar iris texture on the front, glossy cornea
+        albedo = textureSampleLevel(eye_tex, samp, clamp(in.uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+    }
     else if (m == 2) {
         let az = in.uv.y; let th = in.uv.x;
         albedo = textureSampleLevel(eye_tex, samp, vec2<f32>(az / 6.28318 + 0.5, th / 3.14159), 0.0).rgb;
@@ -262,7 +266,7 @@ fn skin_mask(c: vec3<f32>) -> f32 {
             let cloth_spec = mix(0.35 * spec_lobe(nh, nl, nv, vh, rough_gen, 0.04), 1.1 * spec_lobe(nh, nl, nv, vh, clamp(rough_gen, 0.3, 0.7), 0.045), leather);
             let sheen = d_charlie(nh, 0.55) / (4.0 * (nl + nv - nl * nv)) * (albedo * 0.45 + vec3<f32>(0.03)) * sheen_amt;
             var sp = mix(vec3<f32>(cloth_spec) + sheen, vec3<f32>(skin_spec), skin);
-            if (m == 2) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.12, 0.03)); } else if (m == 3) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.25, 0.04)); }
+            if (m == 2 || m == 11) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.12, 0.03)); } else if (m == 3) { sp = vec3<f32>(spec_lobe(nh, nl, nv, vh, 0.25, 0.04)); }
             sp *= spec_scale * clamp(cavity, 0.4, 1.0);
             specular += col * sp * nl * s;
         }

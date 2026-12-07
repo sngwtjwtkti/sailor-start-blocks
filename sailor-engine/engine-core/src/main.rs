@@ -428,30 +428,49 @@ fn main() {
             std::fs::write(format!("{out}/garment_{gi}.obj"), obj).ok();
         }
         std::fs::write(format!("{out}/drape.json"), serde_json::to_string_pretty(&report).unwrap_or_default()).ok();
-        let mut hair_map: Option<image::RgbaImage> = None; // MakeHuman CC0 hair (cards bound to the base mesh), shaded with the engine's two-lobe hair model
-        if let Some(hd) = argv("--mh-hair") {
-            let name = std::path::Path::new(&hd).file_name().and_then(|s| s.to_str()).unwrap_or("hair").to_string();
-            let mc = mhclo::parse(&std::fs::read_to_string(format!("{hd}/{name}.mhclo")).unwrap_or_else(|e| fail(format!("{hd}: {e}")))).unwrap_or_else(|e| fail(e));
+        let mut hair_map: Option<image::RgbaImage> = None; // MakeHuman CC0 hair / brows / lashes (cards bound to the base mesh), shaded with the engine's two-lobe hair model
+        let mut eye_img: Option<image::RgbaImage> = None;  // MakeHuman CC0 eyeballs with iris texture (material 11)
+        if ["--mh-hair", "--mh-brows", "--mh-lashes", "--mh-eyes"].iter().any(|f| argv(f).is_some()) {
             // MakeHuman assets bind to the original MPFB2 base numbering; the body here is compacted, so rebuild that numbering (NaN = not a body vertex)
             let basev: Vec<glam::Vec3> = b.base_all.iter().map(|p| { let p = glam::Vec3::from(*p); glam::Vec3::new((p.x - c.x) * s, (p.y - lo.y) * s, (p.z - c.z) * s) }).collect(); // same normalisation as the body
-            let fitted = mhclo::fit(&mc, &basev).unwrap_or_else(|e| fail(e));
-            let ob = mhclo::parse_obj(&std::fs::read_to_string(format!("{hd}/{}", mc.obj_file)).unwrap_or_else(|e| fail(format!("{hd}: {e}"))));
-            let tex = image::open(format!("{hd}/{name}_diffuse.png")).unwrap_or_else(|e| fail(format!("{hd}: {e}"))).to_rgba8();
-            let base = pos.len() as u32; let mut map: std::collections::HashMap<(u32, u32), u32> = Default::default(); let mut tan: Vec<glam::Vec3> = vec![];
-            for tr in &ob.tris { let mut ids = [0u32; 3];
-                for k in 0..3 { let key = tr[k]; ids[k] = *map.entry(key).or_insert_with(|| { let i = pos.len() as u32; pos.push(fitted[key.0 as usize]); uv.push(ob.vt.get(key.1 as usize).copied().unwrap_or([0.0, 0.0])); cols.push([0.0, 1.0, 0.0]); mats.push(8.0); gregion.push(1.0); tan.push(glam::Vec3::ZERO); i }); }
-                let (p0, p1, p2) = (pos[ids[0] as usize], pos[ids[1] as usize], pos[ids[2] as usize]); let (u0, u1, u2) = (uv[ids[0] as usize], uv[ids[1] as usize], uv[ids[2] as usize]);
-                let (e1, e2, dv1, dv2) = (p1 - p0, p2 - p0, u1[1] - u0[1], u2[1] - u0[1]); let d = e1 * dv2 - e2 * dv1; // direction in which uv.y grows (down the strand)
-                for k in 0..3 { tan[(ids[k] - base) as usize] += d; }
-                idx.extend_from_slice(&ids); }
-            for (i, tg) in tan.iter().enumerate() { let n = tg.normalize_or_zero(); cols[base as usize + i] = if n == glam::Vec3::ZERO { [0.0, -1.0, 0.0] } else { [n.x, n.y, n.z] }; }
-            eprintln!("mh-hair {name}: {} vertices, {} triangles", pos.len() as u32 - base, ob.tris.len()); hair_map = Some(tex);
+            // append one proxy: returns (first vertex, vertex count, texture); mat 8 = hair-like card (strand tangent in colour), 11 = eyeball
+            let mut append = |hd: &str, mat: f32| -> (usize, usize, image::RgbaImage, String) {
+                let name = std::path::Path::new(hd).file_name().and_then(|s| s.to_str()).unwrap_or("proxy").to_string();
+                let mc = mhclo::parse(&std::fs::read_to_string(format!("{hd}/{name}.mhclo")).unwrap_or_else(|e| fail(format!("{hd}: {e}")))).unwrap_or_else(|e| fail(e));
+                let fitted = mhclo::fit(&mc, &basev).unwrap_or_else(|e| fail(e));
+                let ob = mhclo::parse_obj(&std::fs::read_to_string(format!("{hd}/{}", mc.obj_file)).unwrap_or_else(|e| fail(format!("{hd}: {e}"))));
+                let tex_path = ["_diffuse.png", ".png"].iter().map(|x| format!("{hd}/{name}{x}")).find(|p| std::path::Path::new(p).exists()).unwrap_or_else(|| fail(format!("{hd}: no texture for {name}")));
+                let tex = image::open(&tex_path).unwrap_or_else(|e| fail(format!("{tex_path}: {e}"))).to_rgba8();
+                let base = pos.len() as u32; let mut map: std::collections::HashMap<(u32, u32), u32> = Default::default(); let mut tan: Vec<glam::Vec3> = vec![];
+                for tr in &ob.tris { let mut ids = [0u32; 3];
+                    for k in 0..3 { let key = tr[k]; ids[k] = *map.entry(key).or_insert_with(|| { let i = pos.len() as u32; pos.push(fitted[key.0 as usize]); uv.push(ob.vt.get(key.1 as usize).copied().unwrap_or([0.0, 0.0])); cols.push([0.0, 1.0, 0.0]); mats.push(mat); gregion.push(1.0); tan.push(glam::Vec3::ZERO); i }); }
+                    let (p0, p1, p2) = (pos[ids[0] as usize], pos[ids[1] as usize], pos[ids[2] as usize]); let (u0, u1, u2) = (uv[ids[0] as usize], uv[ids[1] as usize], uv[ids[2] as usize]);
+                    let (e1, e2, dv1, dv2) = (p1 - p0, p2 - p0, u1[1] - u0[1], u2[1] - u0[1]); let d = e1 * dv2 - e2 * dv1; // direction in which uv.y grows (down the strand)
+                    for k in 0..3 { tan[(ids[k] - base) as usize] += d; }
+                    idx.extend_from_slice(&ids); }
+                if mat == 8.0 { for (i, tg) in tan.iter().enumerate() { let n = tg.normalize_or_zero(); cols[base as usize + i] = if n == glam::Vec3::ZERO { [0.0, -1.0, 0.0] } else { [n.x, n.y, n.z] }; } }
+                eprintln!("mh-proxy {name}: {} vertices, {} triangles", pos.len() as u32 - base, ob.tris.len());
+                (base as usize, pos.len() - base as usize, tex, name) };
+            let mut cards: Vec<(usize, usize, image::RgbaImage)> = vec![];
+            if let Some(hd) = argv("--mh-hair") { let (b0, n, t, _) = append(&hd, 8.0); cards.push((b0, n, t)); }
+            if let Some(hd) = argv("--mh-brows") { let (b0, n, t, _) = append(&hd, 8.0); cards.push((b0, n, t)); }
+            if let Some(hd) = argv("--mh-lashes") { let (b0, n, t, _) = append(&hd, 8.0); cards.push((b0, n, t)); }
+            if let Some(hd) = argv("--mh-eyes") {
+                let (_, _, _, _) = append(&hd, 11.0);
+                let col = argv("--eye-color").unwrap_or_else(|| "brown_eye".into()); let ep = format!("{}/../materials/{col}.png", hd.trim_end_matches('/'));
+                eye_img = Some(image::open(&ep).unwrap_or_else(|e| fail(format!("{ep}: {e}"))).to_rgba8()); }
+            if !cards.is_empty() { // one atlas for hair, brows and lashes: textures side by side, uv.x remapped
+                let sz = 1024u32; let mut atlas = image::RgbaImage::new(sz * cards.len() as u32, sz);
+                for (k, (b0, n, t)) in cards.iter().enumerate() {
+                    let r = image::imageops::resize(t, sz, sz, image::imageops::FilterType::Triangle); image::imageops::replace(&mut atlas, &r, (k as u32 * sz) as i64, 0);
+                    for i in *b0..*b0 + *n { uv[i][0] = (uv[i][0].clamp(0.0, 1.0) + k as f32) / cards.len() as f32; } }
+                hair_map = Some(atlas); }
         }
         // everything above this line is pushed to the combined arrays; `region` must cover every vertex
         let mut region = vec![1.0f32; body.len()]; region.extend(gregion);
         region.resize(pos.len(), 1.0);
         let mut hm = hero_render::build_mesh_ex(&pos, &uv, &idx, &region, &mats, &cols, image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 200, 200, 255])));
-        hm.hair_map = hair_map; hm.fabrics = fablib;
+        hm.hair_map = hair_map; hm.eye_map = eye_img; hm.fabrics = fablib;
         let shots = vec![
             hero_render::Shot { name: "drape_front".into(), eye: glam::Vec3::new(0.0, 1.05, 5.2), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },
             hero_render::Shot { name: "drape_three_quarter".into(), eye: glam::Vec3::new(-2.6, 1.15, 4.5), target: glam::Vec3::new(0.0, 0.88, 0.0), fov_deg: 22.0, w: 1000, h: 1250 },

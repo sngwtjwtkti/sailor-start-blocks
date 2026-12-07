@@ -36,9 +36,11 @@ jobs:
           J=sailor-engine/tools/assets/dress.json
           SPECS=$(python3 -c "import json;print(' '.join('sailor-engine/tools/garments/specs/'+g for g in json.load(open('$J'))['specs']))")
           FAB=$(python3 -c "import json;print(json.load(open('$J'))['fabrics'])")
+          COL=$(python3 -c "import json;print(json.load(open('$J')).get('colors',''))"); BROWS=$(python3 -c "import json;print(json.load(open('$J')).get('brows',''))")
+          LASH=$(python3 -c "import json;print(json.load(open('$J')).get('lashes',''))"); EYE=$(python3 -c "import json;print(json.load(open('$J')).get('eye_color',''))")
           mkdir -p out
           for H in $(python3 -c "import json;print(' '.join(json.load(open('$J'))['hairs']))"); do
-            SAILOR_DRAPE_CACHE=/tmp/draped $ENG --drape $BODY $SPECS --fabrics $FAB --mh-hair /tmp/res/assets-mh/hair/$H --out out/$H --samples 16 2>&1 | tail -15 | tee out/$H.log
+            SAILOR_DRAPE_CACHE=/tmp/draped $ENG --drape $BODY $SPECS --fabrics $FAB ${COL:+--colors $COL} --mh-hair /tmp/res/assets-mh/hair/$H ${BROWS:+--mh-brows /tmp/res/assets-mh/eyebrows/$BROWS} ${LASH:+--mh-lashes /tmp/res/assets-mh/eyelashes/$LASH} --mh-eyes /tmp/res/assets-mh/eyes/high-poly --eye-color ${EYE:-brown_eye} --out out/$H --samples 16 2>&1 | tail -15 | tee out/$H.log
           done
       - name: Publish
         if: always()
