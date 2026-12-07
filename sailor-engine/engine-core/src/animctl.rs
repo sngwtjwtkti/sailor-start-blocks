@@ -58,16 +58,19 @@ pub const MATCH_BLEND: f32 = 0.15;
 /// Motion-matching state owned by a controller: the feature database, the matcher cursor, and the mapping from database clips to controller clips.
 struct MatchDriver { db: Db, matcher: Matcher, fps: f32, map: Vec<usize>, acc: f32, last: Pose, xfade: Option<(Pose, f32)>, blend: f32 }
 
-pub struct Controller { clips: Vec<Clip>, states: Vec<State>, transitions: Vec<Transition>, pub params: BTreeMap<String, f32>, cur: usize, phase: f32, fade: Option<Fade>, driver: Option<MatchDriver> }
+pub struct Controller { clips: Vec<Clip>, states: Vec<State>, transitions: Vec<Transition>, pub params: BTreeMap<String, f32>, cur: usize, phase: f32, fade: Option<Fade>, driver: Option<MatchDriver>, footlock: Option<crate::footlock::FootLock> }
 impl Controller {
     pub fn new(clips: Vec<Clip>, states: Vec<State>, transitions: Vec<Transition>) -> Self {
-        Self { clips, states, transitions, params: BTreeMap::new(), cur: 0, phase: 0.0, fade: None, driver: None }
+        Self { clips, states, transitions, params: BTreeMap::new(), cur: 0, phase: 0.0, fade: None, driver: None, footlock: None }
     }
     /// Attach a motion-matching database. `map[i]` is the controller clip that database clip `i` was built from; `fps` is the database frame rate.
     pub fn with_matching(mut self, db: Db, fps: f32, map: Vec<usize>, start_clip: usize) -> Self {
         self.driver = Some(MatchDriver { db, matcher: Matcher::new(start_clip, 0), fps: fps.max(1.0), map, acc: 0.0, last: Vec::new(), xfade: None, blend: MATCH_BLEND });
         self
     }
+    /// Plant the feet of the output pose while they are in ground contact (see `footlock`). The pose must use the humanoid joint order of `mocap::Skel`.
+    pub fn with_foot_lock(mut self, skel: crate::mocap::Skel, p: &crate::mocap::Proportions) -> Self { self.footlock = Some(crate::footlock::FootLock::new(skel, p)); self }
+    pub fn foot_lock_corrections(&self) -> u32 { self.footlock.as_ref().map_or(0, |f| f.corrections) }
     /// Seconds spent blending away from the old pose when matching switches clip (0 = hard cut).
     pub fn set_match_blend(&mut self, secs: f32) { if let Some(d) = self.driver.as_mut() { d.blend = secs.max(0.0); } }
     /// (database clip, frame) the matcher is currently showing.
@@ -153,6 +156,7 @@ impl Controller {
             if f.t < f.dur { self.fade = Some(f); }
         }
         pose[0].t.x = 0.0; pose[0].t.z = 0.0;
+        if let Some(fl) = self.footlock.as_mut() { fl.apply(&mut pose, delta, dt); }
         (pose, delta)
     }
 }
@@ -260,5 +264,28 @@ mod tests {
         assert!(smooth.matched_clip().is_some()); eprintln!("MATCH steady {base:.3} blended-switching {sm:.3} hard-cut {ct:.3} rad/tick");
         assert!(sm <= base * 2.0 + 0.06, "blended switches stay near the natural step: steady {base:.3}, switching {sm:.3} rad/tick");
         assert!(ct > sm, "a hard cut is rougher ({ct:.3} vs {sm:.3}), so the blend is doing the work");
+    }
+
+    fn skate_of(c: &mut Controller, secs: usize, demand: impl Fn(usize) -> f32) -> (f32, f32, f32) {
+        use crate::mocap::{Frame, Motion};
+        let (p, sk) = (Proportions::default(), Skel::humanoid(&Proportions::default()));
+        let (mut frames, mut travel) = (vec![], Vec3::ZERO);
+        for i in 0..secs * 60 {
+            c.set("vz", demand(i)); let (pose, d) = c.update(1.0 / 60.0); travel += d;
+            if i >= 90 { frames.push(Frame { root: Vec3::new(travel.x, pose[0].t.y, travel.z), rots: pose.iter().map(|b| b.r).collect() }); }
+        }
+        let r = crate::motion_qa::analyze(&sk, &p, &Motion { fps: 60.0, frames }, true); (r.skate, r.penetration, r.pop)
+    }
+    #[test]
+    fn foot_lock_cuts_foot_skating_through_speed_changes() {
+        let (p, sk) = (Proportions::default(), Skel::humanoid(&Proportions::default()));
+        let demand = |i: usize| if (i / 90) % 2 == 0 { 0.4 } else { 1.1 };
+        let (off, _, pop_off) = skate_of(&mut matched(), 12, demand);
+        let mut locked = matched().with_foot_lock(sk, &p); let (on, pen, pop_on) = skate_of(&mut locked, 12, demand);
+        eprintln!("FOOTLOCK skate (fraction of hip height per second, gate 0.02): off {off:.4} -> on {on:.4}; penetration {pen:.4} m; pop {pop_off:.4} -> {pop_on:.4}; {} corrected ticks", locked.foot_lock_corrections());
+        assert!(locked.foot_lock_corrections() > 100, "the lock actually engaged");
+        assert!(on <= 0.02, "skating meets the 2%-of-hip-height-per-second gate: {off:.4} -> {on:.4}");
+        assert!(pop_on < 0.1, "no single-frame pops (gate: < 10% of hip height): {pop_off:.4} -> {pop_on:.4}");
+        assert!(pen < 0.01, "the lock never pushes a foot through the floor: {pen}");
     }
 }

@@ -63,6 +63,7 @@ pub mod judge;
 pub mod mocap;
 pub mod motion_qa;
 pub mod motion_fix;
+pub mod footlock;
 pub mod skin_qa;
 pub mod fit_humanoid;
 pub mod transport;

@@ -128,7 +128,7 @@
 
 ## Sailor Engine Phase 4 (articulation & skinning)
 - Done: kinematic compiler, coupled weights, DQS, eyes/teeth/gums/tongue, 52 ARKit shapes, ROM sweeps with correctives, SG-003 (107/109).
-- Open: human arm/shoulder limit poses still fold 3.1–3.5% of joint-band skin (gate is 2%); shoulder limits are ±2.6 rad on all axes, wider than anatomy.
+- Re-measured 7 Dec 2026 (release, `--sg003`): SG-003 is 169/169 across the six pilots; ROM folds after repair are 0.28% humanoid, 0.29% quadruped, 0.24% winged, 0.05% serpentine (gate 2%). The earlier 3.1–3.5% shoulder figure is stale: ball joints already use anatomically calibrated asymmetric ranges (`forge/assemble.rs`, shoulder flexion -1.0..2.6, twist ±1.4); only shoulder abduction is still ±2.6 rad.
 - Open: learned rig predictors (TokenRig/Puppeteer) not connected; FACS shapes are procedural, not sculpted; mouth has no skin opening.
 
 ## Sailor Engine Phase 5 (animator control rig)
@@ -184,3 +184,9 @@
 - [ ] Complete per-morphology anatomical limit calibration and obtain technical-artist/animator visual approval after automated Blender/OpenUSD round-trips pass.
 
 **Status:** F3 has a new integrated deterministic IR and initial executable solvers, but remains in progress. No compiled/green CI result or learned-model inference result is claimed yet.
+
+## Real-time animation wiring (7 Dec 2026)
+- [x] Legacy real-time IK has joint limits: `rigging::two_bone_ik_limited` with `KNEE_BEND` / `ELBOW_BEND`, used by `ik::plant_leg`, `mocap::solve_leg` and the in-game arm IK. Unit test shows the old solver folds past the limit; the new one never does and keeps lengths exact.
+- [x] Motion matching is connected to the animation controller: `animctl::Motion::Matched`, `Clip::from_motion`, `Controller::with_matching`, with a switch blend. Measured: root speed 0.800 m/s for a 0.8 request; clip-switch step 0.257 rad/tick blended vs 0.544 hard cut.
+- [x] Runtime foot lock (`footlock.rs`, `Controller::with_foot_lock`): on a run that alternates 0.4 and 1.1 m/s demand every 1.5 s, foot skating falls from 0.131 to 0.013 of hip height per second (gate 0.02), penetration 0, single-frame pop 0.058 (gate < 0.1; unlocked 0.046).
+- [ ] Not yet connected: the lock and matching are exercised on the `mocap::Skel` humanoid; the game's `rigging::Animator` character (`animation.rs`) does not use them yet, and no learned rigging/motion model has run (checkpoints and commercial rights not pinned).
