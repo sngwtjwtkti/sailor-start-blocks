@@ -35,11 +35,16 @@ export function notFound() {
 }
 
 /** Downloads a game bundle and returns it ready to play. Free games carry the Sailor badge. */
-export async function serveGame(id: string, bundlePath: string, watermark: boolean) {
+export async function serveGame(id: string, bundlePath: string, watermark: boolean, request?: Request) {
+  const { gate } = await import("@/lib/paid-games.server");
+  const blocked = await gate(id, request);
+  if (blocked) return blocked;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const file = await supabaseAdmin.storage.from("game-builds").download(bundlePath);
   if (file.error || !file.data) return notFound();
   let html = await file.data.text();
+  // Play counts for the store: best-effort, never slows or breaks the game (does nothing until the store migration is applied).
+  void Promise.resolve(supabaseAdmin.rpc("store_record_play" as never, { _game: id } as never)).then(() => undefined, () => undefined);
   if (bundlePath.endsWith("/godot.json")) {
     const { godotShell, parseManifest } = await import("@/lib/godot-shell");
     const m = parseManifest(html);
@@ -69,12 +74,12 @@ export async function serveGame(id: string, bundlePath: string, watermark: boole
 }
 
 /** Free address: <slug>.<root>. Paid: an active custom domain (no badge). */
-export async function serveByHost(slug: string | null, domain: string | null) {
+export async function serveByHost(slug: string | null, domain: string | null, request?: Request) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data } = await supabaseAdmin.rpc("public_game_by_host" as never, { _slug: slug, _domain: domain } as never);
   const row = (data as unknown as { id: string; bundle_path: string; watermark: boolean }[] | null)?.[0];
   if (!row) return notFound();
-  return serveGame(row.id, row.bundle_path, row.watermark);
+  return serveGame(row.id, row.bundle_path, row.watermark, request);
 }
 
 /** Decides whether a request's host belongs to a game instead of the Sailor app. */

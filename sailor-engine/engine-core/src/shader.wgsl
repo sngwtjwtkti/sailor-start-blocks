@@ -93,7 +93,7 @@ fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xff
     let tile = ii / GRASS_STRIDE; let b = ii % GRASS_STRIDE; let td = grass_tiles.t[tile];
     if (f32(b) >= td.w) { return o; }
     let level = u32(round(log2(td.z / 32.0)));
-    let seed = gh(b ^ gh(bitcast<u32>(i32(td.x)) * 73856093u ^ bitcast<u32>(i32(td.y)) * 19349663u ^ level));
+    let seed = gh(b ^ gh((bitcast<u32>(i32(td.x)) * 73856093u) ^ (bitcast<u32>(i32(td.y)) * 19349663u) ^ level));
     let x = td.x + gr(seed, 0u) * td.z; let z = td.y + gr(seed, 1u) * td.z;
     if (distance(vec2<f32>(x, z), g.eye.xz) > 110.0 * f32(1u << level)) { return o; }
     let y = t_height(x, z);
@@ -250,7 +250,7 @@ fn tri_normal(n: vec3<f32>, w: vec3<f32>, tx: vec3<f32>, ty: vec3<f32>, tz: vec3
 }
 // CPU mirror: skin_micro.rs. Continuous pore relief in metres, never pigment speckles.
 fn micro_hash(c: vec3<i32>, seed: u32) -> f32 {
-    var h = bitcast<u32>(c.x)*374761393u ^ bitcast<u32>(c.y)*668265263u ^ bitcast<u32>(c.z)*2246822519u ^ seed;
+    var h = (bitcast<u32>(c.x)*374761393u) ^ (bitcast<u32>(c.y)*668265263u) ^ (bitcast<u32>(c.z)*2246822519u) ^ seed;
     h = (h ^ (h >> 13u))*1274126177u; return f32(h & 65535u)/65535.0;
 }
 fn micro_relief(p: vec3<f32>, lips: bool) -> f32 {

@@ -116,7 +116,27 @@ things keep happening, dead rules, something at stake, feedback to the player, l
 finds broken, trivial and dead games, not a human's taste.
 
 ## Movement and camera (additive, all optional)
-`player.air_jumps` (0..3 extra mid-air jumps), `player.dash` `{speed 8..40, secs 0.05..0.6, cooldown 0..5}` (key X; emits event `dash` for rules), `player.camera` `{mode: follow|top_down|side|isometric|first_person|fixed, distance 3..30, dof 0..1, motion_blur 0..1}` (`dof` and `motion_blur` default to 0: the image is sharp unless the game asks for blur). Prefer `preset`: `side_scroller` (depth-locked 2.5D), `top_down`, `isometric` (orthographic, walls fade), `third_person` (pulls in at walls), `first_person`, `fixed_cam` (+`at:[x,y,z]`), `racing_chase`. A preset replaces `mode` and sets lens, occlusion and movement lock together; override one part with `projection` (perspective|orthographic), `fov` (20..110), `lock` (none|x|z), `occlusion` (none|pull_in|fade) to make hybrids. The judge fails games whose camera hides or loses the player in most spots of the arena. Fixed camera modes lock the view so controls are world-aligned. The built-in test bot does not use air jumps or dashes, so make the game winnable without them and use them for bonuses/shortcuts, or add a rule path the bot can take. Example: `breadth/visible/ledge_hopper.json`.
+`player.air_jumps` (0..3 extra mid-air jumps), `player.dash` `{speed 8..40, secs 0.05..0.6, cooldown 0..5}` (key X; emits event `dash` for rules), `player.camera` `{mode: follow|top_down|side|isometric|first_person, distance 3..30}`. Fixed camera modes lock the view so controls are world-aligned. The built-in test bot does not use air jumps or dashes, so make the game winnable without them and use them for bonuses/shortcuts, or add a rule path the bot can take. Example: `breadth/visible/ledge_hopper.json`.
+
+## Monetization (optional `monetization` block)
+
+Sell things and show ads inside a game. The engine never talks to a payment or ad network: it raises messages and the host (the web page, or `SimHost` in tests) answers.
+
+```json
+"monetization": {
+  "shop": [{ "id": "repair_kit", "name": "Repair kit", "description": "...", "price_usd": 0.99, "kind": "repeat", "icon": "build",
+             "grants": [{ "act": "heal_player", "amount": 100 }] }],
+  "rewarded": [{ "id": "free_repair", "label": "Watch an ad: repair", "reward": [{ "act": "heal_player", "amount": 60 }], "cooldown": 90, "max_per_run": 3 }],
+  "interstitial": { "on": ["lose"], "min_gap": 90 }
+}
+```
+
+- Prices $0.50 to $99.99, up to 30 items; `kind` is `once` (permanent unlock) or `repeat`. Every item needs at least one grant.
+- Each item sets the variable `owned_<id>` (usable in HUD text and conditions without declaring it).
+- Actions: `open_shop`, `show_rewarded {ad}`, `show_interstitial`. Players open the shop with Tab (the game freezes while it is open). Interstitials respect `min_gap` (30 s or more).
+- A grant or reward runs only after the host confirms a purchase or a fully watched ad; a refused payment or skipped ad changes nothing.
+- Host protocol (JSON): engine to host `{"op":"buy","item"}` / `{"op":"ad","kind":"rewarded|interstitial","id"}`; host to engine `{"op":"purchased","item"}`, `{"op":"purchase_failed","item"}`, `{"op":"ad_done","id","ok"}`, `{"op":"restore","item","times"}` (a verified earlier purchase). Browser: `Player.host_take()` / `Player.host_apply(json)`.
+- `engine-core --shop-test game.json` buys everything and watches every ad against a simulated host; `--shop-catalog game.json` prints the catalog JSON the Sailor shop API stores (`shop/<game>.json`) so the site can charge for the same items.
 
 ## Environment (additive, optional)
 `environment` `{biome: forest|meadow|rocky|grove, mood: dawn|morning|noon|golden_hour|dusk|night, hour: 0..24 (wins over mood), density 0.2..2, seed, focal: [x, z]}`. Without it a game keeps the default landscape. With it the engine composes the land around the arena in three depth bands, keeps the view to `focal` open (default: straight ahead, down -Z), lays a line of rocks and bushes toward it and places a landmark there; it tries six variants and keeps the best by the art director's score. The judge fails games whose landscape fails clearance, open vista or scores under 45/100, and warns under 80. Only trees, bushes and rocks exist so far. Third-party assets must be listed in an asset manifest (`assetkit`): CC0, MIT, Apache-2.0 or Sailor-generated, or CC-BY with an attribution line; share-alike, non-commercial and unknown licences are rejected.

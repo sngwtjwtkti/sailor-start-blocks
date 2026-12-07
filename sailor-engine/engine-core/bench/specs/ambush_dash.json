@@ -1,0 +1,152 @@
+{
+ "sailor": 1,
+ "name": "Ambush Dash",
+ "description": "Reach the exit. Ambushers appear near you.",
+ "world": {
+  "half": [
+   12,
+   24
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   20
+  ],
+  "speed": 7.5,
+  "dash": {
+   "speed": 18,
+   "secs": 0.2,
+   "cooldown": 1.2
+  }
+ },
+ "templates": {
+  "amb": {
+   "shape": "box",
+   "size": [
+    0.5,
+    1,
+    0.5
+   ],
+   "color": [
+    0.6,
+    0.1,
+    0.6,
+    1
+   ],
+   "tags": [
+    "enemy"
+   ],
+   "health": 15,
+   "lifetime": 6,
+   "behavior": {
+    "kind": "chase",
+    "speed": 3,
+    "sight": 40
+   }
+  },
+  "exit": {
+   "shape": "box",
+   "size": [
+    2,
+    0.1,
+    2
+   ],
+   "color": [
+    0.2,
+    0.9,
+    0.5,
+    1
+   ],
+   "tags": [
+    "exit"
+   ],
+   "on_touch": [
+    {
+     "act": "win",
+     "message": "MADE IT"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "exit",
+   "at": [
+    0,
+    0.1,
+    -22
+   ]
+  }
+ ],
+ "spawners": [
+  {
+   "template": "amb",
+   "every": 2.5,
+   "min": [
+    -10,
+    1,
+    -20
+   ],
+   "max": [
+    10,
+    1,
+    20
+   ],
+   "max_alive": 4,
+   "near_player": 9,
+   "avoid_player": 5
+  }
+ ],
+ "rules": [
+  {
+   "id": "swing",
+   "when": {
+    "on": "event",
+    "name": "action"
+   },
+   "cooldown": 0.3,
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 3,
+     "amount": 15
+    }
+   ]
+  },
+  {
+   "id": "bite",
+   "when": {
+    "on": "every",
+    "seconds": 1
+   },
+   "if": {
+    "test": "near",
+    "tag": "enemy",
+    "within": 1.6
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 6
+    }
+   ]
+  }
+ ],
+ "time_limit": 60,
+ "objective": [
+  {
+   "text": "REACH THE EXIT"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "exit"
+  ],
+  "avoid": [
+   "enemy"
+  ]
+ }
+}

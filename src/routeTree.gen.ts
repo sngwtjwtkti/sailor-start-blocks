@@ -15,6 +15,9 @@ import { Route as TermsRouteImport } from './routes/Terms'
 import { Route as AdsDottxtRouteImport } from './routes/ads[.]txt'
 import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
 import { Route as ApiAdsRouteImport } from './routes/api/ads'
+import { Route as ApiLabPublishRouteImport } from './routes/api/lab.publish'
+import { Route as ApiLabSpecRouteImport } from './routes/api/lab.spec'
+import { Route as ApiStoreRouteImport } from './routes/api/store'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiPayoutsRouteImport } from './routes/api/payouts'
 import { Route as ApiPlayKeyRouteImport } from './routes/api/play-key'
@@ -74,6 +77,21 @@ const DotwellKnownAssetlinksDotjsonRoute =
     path: '/.well-known/assetlinks.json',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiLabSpecRoute = ApiLabSpecRouteImport.update({
+  id: '/api/lab/spec',
+  path: '/api/lab/spec',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStoreRoute = ApiStoreRouteImport.update({
+  id: '/api/store',
+  path: '/api/store',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiLabPublishRoute = ApiLabPublishRouteImport.update({
+  id: '/api/lab/publish',
+  path: '/api/lab/publish',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAdsRoute = ApiAdsRouteImport.update({
   id: '/api/ads',
   path: '/api/ads',
@@ -248,6 +266,9 @@ export interface FileRoutesByFullPath {
   '/ads.txt': typeof AdsDottxtRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
+  '/api/lab/publish': typeof ApiLabPublishRoute
+  '/api/lab/spec': typeof ApiLabSpecRoute
+  '/api/store': typeof ApiStoreRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
   '/api/play-key': typeof ApiPlayKeyRoute
@@ -288,6 +309,9 @@ export interface FileRoutesByTo {
   '/ads.txt': typeof AdsDottxtRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
+  '/api/lab/publish': typeof ApiLabPublishRoute
+  '/api/lab/spec': typeof ApiLabSpecRoute
+  '/api/store': typeof ApiStoreRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
   '/api/play-key': typeof ApiPlayKeyRoute
@@ -329,6 +353,9 @@ export interface FileRoutesById {
   '/ads.txt': typeof AdsDottxtRoute
   '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/api/ads': typeof ApiAdsRoute
+  '/api/lab/publish': typeof ApiLabPublishRoute
+  '/api/lab/spec': typeof ApiLabSpecRoute
+  '/api/store': typeof ApiStoreRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/payouts': typeof ApiPayoutsRoute
   '/api/play-key': typeof ApiPlayKeyRoute
@@ -371,6 +398,9 @@ export interface FileRouteTypes {
     | '/ads.txt'
     | '/.well-known/assetlinks.json'
     | '/api/ads'
+    | '/api/lab/publish'
+    | '/api/lab/spec'
+    | '/api/store'
     | '/api/domains'
     | '/api/payouts'
     | '/api/play-key'
@@ -411,6 +441,9 @@ export interface FileRouteTypes {
     | '/ads.txt'
     | '/.well-known/assetlinks.json'
     | '/api/ads'
+    | '/api/lab/publish'
+    | '/api/lab/spec'
+    | '/api/store'
     | '/api/domains'
     | '/api/payouts'
     | '/api/play-key'
@@ -451,6 +484,9 @@ export interface FileRouteTypes {
     | '/ads.txt'
     | '/.well-known/assetlinks.json'
     | '/api/ads'
+    | '/api/lab/publish'
+    | '/api/lab/spec'
+    | '/api/store'
     | '/api/domains'
     | '/api/payouts'
     | '/api/play-key'
@@ -492,6 +528,9 @@ export interface RootRouteChildren {
   AdsDottxtRoute: typeof AdsDottxtRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiAdsRoute: typeof ApiAdsRoute
+  ApiLabPublishRoute: typeof ApiLabPublishRoute
+  ApiLabSpecRoute: typeof ApiLabSpecRoute
+  ApiStoreRoute: typeof ApiStoreRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
   ApiPayoutsRoute: typeof ApiPayoutsRoute
   ApiPlayKeyRoute: typeof ApiPlayKeyRoute
@@ -568,6 +607,27 @@ declare module '@tanstack/react-router' {
       path: '/api/ads'
       fullPath: '/api/ads'
       preLoaderRoute: typeof ApiAdsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/lab/publish': {
+      id: '/api/lab/publish'
+      path: '/api/lab/publish'
+      fullPath: '/api/lab/publish'
+      preLoaderRoute: typeof ApiLabPublishRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/lab/spec': {
+      id: '/api/lab/spec'
+      path: '/api/lab/spec'
+      fullPath: '/api/lab/spec'
+      preLoaderRoute: typeof ApiLabSpecRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/store': {
+      id: '/api/store'
+      path: '/api/store'
+      fullPath: '/api/store'
+      preLoaderRoute: typeof ApiStoreRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/domains': {
@@ -804,6 +864,9 @@ const rootRouteChildren: RootRouteChildren = {
   AdsDottxtRoute: AdsDottxtRoute,
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiAdsRoute: ApiAdsRoute,
+  ApiLabPublishRoute: ApiLabPublishRoute,
+  ApiLabSpecRoute: ApiLabSpecRoute,
+  ApiStoreRoute: ApiStoreRoute,
   ApiDomainsRoute: ApiDomainsRoute,
   ApiPayoutsRoute: ApiPayoutsRoute,
   ApiPlayKeyRoute: ApiPlayKeyRoute,

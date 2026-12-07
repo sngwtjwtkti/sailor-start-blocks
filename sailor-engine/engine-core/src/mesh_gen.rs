@@ -34,9 +34,9 @@ pub fn surface_nets(f: &dyn Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> (
 pub fn surface_nets_par(f: &(dyn Fn(Vec3) -> f32 + Sync), lo: Vec3, hi: Vec3, step: f32) -> (Vec<Vec3>, Vec<Vec3>, Vec<[u32; 3]>) {
     let n = ((hi - lo) / step).ceil().as_ivec3() + 1; let (nx, ny, nz) = (n.x as usize, n.y as usize, n.z as usize);
     let mut s = vec![0f32; nx * ny * nz];
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    let threads = crate::par::parallelism().clamp(1, 16);
     let slab = nx * ny; let per = nz.div_ceil(threads).max(1);
-    std::thread::scope(|sc| { for (c, chunk) in s.chunks_mut(slab * per).enumerate() { sc.spawn(move || {
+    crate::par::scope(|sc| { for (c, chunk) in s.chunks_mut(slab * per).enumerate() { sc.spawn(move || {
         for (k, v) in chunk.iter_mut().enumerate() { let i = c * slab * per + k; let (x, y, z) = (i % nx, (i / nx) % ny, i / slab);
             *v = f(lo + Vec3::new(x as f32, y as f32, z as f32) * step); } }); } });
     nets_from_samples(f, s, lo, step, (nx, ny, nz))
@@ -282,7 +282,9 @@ pub fn humanoid() -> (Vec<Vertex>, Vec<u32>) {
 #[cfg(test)]
 fn legacy_humanoid() -> (Vec<Vertex>, Vec<u32>) { extract_humanoid(false) }
 #[cfg_attr(not(test), allow(dead_code))] // legacy single-surface humanoid, kept as a test asset
-fn extract_humanoid(body_only: bool) -> (Vec<Vertex>, Vec<u32>) {
+pub fn extract_humanoid(body_only: bool) -> (Vec<Vertex>, Vec<u32>) { extract_humanoid_at(body_only, HUMANOID_STEP) }
+/// `step` is the surface-nets cell size in metres: larger is coarser and much faster (cost grows with 1/step³).
+pub fn extract_humanoid_at(body_only: bool, step: f32) -> (Vec<Vertex>, Vec<u32>) {
     let rig = Rig::humanoid(); let f = humanoid_sdf(&rig);
     let cap_y = crate::character::head_origin(&rig).y - 0.06;
     let f = |p: Vec3| if body_only {
@@ -291,7 +293,7 @@ fn extract_humanoid(body_only: bool) -> (Vec<Vertex>, Vec<u32>) {
         let central_cap = (p.y-cap_y).min(0.13-p.x.abs());
         f(p).max(central_cap).max(p.y-cap_y-0.08).max(neck_limit)
     } else { f(p) };
-    let (pos, nrm, tris) = surface_nets(&f, Vec3::new(-0.6, -0.12, -0.35), Vec3::new(0.6, 1.95, 0.35), HUMANOID_STEP);
+    let (pos, nrm, tris) = surface_nets(&f, Vec3::new(-0.6, -0.12, -0.35), Vec3::new(0.6, 1.95, 0.35), step);
     let bs = bones(&rig);
     let verts = pos.iter().zip(&nrm).map(|(p, n)| {
         let mut v = vert(*p, *n, [0.0, 0.0]);

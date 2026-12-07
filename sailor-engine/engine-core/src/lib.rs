@@ -2,6 +2,8 @@
 //! No window or OS code lives here; `src/main.rs` is the thin binary on top.
 #![allow(dead_code)]
 
+pub mod mhclo;
+pub mod garment;
 pub mod ai;
 pub mod perspective;
 pub mod environment;
@@ -23,7 +25,11 @@ pub mod audio;
 pub mod bot_qa;
 pub mod feel;
 pub mod telemetry;
+pub mod par;
+pub mod envx;
 pub mod script;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 pub mod replay;
 pub mod gas;
 pub mod behavior;
@@ -102,6 +108,25 @@ pub mod face_cage;
 pub mod face_loops;
 pub mod facs;
 pub mod facial_channels;
+pub mod face_perf;
+pub mod rig_correctives;
+pub mod char_accept;
+pub mod mocap_import;
+pub mod wrinkles;
+pub mod face_autorig;
+pub mod ict_import;
+pub mod anny_import;
+pub mod body_rig;
+pub mod char_fit;
+pub mod hero_render;
+pub mod fabrics;
+pub mod head_swap;
+pub mod skin_maps;
+pub mod eye_maps;
+pub mod material_maps;
+pub mod hair_cards;
+pub mod body_layer;
+pub mod fbx_export;
 pub mod character_anatomy;
 pub mod character_face_rig;
 pub mod skin_micro;
@@ -113,6 +138,9 @@ pub mod camera;
 pub mod ecs;
 pub mod renderer;
 pub mod sim;
+pub mod carmodels;
+pub mod uipack;
+pub mod monetize;
 pub mod terrain;
 pub mod lighting;
 pub mod dcc;

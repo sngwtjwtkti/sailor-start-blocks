@@ -1,0 +1,144 @@
+{
+ "sailor": 1,
+ "name": "Zombie Yard",
+ "description": "Hold out for 60 seconds. Swing with F.",
+ "world": {
+  "half": [
+   16,
+   16
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 6.5
+ },
+ "templates": {
+  "zombie": {
+   "shape": "box",
+   "size": [
+    0.55,
+    1.1,
+    0.55
+   ],
+   "color": [
+    0.4,
+    0.6,
+    0.35,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "zombie"
+   ],
+   "health": 30,
+   "behavior": {
+    "kind": "chase",
+    "speed": 2.2,
+    "sight": 60
+   },
+   "on_death": [
+    {
+     "act": "add",
+     "var": "score",
+     "value": 20
+    }
+   ]
+  }
+ },
+ "spawners": [
+  {
+   "template": "zombie",
+   "every": 2.2,
+   "min": [
+    -15,
+    1.1,
+    -15
+   ],
+   "max": [
+    15,
+    1.1,
+    15
+   ],
+   "max_alive": 4,
+   "avoid_player": 10
+  }
+ ],
+ "rules": [
+  {
+   "id": "swing",
+   "when": {
+    "on": "event",
+    "name": "action"
+   },
+   "cooldown": 0.3,
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 2.8,
+     "amount": 15
+    }
+   ]
+  },
+  {
+   "id": "bite",
+   "when": {
+    "on": "every",
+    "seconds": 1
+   },
+   "if": {
+    "test": "near",
+    "tag": "enemy",
+    "within": 1.8
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 4
+    }
+   ]
+  },
+  {
+   "id": "heal",
+   "when": {
+    "on": "removed",
+    "tag": "zombie"
+   },
+   "do": [
+    {
+     "act": "heal_player",
+     "amount": 6
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "time",
+  "op": ">=",
+  "value": 60
+ },
+ "hud": [
+  {
+   "text": "SURVIVE {time}/60"
+  },
+  {
+   "text": "SCORE {score}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "PRESS F TO SWING"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "enemy"
+  ],
+  "give_up": 100
+ }
+}

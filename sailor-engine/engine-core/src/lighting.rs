@@ -59,7 +59,7 @@ pub enum TimeOfDay { Day, Dusk, Night, /// Local solar hour 0-24 (summer, 35 deg
 pub struct Mood { pub sun_dir: Vec3, pub sun_color: [f32; 3], pub ambient: f32, pub sky: f32 }
 impl TimeOfDay {
     pub fn parse(s: &str) -> Option<Self> { match s { "day" => Some(Self::Day), "dusk" => Some(Self::Dusk), "night" => Some(Self::Night), h => h.parse::<f32>().ok().filter(|v| (0.0..24.0).contains(v)).map(Self::Hour) } }
-    pub fn from_env() -> Self { std::env::var("SAILOR_TIME_OF_DAY").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Day) }
+    pub fn from_env() -> Self { crate::envx::var("SAILOR_TIME_OF_DAY").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Day) }
     pub fn mood(self) -> Mood {
         match self {
             Self::Day => Mood { sun_dir: Vec3::new(-0.4, -1.0, -0.3), sun_color: [3.8, 3.5, 3.0], ambient: 1.0, sky: 1.0 },

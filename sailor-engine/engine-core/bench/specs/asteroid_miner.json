@@ -1,0 +1,154 @@
+{
+ "sailor": 1,
+ "name": "Asteroid Miner",
+ "description": "Mine 8 crystals. Dodge the asteroids.",
+ "world": {
+  "half": [
+   18,
+   18
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 8
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "crystal": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    0.6,
+    0.3,
+    1,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  },
+  "ast": {
+   "shape": "sphere",
+   "size": [
+    1,
+    1,
+    1
+   ],
+   "color": [
+    0.4,
+    0.4,
+    0.45,
+    1
+   ],
+   "tags": [
+    "rock"
+   ],
+   "behavior": {
+    "kind": "fall",
+    "speed": 12
+   },
+   "on_touch": [
+    {
+     "act": "damage_player",
+     "amount": 25
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "spawners": [
+  {
+   "template": "ast",
+   "every": 1.1,
+   "min": [
+    -17,
+    16,
+    -17
+   ],
+   "max": [
+    17,
+    16,
+    17
+   ],
+   "max_alive": 8,
+   "near_player": 6
+  },
+  {
+   "template": "crystal",
+   "every": 2,
+   "min": [
+    -15,
+    0.6,
+    -15
+   ],
+   "max": [
+    15,
+    0.6,
+    15
+   ],
+   "max_alive": 4,
+   "avoid_player": 4
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 8
+ },
+ "time_limit": 70,
+ "hud": [
+  {
+   "text": "CRYSTALS {got}/8"
+  }
+ ],
+ "objective": [
+  {
+   "text": "MINE THE CRYSTALS"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ],
+  "avoid": [
+   "rock"
+  ]
+ }
+}

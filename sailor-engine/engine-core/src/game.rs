@@ -47,6 +47,10 @@ pub struct Project {
     #[serde(default)] pub strings: BTreeMap<String, BTreeMap<String, String>>,
     /// Data-driven character animation (clips, blend trees, state machine). Absent = built-in locomotion.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub animation: Option<crate::animdata::AnimSpec>,
+    /// Presentation: which UI look (uipack::look_ids), whether to open with the splash screen, and the loading-screen tips. Absent = plain default UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub ui: Option<UiSpec>,
+    /// In-game shop (real-money purchases), rewarded ads and interstitials. Absent = the game has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub monetization: Option<crate::monetize::Monetization>,
     /// The landscape around the arena: biome, lighting mood, density and focal point. Absent = the default landscape.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub environment: Option<crate::environment::EnvSpec>,
     /// Shape recipes: named custom objects (buildings, robots, ice spires...) that templates can use with `model`.
@@ -56,6 +60,21 @@ pub struct Project {
     /// Library assets to place (skateboard, ramp, rail, bench...). Each is built from parts that the style pack dresses.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub assets: Vec<crate::assetlib::AssetUse>,
 }
+
+/// `look` is one of the ten built-in UI looks; `splash` shows the splash screen for `splash_seconds` (1..6) when the game starts.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct UiSpec {
+    #[serde(default = "d_look")] pub look: String,
+    #[serde(default)] pub splash: bool,
+    #[serde(default)] pub splash_title: Option<String>,
+    #[serde(default)] pub splash_subtitle: Option<String>,
+    #[serde(default = "d_splash_secs")] pub splash_seconds: f32,
+    /// Up to 8 short tips shown on the loading screen.
+    #[serde(default)] pub tips: Vec<String>,
+}
+fn d_look() -> String { "toon".into() }
+fn d_splash_secs() -> f32 { 2.8 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,7 +109,49 @@ pub struct PlayerSpec {
     #[serde(default)] pub dash: Option<DashSpec>,
     /// How the camera follows the player.
     #[serde(default)] pub camera: CameraSpec,
+    /// Drive a vehicle instead of walking: up/down = throttle/brake, left/right = steer, sprint = drift.
+    #[serde(default)] pub vehicle: Option<VehicleSpec>,
 }
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum VehicleKind { #[default] Sportscar, Pickup, Taxi }
+/// Arcade car. max_speed 8..28 m/s, accel 4..40, turn 0.8..4 rad/s, grip 1..20 (how fast sideways slip dies; drift lowers it).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct VehicleSpec {
+    #[serde(default)] pub kind: VehicleKind,
+    #[serde(default = "d_car_color")] pub color: [f32; 4],
+    #[serde(default = "d_car_max")] pub max_speed: f32,
+    #[serde(default = "d_car_accel")] pub accel: f32,
+    #[serde(default = "d_car_turn")] pub turn: f32,
+    #[serde(default = "d_car_grip")] pub grip: f32,
+}
+fn d_car_color() -> [f32; 4] { [0.91, 0.2, 0.17, 1.0] }
+fn d_car_max() -> f32 { 17.0 }
+fn d_car_accel() -> f32 { 14.0 }
+fn d_car_turn() -> f32 { 2.3 }
+fn d_car_grip() -> f32 { 7.0 }
+
+/// One piece of a multi-part model. `at` is relative to the thing's feet and heading (forward is -z); `size` is half-extents (a sphere part is an ellipsoid with these radii).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    #[serde(default = "d_shape")] pub shape: Shape,
+    pub at: [f32; 3],
+    #[serde(default = "d_half")] pub size: [f32; 3],
+    #[serde(default = "d_color")] pub color: [f32; 4],
+    /// Swing about the x axis in radians while the thing moves (arms, legs, tails).
+    #[serde(default)] pub swing: f32,
+}
+/// The thing throws `template` at the player every `every` seconds while within `range`, aimed with lead.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Throw { pub template: String, pub every: f32, pub range: f32, #[serde(default = "d_throw_speed")] pub speed: f32,
+    /// Aim error in radians, 0..0.6 (default 0.12): how often a thrown projectile misses a moving target.
+    #[serde(default = "d_throw_spread")] pub spread: f32 }
+fn d_throw_speed() -> f32 { 14.0 }
+fn d_throw_spread() -> f32 { 0.12 }
 /// speed 8..40 m/s, secs 0.05..0.6, cooldown 0..5 s.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -135,7 +196,7 @@ pub enum Physics { Static, Dynamic }
 
 impl Template {
     /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
-    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![] } }
+    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -163,6 +224,9 @@ pub struct Template {
     #[serde(default)] pub reach: Option<f32>,
     #[serde(default)] pub spin: f32,
     #[serde(default)] pub bob: f32,
+    /// Visible model made of parts; when present the base shape is only the hit volume and is not drawn.
+    #[serde(default)] pub parts: Vec<Part>,
+    #[serde(default)] pub throws: Option<Throw>,
     #[serde(default)] pub health: Option<f32>,
     /// Seconds until it disappears on its own (fires `on_expire`).
     #[serde(default)] pub lifetime: Option<f32>,
@@ -218,6 +282,8 @@ pub struct Spawner {
     #[serde(default)] pub state: Option<String>,
     /// Keep at least this far from the player.
     #[serde(default)] pub avoid_player: f32,
+    /// Spawn within this many metres (x/z) of the player instead of anywhere in min..max (y still comes from min..max). 2..60. For falling hazards and ambushes.
+    #[serde(default)] pub near_player: Option<f32>,
 }
 fn d_max_alive() -> u32 { 10 }
 
@@ -278,6 +344,8 @@ pub enum Cond {
     State { machine: String, is: String },
     /// The player is within `within` metres of something with this tag.
     Near { tag: String, within: f32 },
+    /// The player's ground speed in m/s (a car being driven, or a runner).
+    Speed { op: Op, value: f32 },
     All { of: Vec<Cond> },
     Any { of: Vec<Cond> },
     Not { of: Box<Cond> },
@@ -338,6 +406,12 @@ pub enum Action {
     SetColor { target: String, color: [f32; 4] },
     If { cond: Cond, then: Vec<Action>, #[serde(default, rename = "else")] otherwise: Vec<Action> },
     Repeat { times: u32, actions: Vec<Action> },
+    /// Open the shop screen (needs `monetization`).
+    OpenShop,
+    /// Offer a rewarded ad by id (needs `monetization.rewarded`). The reward runs only after the whole ad is watched.
+    ShowRewarded { ad: String },
+    /// Ask for an interstitial ad now (respects `min_gap`).
+    ShowInterstitial,
 }
 fn d_msg_secs() -> f32 { 2.5 }
 
@@ -401,6 +475,12 @@ impl Project {
         let fin = |x: f32| x.is_finite();
         if self.sailor != CONTRACT_VERSION { v.push(Issue::err("sailor", format!("contract version must be {CONTRACT_VERSION}, got {}", self.sailor))); }
         if self.name.trim().is_empty() { v.push(Issue::err("name", "the game needs a name")); }
+        if let Some(u) = &self.ui {
+            if !crate::uipack::look_ids().contains(&u.look.as_str()) { v.push(Issue::err("ui.look", format!("unknown look \"{}\"; use one of {}", u.look, crate::uipack::look_ids().join(", ")))); }
+            if !(1.0..=6.0).contains(&u.splash_seconds) { v.push(Issue::err("ui.splash_seconds", "splash_seconds must be 1..6")); }
+            if u.tips.len() > 8 || u.tips.iter().any(|t| t.chars().count() > 80) { v.push(Issue::err("ui.tips", "at most 8 tips, each up to 80 characters")); }
+            for (k, t) in [("splash_title", &u.splash_title), ("splash_subtitle", &u.splash_subtitle)] { if t.as_ref().is_some_and(|t| t.chars().count() > 40) { v.push(Issue::err(format!("ui.{k}"), "up to 40 characters")); } }
+        }
         let [hx, hz] = self.world.half;
         if !(4.0..=60.0).contains(&hx) || !(4.0..=60.0).contains(&hz) { v.push(Issue::err("world.half", "arena half-size must be between 4 and 60 metres on both axes")); }
         if !(-60.0..=-1.0).contains(&self.world.gravity) { v.push(Issue::err("world.gravity", "gravity must be a negative number between -60 and -1")); }
@@ -419,9 +499,15 @@ impl Project {
         if let Some(f) = self.player.camera.fov { if !(20.0..=110.0).contains(&f) { v.push(Issue::err("player.camera.fov", "fov must be 20 to 110 degrees")); } }
         if let Some(a) = self.player.camera.at { let [wx, wz] = self.world.half; if !a.iter().all(|x| x.is_finite()) || a[0].abs() > wx * 3.0 || a[2].abs() > wz * 3.0 || !(0.5..=80.0).contains(&a[1]) { v.push(Issue::err("player.camera.at", "camera position must be within 3x the arena and 0.5 to 80 m high")); } }
         if !(1.0..=20.0).contains(&self.player.speed) { v.push(Issue::err("player.speed", "speed must be between 1 and 20")); }
-        let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).collect();
+        if let Some(c) = &self.player.vehicle {
+            if !(8.0..=28.0).contains(&c.max_speed) || !(4.0..=40.0).contains(&c.accel) || !(0.8..=4.0).contains(&c.turn) || !(1.0..=20.0).contains(&c.grip) { v.push(Issue::err("player.vehicle", "vehicle needs max_speed 8..28, accel 4..40, turn 0.8..4, grip 1..20")); }
+            if c.color.iter().any(|x| !fin(*x)) { v.push(Issue::err("player.vehicle.color", "color must be four numbers")); }
+        }
+        let owned_names: Vec<String> = self.monetization.iter().flat_map(|m| m.shop.iter().map(|i| format!("owned_{}", i.id))).collect();
+        let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).chain(owned_names.iter().map(String::as_str)).collect();
         let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
-        let ctx = Ctx { strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
+        let ad_ids: BTreeSet<&str> = self.monetization.iter().flat_map(|m| m.rewarded.iter().map(|r| r.id.as_str())).collect();
+        let ctx = Ctx { ads: &ad_ids, monet: self.monetization.is_some(), strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
         for (name, m) in &self.models { for s in m.issues() { v.push(Issue::err(format!("models.{name}"), s)); } }
         if self.models.len() > 96 { v.push(Issue::err("models", "at most 96 models per game")); }
         for (name, t) in &self.templates {
@@ -430,6 +516,12 @@ impl Project {
             if !(fin(t.glow) && (0.0..=20.0).contains(&t.glow)) { v.push(Issue::err(format!("{p}.glow"), "glow must be 0 to 20")); }
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }
             if t.tags.is_empty() && t.on_touch.is_empty() && t.behavior_is_static() && t.physics.is_none() { v.push(Issue::warn(&p, "has no tags, no on_touch and does nothing: nothing can refer to it")); }
+            if t.parts.len() > 16 { v.push(Issue::err(format!("{p}.parts"), "at most 16 parts per template")); }
+            for (pi, pt) in t.parts.iter().enumerate() { if pt.size.iter().chain(pt.at.iter()).any(|s| !fin(*s)) || pt.size.iter().any(|s| *s <= 0.0 || *s > 10.0) { v.push(Issue::err(format!("{p}.parts[{pi}]"), "part size must be positive numbers up to 10 and positions finite")); } }
+            if let Some(th) = &t.throws {
+                if !self.templates.contains_key(&th.template) { v.push(Issue::err(format!("{p}.throws.template"), format!("unknown template '{}'. Defined templates: {}", th.template, names(self.templates.keys())))); }
+                if !(0.5..=20.0).contains(&th.every) || !(3.0..=80.0).contains(&th.range) || !(4.0..=40.0).contains(&th.speed) || !(0.0..=0.6).contains(&th.spread) { v.push(Issue::err(format!("{p}.throws"), "throws needs every 0.5..20 s, range 3..80 m, speed 4..40 m/s, spread 0..0.6 rad")); }
+            }
             match &t.behavior {
                 Behavior::Patrol { points, speed } => { if points.len() < 2 { v.push(Issue::err(format!("{p}.behavior.points"), "patrol needs at least 2 points")); } speed_check(&mut v, &p, *speed); }
                 Behavior::Chase { speed, .. } | Behavior::Wander { speed, .. } | Behavior::Flee { speed, .. } | Behavior::Fall { speed } => speed_check(&mut v, &p, *speed),
@@ -479,6 +571,11 @@ impl Project {
             collect(&r.actions, &mut timers, &mut events, &mut ends, &mut win_path);
         }
         for (t, tt) in &self.templates { let _ = t; collect(&tt.on_touch, &mut timers, &mut events, &mut ends, &mut win_path); collect(&tt.on_death, &mut timers, &mut events, &mut ends, &mut win_path); collect(&tt.on_expire, &mut timers, &mut events, &mut ends, &mut win_path); collect(&tt.on_spawn, &mut timers, &mut events, &mut ends, &mut win_path); }
+        if let Some(mo) = &self.monetization {
+            v.extend(crate::monetize::validate(mo));
+            for (i, it) in mo.shop.iter().enumerate() { ctx.actions(&mut v, &format!("monetization.shop[{i}].grants"), &it.grants, 0); }
+            for (i, r) in mo.rewarded.iter().enumerate() { ctx.actions(&mut v, &format!("monetization.rewarded[{i}].reward"), &r.reward, 0); }
+        }
         for (mn, m) in &self.machines {
             let p = format!("machines.{mn}");
             if !m.states.contains_key(&m.initial) { v.push(Issue::err(format!("{p}.initial"), format!("initial state '{}' is not in states: {}", m.initial, names(m.states.keys())))); }
@@ -535,7 +632,7 @@ pub fn placeholders(text: &str) -> Vec<String> {
     out
 }
 
-struct Ctx<'a> { strings: &'a BTreeMap<String, BTreeMap<String, String>>, vars: &'a BTreeSet<&'a str>, tags: &'a BTreeSet<&'a str>, templates: &'a BTreeMap<String, Template>, machines: &'a BTreeMap<String, Machine>, animation: &'a Option<crate::animdata::AnimSpec> }
+struct Ctx<'a> { strings: &'a BTreeMap<String, BTreeMap<String, String>>, vars: &'a BTreeSet<&'a str>, tags: &'a BTreeSet<&'a str>, templates: &'a BTreeMap<String, Template>, machines: &'a BTreeMap<String, Machine>, animation: &'a Option<crate::animdata::AnimSpec>, ads: &'a BTreeSet<&'a str>, monet: bool }
 fn check_selector(s: &str, c: &Ctx, allow_player: bool) -> Result<(), String> {
     match s {
         "player" if allow_player => Ok(()),
@@ -557,6 +654,7 @@ impl Ctx<'_> {
             Cond::Var { name, value, .. } => { self.var(v, &format!("{path}.name"), name); self.val(v, &format!("{path}.value"), value); }
             Cond::Count { tag, value, .. } => { if !self.tags.contains(tag.as_str()) { v.push(Issue::err(format!("{path}.tag"), format!("no template has the tag '{tag}'. Tags in use: {}", names(self.tags.iter())))); } self.val(v, &format!("{path}.value"), value); }
             Cond::State { machine, is } => self.state_ref(v, path, &format!("{machine}.{is}")),
+            Cond::Speed { value, .. } => { if !(0.0..=60.0).contains(value) { v.push(Issue::err(format!("{path}.value"), "speed must be 0 to 60 m/s")); } }
             Cond::Near { tag, within } => { if !self.tags.contains(tag.as_str()) { v.push(Issue::err(format!("{path}.tag"), format!("no template has the tag '{tag}'"))); } if *within <= 0.0 { v.push(Issue::err(format!("{path}.within"), "must be positive")); } }
             Cond::All { of } | Cond::Any { of } => { if of.is_empty() { v.push(Issue::err(format!("{path}.of"), "needs at least one condition")); } for (i, x) in of.iter().enumerate() { self.cond(v, &format!("{path}.of[{i}]"), x); } }
             Cond::Not { of } => self.cond(v, &format!("{path}.of"), of),
@@ -589,6 +687,8 @@ impl Ctx<'_> {
                 Action::Cue { channel, .. } => if channel != "haptic" && crate::telemetry::Channel::parse(channel).is_none() { v.push(Issue::err(format!("{p}.channel"), "channel must be sound, visual, ui, motion or haptic")); },
                 Action::If { cond, then, otherwise } => { self.cond(v, &format!("{p}.cond"), cond); self.actions(v, &format!("{p}.then"), then, depth + 1); self.actions(v, &format!("{p}.else"), otherwise, depth + 1); }
                 Action::Repeat { times, actions } => { if *times == 0 || *times > 20 { v.push(Issue::err(format!("{p}.times"), "times must be 1 to 20")); } self.actions(v, &format!("{p}.actions"), actions, depth + 1); }
+                Action::OpenShop | Action::ShowInterstitial => if !self.monet { v.push(Issue::err(&p, "this game has no `monetization` block, so there is no shop or ads")); },
+                Action::ShowRewarded { ad } => if !self.ads.contains(ad.as_str()) { v.push(Issue::err(format!("{p}.ad"), format!("no rewarded ad called '{ad}'. Defined: {}", names(self.ads.iter())))); },
                 _ => {}
             }
         }

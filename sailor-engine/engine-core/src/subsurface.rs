@@ -13,11 +13,11 @@
     }).sum()
 }
 pub fn settings() -> [f32; 4] {
-    let number = |name: &str, fallback: f32, min: f32, max: f32| std::env::var(name).ok()
+    let number = |name: &str, fallback: f32, min: f32, max: f32| crate::envx::var(name).ok()
         .and_then(|v|v.parse::<f32>().ok()).filter(|v|v.is_finite()).unwrap_or(fallback).clamp(min,max);
     [number("SAILOR_SSS_RADIUS_MM", 3.0, 0.1, 12.0), number("SAILOR_SSS_STRENGTH", 0.8, 0.0, 1.0),
-        if std::env::var("SAILOR_SSS").as_deref()==Ok("0") {0.0} else {1.0},
-        if std::env::var("SAILOR_REFRACTION").as_deref()==Ok("0") {0.0} else {1.0}]
+        if crate::envx::var("SAILOR_SSS").as_deref()==Ok("0") {0.0} else {1.0},
+        if crate::envx::var("SAILOR_REFRACTION").as_deref()==Ok("0") {0.0} else {1.0}]
 }
 const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 fn view(device: &wgpu::Device, name: &str, w:u32,h:u32) -> wgpu::TextureView {

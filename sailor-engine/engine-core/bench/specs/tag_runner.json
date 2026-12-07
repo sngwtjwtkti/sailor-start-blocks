@@ -1,0 +1,126 @@
+{
+ "sailor": 1,
+ "name": "Tag!",
+ "description": "Touch 4 runners to tag them.",
+ "world": {
+  "half": [
+   18,
+   18
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 8
+ },
+ "vars": {
+  "tagged": 0
+ },
+ "templates": {
+  "runner": {
+   "shape": "box",
+   "size": [
+    0.4,
+    0.9,
+    0.4
+   ],
+   "color": [
+    1,
+    0.6,
+    0.1,
+    1
+   ],
+   "tags": [
+    "runner"
+   ],
+   "behavior": {
+    "kind": "flee",
+    "speed": 5.5,
+    "sight": 10
+   },
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "tagged",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 100
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "runner",
+   "at": [
+    -10,
+    0.9,
+    -10
+   ]
+  },
+  {
+   "template": "runner",
+   "at": [
+    10,
+    0.9,
+    -10
+   ]
+  },
+  {
+   "template": "runner",
+   "at": [
+    -10,
+    0.9,
+    10
+   ]
+  },
+  {
+   "template": "runner",
+   "at": [
+    10,
+    0.9,
+    10
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "tagged",
+  "op": ">=",
+  "value": 4
+ },
+ "time_limit": 60,
+ "hud": [
+  {
+   "text": "TAGGED {tagged}/4"
+  },
+  {
+   "text": "TIME {time}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "TOUCH THE RUNNERS"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "runner"
+  ]
+ }
+}

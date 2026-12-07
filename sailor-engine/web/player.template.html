@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Sailor Player</title>
+<style>
+html,body{margin:0;height:100%;background:#0b1220;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:system-ui,sans-serif;color:#fff}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:#0b1220;z-index:5}
+#msg.hide{display:none}
+#bar{width:min(320px,70vw);height:6px;border-radius:3px;background:#1d2a44;overflow:hidden}#bar i{display:block;height:100%;width:30%;background:#5aa7ff;animation:s 1.2s infinite ease-in-out}
+@keyframes s{0%{margin-left:-30%}100%{margin-left:100%}}
+#end{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#000a;z-index:4}
+#end b{font-size:44px}#end button,.btn{font:inherit;font-weight:700;border:0;border-radius:14px;padding:14px 26px;background:#5aa7ff;color:#04101f}
+#stick{position:fixed;left:24px;bottom:24px;width:140px;height:140px;border-radius:50%;background:#ffffff18;border:2px solid #ffffff40;display:none;z-index:3}
+#knob{position:absolute;left:50px;top:50px;width:40px;height:40px;border-radius:50%;background:#ffffff90}
+#acts{position:fixed;right:24px;bottom:30px;display:none;gap:12px;z-index:3}
+.btn{background:#ffffff30;color:#fff;border:2px solid #ffffff50}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="msg"><div style="font-size:22px;font-weight:700" id="t">Loading Sailor engine…</div><div id="bar"><i></i></div><div id="sub" style="opacity:.7;max-width:420px"></div></div>
+<pre id="dbg" style="position:fixed;left:0;right:0;top:0;margin:0;padding:6px 8px;font:11px/1.3 monospace;color:#ffb4b4;background:#000b;z-index:9;white-space:pre-wrap;max-height:40vh;overflow:auto;display:none"></pre>
+<button class="btn" id="shopbtn" style="position:fixed;right:16px;top:16px;display:none;z-index:3">Shop</button>
+<div id="shopnav" style="position:fixed;left:0;right:0;bottom:18px;display:none;justify-content:center;gap:10px;z-index:5"><button class="btn" id="su">&#9650;</button><button class="btn" id="sd">&#9660;</button><button class="btn" id="sb" style="background:#5aa7ff;color:#04101f">Buy</button><button class="btn" id="sx">Close</button></div>
+<div id="end"><b id="et"></b><button id="again">Play again</button></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="acts"><button class="btn" id="bj">Jump</button><button class="btn" id="ba">Action</button></div>
+<script type="module">
+/*__GLUE__*/
+const WASM_B64="__WASM__";
+let GAME=__GAME__;const GAME_ID=(location.pathname.match(/\/(?:play\/|g\/)?([^\/]+)\/?$/)||[])[1]||"";
+const $=id=>document.getElementById(id), b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const fail=(t,s)=>{$("t").textContent=t;$("sub").textContent=s||"";$("bar").style.display="none";$("msg").classList.remove("hide")};
+// A parent page (the Sailor app) can send {sailorGame: "<json string>"} before start.
+const T0=performance.now(), step=async n=>{$("sub").textContent=n+" ("+((performance.now()-T0)/1000).toFixed(1)+"s)";await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)))};
+let started=false;const late=(w,m,st)=>{window.__sailorReport(w+": "+m+(st?"\n"+String(st).split("\n").slice(0,4).join("\n"):""))};
+addEventListener("error",e=>{const m=String(e.message||e.error);if(started)late("page error",m,e.error&&e.error.stack);else fail("Page error",m)});addEventListener("unhandledrejection",e=>{const r=e.reason,m=String(r&&r.message||r);if(started)late("async error",m,r&&r.stack);else fail("Startup error",m)});
+const dbgLines=[];window.__sailorReport=t=>{if(dbgLines.length<40&&!dbgLines.includes(t)){dbgLines.push(t);const d=$("dbg");d.textContent=dbgLines.join("\n");if(/debug/.test(location.hash)||/panic|error|lost|crash|fail/i.test(t))d.style.display="block"}};
+// wgpu drops its own device-lost handler, so watch the raw WebGPU device here to learn why a GPU context dies.
+try{const ra=navigator.gpu.requestAdapter.bind(navigator.gpu);navigator.gpu.requestAdapter=async o=>{const a=await ra(o);if(a){try{const i=a.info||{};window.__sailorReport("adapter: "+[i.vendor,i.architecture,i.device,i.description].filter(Boolean).join(" / ")+" | maxTex2D "+a.limits.maxTextureDimension2D+" maxBuf "+a.limits.maxBufferSize)}catch(_){}
+  const rd=a.requestDevice.bind(a);a.requestDevice=async d=>{const dev=await rd(d);dev.lost.then(i=>window.__sailorReport("DEVICE LOST: "+i.reason+" - "+i.message));return dev};}return a}}catch(_){}
+let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sailorGame==="string"){parentGame=e.data.sailorGame;}});
+(async()=>{
+  try{
+    await step("checking GPU support");
+    if(!navigator.gpu) return fail("This browser can't run Sailor games yet","Open this page in Chrome, Edge, or Safari 26 or newer.");
+    await step("starting engine");
+    const mod={default:window.__sailorGlue.init,start:window.__sailorGlue.start};
+    await step("decoding engine");const bytes=b64(WASM_B64);await step("compiling engine");
+    await mod.default({module_or_path:bytes});await step("engine compiled");
+    const cv=$("c"); const size=()=>{const d=Math.min(devicePixelRatio||1,2);let w=innerWidth*d,h=innerHeight*d,m=Math.max(w,h),k=m>1000?1000/m:1;cv.width=Math.max(1,Math.floor(w*k));cv.height=Math.max(1,Math.floor(h*k));};
+    size();
+    await new Promise(r=>setTimeout(r,50)); if(parentGame===null&&parent!==window) await new Promise(r=>setTimeout(r,300));
+    await step("preparing graphics (this can take a while on phones)");
+    const p=await Promise.race([mod.start(cv, parentGame||GAME, decodeURIComponent(location.hash.slice(1))),new Promise((_,j)=>setTimeout(()=>j(new Error("Graphics setup took over 90 seconds")),90000))]);
+    addEventListener("resize",()=>{size();p.resize(cv.width,cv.height)});
+    addEventListener("keydown",e=>{p.key(e.code,true);if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault()});
+    addEventListener("keyup",e=>p.key(e.code,false));
+    const touch=matchMedia("(pointer:coarse)").matches; if(touch){$("stick").style.display="block";$("acts").style.display="flex"}
+    const st=$("stick"),kn=$("knob");let sid=null;
+    const mv=(e)=>{const r=st.getBoundingClientRect(),cx=r.left+70,cy=r.top+70;let dx=(e.clientX-cx)/60,dy=(e.clientY-cy)/60;const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}kn.style.left=50+dx*50+"px";kn.style.top=50+dy*50+"px";p.set_stick(dx,-dy)};
+    st.addEventListener("pointerdown",e=>{sid=e.pointerId;st.setPointerCapture(sid);mv(e)});st.addEventListener("pointermove",e=>{if(e.pointerId===sid)mv(e)});
+    const rel=e=>{if(e.pointerId===sid){sid=null;kn.style.left="50px";kn.style.top="50px";p.set_stick(NaN,NaN)}};st.addEventListener("pointerup",rel);st.addEventListener("pointercancel",rel);
+    $("bj").onclick=()=>p.jump();$("ba").onclick=()=>p.action();
+    $("again").onclick=()=>{p.restart();$("end").style.display="none";try{window.__reapply&&window.__reapply()}catch(_){}};
+    // Shop and ads: the engine asks, the page answers. Payments go through SailorShop (Stripe Checkout / Google Play) and ads through SailorAds, both injected by the Sailor game server.
+    const hasShop=p.has_shop();
+    if(hasShop){
+      const shopbtn=$("shopbtn"),nav=$("shopnav");shopbtn.style.display="block";
+      shopbtn.onclick=()=>p.shop_toggle();$("su").onclick=()=>p.shop_nav(-1);$("sd").onclick=()=>p.shop_nav(1);$("sb").onclick=()=>p.shop_select();$("sx").onclick=()=>p.shop_toggle();
+      window.__shopUi=()=>{nav.style.display=p.shop_open()?"flex":"none"};
+      const reply=o=>{try{p.host_apply(JSON.stringify(o))}catch(e){}};
+      const items={};try{for(const i of (window.SailorShop&&SailorShop.items)||[])items[i.id]=i.kind}catch(_){}
+      const claimKey=id=>"sl-claimed:"+(GAME_ID||"game")+":"+id;
+      // Purchases from earlier visits (and the one that just brought the player back from checkout) are verified by the server, then re-applied here.
+      let ownedNow={};window.__reapply=()=>{for(const id in items){if(items[id]==="once"&&((ownedNow&&ownedNow[id])|0)>0)reply({op:"restore",item:id,times:1})}};
+      if(window.SailorShop&&SailorShop.restore){SailorShop.restore().then(own=>{ownedNow=own||{};for(const id in items){const n=(own&&own[id])|0;if(!n)continue;
+        if(items[id]==="once")reply({op:"restore",item:id,times:1});
+        else{let c=0;try{c=+localStorage.getItem(claimKey(id))||0}catch(_){}if(n>c){reply({op:"restore",item:id,times:n-c});try{localStorage.setItem(claimKey(id),String(n))}catch(_){}}}}})}
+      window.__hostPump=()=>{const m=p.host_take();if(!m)return;let list=[];try{list=JSON.parse(m)}catch(_){return}
+        for(const x of list){
+          if(x.op==="buy"){
+            if(!(window.SailorShop&&items[x.item])){reply({op:"purchase_failed",item:x.item});continue}
+            // Checkout leaves the page; the purchase is delivered by restore() when the player comes back.
+            SailorShop.buy(x.item).catch(()=>reply({op:"purchase_failed",item:x.item}));
+          }else if(x.op==="ad"){
+            if(!window.SailorAds){if(x.kind==="rewarded")reply({op:"ad_done",id:x.id,ok:false});continue}
+            if(x.kind==="rewarded")SailorAds.reward({placement:x.id}).then(ok=>reply({op:"ad_done",id:x.id,ok:!!ok})).catch(()=>reply({op:"ad_done",id:x.id,ok:false}));
+            else SailorAds.interstitial({placement:"between"}).catch(()=>{});
+          }}};
+    }else{window.__hostPump=()=>{const m=p.host_take();if(m){try{for(const x of JSON.parse(m)){if(x.op==="ad"&&x.kind==="interstitial"&&window.SailorAds)SailorAds.interstitial({placement:"between"}).catch(()=>{})}}catch(_){}}};window.__shopUi=()=>{}}
+    $("msg").classList.add("hide");started=true;
+    let last=performance.now(),ended=false;
+    let frames=0;const loop=now=>{const dt=Math.max(0,Math.min((now-last)/1000,0.1));last=now;try{p.frame(dt);frames++;if(/still/.test(location.hash)&&frames>=45){window.__still=1;return}if(frames===3||frames===40){try{const t=document.createElement("canvas");t.width=16;t.height=16;const x=t.getContext("2d");x.drawImage(cv,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let r=0,g=0,b=0,a=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];a+=d[i+3]}window.__sailorReport("frame "+frames+" canvas avg rgba "+[r,g,b,a].map(v=>Math.round(v/256)).join(","))}catch(e){window.__sailorReport("probe fail "+e)}}}catch(e){window.__sailorReport("frame crashed: "+(e&&e.message||e));return}
+      try{window.__hostPump();window.__shopUi()}catch(_){}
+      const o=p.outcome();if(o!=="playing"&&!ended){ended=true;$("et").textContent=o==="won"?"YOU WIN!":"YOU LOSE";$("end").style.display="flex"}if(o==="playing")ended=false;
+      requestAnimationFrame(loop)};
+    requestAnimationFrame(loop);
+    window.__sailor={p,outcome:()=>p.outcome()};
+    parent.postMessage({sailorReady:true},"*");
+  }catch(e){let s=String(e&&e.message||e);try{const a=JSON.parse(s);if(Array.isArray(a))s=a.map(i=>i.message).join("; ")}catch(_){}fail("Couldn't start the game",s);parent.postMessage({sailorError:s},"*")}
+})();
+</script></body></html>

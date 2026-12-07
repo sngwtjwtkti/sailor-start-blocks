@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+rayon = "1"
+spade = "2.15"
 wgpu = "24"
 winit = "0.30"
 pollster = "0.4"
@@ -18,5 +20,16 @@ png = "0.17"
 sha2 = "0.10"
 rapier3d = { version = "0.36.1", features = ["fem"] }
 naga = { version = "24", features = ["wgsl-in"] }
-mlua = { version = "0.10", features = ["luau", "vendored"] }
 ron = "0.8"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+mlua = { version = "0.10", features = ["luau", "vendored"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+console_error_panic_hook = "0.1"
+
+[lib]
+crate-type = ["cdylib", "rlib"]

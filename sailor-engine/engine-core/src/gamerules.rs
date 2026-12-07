@@ -14,7 +14,7 @@ enum Who { Player, Ent(u32, u32) }
 fn who(e: EntityId) -> Who { Who::Ent(e.index, e.generation) }
 
 struct Ent { id: EntityId, template: String, tags: Vec<String>, home: Vec3, age: f32, radius: f32, hy: f32, health: Option<f32>, life: Option<f32>,
-    wp: usize, phase: f32, goal: Vec3, regoal: f32, vel: Vec3, moves: bool }
+    wp: usize, phase: f32, goal: Vec3, regoal: f32, vel: Vec3, moves: bool, throw_t: f32 }
 
 #[derive(Clone, Copy, Default)]
 struct Cx { me: Option<Who>, other: Option<Who>, me_pos: Vec3, other_pos: Vec3 }
@@ -24,7 +24,9 @@ enum Why { Despawn, Expire, Death }
 
 /// What the HUD should show for a data-driven game.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct GameHud { pub lines: Vec<String>, pub objective: String, pub banner: String, pub sub: String, pub ended: bool, pub show_vitals: bool }
+pub struct GameHud { pub lines: Vec<String>, pub objective: String, pub banner: String, pub sub: String, pub ended: bool, pub show_vitals: bool,
+    /// Shop screen to draw over the game (look id, view) while the shop is open.
+    pub shop: Option<(String, crate::monetize::ShopView)> }
 
 pub struct GameRuntime {
     pub p: Rc<Project>, pub locale: String, pub status: Status, pub end_message: String, pub elapsed: f32, pub rules_fired: Vec<u32>, pub peak: usize,
@@ -32,6 +34,8 @@ pub struct GameRuntime {
     rule_cd: Vec<f32>, rule_done: Vec<bool>, every_acc: Vec<f32>, spawn_acc: Vec<f32>, spawn_total: Vec<u32>, becomes_prev: Vec<bool>,
     touching: BTreeSet<(usize, Who, Who)>, queue: VecDeque<Ev>, started: bool, rng: Cell<u64>, banner: Option<(String, f32)>,
     budget: u32, pub trips: u32, restoring: bool,
+    // monetization
+    pub shop_open: bool, shop_sel: usize, shop_note: String, outbox: Vec<crate::monetize::HostMsg>, pending: BTreeSet<String>, ad_cd: BTreeMap<String, f32>, ad_runs: BTreeMap<String, u32>, since_ad: f32,
 }
 
 /// Most actions one tick may execute. A runaway rule chain (nested repeats, event storms) is cut off here instead of freezing the game.
@@ -46,7 +50,8 @@ impl GameRuntime {
         Self { locale: "en".into(), vars: p.vars.clone(), rng: Cell::new((p.seed ^ 0x9E37_79B9_7F4A_7C15) | 1), p: Rc::new(p), status: Status::Playing, end_message: String::new(), elapsed: 0.0,
             rules_fired: vec![0; nr], peak: 0, ents: vec![], timers: BTreeMap::new(), machines: BTreeMap::new(), rule_cd: vec![0.0; nr], rule_done: vec![false; nr],
             every_acc: vec![0.0; nr], spawn_acc: vec![0.0; ns], spawn_total: vec![0; ns], becomes_prev: vec![false; nr], touching: BTreeSet::new(),
-            queue: VecDeque::new(), started: false, banner: None, budget: ACTION_BUDGET * 4, trips: 0, restoring: false }
+            queue: VecDeque::new(), started: false, banner: None, budget: ACTION_BUDGET * 4, trips: 0, restoring: false,
+            shop_open: false, shop_sel: 0, shop_note: String::new(), outbox: vec![], pending: BTreeSet::new(), ad_cd: BTreeMap::new(), ad_runs: BTreeMap::new(), since_ad: 1.0e9 }
     }
     fn rnd(&self) -> f32 { let mut x = self.rng.get(); x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng.set(x); ((x >> 40) as f32) / 16_777_216.0 }
     fn between(&self, a: f32, b: f32) -> f32 { a + (b - a) * self.rnd() }
@@ -84,6 +89,7 @@ impl GameRuntime {
             Cond::All { of } => of.iter().all(|c| self.cond(sim, c)),
             Cond::Any { of } => of.iter().any(|c| self.cond(sim, c)),
             Cond::Not { of } => !self.cond(sim, of),
+            Cond::Speed { op, value } => op.test(sim.player_speed() as f64, *value as f64),
             Cond::Chance { p } => self.rnd() < *p,
         }
     }
@@ -113,7 +119,82 @@ impl GameRuntime {
             Status::Lost => (if self.end_message.is_empty() { "GAME OVER".into() } else { self.tr(&self.end_message) }, "PRESS R TO TRY AGAIN".to_string(), true),
             Status::Playing => (self.banner.as_ref().map(|b| b.0.clone()).unwrap_or_default(), String::new(), false),
         };
-        GameHud { lines, objective, banner, sub, ended, show_vitals: p.player.show_vitals }
+        let shop = if self.shop_open { Some((p.ui.as_ref().map(|u| u.look.clone()).unwrap_or_else(|| "toon".into()), self.shop_view())) } else { None };
+        GameHud { lines, objective, banner, sub, ended, show_vitals: p.player.show_vitals, shop }
+    }
+
+    // ---------- monetization ----------
+    pub fn has_shop(&self) -> bool { self.p.monetization.as_ref().is_some_and(|m| !m.shop.is_empty() || !m.rewarded.is_empty()) }
+    pub fn owned(&self, item: &str) -> u32 { self.vars.get(&format!("owned_{item}")).copied().unwrap_or(0.0) as u32 }
+    pub fn toggle_shop(&mut self) { if self.status == Status::Playing && (self.shop_open || self.has_shop()) { self.shop_open = !self.shop_open; self.shop_sel = 0; self.shop_note.clear(); } }
+    pub fn shop_rows(&self) -> Vec<crate::monetize::ShopRow> {
+        let Some(m) = self.p.monetization.as_ref() else { return vec![] };
+        let mut rows: Vec<crate::monetize::ShopRow> = m.shop.iter().map(|i| crate::monetize::ShopRow { title: i.name.clone(), detail: i.description.clone(), price: crate::monetize::price_text(i.price_usd), icon: i.icon.clone(),
+            owned: i.kind == crate::monetize::ItemKind::Once && self.owned(&i.id) > 0, waiting: self.pending.contains(&i.id), ..Default::default() }).collect();
+        rows.extend(m.rewarded.iter().map(|r| { let cd = self.ad_cd.get(&r.id).copied().unwrap_or(0.0); let capped = r.max_per_run > 0 && self.ad_runs.get(&r.id).copied().unwrap_or(0) >= r.max_per_run;
+            crate::monetize::ShopRow { title: r.label.clone(), detail: if capped { "Used up for this run".into() } else if cd > 0.0 { format!("Ready in {}s", cd.ceil() as u32) } else { String::new() }, price: "FREE".into(), icon: "smart_display".into(),
+                ad: true, waiting: self.pending.contains(&r.id), disabled: cd > 0.0 || capped, ..Default::default() } }));
+        rows
+    }
+    pub fn shop_view(&self) -> crate::monetize::ShopView { let rows = self.shop_rows(); crate::monetize::ShopView { title: "SHOP".into(), selected: self.shop_sel.min(rows.len().saturating_sub(1)), rows, note: self.shop_note.clone() } }
+    pub fn shop_nav(&mut self, d: i32) { let n = self.shop_rows().len() as i32; if n > 0 { self.shop_sel = (self.shop_sel as i32 + d).rem_euclid(n) as usize; } }
+    pub fn shop_select(&mut self) {
+        let Some(m) = self.p.monetization.clone() else { return };
+        let i = self.shop_sel;
+        if i < m.shop.len() { let id = m.shop[i].id.clone(); self.buy(&id); } else if let Some(r) = m.rewarded.get(i - m.shop.len()) { let id = r.id.clone(); self.offer_rewarded(&id); }
+    }
+    /// Ask the host to charge for an item. Nothing is granted until the host answers `Purchased`.
+    pub fn buy(&mut self, item: &str) {
+        let Some(it) = self.p.monetization.as_ref().and_then(|m| m.shop.iter().find(|i| i.id == item)).cloned() else { return };
+        if it.kind == crate::monetize::ItemKind::Once && self.owned(item) > 0 { self.shop_note = "YOU ALREADY OWN THIS".into(); return; }
+        if !self.pending.insert(item.to_string()) { return; }
+        self.shop_note = "WAITING FOR PAYMENT...".into();
+        self.outbox.push(crate::monetize::HostMsg::Buy { item: item.to_string() });
+    }
+    pub fn offer_rewarded(&mut self, id: &str) {
+        let Some(r) = self.p.monetization.as_ref().and_then(|m| m.rewarded.iter().find(|r| r.id == id)).cloned() else { return };
+        if self.ad_cd.get(id).copied().unwrap_or(0.0) > 0.0 || (r.max_per_run > 0 && self.ad_runs.get(id).copied().unwrap_or(0) >= r.max_per_run) || !self.pending.insert(id.to_string()) { return; }
+        self.shop_note = "LOADING AD...".into();
+        self.outbox.push(crate::monetize::HostMsg::Ad { kind: "rewarded".into(), id: id.to_string() });
+    }
+    pub fn offer_interstitial(&mut self) {
+        let Some(i) = self.p.monetization.as_ref().and_then(|m| m.interstitial.as_ref()) else { return };
+        if self.since_ad < i.min_gap { return; }
+        self.since_ad = 0.0;
+        self.outbox.push(crate::monetize::HostMsg::Ad { kind: "interstitial".into(), id: "interstitial".into() });
+    }
+    pub fn drain_outbox(&mut self) -> Vec<crate::monetize::HostMsg> { std::mem::take(&mut self.outbox) }
+    /// The host's answer to a `HostMsg`. Grants and rewards run here, once per confirmed purchase or finished ad.
+    pub fn host_event(&mut self, sim: &mut Sim, ev: crate::monetize::HostEvent) {
+        use crate::monetize::HostEvent as E;
+        let p = self.p.clone();
+        match ev {
+            E::Purchased { item } => {
+                if !self.pending.remove(&item) { return; } // only answers to our own requests count
+                let Some(it) = p.monetization.as_ref().and_then(|m| m.shop.iter().find(|i| i.id == item)) else { return };
+                let n = self.owned(&item) + 1; self.vars.insert(format!("owned_{item}"), n as f64);
+                let was = self.budget; self.budget = ACTION_BUDGET;
+                self.run(sim, &it.grants, &Cx::default(), 1); self.budget = was;
+                self.shop_note = format!("THANKS! {} ADDED", it.name.to_uppercase());
+                sim.telemetry.emit(sim.tick, Channel::Sound, "purchase", "purchase_sfx");
+            }
+            E::Restore { item, times } => {
+                let Some(it) = p.monetization.as_ref().and_then(|m| m.shop.iter().find(|i| i.id == item)) else { return };
+                let n = if it.kind == crate::monetize::ItemKind::Once { if self.owned(&item) > 0 { return; } 1 } else { times.clamp(1, 20) };
+                self.vars.insert(format!("owned_{item}"), (self.owned(&item) + n) as f64);
+                for _ in 0..n { let was = self.budget; self.budget = ACTION_BUDGET; self.run(sim, &it.grants, &Cx::default(), 1); self.budget = was; }
+            }
+            E::PurchaseFailed { item } => { if self.pending.remove(&item) { self.shop_note = "PURCHASE CANCELLED".into(); } }
+            E::AdDone { id, ok } => {
+                if !self.pending.remove(&id) { return; }
+                let Some(r) = p.monetization.as_ref().and_then(|m| m.rewarded.iter().find(|r| r.id == id)) else { return };
+                if !ok { self.shop_note = "AD NOT FINISHED - NO REWARD".into(); return; }
+                self.ad_cd.insert(id.clone(), r.cooldown); *self.ad_runs.entry(id).or_insert(0) += 1;
+                let was = self.budget; self.budget = ACTION_BUDGET;
+                self.run(sim, &r.reward, &Cx::default(), 1); self.budget = was;
+                self.shop_note = "REWARD GRANTED".into();
+            }
+        }
     }
 
     // ---------- spawning / removal ----------
@@ -131,7 +212,12 @@ impl GameRuntime {
         let radius = match shape { Shape::Sphere => size[0], Shape::Box => size[0].max(size[2]) } + t.reach.unwrap_or(0.3);
         let pv = match (&t.behavior, vel) { (Behavior::Projectile { .. }, Some(v)) => v, (Behavior::Projectile { velocity }, None) => v3(*velocity), _ => Vec3::ZERO };
         self.ents.push(Ent { id: e, template: name.to_string(), tags: t.tags.clone(), home: pos, age: 0.0, radius, hy: pos.y, health: t.health, life: t.lifetime,
-            wp: 0, phase: self.rnd() * 6.28, goal: pos, regoal: 0.0, vel: pv, moves: t.physics.is_none() });
+            wp: 0, phase: self.rnd() * 6.28, goal: pos, regoal: 0.0, vel: pv, moves: t.physics.is_none(), throw_t: 1.0 + self.rnd() * 2.0 });
+        if !t.parts.is_empty() {
+            let base = match t.shape { Shape::Sphere => t.size[0], Shape::Box => t.size[1] };
+            sim.hide_base(e);
+            for part in &t.parts { sim.attach_part(e, base, part); }
+        }
         self.peak = self.peak.max(self.ents.len());
         let cx = Cx { me: Some(who(e)), me_pos: pos, ..Default::default() };
         self.run(sim, &t.on_spawn, &cx, 1);
@@ -176,6 +262,7 @@ impl GameRuntime {
         self.status = st; self.end_message = msg.to_string();
         let n = if st == Status::Won { "win" } else { "lose" };
         sim.telemetry.emit(sim.tick, Channel::Sound, n, &format!("{n}_sting")); sim.telemetry.emit(sim.tick, Channel::Ui, n, &format!("{n}_banner"));
+        if self.p.monetization.as_ref().and_then(|m| m.interstitial.as_ref()).is_some_and(|i| i.on.iter().any(|o| o == n)) { self.shop_open = false; self.offer_interstitial(); }
     }
     fn goto(&mut self, sim: &mut Sim, machine: &str, state: &str) {
         let p = self.p.clone();
@@ -246,6 +333,9 @@ impl GameRuntime {
                 Action::SetColor { target, color } => for id in self.targets(target, cx) { if let Some(r) = sim.ecs.renderables.get_mut(id) { r.color = *color; } },
                 Action::If { cond, then, otherwise } => { if self.cond(sim, cond) { self.run(sim, then, cx, depth + 1) } else { self.run(sim, otherwise, cx, depth + 1) } }
                 Action::Repeat { times, actions } => for _ in 0..*times { self.run(sim, actions, cx, depth + 1); },
+                Action::OpenShop => { if self.has_shop() { self.shop_open = true; self.shop_sel = 0; self.shop_note.clear(); } }
+                Action::ShowRewarded { ad } => self.offer_rewarded(ad),
+                Action::ShowInterstitial => self.offer_interstitial(),
             }
         }
     }
@@ -269,7 +359,7 @@ impl GameRuntime {
                    if let Some(t) = sel.strip_prefix("tag:") { tags.iter().any(|x| x == t) } else if let Some(t) = sel.strip_prefix("template:") { tm == t } else { false } } }
     }
     fn who_info(&self, sim: &Sim, w: Who) -> Option<(Vec3, f32, f32)> {
-        match w { Who::Player => Some((sim.player_pos(), 0.5, 0.9)),
+        match w { Who::Player => Some((sim.player_pos(), sim.car.map_or(0.5, |c| c.radius + 0.45), sim.car.map_or(0.9, |c| c.radius))),
             Who::Ent(i, g) => self.ents.iter().find(|e| e.id.index == i && e.id.generation == g).map(|e| (self.ent_pos(sim, e), e.radius, e.hy.min(1.0).max(0.5))) }
     }
     fn touches(&self, sim: &Sim, a: Who, b: Who) -> Option<(Vec3, Vec3)> {
@@ -302,6 +392,9 @@ impl GameRuntime {
         let expired = self.banner.as_mut().map(|b| { b.1 -= dt; b.1 <= 0.0 }).unwrap_or(false);
         if expired { self.banner = None; }
         if self.status != Status::Playing { sim.input.move_input = Vec2::ZERO; sim.pending_actions.clear(); return; }
+        for c in self.ad_cd.values_mut() { *c = (*c - dt).max(0.0); }
+        self.since_ad += dt;
+        if self.shop_open { sim.input.move_input = Vec2::ZERO; sim.pending_actions.clear(); return; }
         self.elapsed += dt; self.budget = ACTION_BUDGET;
         let p = self.p.clone();
         for c in &mut self.rule_cd { *c = (*c - dt).max(0.0); }
@@ -342,7 +435,7 @@ impl GameRuntime {
                 if self.ents.iter().filter(|e| e.template == sp.template).count() >= sp.max_alive as usize { continue; }
                 let pp = sim.player_pos();
                 let mut at = Vec3::ZERO;
-                for _ in 0..8 { at = Vec3::new(self.between(sp.min[0], sp.max[0]), self.between(sp.min[1], sp.max[1]), self.between(sp.min[2], sp.max[2])); if flat(at - pp).length() >= sp.avoid_player { break; } }
+                for _ in 0..8 { at = Vec3::new(self.between(sp.min[0], sp.max[0]), self.between(sp.min[1], sp.max[1]), self.between(sp.min[2], sp.max[2])); if let Some(r) = sp.near_player { let r = r.clamp(2.0, 60.0); at.x = pp.x + self.between(-r, r); at.z = pp.z + self.between(-r, r); } if flat(at - pp).length() >= sp.avoid_player { break; } }
                 if self.spawn_template(sim, &sp.template, self.arena_clamp(at), None).is_some() { self.spawn_total[i] += 1; }
             }
         }
@@ -397,6 +490,21 @@ impl GameRuntime {
             let Some(t) = p.templates.get(&tname) else { continue };
             self.ents[k].age += dt;
             if self.ents[k].life.is_some_and(|l| self.ents[k].age >= l) { expire.push(id); continue; }
+            if let Some(th) = &t.throws {
+                self.ents[k].throw_t -= dt;
+                if self.ents[k].throw_t <= 0.0 {
+                    let from = sim.ecs.transforms.get(id).map(|t| t.position + Vec3::new(0.0, 1.3, 0.0));
+                    if let Some(from) = from { if flat(pp - from).length() < th.range {
+                        let pv = sim.player.and_then(|p| sim.ecs.velocities.get(p)).map(|v| v.linear).unwrap_or(Vec3::ZERO);
+                        let mut aim = pp + Vec3::new(0.0, 0.6, 0.0);
+                        for _ in 0..2 { let tt = (aim - from).length() / th.speed; aim = pp + Vec3::new(pv.x, 0.0, pv.z) * tt + Vec3::new(0.0, 0.6, 0.0); }
+                        let mut vel = (aim - from).normalize_or_zero() * th.speed;
+                        let ang = (self.rnd() - 0.5) * 2.0 * th.spread.clamp(0.0, 0.6); vel = Quat::from_rotation_y(ang) * vel;
+                        self.spawn_template(sim, &th.template, from, Some(vel));
+                        self.ents[k].throw_t = th.every * (0.8 + self.rnd() * 0.4);
+                    } else { self.ents[k].throw_t = 0.3; } }
+                }
+            }
             if !self.ents[k].moves { continue; }
             let Some(pos) = sim.ecs.transforms.get(id).map(|t| t.position) else { continue };
             let (home_y, age) = (self.ents[k].hy, self.ents[k].age);
@@ -529,6 +637,7 @@ pub fn instantiate(p: Project) -> Sim {
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
     s.player = Some(pl);
     s.health = p.player.health;
+    if let Some(v) = &p.player.vehicle { s.make_car(v); }
     let mut rt = GameRuntime::new(p);
     rt.populate(&mut s);
     s.game = Some(Box::new(rt));
@@ -546,26 +655,94 @@ pub fn load(text: &str) -> Result<(Sim, Project, Vec<Issue>), Vec<Issue>> {
 pub struct Report { pub outcome: &'static str, pub seconds: f32, pub score: u32, pub health: f32, pub vars: BTreeMap<String, f64>, pub peak_entities: usize,
     pub rules_never_fired: Vec<String>, pub rules_fired: u32, pub message: String }
 
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ShopReport { pub ok: bool, pub items_tested: usize, pub ads_tested: usize, pub problems: Vec<String> }
+
+/// Exercises a game's shop and ads against a simulated host: every sale and reward must change the game, a refused payment must change nothing,
+/// a one-time item can't be bought twice, a rewarded ad respects its cooldown, and interstitials respect their minimum gap.
+pub fn shop_test(p: &Project) -> ShopReport {
+    use crate::monetize::{HostEvent, HostMsg, SimHost};
+    let mut problems = vec![];
+    let Some(m) = p.monetization.clone() else { return ShopReport { ok: false, items_tested: 0, ads_tested: 0, problems: vec!["the game has no monetization block".into()] } };
+    let mut s = instantiate(p.clone());
+    for _ in 0..30 { s.step(); }
+    s.health = 30.0;
+    let snap = |s: &Sim| { let g = s.game.as_ref().unwrap(); (s.health.round() as i64, s.score as i64, g.vars.iter().filter(|(k, _)| !k.starts_with("owned_")).map(|(k, v)| (k.clone(), *v)).collect::<BTreeMap<_, _>>()) };
+    let drive = |s: &mut Sim, host: &mut SimHost| { let mut g = s.game.take().unwrap(); let msgs = g.drain_outbox(); let evs = host.answer(msgs); for e in evs { g.host_event(s, e); } s.game = Some(g); };
+    for it in &m.shop {
+        let mut declined = SimHost::new(false);
+        let before = snap(&s);
+        s.game.as_mut().unwrap().buy(&it.id); drive(&mut s, &mut declined);
+        if snap(&s) != before || s.game.as_ref().unwrap().owned(&it.id) != 0 { problems.push(format!("'{}': a refused payment still changed the game", it.id)); }
+        let mut host = SimHost::new(true);
+        s.health = 30.0; let before = snap(&s);
+        s.game.as_mut().unwrap().buy(&it.id); drive(&mut s, &mut host);
+        if !host.log.iter().any(|x| matches!(x, HostMsg::Buy { item } if *item == it.id)) { problems.push(format!("'{}': buying did not ask the host to charge", it.id)); }
+        if snap(&s) == before { problems.push(format!("'{}': a confirmed purchase changed nothing (health, score and variables are identical)", it.id)); }
+        if s.game.as_ref().unwrap().owned(&it.id) != 1 { problems.push(format!("'{}': ownership was not recorded", it.id)); }
+        // A host answering for something we never asked about must be ignored.
+        let b = snap(&s); { let mut g = s.game.take().unwrap(); g.host_event(&mut s, HostEvent::Purchased { item: it.id.clone() }); s.game = Some(g); }
+        if snap(&s) != b || s.game.as_ref().unwrap().owned(&it.id) != 1 { problems.push(format!("'{}': an unrequested purchase confirmation was accepted", it.id)); }
+        if it.kind == crate::monetize::ItemKind::Once { s.game.as_mut().unwrap().buy(&it.id); if !s.game.as_mut().unwrap().drain_outbox().is_empty() { problems.push(format!("'{}': a one-time item can be bought twice", it.id)); } }
+        for _ in 0..30 { s.step(); }
+    }
+    for r in &m.rewarded {
+        let mut host = SimHost::new(false); s.health = 30.0; let before = snap(&s);
+        s.game.as_mut().unwrap().offer_rewarded(&r.id); drive(&mut s, &mut host);
+        if snap(&s) != before { problems.push(format!("ad '{}': a skipped ad still paid the reward", r.id)); }
+        let mut host = SimHost::new(true); let before = snap(&s);
+        s.game.as_mut().unwrap().offer_rewarded(&r.id); drive(&mut s, &mut host);
+        if snap(&s) == before { problems.push(format!("ad '{}': a finished ad changed nothing", r.id)); }
+        s.game.as_mut().unwrap().offer_rewarded(&r.id);
+        if !s.game.as_mut().unwrap().drain_outbox().is_empty() { problems.push(format!("ad '{}': can be replayed instantly (cooldown ignored)", r.id)); }
+    }
+    if m.interstitial.is_some() {
+        let g = s.game.as_mut().unwrap(); g.offer_interstitial(); g.offer_interstitial();
+        let n = g.drain_outbox().iter().filter(|x| matches!(x, HostMsg::Ad { kind, .. } if kind == "interstitial")).count();
+        if n != 1 { problems.push(format!("interstitial: expected exactly 1 request inside min_gap, got {n}")); }
+    }
+    ShopReport { ok: problems.is_empty(), items_tested: m.shop.len(), ads_tested: m.rewarded.len() + m.interstitial.is_some() as usize, problems }
+}
+
 /// Let the built-in bot play the game headlessly. A game that `bot` can win is provably winnable.
 pub fn playtest(p: &Project, max_seconds: f32) -> Report {
     let mut s = instantiate(p.clone());
     let bot = p.bot.clone().unwrap_or_default();
     let limit = bot.give_up.unwrap_or(max_seconds).min(max_seconds);
     let steps = (limit / STEP as f32) as u64;
+    // Walls the bot must walk around: ground-level obstacles only (raised platforms are jumped onto, not avoided).
+    let nav = { let (hx, hz) = (p.world.half[0].ceil() as i32, p.world.half[1].ceil() as i32);
+        let mut g = crate::nav::NavGrid::new(hx * 2, hz * 2, 1.0, Vec2::new(-(hx as f32), -(hz as f32)));
+        for o in &p.world.obstacles { if o.at[1] - o.half[2 - 1] < 1.2 { g.add_box(v3(o.at), v3(o.half), 0.5); } } g };
     for n in 0..steps {
         let pos = s.player_pos();
         let g = s.game.as_ref().unwrap();
         if g.status != Status::Playing { break; }
         let nearest = |tags: &[String]| -> Option<(f32, Vec3)> { tags.iter().filter_map(|t| g.positions(&s, t).into_iter().map(|q| (flat(q - pos).length(), q)).min_by(|a, b| a.0.total_cmp(&b.0))).next() };
         let mut target: Option<Vec3> = None; let mut press = false;
-        if let Some((d, q)) = nearest(&bot.fight) { if d < 14.0 { target = Some(q); press = d < 2.4; } }
+        if let Some((d, q)) = nearest(&bot.fight) { if d < 14.0 || s.car.is_some() { target = Some(q); press = d < 2.4; } }
         if target.is_none() { for t in &bot.seek { if let Some((_, q)) = nearest(std::slice::from_ref(t)) { target = Some(q); break; } } }
         if target.is_none() { target = bot.goal.map(v3); }
+        if target.is_none() && s.car.is_some() { target = Some(Vec3::new(0.0, pos.y, 0.0)); }
+        if s.car.is_none() { if let Some(q) = target { if let Some(path) = nav.path(Vec2::new(pos.x, pos.z), Vec2::new(q.x, q.z)) { if let Some(w) = path.iter().find(|w| (**w - Vec2::new(pos.x, pos.z)).length() > 1.2) { target = Some(Vec3::new(w.x, q.y, w.y)); } } } }
         let mut dir = target.map(|q| { let d = flat(q - pos); if d.length() > 0.3 { d.normalize() } else { Vec3::ZERO } }).unwrap_or(Vec3::ZERO);
-        for t in &bot.avoid { for q in g.positions(&s, t) { let a = flat(pos - q); let d = a.length(); if d < 4.5 { dir += a.normalize_or(Vec3::X) * (4.5 - d) / 4.5 * 2.5; } } }
+        for t in &bot.avoid { for q in g.positions(&s, t) { let a = flat(pos - q); let d = a.length(); let r = if s.car.is_some() { 9.0 } else { 4.5 }; if d < r { dir += a.normalize_or(Vec3::X) * (r - d) / r * 2.5; } } }
         let dir = dir.clamp_length_max(1.0);
-        s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, ..Input::default() };
-        if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
+        if let Some(car) = s.car {
+            // Driving bot: turn toward the wanted direction, back out when pinned against something.
+            let mut mv = Vec2::ZERO;
+            if dir.length() > 0.05 {
+                let want = (-dir.x).atan2(-dir.z);
+                let mut diff = (want - car.heading) % std::f32::consts::TAU; if diff > std::f32::consts::PI { diff -= std::f32::consts::TAU; } if diff < -std::f32::consts::PI { diff += std::f32::consts::TAU; }
+                mv = Vec2::new((-diff * 1.8).clamp(-1.0, 1.0), if diff.abs() < 1.2 { 1.0 } else { 0.55 });
+            } else { mv.y = 0.3; }
+            if car.speed.abs() < 1.5 && n > 120 { if n % 120 < 50 { mv = Vec2::new(if n % 240 < 120 { 1.0 } else { -1.0 }, -1.0); } }
+            s.input = Input { move_input: mv, cam_yaw: 0.0, ..Input::default() };
+        } else {
+            s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, jump_queued: target.is_some_and(|q| q.y > pos.y + 0.9 || (flat(q - pos).length() < 4.5 && q.y > pos.y + 0.5)) && n % 20 == 0, ..Input::default() };
+            if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
+        }
         s.step();
     }
     let g = s.game.as_ref().unwrap();

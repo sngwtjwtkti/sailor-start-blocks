@@ -1,0 +1,196 @@
+{
+ "sailor": 1,
+ "name": "Coin Kart",
+ "description": "Collect 12 coins in 60 seconds.",
+ "world": {
+  "half": [
+   26,
+   26
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "vehicle": {
+   "kind": "sportscar",
+   "color": [
+    0.2,
+    0.8,
+    0.3,
+    1
+   ],
+   "max_speed": 19
+  }
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "coin": {
+   "shape": "sphere",
+   "size": [
+    0.8,
+    0.8,
+    0.8
+   ],
+   "color": [
+    1,
+    0.85,
+    0.1,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "coin",
+   "at": [
+    13.0,
+    0.8,
+    0.0
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    11.26,
+    0.8,
+    6.5
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    6.5,
+    0.8,
+    11.26
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    0.0,
+    0.8,
+    13.0
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    -6.5,
+    0.8,
+    11.26
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    -11.26,
+    0.8,
+    6.5
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    -13.0,
+    0.8,
+    0.0
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    -11.26,
+    0.8,
+    -6.5
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    -6.5,
+    0.8,
+    -11.26
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    -0.0,
+    0.8,
+    -13.0
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    6.5,
+    0.8,
+    -11.26
+   ]
+  },
+  {
+   "template": "coin",
+   "at": [
+    11.26,
+    0.8,
+    -6.5
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 12
+ },
+ "time_limit": 60,
+ "hud": [
+  {
+   "text": "COINS {got}/12"
+  },
+  {
+   "text": "TIME {time}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "COLLECT THE COINS"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ]
+ }
+}
