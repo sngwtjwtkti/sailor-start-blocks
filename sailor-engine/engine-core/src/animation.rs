@@ -116,7 +116,7 @@ impl Rig {
         let leg_amp = ((cyc / 4.0) / 0.84).min(0.5).asin() * self.gait;
         let lswing = self.phase.sin() * leg_amp;
         let half_step = 0.5 * GAIT_DUTY * cyc;
-        let crouch = 0.01 + 0.84 - (0.84f32 * 0.84 - (half_step * 1.05).powi(2)).max(0.04).sqrt();
+        let crouch = 0.7 * (0.01 + 0.84 - (0.84f32 * 0.84 - (half_step * 1.05).powi(2)).max(0.04).sqrt());
         let mut rotations = vec![Quat::IDENTITY; self.joints.len()];
         if rotations.len() >= 15 {
             rotations[1] = Quat::from_rotation_x(-self.stride * 0.10) * Quat::from_rotation_y(swing * 0.12);
@@ -237,6 +237,12 @@ impl Rig {
             let k2 = p(knee, world);
             rotations[knee] = rotations[knee] * self.aim_local(knee, world, p(foot, world) - k2, nf - k2);
             for j in knee..=foot { self.eval_joint(j, rotations, world); }
+            // Keep the sole level on the ground through stance and let it toe off in swing, so the foot never pitches with the shank.
+            let level = if ph < GAIT_DUTY { 1.0 } else { 0.35 } * self.gait;
+            let (_, pr, _) = world[knee].to_scale_rotation_translation();
+            let flat = pr.inverse();
+            rotations[foot] = Quat::IDENTITY.slerp(flat, level);
+            self.eval_joint(foot, rotations, world);
         }
     }
 
