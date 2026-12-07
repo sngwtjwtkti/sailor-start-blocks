@@ -52,7 +52,9 @@ fn d_true() -> bool { true }
 /// Two ground tones that mix in soft patches, plus how shiny the surface is (0.05 = wet glass, 1 = dry dust).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct Ground { pub color: [f32; 3], pub patch: [f32; 3], #[serde(default = "d_ground_rough")] pub rough: f32 }
+pub struct Ground { pub color: [f32; 3], pub patch: [f32; 3], #[serde(default = "d_ground_rough")] pub rough: f32,
+    /// Photo scan the ground is made of (asphalt, paving, gravel, concrete, brick, stone...). Default asphalt.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub scan: Option<crate::game::Surface> }
 fn d_ground_rough() -> f32 { 0.8 }
 impl Ground { pub fn issues(&self) -> Vec<String> { let mut v = vec![]; if self.color.iter().chain(self.patch.iter()).any(|c| !(0.0..=1.0).contains(c)) { v.push("ground colours are 0..1 per channel".into()); } if !(0.04..=1.0).contains(&self.rough) { v.push("ground rough must be 0.04..1".into()); } v } }
 fn d_density() -> f32 { 1.0 }
