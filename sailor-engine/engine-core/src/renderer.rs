@@ -343,7 +343,7 @@ static GROUND: std::sync::Mutex<([f32; 4], [f32; 4])> = std::sync::Mutex::new(([
 /// The game's own ground (snow, asphalt, sand...): base colour + roughness, patch colour + on/off. Colours are sRGB here, linear on the GPU.
 pub fn set_ground(g: Option<&crate::environment::Ground>) {
     let lin = |c: [f32; 3]| [c[0].powf(2.2), c[1].powf(2.2), c[2].powf(2.2)];
-    *GROUND.lock().unwrap() = match g { Some(g) => { let (a, b) = (lin(g.color), lin(g.patch)); ([a[0], a[1], a[2], g.rough], [b[0], b[1], b[2], 1.0]) } None => ([0.0; 4], [0.0; 4]) };
+    *GROUND.lock().unwrap() = match g { Some(g) => { let (a, b) = (lin(g.color), lin(g.patch)); ([a[0], a[1], a[2], g.rough], [b[0], b[1], b[2], 1.0 + g.scan.map(|s| { let l = material::MATERIALS[s.material() as usize].layer; if l >= material::SCAN_LAYER { (l - material::SCAN_LAYER) as f32 } else { 0.0 } }).unwrap_or(0.0)]) } None => ([0.0; 4], [0.0; 4]) };
 }
 fn ground_look() -> ([f32; 4], [f32; 4]) { *GROUND.lock().unwrap() }
 static FLOOR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
