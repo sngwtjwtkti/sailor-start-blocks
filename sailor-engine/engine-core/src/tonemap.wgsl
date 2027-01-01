@@ -201,7 +201,16 @@ fn gi_bleed(p: vec2<i32>, size: vec2<i32>, c: vec3<f32>) -> vec3<f32> {
     if (ws < 0.001) { return vec3<f32>(0.0); }
     return max(acc / ws - c, vec3<f32>(0.0)) * 0.16;
 }
-fn tone(c: vec3<f32>) -> vec3<f32> { return clamp((c * (2.51 * c + vec3<f32>(0.03))) / (c * (2.43 * c + vec3<f32>(0.59)) + vec3<f32>(0.14)), vec3<f32>(0.0), vec3<f32>(1.0)); }
+// Film curve after AgX (Troy Sobotka; polynomial fit by Benjamin Wrensch, MIT): colours are mixed a little before the curve and separated after it, so bright
+// saturated light rolls off to white the way film does instead of clipping to neon, and shadows keep their detail. A small final grade restores punch.
+fn agx_curve(x: vec3<f32>) -> vec3<f32> { let x2 = x * x; let x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232; }
+fn tone(c: vec3<f32>) -> vec3<f32> {
+    let inset = mat3x3<f32>(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    let outset = mat3x3<f32>(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    let e = clamp((log2(max(inset * (max(c, vec3<f32>(0.0)) * 1.55), vec3<f32>(1e-10))) + 12.47393) / (4.026069 + 12.47393), vec3<f32>(0.0), vec3<f32>(1.0));
+    var v = max(agx_curve(e), vec3<f32>(0.0)); v = pow(v, vec3<f32>(1.16)); let l = dot(v, vec3<f32>(0.2126, 0.7152, 0.0722)); v = vec3<f32>(l) + (v - l) * 1.18; // look: a little contrast and saturation
+    return pow(clamp(outset * v, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(2.2));
+}
 fn luma(c: vec3<f32>) -> f32 { return dot(c, vec3<f32>(0.299, 0.587, 0.114)); }
 // FXAA-style edge smoothing on the tone-mapped image. Geometry/sky silhouettes use the true neighbour colour.
 fn nb_col(p: vec2<i32>, size: vec2<i32>, centre_geo: bool) -> vec3<f32> {
@@ -297,7 +306,7 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
     let water = abs(pw.y - WATER_Y) < 0.05 && n.y > 0.9;
     if (water) { let q = vec3<f32>(pw.xz * 0.9, post.eye.w * 0.5); n = normalize(vec3<f32>((vn3(q) - 0.5) * 0.06, 1.0, (vn3(q + vec3<f32>(7.3, 1.7, 3.1)) - 0.5) * 0.06)); }
     let ndv = clamp(dot(n, -view), 0.0, 1.0); let fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-    let refl = select(fres * 0.35 * smoothstep(0.75, 0.15, ndv) * select(1.0, 0.22, n.y > 0.92), min(0.04 + fres, 0.85), water); // flat non-water ground is matte: no wet-plastic sheen
+    let refl = select(fres * 0.10 * smoothstep(0.75, 0.15, ndv) * select(1.0, 0.22, n.y > 0.92), min(0.04 + fres, 0.85), water); // flat non-water ground is matte: no wet-plastic sheen
     if (refl < 0.015) { return c; }
     let r = reflect(view, n); let d0 = length(pw - post.eye.xyz);
     var t = 0.2 * (0.6 + jit * 0.8); var prev_t = 0.0; var hit = false; var hit_uv = vec2<f32>(0.0); var conf = 0.0;
@@ -330,6 +339,10 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
     let size = vec2<i32>(textureDimensions(hdr_scene)); let p = vec2<i32>(pos.xy);
     let jit0 = bh(vec2<f32>(p) * 0.37 + post.eye.w * 3.0);
     var c = select(scene(p, size), camera_gather(p, size, jit0), tier() >= 2 && !is_portrait());
+    if (taa_on() && !is_portrait() && textureLoad(hdr_scene, p, 0).a > 0.001) { // give back the crispness temporal averaging takes; never beyond the neighbours' own range
+        let a = scene(p + vec2<i32>(1, 0), size); let b = scene(p - vec2<i32>(1, 0), size); let d = scene(p + vec2<i32>(0, 1), size); let e = scene(p - vec2<i32>(0, 1), size);
+        c = clamp(c + (c - (a + b + d + e) * 0.25) * 0.55, min(c, min(min(a, b), min(d, e))), max(c, max(max(a, b), max(d, e))));
+    }
     let s0 = textureLoad(hdr_scene, p, 0); let is_sky = s0.a <= 0.001 && !is_portrait();
     if (!is_portrait()) {
         let ndc = vec2<f32>((f32(p.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(p.y) + 0.5) / f32(size.y) * 2.0);

@@ -281,7 +281,7 @@
   "op": ">=",
   "value": "goal"
  },
- "time_limit": 60,
+ "time_limit": 120,
  "hud": [
   {
    "text": "COINS {coins}/{goal}"

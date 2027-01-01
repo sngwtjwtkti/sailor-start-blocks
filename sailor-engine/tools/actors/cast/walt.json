@@ -1,0 +1,27 @@
+{
+ "name": "walt",
+ "body": {
+  "macrodetails/caucasian-male-old": 1.0,
+  "macrodetails/universal-male-old-averagemuscle-averageweight": 1.0
+ },
+ "skin": "old_caucasian_male",
+ "outfit": "male_worksuit01",
+ "shoes": [
+  {
+   "name": "shoes03"
+  }
+ ],
+ "hair": {
+  "name": "short01",
+  "tint": "#b8b4ae"
+ },
+ "brows": "eyebrow007",
+ "brow_color": "#9a958e",
+ "eyes": "grey_eye",
+ "face": {
+  "expression/units/caucasian/mouth-corner-puller": 0.18,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.25,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.25
+ },
+ "height": 1.76
+}

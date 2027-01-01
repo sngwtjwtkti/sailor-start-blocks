@@ -35,7 +35,8 @@ pub struct GameRuntime {
     vars: BTreeMap<String, f64>, ents: Vec<Ent>, timers: BTreeMap<String, f32>, machines: BTreeMap<String, (String, f32)>,
     rule_cd: Vec<f32>, rule_done: Vec<bool>, every_acc: Vec<f32>, spawn_acc: Vec<f32>, spawn_total: Vec<u32>, becomes_prev: Vec<bool>,
     touching: BTreeSet<(usize, Who, Who)>, queue: VecDeque<Ev>, started: bool, rng: Cell<u64>, banner: Option<(String, f32)>,
-    budget: u32, pub trips: u32, restoring: bool,
+    budget: u32, pub trips: u32, restoring: bool, /// Where the current blow came from, so pieces fly the right way.
+    hit_from: Option<Vec3>,
     // monetization
     pub shop_open: bool, shop_sel: usize, shop_note: String, outbox: Vec<crate::monetize::HostMsg>, pending: BTreeSet<String>, ad_cd: BTreeMap<String, f32>, ad_runs: BTreeMap<String, u32>, since_ad: f32,
 }
@@ -52,7 +53,7 @@ impl GameRuntime {
         Self { locale: "en".into(), vars: p.vars.clone(), rng: Cell::new((p.seed ^ 0x9E37_79B9_7F4A_7C15) | 1), p: Rc::new(p), status: Status::Playing, end_message: String::new(), elapsed: 0.0,
             rules_fired: vec![0; nr], peak: 0, ents: vec![], timers: BTreeMap::new(), machines: BTreeMap::new(), rule_cd: vec![0.0; nr], rule_done: vec![false; nr],
             every_acc: vec![0.0; nr], spawn_acc: vec![0.0; ns], spawn_total: vec![0; ns], becomes_prev: vec![false; nr], touching: BTreeSet::new(),
-            queue: VecDeque::new(), started: false, banner: None, budget: ACTION_BUDGET * 4, trips: 0, restoring: false,
+            queue: VecDeque::new(), started: false, banner: None, budget: ACTION_BUDGET * 4, trips: 0, restoring: false, hit_from: None,
             shop_open: false, shop_sel: 0, shop_note: String::new(), outbox: vec![], pending: BTreeSet::new(), ad_cd: BTreeMap::new(), ad_runs: BTreeMap::new(), since_ad: 1.0e9 }
     }
     fn rnd(&self) -> f32 { let mut x = self.rng.get(); x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng.set(x); ((x >> 40) as f32) / 16_777_216.0 }
@@ -210,6 +211,7 @@ impl GameRuntime {
         let e = match shape { Shape::Sphere => sim.spawn_sphere(pos, size[0], body, t.color), Shape::Box => sim.spawn_box(pos, v3(size), body, t.color) };
         dress(sim, e, &p, t);
         if t.physics.is_none() { sim.ecs.colliders.remove(e); }
+        if t.physics == Some(Physics::Dynamic) || t.body.is_some() { sim.physics().specify(e, t.body.clone().unwrap_or_default()); }
         if t.spin != 0.0 { if let Some(v) = sim.ecs.velocities.get_mut(e) { v.angular.y = t.spin; } }
         let radius = match shape { Shape::Sphere => size[0], Shape::Box => size[0].max(size[2]) } + t.reach.unwrap_or(0.3);
         let pv = match (&t.behavior, vel) { (Behavior::Projectile { .. }, Some(v)) => v, (Behavior::Projectile { velocity }, None) => v3(*velocity), _ => Vec3::ZERO };
@@ -228,7 +230,8 @@ impl GameRuntime {
     fn remove(&mut self, sim: &mut Sim, id: EntityId, why: Why) {
         let Some(i) = self.ents.iter().position(|e| e.id == id) else { return };
         let ent = self.ents.remove(i);
-        let pos = sim.ecs.transforms.get(id).map(|t| t.position).unwrap_or(ent.home);
+        let pos = sim.ecs.transforms.get(id).map(|t| t.position).unwrap_or(ent.home); let p = self.p.clone();
+        if matches!(why, Why::Death) { if p.templates.get(&ent.template).is_some_and(|t| t.body.as_ref().is_some_and(|b| b.breaks.is_some())) { let from = self.hit_from.unwrap_or(pos - Vec3::Y * 0.2); sim.shatter(id, &ent.template, from, 6.0); } }
         sim.despawn(id);
         let w = who(id);
         self.touching.retain(|(_, a, b)| *a != w && *b != w);
@@ -283,6 +286,15 @@ impl GameRuntime {
         sim.telemetry.emit(sim.tick, Channel::Sound, "hit", "hit_sfx");
         if dead { self.remove(sim, id, Why::Death); }
     }
+    fn ent_pos_id(&self, sim: &Sim, id: EntityId) -> Vec3 { sim.ecs.transforms.get(id).map(|t| t.position).unwrap_or(Vec3::ZERO) }
+    /// A blast at `at`. Each step of a chain (one barrel setting off the next) goes through the action budget, so it always ends.
+    fn explode(&mut self, sim: &mut Sim, at: Vec3, radius: f32, push: f32, damage: f32) {
+        sim.events.push(crate::ai::GameEvent::Blast { at: at.into(), radius, fire: true });
+        if let Some(p) = sim.phys.as_mut() { for (e, _) in p.blast(at, radius, push) { if let Some(nv) = p.velocity(e) { if let Some(v) = sim.ecs.velocities.get_mut(e) { v.linear = nv; } } } }
+        let hit: Vec<(EntityId, f32)> = self.ents.iter().map(|e| (e.id, 1.0 - self.ent_pos(sim, e).distance(at) / radius)).filter(|(_, f)| *f > 0.0).collect();
+        let was = self.hit_from.replace(at); for (id, f) in hit { self.damage_ent(sim, id, damage * f.sqrt()); } self.hit_from = was;
+        let d = sim.player_pos() - at; let f = 1.0 - d.length() / radius; if f > 0.0 { if damage > 0.0 { sim.health = (sim.health - damage * f * 0.5).max(0.0); } if let Some(v) = sim.player.and_then(|p| sim.ecs.velocities.get_mut(p)) { v.linear += (flat(d).normalize_or_zero() + Vec3::Y * 0.5) * push * f * 0.7; } }
+    }
     fn run(&mut self, sim: &mut Sim, acts: &[Action], cx: &Cx, depth: u32) {
         if depth > 8 || self.restoring { return; }
         for a in acts {
@@ -316,8 +328,10 @@ impl GameRuntime {
                     let best = self.ents.iter().filter(|e| e.tags.iter().any(|t| t == tag)).map(|e| (self.ent_pos(sim, e).distance(pp), e.id)).filter(|(d, _)| *d <= *range)
                         .min_by(|a, b| a.0.total_cmp(&b.0));
                     sim.telemetry.emit(sim.tick, Channel::Motion, "attack", "swing");
-                    if let Some((_, id)) = best { self.damage_ent(sim, id, *amount); sim.trauma.add(0.25, &sim.tuning); }
+                    if let Some((_, id)) = best { self.hit_from = Some(pp); self.damage_ent(sim, id, *amount); self.hit_from = None; if let Some(v) = sim.ecs.velocities.get_mut(id) { let f = sim.ecs.transforms.get(id).map_or(Vec3::ZERO, |t| flat(t.position - pp).normalize_or_zero()); if sim.ecs.colliders.get(id).is_some() { v.linear += f * 3.5 + Vec3::Y * 1.2; } } sim.trauma.add(0.25, &sim.tuning); }
                 }
+                Action::Explode { pos, radius, push, damage } => { let at = self.pos_of(sim, pos, cx); self.explode(sim, at, *radius, *push, *damage); }
+                Action::Push { target, velocity, away } => { let pp = sim.player_pos(); for id in self.targets(target, cx) { let at = self.ent_pos_id(sim, id); let dv = v3(*velocity) + flat(at - pp).normalize_or_zero() * *away; if let Some(v) = sim.ecs.velocities.get_mut(id) { v.linear += dv; } } }
                 Action::Win { message } => self.end(sim, Status::Won, message),
                 Action::Lose { message } => self.end(sim, Status::Lost, message),
                 Action::Goto { machine, state } => self.goto(sim, machine, state),
@@ -486,6 +500,10 @@ impl GameRuntime {
         let p = self.p.clone();
         let [hx, hz] = p.world.half;
         let pp = sim.player_pos();
+        // Things built to break do so when something strikes them hard enough, or when they strike something.
+        let struck: Vec<(EntityId, f32, Vec3)> = sim.phys.as_ref().map_or(vec![], |w| w.impacts.iter().flat_map(|i| [Some((i.who, i.speed, i.at)), i.hit.map(|h| (h, i.speed * (i.mass / 20.0).clamp(0.2, 1.5), i.at))]).flatten()
+            .filter(|(e, s, _)| w.spec(*e).and_then(|b| b.breaks.as_ref()).and_then(|b| b.at_speed).is_some_and(|a| *s >= a)).collect());
+        for (id, _, at) in struck { let was = self.hit_from.replace(at); self.remove(sim, id, Why::Death); self.hit_from = was; }
         let mut expire: Vec<EntityId> = vec![];
         for k in 0..self.ents.len() {
             let (id, tname) = (self.ents[k].id, self.ents[k].template.clone());

@@ -22,6 +22,9 @@ impl GameFx {
         for e in sim.new_events().to_vec() { match e {
             GameEvent::Footstep => vfx.emit(Kind::Dust, feet, Vec3::Y, 0.8, (0.3, 0.9), (0.5, 1.0), (0.15, 0.3), 3),
             GameEvent::Jumped => vfx.dust_puff(feet, 0.8),
+            GameEvent::Impact { at, speed } if speed > 3.5 => vfx.emit(Kind::Dust, Vec3::from(at) - Vec3::Y * 0.2, Vec3::Y, 1.0, (0.4, 1.6), (0.5, 1.1), (0.15, 0.35), (speed as u32).min(10)),
+            GameEvent::Blast { at, radius, fire: true } => { vfx.explosion(at.into(), (radius * 0.28).clamp(0.5, 3.0)); vfx.dust_puff(at.into(), radius * 0.3); }
+            GameEvent::Blast { at, radius, fire: false } => { let p = Vec3::from(at); for k in 0..4 { vfx.emit(Kind::Dust, p + Vec3::new((k as f32 - 1.5) * radius * 0.3, (k % 2) as f32 * 0.5 - 0.3, 0.0), Vec3::Y, 1.4, (0.5, 2.2), (0.9, 2.0), (0.4, 0.9), 7); } }
             GameEvent::PickedUp { .. } => vfx.emit(Kind::Spark, pp + Vec3::Y * 0.3, Vec3::Y, 1.2, (2.0, 4.5), (0.4, 0.9), (0.05, 0.1), 18),
             GameEvent::Caught if self.ragdoll.is_none() => {
                 self.spawn_pelvis = Vec3::new(pp.x, pp.y + 0.1, pp.z); let mut r = PhysRagdoll::humanoid([pp.x, pp.y + 0.1, pp.z], 0.0); let back = -sim.player_forward();
@@ -106,7 +109,8 @@ impl GameFx {
     use super::*;
     fn world() -> (Sim, ParticleSystem, GameFx) { let mut s = Sim::demo(); for _ in 0..60 { s.step(); } (s, ParticleSystem::new(1), GameFx::new()) }
     #[test] fn a_footstep_makes_dust_once_not_forever() {
-        let (mut s, mut v, mut fx) = world(); s.step(); s.events.push(GameEvent::Footstep); fx.step(&mut s, &mut v, FxInput::default()); let n = v.spawned; assert!(n > 0);
+        let (mut s, mut v, mut fx) = world(); let falling: Vec<_> = s.ecs.entities().filter(|&e| s.player != Some(e) && s.ecs.bodies.get(e).is_some_and(|b| matches!(b, BodyType::Dynamic { .. }))).collect(); for e in falling { s.despawn(e); } // the demo's crates land and make dust of their own
+        s.step(); s.events.push(GameEvent::Footstep); fx.step(&mut s, &mut v, FxInput::default()); let n = v.spawned; assert!(n > 0);
         for _ in 0..200 { s.step(); fx.step(&mut s, &mut v, FxInput::default()); } assert_eq!(v.spawned, n, "standing still must not keep making dust");
         for _ in 0..2000 { s.events.push(GameEvent::Footstep); s.step(); } assert!(s.events.len() <= 520, "history is bounded: {}", s.events.len());
     }

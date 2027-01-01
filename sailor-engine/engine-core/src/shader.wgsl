@@ -32,6 +32,8 @@ fn gi_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(max(e, vec3<f32>(0.0)), inside);
 }
 
+@group(1) @binding(13) var actor_map: texture_2d_array<f32>;
+@group(1) @binding(14) var actor_normal: texture_2d_array<f32>;
 @group(1) @binding(5) var shadow_sampler: sampler_comparison;
 @group(1) @binding(6) var sky_map: texture_cube<f32>;
 @group(1) @binding(7) var sky_sampler: sampler;
@@ -309,6 +311,10 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let distance_dx = length(dpdx(i.world)); let distance_dy = length(dpdy(i.world));
     let curvature = clamp((length(dpdx(macro_n))+length(dpdy(macro_n))) / max(distance_dx+distance_dy,0.000001) * 0.001,0.0,1.0);
     let layer = select(mode, 0, mode >= 100);
+    // Actor pictures: tangent.xy is the picture coordinate, uv.y says which picture (see actor.rs TEXTURED).
+    let pic_dx = dpdx(i.tangent.xy); let pic_dy = dpdy(i.tangent.xy); let pos_dx = dpdx(i.world); let pos_dy = dpdy(i.world);
+    let pic = select(0, i32(round(i.uv.y / max(i.params.z, 0.001))) - 4, (i.surface & HUMANOID_FLAG) != 0u && i.uv.y / max(i.params.z, 0.001) > 3.5);
+    var strand = i.tangent.xyz;
     // Terrain samples its detail maps in world space so the floor, hills and rocks tile seamlessly.
     let uv = select(i.uv, i.world.xz * 0.5, terrain);
     var base = textureSample(albedo_map, material_sampler, uv, layer).rgb * pow(i.color.rgb, vec3<f32>(2.2));
@@ -424,7 +430,17 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         if (region == 8) { skin=false; base=vec3<f32>(0.65,0.51,0.30); roughness=0.48; metallic=0.15; }
         if (region == 9) { skin=false; base=vec3<f32>(0.055,0.012,0.009); roughness=0.7; n=normalize(i.normal); }
         if (region >= 10 && region <= 12) { skin=false; base=i.tangent.xyz; roughness=i.tangent.w; metallic=0.0; orm=vec3<f32>(1.0); n=normalize(i.normal); }
-        if (skin) { n=normalize(mix(n,micro_n,0.25+g.ambient.w*0.5)); }
+        if (skin && pic == 0) { n=normalize(mix(n,micro_n,0.25+g.ambient.w*0.5)); }
+        if (pic > 0) {
+            let at = i32(round(i.color.r)) + pic - 1; let t = textureSampleGrad(actor_map, material_sampler, i.tangent.xy, at, pic_dx * 0.7, pic_dy * 0.7);
+            if (pic == 3) { let h = fract(52.9829189 * fract(dot(floor(i.clip.xy), vec2<f32>(0.06711056, 0.00583715)))); if (t.a < mix(0.5, 0.25 + 0.5 * h, 0.6)) { discard; } } // strands: dithered edge, resolved by temporal anti-aliasing
+            base = t.rgb; roughness = clamp(i.tangent.z, 0.07, 1.0); metallic = 0.0; orm = vec3<f32>(i.tangent.w, 1.0, 0.0);
+            let gn = normalize(i.normal); let face = select(-gn, gn, front || hair); let det = pic_dx.x * pic_dy.y - pic_dx.y * pic_dy.x; let sgn = select(-1.0, 1.0, det >= 0.0);
+            var tu = (pos_dx * pic_dy.y - pos_dy * pic_dx.y) * sgn; var tv = (pos_dy * pic_dx.x - pos_dx * pic_dy.x) * sgn; tu -= gn * dot(tu, gn); tv -= gn * dot(tv, gn);
+            let lu = length(tu); let lv = length(tv); n = face;
+            if (lu > 1e-9 && lv > 1e-9) { let m = textureSampleGrad(actor_normal, material_sampler, i.tangent.xy, at, pic_dx * 0.7, pic_dy * 0.7).xyz * 2.0 - 1.0; n = normalize(tu / lu * m.x - tv / lv * m.y + face * max(m.z, 0.2)); strand = tv / lv; }
+            if (hair) { n = face; }
+        }
     }
     if (world_tri) {
         base = ta * mix(vec3<f32>(1.0), vec3<f32>(0.55) + da * 0.9, 0.55 * fine_mix) * pow(i.color.rgb, vec3<f32>(2.2)); roughness = clamp(i.params.x * to.g, 0.07, 1.0); metallic = clamp(i.params.y * to.b, 0.0, 1.0);
@@ -467,8 +483,10 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
             let pn = t_noise(i.world.x * 0.35, i.world.z * 0.35, 53u) * 0.6 + t_noise(i.world.x * 1.7, i.world.z * 1.7, 59u) * 0.4;
             let own = mix(g.ground.rgb, g.ground2.rgb, smoothstep(0.35, 0.65, pn)) * (0.88 + 0.24 * t_noise(i.world.x * 2.3, i.world.z * 2.3, 61u) * t_noise(i.world.x * 0.9, i.world.z * 0.9, 67u));
             let flat = smoothstep(0.55, 0.8, n.y);
-            let lum = dot(ta, vec3<f32>(0.3333)) / 0.30; let lum2 = dot(da, vec3<f32>(0.3333)) / 0.30;
-            let scanned = own * clamp(mix(lum, lum * lum2, 0.6), 0.25, 2.2);
+            // The scan only adds its grain: divide by the picture's own average so the ground keeps the brightness the game asked for.
+            let avg = max(dot(textureSampleLevel(albedo_map, material_sampler, px, dl, 12.0).rgb, vec3<f32>(0.3333)), 0.01);
+            let lum = dot(ta, vec3<f32>(0.3333)) / avg; let lum2 = dot(da, vec3<f32>(0.3333)) / avg;
+            let scanned = own * clamp(mix(lum, lum * lum2, 0.5), 0.35, 1.9);
             base = mix(base, scanned, flat); roughness = mix(roughness, clamp(g.ground.w * (0.55 + to.g * 0.7), 0.2, 1.0), flat);
         } orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
         if (custom_ground) { n = normalize(mix(n, normalize(detail_n + (fine_n - n) * 0.85), smoothstep(0.55, 0.8, n.y))); }
@@ -507,10 +525,10 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let sun_vis = visibility(i.world + normalize(i.normal) * 0.04, ndl, normalize(i.normal));
     var direct = shade(n, v, l, base, roughness, metallic, f0, coat);
     if (skin) { direct = skin_light(n,v,l,base,roughness,curvature); }
-    if (hair) { direct = base * sqrt(max(1.0-pow(dot(normalize(i.tangent.xyz),l),2.0),0.0)) * 0.12 / 3.14159265; }
+    if (hair) { direct = base * sqrt(max(1.0-pow(dot(normalize(strand),l),2.0),0.0)) * 0.12 / 3.14159265; }
     var c = direct * g.sun_color.rgb * sun_vis;
     var diffuse_irradiance=vec3<f32>(0.0);
-    let thickness=skin_thickness(i.obj,region);
+    let thickness=select(skin_thickness(i.obj,region),4.0,pic>0);
     if(skin) {
         diffuse_irradiance=vec3<f32>(0.972)*ndl/3.14159265*g.sun_color.rgb*sun_vis;
         // Beer-Lambert cartilage transmission. No generic wrap term is added to the diffusion profile.
@@ -519,7 +537,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     }
     // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
     if (hair) {
-        c += hair_spec(n, i.tangent.xyz, l, v, base, g.ambient.w) * g.sun_color.rgb * sun_vis;
+        c += hair_spec(n, strand, l, v, base, g.ambient.w) * g.sun_color.rgb * sun_vis;
     }
     // Optical highlights use the actual specular BRDF, not artificial painted/boosted catchlights.
     if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
@@ -529,10 +547,10 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         if (reach > 0.0) {
             var local = shade(n, v, ll, base, roughness, metallic, f0, coat);
             if (skin) { local = skin_light(n,v,ll,base,roughness,curvature); }
-            if (hair) { local = base * sqrt(max(1.0-pow(dot(normalize(i.tangent.xyz),ll),2.0),0.0)) * 0.12 / 3.14159265; }
+            if (hair) { local = base * sqrt(max(1.0-pow(dot(normalize(strand),ll),2.0),0.0)) * 0.12 / 3.14159265; }
             c += local * lt.color_intensity.rgb * reach;
             if(skin){diffuse_irradiance+=vec3<f32>(0.972)*max(dot(n,ll),0.0)/3.14159265*lt.color_intensity.rgb*reach;}
-            if (hair) { c += hair_spec(n, i.tangent.xyz, ll, v, base, g.ambient.w) * lt.color_intensity.rgb * reach; }
+            if (hair) { c += hair_spec(n, strand, ll, v, base, g.ambient.w) * lt.color_intensity.rgb * reach; }
             // Local lights retain sharp specular highlights after diffuse skin transport.
         }
     }
@@ -540,8 +558,11 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let portrait = g.light_count.y > 0.5;
     let rdir = reflect(-v, n);
     var reflected = textureSampleLevel(sky_map, sky_sampler, rdir, roughness * 5.0).rgb;
-    // Hemisphere ambient: sides and undersides get warm ground bounce instead of blue sky, so bark stays earthy.
-    var irradiance = mix(vec3<f32>(0.75, 0.58, 0.38), textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, smoothstep(-0.2, 0.9, n.y));
+    // Hemisphere ambient: a wall or a cheek sees half sky and half ground. The ground half is the light that really lands there (sun + sky) times the ground's own colour.
+    let sky_up = textureSampleLevel(sky_map, sky_sampler, vec3<f32>(0.0, 1.0, 0.0), 5.0).rgb;
+    let soil = select(vec3<f32>(0.17, 0.16, 0.10), g.ground.rgb, g.ground2.w > 0.5);
+    let bounce = soil * (sky_up + g.sun_color.rgb * max(-normalize(g.sun_dir.xyz).y, 0.0) * 0.6 / max(0.95 * g.ambient.x, 0.05) / 3.14159265);
+    var irradiance = mix(bounce, textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, 0.5 + 0.5 * n.y);
     { let gix = gi_irradiance(i.world, n); irradiance = mix(irradiance, max(gix.rgb, irradiance * 0.6), gix.w * select(1.0, 0.0, water)); } // probes may only add occlusion down to 60% of sky/ground ambient: shaded faces never go black
     if (portrait) {
         // Forest set: green bounce from the foliage below, soft sunlit canopy above (mirrors the tonemap backdrop palette).
@@ -550,10 +571,12 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         // Back-lit rim: the sun wraps the silhouette of hair, skin and cloth toward the camera.
         if (humanoid) { c += sqrt(max(base, vec3<f32>(0.0))) * pow(1.0 - ndv, 3.0) * max(dot(-v, l) + 0.25, 0.0) * 0.45 * g.sun_color.rgb * mix(0.4, 1.0, sun_vis); }
     }
-    let amb = select(0.6, 0.25, water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
+    let amb = select(0.95, 0.25, water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
     let env_spec = select(1.0, 0.08, hair); // hair specular comes from its own fibre lobes, not a grey sky mirror
     c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x * env_spec) * orm.r;
     if(skin){diffuse_irradiance+=(vec3<f32>(1.0)-env_f)*irradiance*amb*orm.r;}
+    // Character fill: films and games keep a soft light near the camera so a person is never a silhouette by accident. Scales with daylight; none at night.
+    if (humanoid && !portrait) { let fill = sky_up * g.ambient.x * 0.55 * (0.35 + 0.65 * ndv) * orm.r; c += base * fill * (1.0 - metallic); if (skin) { diffuse_irradiance += fill; } }
     // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
     c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
     if (mode == 103) { c = pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); } // emissive: the colour is the light itself (HDR, so bloom picks it up)

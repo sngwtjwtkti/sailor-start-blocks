@@ -198,7 +198,7 @@ pub enum Physics { Static, Dynamic }
 
 impl Template {
     /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
-    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
+    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -224,6 +224,8 @@ pub struct Template {
     #[serde(default)] pub behavior: Behavior,
     /// Omit for a ghost (you walk through it; rules still see touches). "static" = solid wall, "dynamic" = pushable physics prop.
     #[serde(default)] pub physics: Option<Physics>,
+    /// Weight, grip, bounce, ropes and hinges, and whether it shatters. Works with `"physics": "dynamic"` (and `breaks` also with "static").
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub body: Option<crate::physworld::BodySpec>,
     /// Extra reach for touch detection around the shape.
     #[serde(default)] pub reach: Option<f32>,
     #[serde(default)] pub spin: f32,
@@ -403,6 +405,10 @@ pub enum Action {
     Teleport { to: [f32; 3] },
     PushPlayer { velocity: [f32; 3] },
     Shake { amount: f32 },
+    /// A blast: throws loose things, hurts everything with health inside `radius` (less with distance), breaks what can break, and shoves the player.
+    Explode { #[serde(default)] pos: Pos, radius: f32, #[serde(default = "d_push")] push: f32, #[serde(default)] damage: f32 },
+    /// Throw a loose thing: "self", "other", "tag:name" or "template:name". m/s; `away` adds speed directly away from the player.
+    Push { target: String, #[serde(default)] velocity: [f32; 3], #[serde(default)] away: f32 },
     /// Feedback cue for audio/visual/ui channels: channel is "sound", "visual", "ui" or "motion".
     Cue { channel: String, name: String },
     /// Fire an animation trigger (declared in `animation.transitions`), for example an attack or emote.
@@ -417,6 +423,7 @@ pub enum Action {
     /// Ask for an interstitial ad now (respects `min_gap`).
     ShowInterstitial,
 }
+fn d_push() -> f32 { 12.0 }
 fn d_msg_secs() -> f32 { 2.5 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

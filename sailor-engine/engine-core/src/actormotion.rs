@@ -133,7 +133,8 @@ impl Live {
         for k in 0..2 { let f = a.foot(k); let mut p = at[f]; let z0 = a.head(f).z; p.z = z0 + (p.z - z0) * (1.0 + (stride - 1.0) * go);
             let w0 = to_world(p); let up = (ground(w0.x, w0.z) - here).clamp(-0.45, 0.45); self.lift[k] += (up - self.lift[k]) * ease(14.0, dt); p.y += self.lift[k] * on_floor;
             let world = to_world(p); let hold = contact[k] && on_floor > 0.9;
-            if hold { let pin = *self.plant[k].get_or_insert(world); let drift = Vec3::new(pin.x - world.x, 0.0, pin.z - world.z); if drift.length() > 0.16 + 0.05 * s { self.plant[k] = None; } } else { self.plant[k] = None; }
+            // A foot left behind peels off the ground instead of being dragged.
+            if hold { let pin = *self.plant[k].get_or_insert(world); let drift = Vec3::new(pin.x - world.x, 0.0, pin.z - world.z); let far = (yaw.inverse() * (pin - feet) - a.head_at(&at, k)).length() > a.leg() * 1.01; if far || drift.length() > 0.16 + 0.05 * s { self.plant[k] = None; } } else { self.plant[k] = None; }
             self.plant_w[k] += ((self.plant[k].is_some() as u32 as f32) - self.plant_w[k]) * ease(25.0, dt);
             if let Some(pin) = self.plant[k] { let q = yaw.inverse() * (pin - feet); p.x += (q.x - p.x) * self.plant_w[k]; p.z += (q.z - p.z) * self.plant_w[k]; }
             goal[k] = p; low = low.min(self.lift[k] * on_floor); }

@@ -1,2 +1,27 @@
-{ "name": "victor", "body": { "macrodetails/caucasian-male-young": 1.0, "macrodetails/universal-male-young-averagemuscle-averageweight": 1.0 },
-  "skin": "middleage_caucasian_male", "outfit": "male_elegantsuit01", "shoes": [ { "name": "shoes04" } ], "hair": { "name": "short02", "tint": "#4a3a2e" }, "brows": "eyebrow012", "brow_color": "#3a2c22", "eyes": "blue_eye" }
+{
+ "name": "victor",
+ "body": {
+  "macrodetails/caucasian-male-young": 1.0,
+  "macrodetails/universal-male-young-averagemuscle-averageweight": 1.0
+ },
+ "skin": "middleage_caucasian_male",
+ "outfit": "male_elegantsuit01",
+ "shoes": [
+  {
+   "name": "shoes04"
+  }
+ ],
+ "hair": {
+  "name": "short02",
+  "tint": "#4a3a2e"
+ },
+ "brows": "eyebrow012",
+ "brow_color": "#3a2c22",
+ "eyes": "blue_eye",
+ "face": {
+  "expression/units/caucasian/mouth-corner-puller": 0.18,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.25,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.25
+ },
+ "height": 1.82
+}

@@ -102,6 +102,11 @@ class Out:
         used, inv = np.unique(t, return_inverse=True); t = inv.reshape(-1, 3) + s.n
         s.L.append(np.full(len(used), layer)); s.P.append(p[used]); s.N.append(n[used]); s.R.append(np.full(len(used), region)); s.C.append(paint[used]); s.J.append(jw[0][used]); s.W.append(jw[1][used]); s.T.append(t)
         s.parts.append({'name': name, 'verts': int(len(used)), 'tris': int(len(t))}); s.n += len(used)
+    def regroup(s, split, n):
+        """Hand part of every limb root to its helper bone (see HELP), then keep the four strongest influences."""
+        for k, p in enumerate(s.P):
+            w = np.zeros((len(p), n)); np.add.at(w, (np.repeat(np.arange(len(p)), 4), np.asarray(s.J[k]).ravel()), np.asarray(s.W[k]).ravel()); w = split(p, w)
+            j = np.argsort(-w, 1)[:, :4]; v = np.take_along_axis(w, j, 1); s.J[k] = j; s.W[k] = v / v.sum(1, keepdims=True)
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('recipe'); [ap.add_argument(x, required=True) for x in ('--mpfb', '--assets', '--drapes', '--out')]; a = ap.parse_args()
@@ -129,6 +134,7 @@ def main():
         return d
     draped = base.copy()                                            # the body our sewn garments were simulated on
     for name, k in R.get('body', {}).items(): base = base + target(name, k)
+    grow = R['height'] / np.ptp(base[used, 1]) if 'height' in R else 1.0; base = base * grow
     heads, tails = joints(base)
     W = np.zeros((len(allv), len(names)))
     for bn, l in wts.items():
@@ -145,6 +151,14 @@ def main():
     def reskin(p, k=8): return skin(p, k)
     bt = tris[:, :, 0]; body_n = normals(base, bt); tree = cKDTree(base[used])
     L = coo_matrix((np.ones(len(bt) * 6), (np.r_[bt[:, 0], bt[:, 1], bt[:, 2], bt[:, 1], bt[:, 2], bt[:, 0]], np.r_[bt[:, 1], bt[:, 2], bt[:, 0], bt[:, 0], bt[:, 1], bt[:, 2]])), shape=(len(allv),) * 2).tocsr()
+    # Helper bones: the root of an arm or thigh follows only part of the swing and none of the twist, as a real shoulder and hip do.
+    HELP = [b + s for b in ('upperarm_', 'thigh_') for s in 'lr']; n_bones = len(names); END = {'upperarm_': 'lowerarm_', 'thigh_': 'calf_'}
+    def split_twist(p, w):
+        w = np.c_[w, np.zeros((len(w), len(HELP)))]
+        for h, b in enumerate(HELP):
+            i = ix[b]; ax = heads[ix[END[b[:-1]] + b[-1]]] - heads[i]; k = np.clip(((p - heads[i]) @ ax) / (ax @ ax) / 0.6 + 0.05, 0, 1); k = k * k * (3 - 2 * k)
+            w[:, n_bones + h] = w[:, i] * (1 - k); w[:, i] *= k
+        return w
     def pack(w):
         j = np.argsort(-w, 1)[:, :4]; v = np.take_along_axis(w, j, 1); v /= np.maximum(v.sum(1, keepdims=True), 1e-9); return j, v
     def skin(p, k=8):
@@ -199,14 +213,21 @@ def main():
             elif toks[i].isdigit(): removed[int(toks[i])] = True; i += 1
             else: i += 1
         n = normals(p, t[:, :, 0]); p = p + n * lift; w = skin(p, 6); p2, u2, t2, src = split_uv(p, uv, t); slot = slot_fn(d0)
+        if region == SHOE:                                            # a sock inside a trouser leg is never seen: drop it instead of letting it poke through
+            legs = [x for x in cover_p] + ([fit(glob.glob(f"{a.assets}/clothes/{R['outfit']}/*.mhclo")[0], base)] if R.get('outfit') else [])
+            if legs: lp = np.concatenate(legs); hem_y = lp[:, 1].min(); t2 = t2[~((p2[t2][:, :, 1].min(1) > hem_y + 0.015) & (cKDTree(lp).query(p2[t2].mean(1))[0] < 0.07))]
         out.add('shoes' if region == SHOE else name, p2, n[src], region, np.c_[place(u2, slot), np.full(len(p2), rough), np.ones(len(p2))], pack(w[src]), t2, layer)
         return p
     def outfit_slot(d0):
         nonlocal outfit_img, outfit_nrm
         di, ao, nr = find(d0, 'diffuse'), find(d0, '_ao'), find(d0, 'normal'); c = di[:, :, :3].astype(float)
         if ao is not None: c *= cv2.resize(ao[:, :, :3], (c.shape[1], c.shape[0])) / 255.0 * 0.75 + 0.25
+        for e in R.get('repaint', []):                               # cut out a print, or re-dye one garment of the set: cloth keeps its own folds and weave
+            x0, y0, x1, y1 = [int(round(v * c.shape[i % 2 == 0])) for i, v in enumerate(e['rect'])]
+            if 'from' in e: fx, fy = int(e['from'][0] * c.shape[1]), int(e['from'][1] * c.shape[0]); c[y0:y1, x0:x1] = c[fy:fy + y1 - y0, fx:fx + x1 - x0]
+            if 'color' in e: b = c[y0:y1, x0:x1]; l = b @ [0.3, 0.59, 0.11]; l = l / np.median(l[l < 190] if (l < 190).any() else l); l = 1 + (np.clip(l, 0.3, 1.6) - 1) * e.get('contrast', 0.7); c[y0:y1, x0:x1] = l[:, :, None] * [int(e['color'][i:i + 2], 16) for i in (1, 3, 5)]
         if R.get('outfit_tint'): c = c * np.array([int(R['outfit_tint'][i:i + 2], 16) for i in (1, 3, 5)]) / 255.0
-        outfit_img = cv2.resize(np.clip(c, 0, 255).astype(np.uint8), (2048, 2048)); outfit_nrm = cv2.resize(nr[:, :, :3], (2048, 2048), interpolation=cv2.INTER_AREA) if nr is not None else bump(outfit_img, 1.2); return None
+        outfit_img = cv2.resize(np.clip(c, 0, 255).astype(np.uint8), (2048, 2048)); outfit_nrm = cv2.resize(nr[:, :, :3], (2048, 2048), interpolation=cv2.INTER_AREA) if nr is not None else bump(outfit_img, 0.5); return None
     sole = 0.0
     for sh in R.get('shoes', []):
         p = worn(sh['name'], lambda d0: put(find(d0, 'diffuse'), 1024, 0, 1024, (find(d0, 'normal') if find(d0, 'normal') is not None else np.zeros((4, 4, 3), np.uint8) + np.array([128, 128, 255], np.uint8))[:, :, :3]), 3, SHOE, 0.45); sole = float(max(0, -p[:, 1].min()))
@@ -227,13 +248,14 @@ def main():
     # only the skin that is still on the body is kept in the picture
     m = np.zeros(skin_img.shape[:2], np.uint8); S = skin_img.shape[0]; cv2.fillPoly(m, list((np.c_[buv[:, 0], 1 - buv[:, 1]][t2] * S).astype(np.int32)), 255); m = cv2.dilate(m, np.ones((25, 25), np.uint8)); skin_img = np.where(m[:, :, None] > 0, skin_img, skin_img[m > 0].mean(0).astype(np.uint8))
     if R.get('skin_tint'): skin_img = np.clip(skin_img * np.array(R['skin_tint']), 0, 255).astype(np.uint8)
-    skin_nrm = bump(skin_img, 1.6)
+    skin_nrm = bump(skin_img, 0.16)
 
     def proxy(kind, name, slot, region, layer=3, tex=None, tint=None, rough=0.5, lift=0.0, gain=1.0):
         d0 = f'{a.assets}/{kind}/{name}'; p = fit(f'{d0}/{name}.mhclo', base); _, uv, t = read_obj(f'{d0}/{name}.obj')
         img = load_rgba(tex or sorted(glob.glob(f'{d0}/*diffuse.png') + [f for f in glob.glob(f'{d0}/*.png') if 'normal' not in f])[0]).copy(); img = cv2.resize(img, (1024, 1024), interpolation=cv2.INTER_AREA)
         if tint is not None:                                          # recolour by brightness: keeps every strand, changes the pigment
             l = img[:, :, :3].astype(float).mean(2); on = img[:, :, 3] > 60; l = l / max(l[on].mean(), 1); c = np.array([int(tint[i:i + 2], 16) for i in (1, 3, 5)]); img[:, :, :3] = np.clip(c * (0.35 + 0.65 * l)[:, :, None], 0, 255)
+        if kind == 'eyes' and R.get('iris'): px = img[:, :, :3].astype(float); sat = smoothstep(0.12, 0.4, (px.max(2) - px.min(2)) / np.maximum(px.max(2), 1))[:, :, None]; img[:, :, :3] = np.clip(px * (1 - sat + sat * np.array(R['iris'])), 0, 255)
         if gain != 1: img[:, :, 3] = np.clip(img[:, :, 3] * gain, 0, 255)
         on = img[:, :, 3] > 90
         if on.any() and not on.all(): mean = img[on][:, :3].mean(0); bl = cv2.GaussianBlur(np.dstack([img[:, :, :3] * on[:, :, None], on.astype(np.uint8) * 255]).astype(np.float32), (0, 0), 8); fill = np.where(bl[:, :, 3:] > 2, bl[:, :, :3] / np.maximum(bl[:, :, 3:] / 255, 1e-3), mean); img[:, :, :3] = np.where(on[:, :, None], img[:, :, :3], np.clip(fill, 0, 255))   # no dark fringe around strands
@@ -251,6 +273,7 @@ def main():
     proxy('eyes', 'high-poly', (0, 1024, 1024), CLOTH, tex=f"{a.assets}/eyes/materials/{R['eyes']}.png", rough=0.12)
     R['_sole'] = sole
 
+    out.regroup(split_twist, n_bones)
     P, N, C = np.concatenate(out.P), np.concatenate(out.N), np.concatenate(out.C); Rg, J, Wt, T = np.concatenate(out.R), np.concatenate(out.J), np.concatenate(out.W), np.concatenate(out.T)
     sole = R.get('_sole', 0.0); P[:, 1] += sole; heads[:, 1] += sole; tails[:, 1] += sole
     turn = np.array([-1, 1, -1]); P = P * turn; N = N * turn; heads = heads * turn; tails = tails * turn; Ly = np.concatenate(out.L); hr = (Rg == HAIR) & (Ly == 0); C[hr, :3] *= turn
@@ -260,7 +283,7 @@ def main():
     rec['p'] = P; rec['n'] = np.clip(N * 32767, -32767, 32767); rec['r'] = Rg; rec['l'] = Ly; rec['c'] = np.clip(C * 32767, -32767, 32767); rec['j'] = J; rec['w'] = wq
     jpg = lambda i, q=92: cv2.imencode('.jpg', i[:, :, ::-1] if i.ndim == 3 else i, [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes()
     used_l = set(Ly.tolist()); imgs = [('skin', jpg(skin_img)), ('skin_normal', jpg(skin_nrm, 88))] + ([('outfit', jpg(outfit_img)), ('outfit_normal', jpg(outfit_nrm, 88))] if outfit_img is not None else []) + [('atlas', jpg(atlas[:, :, :3])), ('atlas_normal', jpg(atlas_n, 88)), ('atlas_alpha', jpg(atlas[:, :, 3], 88))]
-    hdr = json.dumps({'images': [{'name': n, 'bytes': len(b)} for n, b in imgs], 'name': R['name'], 'license': 'body, hair, eyes, shoes: CC0 (MakeHuman/MPFB2); garments: Sailor catalog', 'bones': [{'name': n, 'parent': ix.get(rig[n].get('parent') or '', None), 'head': heads[i].round(6).tolist(), 'tail': tails[i].round(6).tolist()} for i, n in enumerate(names)],
+    hdr = json.dumps({'images': [{'name': n, 'bytes': len(b)} for n, b in imgs], 'name': R['name'], 'license': 'body, hair, eyes, shoes: CC0 (MakeHuman/MPFB2); garments: Sailor catalog', 'bones': [{'name': n, 'parent': ix.get(rig[n].get('parent') or '', None), 'head': heads[i].round(6).tolist(), 'tail': tails[i].round(6).tolist()} for i, n in enumerate(names)] + [{'name': b + '_root', 'parent': ix[rig[b]['parent']], 'head': heads[ix[b]].round(6).tolist(), 'tail': tails[ix[b]].round(6).tolist()} for b in HELP],
                       'verts': len(P), 'tris': len(T), 'parts': out.parts}).encode()
     open(a.out, 'wb').write(b'SACT' + struct.pack('<II', 2, len(hdr)) + hdr + rec.tobytes() + T.astype('<u4').tobytes() + b''.join(b for _, b in imgs))
     print(json.dumps({'parts': out.parts, 'verts': len(P), 'tris': len(T), 'hidden_body_verts': int(hid[used].sum()), 'sole_mm': round(sole * 1000, 1)}))

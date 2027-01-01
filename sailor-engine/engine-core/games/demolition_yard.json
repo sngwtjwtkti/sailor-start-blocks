@@ -1,0 +1,25 @@
+{
+  "sailor": 1, "name": "Demolition Yard",
+  "world": { "half": [26, 26], "walls": false },
+  "player": { "start": [0, 0, 11], "speed": 4.2, "character": "kofi", "camera": { "distance": 7 } },
+  "environment": { "biome": "grove", "mood": "morning", "plants": true, "ground": { "color": [0.40, 0.37, 0.32], "patch": [0.31, 0.29, 0.26], "rough": 0.95 } },
+  "vars": { "walls": 0 },
+  "templates": {
+    "wall": { "shape": "box", "size": [1.6, 1.3, 0.18], "color": [0.86, 0.84, 0.80, 1], "surface": "brick", "physics": "static", "health": 30, "tags": ["wall"], "body": { "breaks": { "pieces": 22, "at_speed": 4.0 } }, "on_death": [ { "act": "add", "var": "walls", "value": 1 } ] },
+    "crate": { "shape": "box", "size": [0.42, 0.42, 0.42], "color": [0.72, 0.52, 0.32, 1], "surface": "planks", "physics": "dynamic", "health": 20, "tags": ["crate"], "body": { "mass": 22, "breaks": { "pieces": 9, "at_speed": 11.0 } } },
+    "barrel": { "shape": "box", "size": [0.3, 0.46, 0.3], "color": [0.75, 0.10, 0.06, 1], "surface": "paint", "physics": "dynamic", "health": 10, "tags": ["barrel"], "body": { "mass": 40 }, "on_death": [ { "act": "explode", "radius": 5.5, "push": 15, "damage": 70 }, { "act": "message", "text": "BOOM", "seconds": 1 } ] },
+    "ball": { "shape": "sphere", "size": [0.7, 0.7, 0.7], "color": [0.20, 0.20, 0.22, 1], "surface": "metal", "physics": "dynamic", "tags": ["ball"], "body": { "mass": 420, "hold": { "kind": "rope", "above": 5.5 } } }
+  },
+  "objects": [
+    { "template": "wall", "at": [-5.2, 1.3, 2], "count": 4, "spacing": 3.25 },
+    { "template": "crate", "at": [-4, 0.42, 5], "count": 4, "spacing": 0.9 }, { "template": "crate", "at": [-3.55, 1.27, 5], "count": 3, "spacing": 0.9 }, { "template": "crate", "at": [-3.1, 2.12, 5], "count": 2, "spacing": 0.9 },
+    { "template": "barrel", "at": [-3.6, 0.46, 3.2] }, { "template": "barrel", "at": [0.9, 0.46, 3.0] }, { "template": "barrel", "at": [2.6, 0.46, 3.4] },
+    { "template": "ball", "at": [6.5, 1.3, 5.5] }
+  ],
+  "rules": [
+    { "when": { "on": "event", "name": "action" }, "do": [ { "act": "hit", "tag": "barrel", "range": 2.2, "amount": 12 }, { "act": "push", "target": "tag:ball", "velocity": [0, 0, -9] } ] }
+  ],
+  "hud": [ { "text": "Walls down {walls}/4" } ],
+  "win_when": { "test": "var", "name": "walls", "op": ">=", "value": 4 },
+  "bot": { "fight": ["barrel"], "give_up": 60 }
+}

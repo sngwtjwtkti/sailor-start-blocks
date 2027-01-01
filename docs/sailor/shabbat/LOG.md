@@ -53,3 +53,12 @@
 ## 2026-12-07 — tailored wardrobe v3 (run 44) and the face pass
 - Run 44: PASS slim_pants, vneck_fitted, tiered_skirt, slit_pencil, boat_top (all 0 penetrations, seam gap <= 1.14 mm). FAIL swing_skirt (SkirtCircle: seam gap 206 mm, stretch 24: the circle-skirt pattern does not sew with the waistband). tank_scoop was gated only over that failed skirt, so it is NOT catalogued; it needs a valid outfit. Catalog: 19 garments.
 - Drape renders now accept `--mh-brows`, `--mh-lashes`, `--mh-eyes` (+ `--eye-color`): MakeHuman CC0 proxies fitted to the Anny base mesh; hair, brows and lashes share one atlas; eyes use new material 11. First result (dress-4): eyes and lashes appear; the iris colour does not show (white-blue eyes), brows are not visible, hair still shows a bald crown and a texture split down the middle (MakeHuman card UVs). Next: iris UV, brow visibility, hair UVs/alpha.
+
+## Fri 1 Jan 2027, Shabbat work log
+Status words: **solved** = a game in `games/` uses it and a frame shows it. **working** = in the engine and tested, not yet at the quality we want.
+
+- **Characters (working):** seven different people (`tools/actors/cast/*.json`) with photographic skin, designed outfits, strand-cut hair, brows, lashes, shoes. Any player or template can be one: `"character": "kofi"`. All source art is CC0. Faces do not animate yet.
+- **Motion (working):** captured human walk, jog, run, idle, jump and strike (CMU database, mocap.cs.cmu.edu, NSF EIA-0196217). Planted feet slide under 2 cm at every speed from 0.7 to 4.5 m/s. Shoulder and hip helper bones stop the arm's twist from wringing the sleeve.
+- **Physics (working):** one Rapier world inside the game (`src/physworld.rs`): loose things hit each other, stacks stand, ropes, hinges, breakable walls, chain explosions, and the player pushes, is stopped by, and stands on props. Game format: `body`, `explode`, `push`. Game: `games/demolition_yard.json`. Older games replay to the same tick.
+- **Picture:** new film curve (AgX style), anti-aliasing rewritten (the old one blurred and ghosted every frame), bounce light uses the game's own ground colour instead of always green, and ground scans no longer darken the ground about four times.
+- **Bug fixed:** footsteps used to re-emit dust every tick for the rest of the game, which ended as a white fog.

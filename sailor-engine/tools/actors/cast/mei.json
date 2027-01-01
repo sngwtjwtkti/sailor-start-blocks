@@ -1,0 +1,32 @@
+{
+ "name": "mei",
+ "body": {
+  "macrodetails/asian-female-young": 1.0,
+  "macrodetails/universal-female-young-averagemuscle-averageweight": 1.0
+ },
+ "skin": "young_asian_female",
+ "outfit": "female_elegantsuit01",
+ "shoes": [
+  {
+   "name": "shoes02"
+  }
+ ],
+ "hair": {
+  "name": "bob02",
+  "tint": "#1b1512"
+ },
+ "brows": "eyebrow009",
+ "brow_color": "#1d1613",
+ "eyes": "brownlight_eye",
+ "face": {
+  "expression/units/asian/mouth-corner-puller": 0.18,
+  "expression/units/asian/eyebrows-left-inner-up": 0.25,
+  "expression/units/asian/eyebrows-right-inner-up": 0.25
+ },
+ "height": 1.63,
+ "iris": [
+  0.55,
+  0.48,
+  0.42
+ ]
+}

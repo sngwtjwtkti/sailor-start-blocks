@@ -1,0 +1,32 @@
+{
+ "name": "kofi",
+ "body": {
+  "macrodetails/african-male-young": 1.0,
+  "macrodetails/universal-male-young-maxmuscle-averageweight": 1.0
+ },
+ "skin": "young_african_male",
+ "outfit": "male_casualsuit05",
+ "shoes": [
+  {
+   "name": "shoes06"
+  }
+ ],
+ "hair": {
+  "name": "short04",
+  "tint": "#17110d"
+ },
+ "brows": "eyebrow001",
+ "brow_color": "#120c09",
+ "eyes": "brownlight_eye",
+ "face": {
+  "expression/units/african/mouth-corner-puller": 0.18,
+  "expression/units/african/eyebrows-left-inner-up": 0.25,
+  "expression/units/african/eyebrows-right-inner-up": 0.25
+ },
+ "height": 1.88,
+ "iris": [
+  0.55,
+  0.48,
+  0.42
+ ]
+}

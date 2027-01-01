@@ -1,5 +1,58 @@
-{ "name": "ava", "body": { "macrodetails/caucasian-female-young": 1.0, "macrodetails/universal-female-young-averagemuscle-averageweight": 1.0 },
-  "face": { "expression/units/caucasian/mouth-corner-puller": 0.18, "expression/units/caucasian/eyebrows-left-inner-up": 0.25, "expression/units/caucasian/eyebrows-right-inner-up": 0.25 },
-  "skin": "young_caucasian_female",
-  "garments": [ { "name": "slim_pants", "drape": "cloth-44/tailored_garment_0.obj", "color": "#27324a", "rough": 0.9 }, { "name": "vneck_fitted", "drape": "cloth-44/tailored_garment_1.obj", "color": "#d9d2c3", "rough": 0.85 } ],
-  "shoes": [ { "name": "shoes05" } ], "hair": { "name": "ponytail01" }, "brows": "eyebrow010", "brow_color": "#4a3324", "eyes": "brownlight_eye" }
+{
+ "name": "ava",
+ "body": {
+  "macrodetails/caucasian-female-young": 1.0,
+  "macrodetails/universal-female-young-averagemuscle-averageweight": 1.0
+ },
+ "skin": "young_caucasian_female",
+ "shoes": [
+  {
+   "name": "shoes05"
+  }
+ ],
+ "hair": {
+  "name": "ponytail01"
+ },
+ "brows": "eyebrow010",
+ "brow_color": "#4a3324",
+ "eyes": "brownlight_eye",
+ "face": {
+  "expression/units/caucasian/mouth-corner-puller": 0.18,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.25,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.25
+ },
+ "height": 1.7,
+ "outfit": "female_casualsuit01",
+ "repaint": [
+  {
+   "rect": [
+    0.7,
+    0.15,
+    0.88,
+    0.32
+   ],
+   "from": [
+    0.2,
+    0.15
+   ]
+  },
+  {
+   "rect": [
+    0,
+    0,
+    1,
+    0.43
+   ],
+   "color": "#e6ddcc"
+  },
+  {
+   "rect": [
+    0.715,
+    0.57,
+    1,
+    0.87
+   ],
+   "color": "#e6ddcc"
+  }
+ ]
+}

@@ -21,6 +21,7 @@ pub mod animlayers;
 pub mod ik;
 pub mod ragdoll_phys;
 pub mod fracture;
+pub mod physworld;
 pub mod vehicle;
 pub mod water;
 pub mod particles;

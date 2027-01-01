@@ -10,14 +10,21 @@ struct BoneDef { name: String, parent: Option<usize>, head: [f32; 3], tail: [f32
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct Part { pub name: String, pub verts: usize, pub tris: usize }
 #[derive(Clone, Debug, serde::Deserialize)]
-struct Header { name: String, bones: Vec<BoneDef>, verts: usize, tris: usize, parts: Vec<Part> }
+struct Image { name: String, bytes: usize }
+#[derive(Clone, Debug, serde::Deserialize)]
+struct Header { name: String, bones: Vec<BoneDef>, verts: usize, tris: usize, parts: Vec<Part>, images: Vec<Image> }
 
 #[derive(Clone, Debug)]
-pub struct Actor { pub name: String, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub parts: Vec<Part>, names: Vec<String>, parent: Vec<Option<usize>>, head: Vec<Vec3>, curl: Vec<Quat>, hip: usize, thigh: [usize; 2], calf: [usize; 2], foot: [usize; 2], leg: f32 }
+pub struct Actor { pub name: String, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub parts: Vec<Part>, /// Encoded pictures by name: skin, skin_normal, outfit, outfit_normal, atlas, atlas_normal, atlas_alpha.
+    pub images: Vec<(String, Vec<u8>)>, root_of: Vec<Option<(usize, Vec3, f32)>>, names: Vec<String>, parent: Vec<Option<usize>>, head: Vec<Vec3>, curl: Vec<Quat>, hip: usize, thigh: [usize; 2], calf: [usize; 2], foot: [usize; 2], leg: f32 }
 
 /// Actors that ship with the engine.
-pub const BUILT_IN: [&str; 1] = ["ava"];
+pub const BUILT_IN: [&str; 7] = ["ava", "victor", "kofi", "mei", "walt", "nia", "leo"];
 const STRIDE: usize = 36;
+/// uv.y marker for surfaces that read the actor's pictures: TEXTURED + 1 = skin, + 2 = outfit, + 3 = atlas. tangent = (u, v, roughness, occlusion).
+pub const TEXTURED: f32 = 4.0;
+/// Pictures per actor in the texture array.
+pub const LAYERS: usize = 3;
 const MAX_VERTS: usize = 400_000;
 /// Mesh slots of the actors a game uses: first slot and how many (0 = none). They sit right after the game's own shape recipes.
 static FIRST: AtomicU32 = AtomicU32::new(0);
@@ -29,10 +36,10 @@ pub fn is_actor_mesh(id: u32) -> bool { let f = FIRST.load(Ordering::Relaxed); i
 impl Actor {
     pub fn parse(b: &[u8]) -> Result<Self, String> {
         let u = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize).ok_or("actor file is cut short".to_string());
-        if b.get(..4) != Some(b"SACT") || u(4)? != 1 { return Err("not a version 1 .actor file".into()); }
+        if b.get(..4) != Some(b"SACT") || u(4)? != 2 { return Err("not a version 2 .actor file".into()); }
         let hl = u(8)?; let h: Header = serde_json::from_slice(b.get(12..12usize.saturating_add(hl)).ok_or("actor header is cut short")?).map_err(|e| format!("actor header: {e}"))?;
         if h.verts == 0 || h.verts > MAX_VERTS || h.tris == 0 || h.tris > MAX_VERTS * 3 || h.bones.is_empty() || h.bones.len() > 255 { return Err("actor size is out of range".into()); }
-        let vo = 12 + hl; let io = vo + h.verts * STRIDE; if b.len() != io + h.tris * 12 { return Err(format!("actor file is {} bytes, its header says {}", b.len(), io + h.tris * 12)); }
+        let vo = 12 + hl; let io = vo + h.verts * STRIDE; let po = io + h.tris * 12; let total = h.images.iter().try_fold(po, |a, x| a.checked_add(x.bytes)).ok_or("actor pictures are out of range")?; if b.len() != total { return Err(format!("actor file is {} bytes, its header says {total}", b.len())); }
         if h.bones.iter().enumerate().any(|(i, x)| x.parent.is_some_and(|p| p >= i)) { return Err("actor bones are out of order".into()); }
         let f = |o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap()); let s = |o: usize| i16::from_le_bytes([b[o], b[o + 1]]) as f32 / 32767.0;
         let mut vertices = Vec::with_capacity(h.verts);
@@ -40,9 +47,9 @@ impl Actor {
             let pos = [f(o), f(o + 4), f(o + 8)]; let j = [0, 1, 2, 3].map(|i| b[o + 28 + i] as u32);
             if pos.iter().any(|x| !x.is_finite()) || j.iter().any(|x| *x as usize >= h.bones.len()) { return Err(format!("actor vertex {k} is invalid")); }
             let region = b[o + 18] as i8 as f32;
-            vertices.push(Vertex { pos, normal: [s(o + 12), s(o + 14), s(o + 16)], uv: [region, if region < 0.0 { 0.0 } else { crate::character::PAINTED }], tangent: [s(o + 20), s(o + 22), s(o + 24), s(o + 26)],
+            vertices.push(Vertex { pos, normal: [s(o + 12), s(o + 14), s(o + 16)], uv: [region, match b[o + 19] { 0 if region < 0.0 => 0.0, 0 => crate::character::PAINTED, l => TEXTURED + l.min(LAYERS as u8) as f32 }], tangent: [s(o + 20), s(o + 22), s(o + 24), s(o + 26)],
                 joints: j, weights: [0, 1, 2, 3].map(|i| b[o + 32 + i] as f32 / 255.0) }); }
-        let indices: Vec<u32> = b[io..].chunks_exact(4).map(|x| u32::from_le_bytes(x.try_into().unwrap())).collect();
+        let indices: Vec<u32> = b[io..po].chunks_exact(4).map(|x| u32::from_le_bytes(x.try_into().unwrap())).collect();
         if indices.iter().any(|i| *i as usize >= h.verts) { return Err("actor triangle points outside the mesh".into()); }
         let names: Vec<String> = h.bones.iter().map(|x| x.name.clone()).collect(); let head: Vec<Vec3> = h.bones.iter().map(|x| x.head.into()).collect(); let tail: Vec<Vec3> = h.bones.iter().map(|x| x.tail.into()).collect();
         let at = |n: &str| names.iter().position(|x| x == n).ok_or(format!("actor has no bone `{n}`"));
@@ -55,7 +62,9 @@ impl Actor {
             let axis = along.cross(palm).normalize_or(Vec3::X);
             for (f, more) in [("index", 0.8f32), ("middle", 1.0), ("ring", 1.15), ("pinky", 1.3)] { for (j, deg) in [("01", 22.0f32), ("02", 30.0), ("03", 20.0)] { if let Ok(b) = at(&format!("{f}_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, (deg * more).to_radians()); } } }
             for j in ["02", "03"] { if let Ok(b) = at(&format!("thumb_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, 0.22); } } } }
-        Ok(Self { name: h.name, vertices, indices, parts: h.parts, parent: h.bones.iter().map(|x| x.parent).collect(), hip: at("pelvis")?, names, head, curl, thigh, calf, foot, leg })
+        let ends = |b: &str| match &b[..b.len().saturating_sub(2)] { "upperarm" => Some(("lowerarm", 0.75f32)), "thigh" => Some(("calf", 0.8)), _ => None };
+        let root_of = names.iter().map(|n| { let b = n.strip_suffix("_root")?; let (e, share) = ends(b)?; let i = at(b).ok()?; let c = at(&format!("{e}{}", &b[b.len() - 2..])).ok()?; Some((i, (head[c] - head[i]).try_normalize()?, share)) }).collect();
+        Ok(Self { name: h.name, root_of, vertices, indices, parts: h.parts, images: { let mut o = po; h.images.into_iter().map(|x| { let d = b[o..o + x.bytes].to_vec(); o += x.bytes; (x.name, d) }).collect() }, parent: h.bones.iter().map(|x| x.parent).collect(), hip: at("pelvis")?, names, head, curl, thigh, calf, foot, leg })
     }
     pub fn bones(&self) -> usize { self.names.len() }
     pub fn bone(&self, n: &str) -> Option<usize> { self.names.iter().position(|x| x == n) }
@@ -86,8 +95,17 @@ impl Actor {
         rot[t] = (Quat::from_rotation_arc((kn - h).normalize_or(Vec3::NEG_Y), (k2 - h).normalize_or(Vec3::NEG_Y)) * rot[t]).normalize();
         rot[c] = (Quat::from_rotation_arc((an - kn).normalize_or(Vec3::NEG_Y), (a2 - k2).normalize_or(Vec3::NEG_Y)) * rot[c]).normalize();
     }
-    pub fn skin(&self, rot: &[Quat], at: &[Vec3]) -> Vec<Mat4> { (0..rot.len()).map(|i| Mat4::from_rotation_translation(rot[i], at[i]) * Mat4::from_translation(-self.head[i])).collect() }
+/// Skinning palette. Helper bones (`upperarm_l_root`, ...) take three quarters of the limb's swing and none of its twist, so a lowered or turned arm
+    /// does not wring the shoulder the way plain linear skinning does.
+    pub fn skin(&self, rot: &[Quat], at: &[Vec3]) -> Vec<Mat4> {
+        (0..rot.len()).map(|i| {
+            let (r, p) = match self.root_of[i] { None => (rot[i], at[i]), Some((b, axis, share)) => { let base = self.parent[b].map_or(Quat::IDENTITY, |p| rot[p]); (base * swing(base.inverse() * rot[b], axis, share), at[b]) } };
+            Mat4::from_rotation_translation(r, p) * Mat4::from_translation(-self.head[i]) }).collect()
+    }
 }
+
+/// The part of `q` that swings `axis` somewhere else, scaled by `share`; the turn about `axis` itself is dropped.
+fn swing(q: Quat, axis: Vec3, share: f32) -> Quat { Quat::IDENTITY.slerp(Quat::from_rotation_arc(axis, (q * axis).normalize_or(axis)), share) }
 
 /// Reads `<name>.<ext>` from SAILOR_ACTORS or the engine's own actor folder (native builds; the browser hands files over with `provide`).
 pub fn file(name: &str, ext: &str) -> Result<Vec<u8>, String> {
@@ -115,8 +133,24 @@ pub fn cast(p: &crate::game::Project) -> Vec<String> {
 pub fn game_meshes(p: &crate::game::Project) -> Vec<(Vec<Vertex>, Vec<u32>)> {
     let mut m = crate::sdfmodel::game_meshes(&p.models); let mut names = vec![]; FIRST.store(crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32, Ordering::Relaxed);
     for n in cast(p) { match load(&n) { Ok(a) => { m.push((a.vertices.clone(), a.indices.clone())); names.push(n); } Err(e) => eprintln!("{e}; using the plain shape") } }
-    COUNT.store(names.len() as u32, Ordering::Relaxed); *CAST.lock().unwrap() = names; m
+    COUNT.store(names.len() as u32, Ordering::Relaxed); *CAST.lock().unwrap() = names;
+    let first = crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32; m.extend(crate::physworld::piece_meshes(p, first)); m
 }
+/// One RGBA picture pair for the texture array: colour (alpha cuts hair into strands) and surface normal.
+pub struct Picture { pub albedo: Vec<u8>, pub normal: Vec<u8> }
+/// Pictures of every actor in the game, LAYERS per actor in cast order, all `size` x `size`.
+pub fn pictures(size: u32) -> Vec<Picture> {
+    let dec = |a: &Actor, n: &str| -> Option<image::DynamicImage> { let d = &a.images.iter().find(|x| x.0 == n)?.1; image::load_from_memory(d).ok().map(|i| if i.width() == size && i.height() == size { i } else { i.resize_exact(size, size, image::imageops::FilterType::Triangle) }) };
+    let mut out = vec![]; let n = (size * size) as usize;
+    for name in CAST.lock().unwrap().clone() { let Ok(a) = load(&name) else { continue };
+        for l in ["skin", "outfit", "atlas"] {
+            let mut albedo = dec(&a, l).map_or_else(|| [128u8, 128, 128, 255].repeat(n), |i| i.to_rgba8().into_raw()); let normal = dec(&a, &format!("{l}_normal")).map_or_else(|| [128u8, 128, 255, 255].repeat(n), |i| i.to_rgba8().into_raw());
+            if let Some(m) = dec(&a, &format!("{l}_alpha")) { for (p, m) in albedo.chunks_exact_mut(4).zip(m.to_luma8().into_raw()) { p[3] = m; } }
+            out.push(Picture { albedo, normal }); } }
+    out
+}
+/// First picture layer of a loaded actor.
+pub fn layer_of(mesh: u32) -> u32 { mesh.saturating_sub(FIRST.load(Ordering::Relaxed)) * LAYERS as u32 }
 /// GPU mesh slot of a loaded actor.
 pub fn mesh_of(name: &str) -> Option<u32> { CAST.lock().unwrap().iter().position(|n| n == name).map(|i| FIRST.load(Ordering::Relaxed) + i as u32) }
 
@@ -126,13 +160,14 @@ mod tests {
     fn ava() -> Arc<Actor> { load("ava").expect("the built-in actor loads") }
     #[test] fn the_actor_is_a_dressed_person() {
         let a = ava(); let (lo, hi) = a.vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), v| (l.min(v.pos.into()), h.max(v.pos.into())));
-        assert!(lo.y.abs() < 0.01, "stands on the ground: {lo}"); assert!((1.6..1.95).contains(&hi.y), "height {hi}"); assert_eq!(a.bones(), 53);
-        for n in ["body", "hair", "eyes", "eyebrows", "shoes", "slim_pants"] { assert!(a.parts.iter().any(|p| p.name == n), "missing {n}"); }
+        assert!(lo.y.abs() < 0.01, "stands on the ground: {lo}"); assert!((1.6..1.95).contains(&hi.y), "height {hi}"); assert_eq!(a.bones(), 57);
+        for n in ["body", "hair", "eyes", "eyebrows", "shoes", "female_casualsuit01"] { assert!(a.parts.iter().any(|p| p.name == n), "missing {n}"); }
         assert!(a.vertices.iter().all(|v| (v.weights.iter().sum::<f32>() - 1.0).abs() < 1e-4));
     }
     #[test] fn broken_files_are_refused_not_crashed_on() {
         let good = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/actors/ava.actor")).unwrap();
         assert!(Actor::parse(&good[..good.len() - 7]).is_err()); assert!(Actor::parse(b"SACT").is_err()); assert!(Actor::parse(&[]).is_err());
-        let mut bad = good.clone(); let n = bad.len(); bad[n - 1] = 0xff; assert!(Actor::parse(&bad).is_err(), "index out of range"); assert!(load("../secret").is_err());
+        let pictures: usize = { let a = Actor::parse(&good).unwrap(); a.images.iter().map(|i| i.1.len()).sum() };
+        let mut bad = good.clone(); let n = bad.len() - pictures; bad[n - 1] = 0xff; assert!(Actor::parse(&bad).is_err(), "index out of range"); assert!(load("../secret").is_err());
     }
 }

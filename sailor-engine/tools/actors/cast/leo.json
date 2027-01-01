@@ -1,0 +1,27 @@
+{
+ "name": "leo",
+ "body": {
+  "macrodetails/caucasian-male-young": 1.0,
+  "macrodetails/universal-male-young-averagemuscle-averageweight": 1.0
+ },
+ "skin": "young_caucasian_male",
+ "outfit": "male_casualsuit01",
+ "shoes": [
+  {
+   "name": "shoes01"
+  }
+ ],
+ "hair": {
+  "name": "short01",
+  "tint": "#8a6a42"
+ },
+ "brows": "eyebrow002",
+ "brow_color": "#5a4028",
+ "eyes": "green_eye",
+ "face": {
+  "expression/units/caucasian/mouth-corner-puller": 0.18,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.25,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.25
+ },
+ "height": 1.79
+}

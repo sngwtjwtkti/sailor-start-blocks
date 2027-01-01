@@ -31,9 +31,9 @@ impl ParticleSystem {
     }
     pub fn explosion(&mut self, pos: Vec3, scale: f32) {
         self.emit(Kind::Fire, pos, Vec3::Y, 1.0, (2.0, 7.0) , (0.5, 1.1), (0.5 * scale, 1.1 * scale), 220);
-        self.emit(Kind::Smoke, pos, Vec3::Y, 1.0, (1.0, 4.0), (3.0, 6.0), (0.7 * scale, 1.3 * scale), 90);
+        self.emit(Kind::Smoke, pos, Vec3::Y, 1.0, (1.5, 5.0), (1.6, 3.4), (0.6 * scale, 1.1 * scale), 46);
         self.emit(Kind::Spark, pos, Vec3::Y, 1.0, (6.0, 16.0), (0.8, 2.0), (0.03 * scale, 0.06 * scale), 140);
-        self.emit(Kind::Dust, pos, Vec3::Y, 1.0, (2.0, 5.0), (1.5, 3.0), (0.9 * scale, 1.6 * scale), 50);
+        self.emit(Kind::Dust, pos, Vec3::Y, 1.0, (2.5, 6.0), (0.9, 1.8), (0.7 * scale, 1.2 * scale), 22);
     }
     pub fn dust_puff(&mut self, pos: Vec3, scale: f32) { self.emit(Kind::Dust, pos, Vec3::Y, 0.9, (0.6, 2.0), (0.8, 1.6), (0.3 * scale, 0.6 * scale), 14); }
     pub fn pending(&self) -> usize { self.pending.len() }

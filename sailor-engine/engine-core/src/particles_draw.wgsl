@@ -51,6 +51,7 @@ struct FOut { @location(0) color: vec4<f32>, @location(1) cover: vec4<f32> };
     // Soft particles: fade where the quad meets scene geometry.
     let z = textureLoad(scene_depth, vec2<i32>(i.pos.xy), 0);
     let fade = clamp((lin_depth(z) - lin_depth(i.pos.z)) / max(du.params.z * max(i.soft.x, 0.2), 0.05), 0.0, 1.0);
+    if (kind == 1u || kind == 3u) { a *= smoothstep(0.6, 3.5, lin_depth(i.pos.z)); } // a puff around the lens must not white out the picture
     let al = clamp(i.col.a * a * fade, 0.0, 1.0);
     o.color = vec4<f32>(i.col.rgb * al, al); o.cover = vec4<f32>(al, 0.0, 0.0, al);
     return o;

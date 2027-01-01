@@ -256,6 +256,25 @@ fn array_texture(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], format
     }
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
+/// Actor pictures: full mip chains, colour averaged in linear light, alpha kept strong so distant hair does not thin out.
+fn actor_textures(device: &wgpu::Device, queue: &wgpu::Queue) -> [wgpu::TextureView; 2] {
+    let size: u32 = crate::envx::var("SAILOR_ACTOR_TEX").ok().and_then(|v| v.parse().ok()).filter(|v| [256, 512, 1024, 2048].contains(v)).unwrap_or(if quality_tier() >= 2 { 2048 } else { 1024 });
+    let pics = crate::actor::pictures(size); let (size, pics) = if pics.is_empty() { (4, vec![crate::actor::Picture { albedo: vec![255; 64], normal: [128u8, 128, 255, 255].repeat(16) }]) } else { (size, pics) };
+    let to_lin: Vec<f32> = (0..256).map(|i| (i as f32 / 255.0).powf(2.2)).collect(); let to_srgb: Vec<u8> = (0..4096).map(|i| ((i as f32 / 4095.0).powf(1.0 / 2.2) * 255.0 + 0.5) as u8).collect();
+    let make = |format: wgpu::TextureFormat, colour: bool| { let mips = size.ilog2() + 1;
+        let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("actor pictures"), size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: pics.len() as u32 }, mip_level_count: mips, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
+        for (layer, p) in pics.iter().enumerate() { let mut px = std::borrow::Cow::Borrowed(if colour { &p.albedo } else { &p.normal }); let mut s = size;
+            for mip in 0..mips {
+                queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 }, aspect: wgpu::TextureAspect::All }, &px, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(s * 4), rows_per_image: Some(s) }, wgpu::Extent3d { width: s, height: s, depth_or_array_layers: 1 });
+                if s == 1 { break; } let n = (s / 2) as usize; let w = s as usize; let mut d = vec![0u8; n * n * 4];
+                for y in 0..n { for x in 0..n { let q = [(y * 2 * w + x * 2) * 4, (y * 2 * w + x * 2 + 1) * 4, ((y * 2 + 1) * w + x * 2) * 4, ((y * 2 + 1) * w + x * 2 + 1) * 4];
+                    for c in 0..3 { d[(y * n + x) * 4 + c] = if colour { to_srgb[(q.iter().map(|o| to_lin[px[o + c] as usize]).sum::<f32>() * 0.25 * 4095.0) as usize] } else { (q.iter().map(|o| px[o + c] as u32).sum::<u32>() / 4) as u8 }; }
+                    d[(y * n + x) * 4 + 3] = (q.iter().map(|o| px[o + 3] as u32).sum::<u32>() * 27 / 100).min(255) as u8; } }
+                px = std::borrow::Cow::Owned(d); s /= 2; } }
+        queue.submit([]); tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }) };
+    [make(wgpu::TextureFormat::Rgba8UnormSrgb, true), make(wgpu::TextureFormat::Rgba8Unorm, false)]
+}
 /// Cube-face texel direction (wgpu/Vulkan face order +X,-X,+Y,-Y,+Z,-Z).
 pub fn cube_dir(face: u32, x: u32, y: u32, size: u32) -> Vec3 {
     let u = 2.0 * (x as f32 + 0.5) / size as f32 - 1.0; let v = 2.0 * (y as f32 + 0.5) / size as f32 - 1.0;
@@ -381,7 +400,9 @@ impl Scene {
             wgpu::BindGroupLayoutEntry { binding: 8, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
             texture_entry(9, wgpu::TextureViewDimension::D3, float), texture_entry(10, wgpu::TextureViewDimension::D3, float), texture_entry(11, wgpu::TextureViewDimension::D3, float),
             wgpu::BindGroupLayoutEntry { binding: 12, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
+            texture_entry(13, wgpu::TextureViewDimension::D2Array, float), texture_entry(14, wgpu::TextureViewDimension::D2Array, float),
         ] });
+        let actor_tex = actor_textures(&device, &queue);
         let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
         let loaded = crate::asset_loader::load_asset(glb.as_deref(), material::SIZE);
         if let Some(e) = &loaded.error { eprintln!("SAILOR_GLB: {e}; using fallback mesh"); }
@@ -439,6 +460,7 @@ impl Scene {
             wgpu::BindGroupEntry { binding: 8, resource: cascade_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&gi_tex[0]) }, wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&gi_tex[1]) }, wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&gi_tex[2]) },
             wgpu::BindGroupEntry { binding: 12, resource: gi_grid.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&actor_tex[0]) }, wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&actor_tex[1]) },
         ] });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("PBR skinning"), source: wgpu::ShaderSource::Wgsl(crate::water::shader_source().into()) });
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
@@ -799,7 +821,7 @@ impl Scene {
             let moved = self.gi_origin != Some((cell, cellz)); self.gi_origin = Some((cell, cellz));
             let origin = [cell as f32 * GI_SPACING, GI_Y0, cellz as f32 * GI_SPACING, GI_SPACING];
             let to_sun = -sun; let mut u = [0f32; 16]; u[..4].copy_from_slice(&origin); u[4..7].copy_from_slice(&[to_sun.x, to_sun.y, to_sun.z]); u[7] = mood.ambient;
-            u[8..11].copy_from_slice(&sun_color); u[12] = if moved || self.taa_frame < 4 { 99.0 } else { (self.taa_frame % 4) as f32 };
+            u[8..11].copy_from_slice(&sun_color); { let (a, b) = ground_look(); for i in 0..3 { u[13 + i] = if b[3] > 0.5 { (a[i] + b[i]) * 0.5 } else { -1.0 }; } } u[12] = if moved || self.taa_frame < 4 { 99.0 } else { (self.taa_frame % 4) as f32 };
             self.queue.write_buffer(&self.gi_u, 0, bytemuck::cast_slice(&u)); self.queue.write_buffer(&self.gi_grid, 0, bytemuck::cast_slice(&origin));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("GI probes"), timestamp_writes: None });
             pass.set_pipeline(&self.gi_pipeline); pass.set_bind_group(0, &self.gi_bg, &[]); pass.dispatch_workgroups(GI_DIMS.0 / 4, GI_DIMS.1 / 4, GI_DIMS.2 / 4);

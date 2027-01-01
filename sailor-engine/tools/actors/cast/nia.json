@@ -1,0 +1,32 @@
+{
+ "name": "nia",
+ "body": {
+  "macrodetails/african-female-young": 1.0,
+  "macrodetails/universal-female-young-averagemuscle-averageweight": 1.0
+ },
+ "skin": "young_african_female",
+ "outfit": "female_sportsuit01",
+ "shoes": [
+  {
+   "name": "shoes05"
+  }
+ ],
+ "hair": {
+  "name": "afro01",
+  "tint": "#1c1410"
+ },
+ "brows": "eyebrow006",
+ "brow_color": "#140e0b",
+ "eyes": "brownlight_eye",
+ "face": {
+  "expression/units/african/mouth-corner-puller": 0.18,
+  "expression/units/african/eyebrows-left-inner-up": 0.25,
+  "expression/units/african/eyebrows-right-inner-up": 0.25
+ },
+ "height": 1.72,
+ "iris": [
+  0.55,
+  0.48,
+  0.42
+ ]
+}
