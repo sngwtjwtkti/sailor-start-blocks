@@ -149,6 +149,42 @@ def main():
     morph = base - draped; dtree = cKDTree(draped[used]); draped_n = normals(draped, tris[:, :, 0])
     def follow(p): dist, i = dtree.query(p, 12); q = 1 / (dist + 4e-3) ** 2; return p + (morph[used][i] * q[:, :, None]).sum(1) / q.sum(1)[:, None]
     def reskin(p, k=8): return skin(p, k)
+    # Face bones: eyelids, jaw, mouth corners and brows. MakeHuman's expression shapes say where every point of the skin goes; each bone gets the one turn or
+    # shift that explains its shape best, and each point the share of it that fits. Blinks and speech then run on the ordinary skeleton.
+    eyes_p = fit(f'{a.assets}/eyes/high-poly/high-poly.mhclo', base); eye_c = {d: eyes_p[eyes_p[:, 0] * q > 0].mean(0) for d, q in (('l', 1), ('r', -1))}
+    shape = lambda n: target(f'expression/units/caucasian/{n}', 1.0) * grow
+    side = {'l': 'left', 'r': 'right'}; open_d = shape('mouth-open'); smile_d = shape('mouth-corner-puller')
+    FD = {**{f'lid_up_{d}': shape(f'eye-{side[d]}-closure') for d in 'lr'}, **{f'lid_low_{d}': None for d in 'lr'}, 'jaw': open_d, 'mouth_l': smile_d, 'mouth_r': smile_d, **{f'brow_{d}': shape(f'eyebrows-{side[d]}-up') for d in 'lr'}}
+    for d in 'lr': FD[f'lid_low_{d}'] = FD[f'lid_up_{d}']
+    def turned(p, D, c): x = p - c; y = x + D; v = np.arctan2(y[:, 2], y[:, 1]) - np.arctan2(x[:, 2], x[:, 1]); return (v + np.pi) % (2 * np.pi) - np.pi
+    def half(p, n): return smoothstep(-0.009, 0.009, p[:, 0] * (1 if n[-1] == 'l' else -1)) if n[:5] == 'mouth' else 1.0
+    FB = {}
+    for n, D in FD.items():
+        on = np.linalg.norm(D, axis=1) > 2e-5; on &= np.isin(np.arange(len(D)), used)
+        if n[:3] == 'lid':
+            on &= (D[:, 1] < 0) == (n[4:6] == 'up'); v = turned(base, D, eye_c[n[-1]])[on]; FB[n] = (eye_c[n[-1]], float(np.sign(v.mean()) * np.percentile(np.abs(v), 98)) * 1.06, np.zeros(3))
+        elif n == 'jaw':                                              # the hinge is wherever one turn explains the opening best
+            best = (1e9,); P, Q = base[on], D[on]
+            for cy in np.linspace(chin, chin + 0.12, 13):
+                for cz in np.linspace(eye_c['l'][2] - 0.13, eye_c['l'][2] - 0.02, 12):
+                    c0 = np.array([0, cy, cz]); v = turned(P, Q, c0); th = np.percentile(v, 98) if v.mean() > 0 else np.percentile(v, 2); w = np.clip(v / th, 0, 1); x = P - c0; co, si = np.cos(th), np.sin(th)
+                    m = np.c_[x[:, 0], co * x[:, 1] - si * x[:, 2], si * x[:, 1] + co * x[:, 2]] - x; e = ((w[:, None] * m - Q) ** 2).sum()
+                    if e < best[0]: best = (e, c0, th)
+            FB[n] = (best[1], float(best[2]), np.zeros(3)); print('jaw hinge', best[1].round(3), 'deg', round(np.degrees(best[2]), 1), 'explains', round(1 - best[0] / (Q ** 2).sum(), 2))
+        else:
+            h = half(base, n); l = np.linalg.norm(D, axis=1) * h; top = l > np.percentile(l[on], 92); FB[n] = (base[top].mean(0), 0.0, D[top].mean(0))
+    for d in 'lr': FB[f'eye_{d}'] = (eye_c[d], 0.0, np.zeros(3))
+    def face_weights(p, disp):
+        w = np.zeros((len(p), len(FB)))
+        for k, (n, (c0, th, t)) in enumerate(FB.items()):
+            if n[:4] == 'eye_': continue
+            D = disp(n)
+            if th: v = turned(p, D, c0) / th; v = np.where(((D[:, 1] < 0) == (n[4:6] == 'up')) | (n == 'jaw'), v, 0)
+            else: v = (D @ t) / (t @ t) * half(p, n)
+            w[:, k] = np.clip(np.where(np.linalg.norm(D, axis=1) > 2e-5, v, 0), 0, 1)
+        return w / np.maximum(w.sum(1, keepdims=True), 1)
+    Fw = face_weights(base, lambda n: FD[n]); W = np.c_[W / np.maximum(W.sum(1, keepdims=True), 1e-9) * (1 - Fw.sum(1, keepdims=True)), Fw]
+    names = names + list(FB); ix = {n: i for i, n in enumerate(names)}; heads = np.r_[heads, [v[0] for v in FB.values()]]; tails = np.r_[tails, [v[0] for v in FB.values()]]
     bt = tris[:, :, 0]; body_n = normals(base, bt); tree = cKDTree(base[used])
     L = coo_matrix((np.ones(len(bt) * 6), (np.r_[bt[:, 0], bt[:, 1], bt[:, 2], bt[:, 1], bt[:, 2], bt[:, 0]], np.r_[bt[:, 1], bt[:, 2], bt[:, 0], bt[:, 0], bt[:, 1], bt[:, 2]])), shape=(len(allv),) * 2).tocsr()
     # Helper bones: the root of an arm or thigh follows only part of the swing and none of the twist, as a real shoulder and hip do.
@@ -247,6 +283,9 @@ def main():
     out.add('body', bp, bn, SKIN, np.c_[place(buv, None), rg, np.ones(len(bp))], pack(bw), t2, 1)
     # only the skin that is still on the body is kept in the picture
     m = np.zeros(skin_img.shape[:2], np.uint8); S = skin_img.shape[0]; cv2.fillPoly(m, list((np.c_[buv[:, 0], 1 - buv[:, 1]][t2] * S).astype(np.int32)), 255); m = cv2.dilate(m, np.ones((25, 25), np.uint8)); skin_img = np.where(m[:, :, None] > 0, skin_img, skin_img[m > 0].mean(0).astype(np.uint8))
+    # dark flecks along the seams of the skin photo show up as specks at the collar: take the surrounding skin there
+    isl = np.zeros_like(m); cv2.fillPoly(isl, list((np.c_[buv[:, 0], 1 - buv[:, 1]][t2] * S).astype(np.int32)), 255); rim = cv2.dilate(255 - isl, np.ones((25, 25), np.uint8)) > 0
+    med = cv2.medianBlur(skin_img, 31); fleck = rim & (skin_img.astype(int).sum(2) < med.astype(int).sum(2) - 60) & (med.astype(int).sum(2) > 330); fleck = cv2.dilate(fleck.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0; skin_img = np.where(fleck[:, :, None], med, skin_img)
     if R.get('skin_tint'): skin_img = np.clip(skin_img * np.array(R['skin_tint']), 0, 255).astype(np.uint8)
     skin_nrm = bump(skin_img, 0.16)
 
@@ -264,6 +303,10 @@ def main():
             o = p - (heads[ix['head']] + [0, 0.10, 0.02]); vn[(vn * o).sum(1) < 0] *= -1; _, nb = cKDTree(p).query(p, 20)
             for _ in range(2): vn = vn[nb].mean(1); vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
         p = p + vn * lift; p2, u2, t2, src = split_uv(p, uv, t); jw = rigid(len(p2), 'head')
+        if kind == 'eyes': jw = np.zeros((len(p2), len(names))); jw[np.arange(len(p2)), np.where(p2[:, 0] > 0, ix['eye_l'], ix['eye_r'])] = 1; jw = pack(jw)
+        elif kind != 'hair':                                          # brows, lashes and teeth go exactly where the skin they are bound to goes
+            p0 = fit(f'{d0}/{name}.mhclo', base); moved = {id(D): fit(f'{d0}/{name}.mhclo', base + D) - p0 for D in FD.values()}; fw = face_weights(p0, lambda n: moved[id(FD[n])])[src]
+            jw = np.zeros((len(p2), len(names))); jw[:, -len(FB):] = fw; jw[:, ix['head']] = 1 - fw.sum(1); jw = pack(jw)
         if kind == 'hair':                                            # long hair below the skull follows the neck and upper back
             w = np.zeros((len(p2), len(names))); k = smoothstep(chin - 0.16, chin + 0.01, p2[:, 1]); w[:, ix['head']] = k; w[:, ix['spine_03']] = (1 - k) * 0.6; w[:, ix['neck_01']] = (1 - k) * 0.4; jw = pack(w)
         out.add(kind, p2, vn[src], region, np.c_[place(u2, sl), np.full(len(p2), rough), np.ones(len(p2))], jw, t2, layer)
@@ -271,6 +314,7 @@ def main():
     proxy('eyebrows', R['brows'], (1024, 1024, 512), CLOTH, tint=R.get('brow_color'), rough=0.8, lift=0.0006, gain=1.3)
     proxy('eyelashes', R.get('lashes', 'eyelashes01'), (1536, 1024, 512), CLOTH, tint='#15100d', rough=0.7, gain=1.2)
     proxy('eyes', 'high-poly', (0, 1024, 1024), CLOTH, tex=f"{a.assets}/eyes/materials/{R['eyes']}.png", rough=0.12)
+    proxy('teeth', 'teeth_base', (1024, 1536, 512), CLOTH, rough=0.25)
     R['_sole'] = sole
 
     out.regroup(split_twist, n_bones)
@@ -283,7 +327,7 @@ def main():
     rec['p'] = P; rec['n'] = np.clip(N * 32767, -32767, 32767); rec['r'] = Rg; rec['l'] = Ly; rec['c'] = np.clip(C * 32767, -32767, 32767); rec['j'] = J; rec['w'] = wq
     jpg = lambda i, q=92: cv2.imencode('.jpg', i[:, :, ::-1] if i.ndim == 3 else i, [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes()
     used_l = set(Ly.tolist()); imgs = [('skin', jpg(skin_img)), ('skin_normal', jpg(skin_nrm, 88))] + ([('outfit', jpg(outfit_img)), ('outfit_normal', jpg(outfit_nrm, 88))] if outfit_img is not None else []) + [('atlas', jpg(atlas[:, :, :3])), ('atlas_normal', jpg(atlas_n, 88)), ('atlas_alpha', jpg(atlas[:, :, 3], 88))]
-    hdr = json.dumps({'images': [{'name': n, 'bytes': len(b)} for n, b in imgs], 'name': R['name'], 'license': 'body, hair, eyes, shoes: CC0 (MakeHuman/MPFB2); garments: Sailor catalog', 'bones': [{'name': n, 'parent': ix.get(rig[n].get('parent') or '', None), 'head': heads[i].round(6).tolist(), 'tail': tails[i].round(6).tolist()} for i, n in enumerate(names)] + [{'name': b + '_root', 'parent': ix[rig[b]['parent']], 'head': heads[ix[b]].round(6).tolist(), 'tail': tails[ix[b]].round(6).tolist()} for b in HELP],
+    hdr = json.dumps({'images': [{'name': n, 'bytes': len(b)} for n, b in imgs], 'name': R['name'], 'license': 'body, hair, eyes, shoes: CC0 (MakeHuman/MPFB2); garments: Sailor catalog', 'bones': [{'name': n, 'parent': ix.get(rig[n].get('parent') or '', None) if n in rig else ix['head'], 'head': heads[i].round(6).tolist(), 'tail': tails[i].round(6).tolist(), **({} if n in rig else {'turn': round(-FB[n][1], 5), 'shift': (FB[n][2] * turn).round(6).tolist()})} for i, n in enumerate(names)] + [{'name': b + '_root', 'parent': ix[rig[b]['parent']], 'head': heads[ix[b]].round(6).tolist(), 'tail': tails[ix[b]].round(6).tolist()} for b in HELP],
                       'verts': len(P), 'tris': len(T), 'parts': out.parts}).encode()
     open(a.out, 'wb').write(b'SACT' + struct.pack('<II', 2, len(hdr)) + hdr + rec.tobytes() + T.astype('<u4').tobytes() + b''.join(b for _, b in imgs))
     print(json.dumps({'parts': out.parts, 'verts': len(P), 'tris': len(T), 'hidden_body_verts': int(hid[used].sum()), 'sole_mm': round(sole * 1000, 1)}))

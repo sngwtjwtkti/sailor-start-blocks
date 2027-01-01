@@ -37,6 +37,7 @@ pub fn parts(kind: VehicleKind, c: [f32; 4]) -> Vec<Part> {
             if kind == VehicleKind::Taxi { v.push(b([0.0, 1.5, 0.3], [0.3, 0.1, 0.16], [1.0, 0.85, 0.2, 1.0])); }
             wheels(&mut v, 1.0, -1.25, 1.25, 0.42);
         }
+        VehicleKind::Ship => {} // a scanned hull, see ship.rs
         VehicleKind::Pickup => {
             v.push(b([0.0, 0.7, 0.0], [1.0, 0.3, 2.1], c));
             v.push(b([0.0, 1.2, -0.75], [0.88, 0.32, 0.8], c));

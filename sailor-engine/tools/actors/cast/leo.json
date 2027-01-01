@@ -15,13 +15,23 @@
   "name": "short01",
   "tint": "#8a6a42"
  },
- "brows": "eyebrow002",
- "brow_color": "#5a4028",
+ "brows": "eyebrow001",
+ "brow_color": "#6b4f33",
  "eyes": "green_eye",
  "face": {
-  "expression/units/caucasian/mouth-corner-puller": 0.18,
-  "expression/units/caucasian/eyebrows-left-inner-up": 0.25,
-  "expression/units/caucasian/eyebrows-right-inner-up": 0.25
+  "expression/units/caucasian/mouth-corner-puller": 0.28,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.45,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.45,
+  "eyes/l-eye-height2-incr": 0.3,
+  "eyes/r-eye-height2-incr": 0.3,
+  "mouth/mouth-angles-up": 0.25,
+  "chin/chin-bones-incr": 0.35,
+  "chin/chin-prominent-incr": 0.2,
+  "nose/nose-volume-decr": 0.2,
+  "cheek/l-cheek-bones-incr": 0.3,
+  "cheek/r-cheek-bones-incr": 0.3,
+  "head/head-oval": 0.3,
+  "chin/chin-jaw-drop-decr": 0.2
  },
  "height": 1.79
 }

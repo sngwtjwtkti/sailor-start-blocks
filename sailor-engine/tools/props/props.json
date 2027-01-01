@@ -654,5 +654,122 @@
    ],
    "glass": 2
   }
+ },
+ "ship": {
+  "asset": "dutch_ship_medium",
+  "tris": [
+   60000,
+   16000,
+   3000
+  ],
+  "turn": 90
+ },
+ "galleon": {
+  "asset": "dutch_ship_large_01",
+  "tris": [
+   90000,
+   20000,
+   3500
+  ],
+  "turn": 90
+ },
+ "warship": {
+  "asset": "dutch_ship_large_02",
+  "tris": [
+   90000,
+   20000,
+   3500
+  ],
+  "turn": 180
+ },
+ "pinnace": {
+  "asset": "ship_pinnace",
+  "tris": [
+   90000,
+   22000,
+   4000
+  ],
+  "turn": 180
+ },
+ "cliff": {
+  "asset": "coastal_cliff_01",
+  "tris": [
+   24000,
+   5000,
+   900
+  ]
+ },
+ "cliff_tall": {
+  "asset": "coastal_cliff_04",
+  "tris": [
+   24000,
+   5000,
+   900
+  ]
+ },
+ "sea_rock": {
+  "asset": "coast_land_rocks_02",
+  "tris": [
+   12000,
+   2500,
+   500
+  ]
+ },
+ "reef": {
+  "asset": "coast_rocks_01",
+  "tris": [
+   9000,
+   2000,
+   400
+  ]
+ },
+ "cannon": {
+  "asset": "cannon_01",
+  "tris": [
+   6000,
+   1500,
+   300
+  ]
+ },
+ "fort_tower": {
+  "asset": "modular_fort_01",
+  "pick": [
+   "tower_round"
+  ],
+  "tris": [
+   5000,
+   2000,
+   500
+  ]
+ },
+ "fort_wall": {
+  "asset": "modular_fort_01",
+  "pick": [
+   "wall_thick_straight_02"
+  ],
+  "tris": [
+   6000,
+   2000,
+   500
+  ]
+ },
+ "pier": {
+  "asset": "modular_wooden_pier",
+  "pick": [
+   "section"
+  ],
+  "tris": [
+   24000,
+   6000,
+   1100
+  ]
+ },
+ "lantern": {
+  "asset": "wooden_lantern_01",
+  "tris": [
+   3000,
+   800,
+   200
+  ]
  }
 }

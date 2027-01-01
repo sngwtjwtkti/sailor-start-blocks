@@ -16,12 +16,24 @@
   "tint": "#b8b4ae"
  },
  "brows": "eyebrow007",
- "brow_color": "#9a958e",
+ "brow_color": "#b0aca6",
  "eyes": "grey_eye",
  "face": {
-  "expression/units/caucasian/mouth-corner-puller": 0.18,
-  "expression/units/caucasian/eyebrows-left-inner-up": 0.25,
-  "expression/units/caucasian/eyebrows-right-inner-up": 0.25
+  "expression/units/caucasian/mouth-corner-puller": 0.28,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.45,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.45,
+  "eyes/l-eye-height2-incr": 0.3,
+  "eyes/r-eye-height2-incr": 0.3,
+  "mouth/mouth-angles-up": 0.25,
+  "chin/chin-bones-incr": 0.0,
+  "chin/chin-prominent-incr": 0.2,
+  "nose/nose-volume-decr": 0.0,
+  "cheek/l-cheek-bones-incr": 0.3,
+  "cheek/r-cheek-bones-incr": 0.3,
+  "nose/nose-volume-incr": 0.35,
+  "cheek/l-cheek-volume-incr": 0.3,
+  "cheek/r-cheek-volume-incr": 0.3,
+  "eyebrows/eyebrows-trans-up": 0.3
  },
  "height": 1.76
 }

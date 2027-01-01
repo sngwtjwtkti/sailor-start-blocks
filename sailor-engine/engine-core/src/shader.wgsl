@@ -131,7 +131,7 @@ fn prop_wind(i: VIn, w: vec3<f32>) -> vec3<f32> {
     let nm = mat3x3<f32>(i.n0.xyz, i.n1.xyz, i.n2.xyz);
     let sk = skin(i); var w = model * sk * vec4<f32>(i.pos, 1.0);
     // Water vertices physically swell with the same sim-time waves that drive the fragment normal.
-    if (i32(round(i.params.w)) == 101) { w.y += water_height(w.xz, g.sky.w); }
+    if (i32(round(i.params.w)) == 101) { if (SEA) { w.y += water_height(w.xz, g.sky.w) * (1.0 - smoothstep(300.0, 900.0, distance(w.xz, g.eye.xz))); } else { w.y += water_height(w.xz, g.sky.w); } }
     if (i32(round(i.params.w)) == 102) { w = vec4<f32>(grass_sway(w.xyz, i.uv.y), 1.0); }
     w = vec4<f32>(prop_wind(i, w.xyz), 1.0);
     var o: VOut;
@@ -139,7 +139,7 @@ fn prop_wind(i: VIn, w: vec3<f32>) -> vec3<f32> {
     // Painted character surfaces carry their colour map in tangent (xyz albedo, w roughness): pass it through untransformed.
     let painted = (i.skin_info.y & 1024u) != 0u && i.uv.y > 1.5;
     o.tangent = select(vec4<f32>(nm * (sk * vec4<f32>(i.tangent.xyz, 0.0)).xyz, i.tangent.w), i.tangent, painted);
-    o.color = i.color; o.uv = i.uv * i.params.z; o.params = i.params; o.light_clip = g.light_proj * w;
+    o.color = i.color; o.uv = i.uv * i.params.z; if (SEA && i32(round(i.params.w)) == 101) { o.uv = vec2<f32>(WATER_LEVEL - t_height(w.x, w.z), 0.0); } o.params = i.params; o.light_clip = g.light_proj * w;
     o.surface = i.skin_info.y; o.obj = i.pos; // bind-pose position: detail sticks to skin and cloth instead of swimming
     o.region = i32(round(i.uv.x)); // material identities cannot interpolate through eye/hair/cloth codes
     return o;
@@ -151,6 +151,11 @@ struct CutV { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @l
 @vertex fn vs_shadow_cut(i: VIn) -> CutV {
     let w = mat4x4<f32>(i.m0, i.m1, i.m2, i.m3) * skin(i) * vec4<f32>(i.pos, 1.0); let code = i32(round(abs(i.tangent.w))); var o: CutV;
     o.clip = g.light_proj * vec4<f32>(prop_wind(i, w.xyz), 1.0); o.uv = i.uv; o.layer = i32(round(i.params.w)) - 200 + (code & 15) - 1; o.cut = code >> 4u; return o;
+}
+/// Cut-out edges (hair strands, leaves): how much of this pixel the strand covers, decided by a pattern that changes every frame, so temporal anti-aliasing turns it into a smooth edge.
+fn cut_away(a: f32, edge: f32, p: vec2<f32>) -> bool {
+    let cover = (a - edge) / clamp(fwidth(a), 0.04, 0.7) + 0.5; if (g.look.w < 0.5) { return cover < 0.5; }
+    return cover < 0.06 + 0.88 * fract(52.9829189 * fract(dot(floor(p) + 5.588238 * g.look.w, vec2<f32>(0.06711056, 0.00583715))));
 }
 @fragment fn fs_shadow_cut(i: CutV) { let a = textureSample(prop_map, material_sampler, i.uv, i.layer).a; if (i.cut > 0 && a < 0.4) { discard; } }
 fn fresnel(cosine: f32, f0: vec3<f32>) -> vec3<f32> {
@@ -232,8 +237,18 @@ fn splat_weights(h: f32, slope: f32, m: f32) -> vec4<f32> {
     let w = vec4<f32>(max(1.0 - rock - snow - dirt, 0.0), dirt, rock, snow);
     return w / (w.x + w.y + w.z + w.w);
 }
+/// The engine writes `true` here for games at sea (terrain::shader_text).
+const SEA: bool = false;
+/// Mirror of terrain::sea_height.
+fn t_sea(x: f32, z: f32) -> f32 {
+    var fbm = 0.0; var amp = 1.0; var f = 0.035;
+    for (var o = 0u; o < 5u; o++) { fbm += (t_noise(x * f, z * f, 3u + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
+    let m = smoothstep(0.60, 0.78, t_noise(x * 0.0052 + 3.7, z * 0.0052 + 1.3, 31u)) * smoothstep(80.0, 170.0, length(vec2<f32>(x, z)));
+    let land = fbm * 7.0 + 3.0 + 21.0 * t_noise(x * 0.012, z * 0.012, 19u) * m; let bed = -8.0 + fbm * 2.0; return bed + (land - bed) * m;
+}
 /// Mirror of terrain::height (parity-tested on a real compute adapter).
 fn t_height(x: f32, z: f32) -> f32 {
+    if (SEA) { return t_sea(x, z); }
     var fbm = 0.0; var amp = 1.0; var f = 0.035;
     for (var o = 0u; o < 5u; o++) { fbm += (t_noise(x * f, z * f, 3u + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
     let edge = max(abs(x), abs(z)); let ramp = smoothstep(22.0, 40.0, edge);
@@ -259,6 +274,7 @@ fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {
         + wave_grad(p, t, vec2<f32>(0.1, -1.0), 3.1, 0.025, 3.6);
     return normalize(vec3<f32>(-g.x, 1.0, -g.y));
 }
+fn sea_normal(p: vec2<f32>, t: f32, far: f32) -> vec4<f32> { return vec4<f32>(water_normal(p, t), 0.0); }
 // Water sky reflection: near-zero looking down, restrained sheen only at grazing angles (no icy crests).
 const WATER_REFL_MIN: f32 = 0.02;
 const WATER_REFL_MAX: f32 = 0.35;
@@ -474,7 +490,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         if (skin && pic == 0) { n=normalize(mix(n,micro_n,0.25+g.ambient.w*0.5)); }
         if (pic > 0) {
             let at = i32(round(i.color.r)) + pic - 1; let t = textureSampleGrad(actor_map, material_sampler, i.tangent.xy, at, pic_dx * 0.7, pic_dy * 0.7);
-            if (pic == 3) { let h = fract(52.9829189 * fract(dot(floor(i.clip.xy), vec2<f32>(0.06711056, 0.00583715)))); if (t.a < mix(0.5, 0.25 + 0.5 * h, 0.6)) { discard; } } // strands: dithered edge, resolved by temporal anti-aliasing
+            if (pic == 3) { if (cut_away(t.a, 0.5, i.clip.xy)) { discard; } }
             base = t.rgb; roughness = clamp(i.tangent.z, 0.07, 1.0); metallic = 0.0; orm = vec3<f32>(i.tangent.w, 1.0, 0.0);
             let gn = normalize(i.normal); let face = select(-gn, gn, front || hair); let det = pic_dx.x * pic_dy.y - pic_dx.y * pic_dy.x; let sgn = select(-1.0, 1.0, det >= 0.0);
             var tu = (pos_dx * pic_dy.y - pos_dy * pic_dx.y) * sgn; var tv = (pos_dy * pic_dx.x - pos_dx * pic_dy.x) * sgn; tu -= gn * dot(tu, gn); tv -= gn * dot(tv, gn);
@@ -534,11 +550,25 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         if (custom_ground) { n = normalize(mix(n, normalize(detail_n + (fine_n - n) * 0.85), smoothstep(0.55, 0.8, n.y))); }
         if (!scanned_ground) { n = normalize(mix(n, detail_n, select(w.z, 0.0, custom_ground))); } else { orm.r = scan_ao; } // rock grain and cracks on steep faces and boulders
     }
+    var foam = 0.0;
     if (water) {
         n = water_normal(i.world.xz, g.sky.w); if (!front) { n = -n; }
         let absorb = 1.0 - exp(-i.uv.x * 0.9); // uv.x = depth above the lake bed
         base = mix(WATER_SHALLOW, WATER_DEEP, absorb); // deep emerald -> midnight navy (Beer-Lambert)
         roughness = 0.045; metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
+        if (SEA) {
+            let far = distance(i.world, g.eye.xyz); let sn = sea_normal(i.world.xz, g.sky.w, far); n = sn.xyz; if (!front) { n = -n; } roughness = clamp(0.05 + sn.w * 0.9, 0.05, 0.42);
+            let depth = i.uv.x; let crest = i.world.y - WATER_LEVEL; let t = g.sky.w; let p = i.world.xz;
+            let clear = exp(-max(depth, 0.0) * 0.42); base = mix(vec3<f32>(0.0025, 0.022, 0.040), vec3<f32>(0.05, 0.30, 0.30), clear);
+            // Thin, sunlit crests let light through: the green glow near the top of a wave.
+            let through = pow(max(dot(normalize(i.world - g.eye.xyz), -normalize(g.sun_dir.xyz)) * 0.5 + 0.5, 0.0), 3.0); base += vec3<f32>(0.01, 0.13, 0.11) * smoothstep(0.1, 1.5, crest) * (0.35 + 0.9 * through);
+            // Foam: breaking crests, surf along the beach, and the wake of every ship.
+            let fine = t_noise(p.x * 2.3 + t * 0.35, p.y * 2.3, 51u) * 0.55 + t_noise(p.x * 6.1, p.y * 6.1 - t * 0.5, 53u) * 0.45; let patchy = t_noise(p.x * 0.11, p.y * 0.11 + t * 0.03, 57u);
+            var white = smoothstep(0.75, 1.55, crest + (patchy - 0.5) * 0.9) * smoothstep(0.42, 0.72, fine + patchy * 0.25);
+            let surf = depth + 0.35 * sin(t * 0.8 + t_noise(p.x * 0.15, p.y * 0.15, 59u) * 9.0); white = max(white, (1.0 - smoothstep(0.05, 1.25, surf)) * smoothstep(0.25, 0.65, fine)); white = max(white, 1.0 - smoothstep(0.0, 0.30, surf));
+            for (var k = 0; k < i32(g.look.z); k++) { let f = g.paved[k]; let d = distance(p, f.xy) / max(f.z, 0.1); if (d < 1.0) { white = max(white, (1.0 - d * d) * f.w * smoothstep(0.30 + 0.3 * d, 0.75, fine + f.w * 0.25)); } }
+            white = clamp(white, 0.0, 1.0) * (1.0 - smoothstep(500.0, 1400.0, far)); base = mix(base, vec3<f32>(0.82, 0.86, 0.88), white); roughness = mix(roughness, 0.85, white); foam = white;
+        }
     }
     if (grass_blade) {
         let tip = i.uv.y; let dry = t_noise(i.world.x * 0.6, i.world.z * 0.6, 157u); let root = vec3<f32>(0.060, 0.075, 0.028); let top = mix(mix(vec3<f32>(0.20, 0.27, 0.075), vec3<f32>(0.34, 0.31, 0.14), dry * dry), vec3<f32>(0.10, 0.18, 0.05), g.look.x * 0.75) * (0.8 + i.uv.x * 1.0);
@@ -548,7 +578,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     var leaf = false;
     if (mode >= 200) { // scanned prop: its own photographed colour, relief, roughness and occlusion
         let code = i32(round(abs(i.tangent.w))); let at = mode - 200 + (code & 15) - 1; leaf = code >= 16; let t = textureSample(prop_map, material_sampler, i.uv, at); let s = textureSample(prop_surface, material_sampler, i.uv, at);
-        if (leaf) { let h = fract(52.9829189 * fract(dot(floor(i.clip.xy), vec2<f32>(0.06711056, 0.00583715)))); if (t.a < 0.40 + 0.06 * h) { discard; } }
+        if (leaf && cut_away(t.a, 0.42, i.clip.xy)) { discard; }
         base = t.rgb * pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); roughness = clamp(s.b, 0.08, 1.0); metallic = select(t.a, 0.0, leaf); orm = vec3<f32>(s.a, 1.0, 0.0);
         var gn = normalize(i.normal); if (leaf && !front) { gn = -gn; }
         let tg = i.tangent.xyz - gn * dot(gn, i.tangent.xyz); let tl = length(tg); n = gn;
@@ -587,7 +617,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         let transmitted=exp(-vec3<f32>(0.45,1.4,2.0)*thickness)*max(dot(-n,l),0.0)*0.15*g.sun_color.rgb;
         c+=base*transmitted;diffuse_irradiance+=transmitted;
     }
-    if (leaf) { c += base * vec3<f32>(1.15, 1.25, 0.55) * max(dot(-n, l), 0.0) * 0.42 * g.sun_color.rgb * sun_vis / 3.14159265; } // light through the blade
+    if (leaf) { c += base * select(vec3<f32>(1.0, 0.93, 0.80), vec3<f32>(1.15, 1.25, 0.55), base.g > base.r) * max(dot(-n, l), 0.0) * 0.42 * g.sun_color.rgb * sun_vis / 3.14159265; } // light through the blade
     // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
     if (hair) {
         c += hair_spec(n, strand, l, v, base, g.ambient.w) * g.sun_color.rgb * sun_vis;
@@ -607,7 +637,8 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
             // Local lights retain sharp specular highlights after diffuse skin transport.
         }
     }
-    let env_f = select(fresnel(ndv, f0), vec3<f32>(water_reflect(ndv)), water);
+    var env_f = select(fresnel(ndv, f0), vec3<f32>(water_reflect(ndv)), water);
+    if (SEA && water) { env_f = vec3<f32>(mix(0.02, 0.95, pow(1.0 - ndv, 5.0)) * (1.0 - 0.45 * smoothstep(0.1, 0.4, roughness)) * (1.0 - foam)); }
     let portrait = g.light_count.y > 0.5;
     let rdir = reflect(-v, n);
     var reflected = textureSampleLevel(sky_map, sky_sampler, rdir, roughness * 5.0).rgb;
@@ -625,7 +656,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         // Back-lit rim: the sun wraps the silhouette of hair, skin and cloth toward the camera.
         if (humanoid) { c += sqrt(max(base, vec3<f32>(0.0))) * pow(1.0 - ndv, 3.0) * max(dot(-v, l) + 0.25, 0.0) * 0.45 * g.sun_color.rgb * mix(0.4, 1.0, sun_vis); }
     }
-    let amb = select(0.95, 0.25, water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
+    let amb = select(0.95, select(0.25, 0.9, SEA), water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
     let env_spec = select(1.0, 0.08, hair); // hair specular comes from its own fibre lobes, not a grey sky mirror
     c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x * env_spec) * orm.r;
     if(skin){diffuse_irradiance+=(vec3<f32>(1.0)-env_f)*irradiance*amb*orm.r;}

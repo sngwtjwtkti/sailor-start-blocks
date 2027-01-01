@@ -312,6 +312,8 @@ impl GameRuntime {
             Cmd::Velocity(h, v) => if let Some(x) = self.resolve(h).and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear = v; }, Cmd::Push(h, v) => if let Some(x) = self.resolve(h).and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear += v; },
             Cmd::Place(h, p) => { let p = self.arena_clamp(p); if let Some(e) = self.resolve(h) { if let Some(t) = sim.ecs.transforms.get_mut(e) { t.position = p; } if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.hy = p.y; } } }
             Cmd::Walk(h, p, s) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.order = Some((p, s.clamp(0.0, 30.0))); } }, Cmd::Stop(h) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.order = Some((Vec3::ZERO, 0.0)); } },
+            Cmd::Say(h, t, secs) => { let t = self.fmt(sim, &t); if let Some(l) = (if h == 0 { sim.player } else { self.resolve(h) }).and_then(|e| sim.actors.get_mut(e)) { l.features.say(&t, secs); } else { self.banner = Some((t, secs.unwrap_or(3.0))); } }
+            Cmd::Mood(h, a, b) => if let Some(l) = (if h == 0 { sim.player } else { self.resolve(h) }).and_then(|e| sim.actors.get_mut(e)) { l.features.mood = [a.clamp(-1.0, 1.0), b.clamp(-1.0, 1.0)]; },
             Cmd::Play(h, n) => if let Some(l) = self.resolve(h).and_then(|e| sim.actors.get_mut(e)) { l.play(&n); }, Cmd::Color(h, c) => if let Some(r) = self.resolve(h).and_then(|e| sim.ecs.renderables.get_mut(e)) { r.color = [c[0], c[1], c[2], r.color[3]]; },
             Cmd::Explode { at, radius, push, damage } => self.explode(sim, at, radius.clamp(0.1, 60.0), push.clamp(0.0, 100.0), damage), Cmd::Message(t, s) => { let t = self.fmt(sim, &t); self.banner = Some((t, s)); } Cmd::Emit(n) => self.queue.push_back(Ev::Named(n)), Cmd::Sound(n) => sim.telemetry.emit(sim.tick, Channel::Sound, "script", &n),
             Cmd::Shake(a) => sim.trauma.add(a, &sim.tuning), Cmd::Hurt(a) => { sim.health = (sim.health - a.max(0.0)).max(0.0); sim.trauma.add(0.3, &sim.tuning); } Cmd::Heal(a) => sim.health = (sim.health + a.max(0.0)).min(MAX_HEALTH),
@@ -1131,6 +1133,7 @@ fn dress(sim: &mut Sim, e: EntityId, p: &Project, t: &Template) {
         if t.physics == Some(Physics::Dynamic) { let c = Vec3::new(if s.stem.is_some() { 0.0 } else { mid.x }, s.solid().y, if s.stem.is_some() { 0.0 } else { mid.z }); let pts = s.hull.iter().map(|p| (*p - c) * k).collect(); sim.physics().hull(e, pts); }
 sim.offsets.insert(e, (n.to_string(), -if s.stem.is_some() { Vec3::new(0.0, off.y, 0.0) } else { off }));
         if let Some(r) = sim.ecs.renderables.get_mut(e) { r.color = if t.color == [0.9, 0.9, 0.9, 1.0] { [1.0; 4] } else { t.color }; } if let Some(tr) = sim.ecs.transforms.get_mut(e) { tr.scale = Vec3::splat(k); }
+        if let Some(d) = t.floats { let size = s.size() * k; sim.float_on(e, n, k, d); sim.afloat.insert(e, crate::ship::Afloat::new(glam::Vec2::new(size.z * 0.4, size.x * if size.y > 8.0 { 0.25 } else { 0.5 }), d, sim.rng_yaw(e))); }
         return;
     }
     let Some(r) = sim.ecs.renderables.get_mut(e) else { return };

@@ -51,7 +51,8 @@ pub struct Sim {
     /// Haptic requests raised by game rules (`cue` with channel "haptic"); the platform layer drains them.
     pub haptic_cues: Vec<String>,
     /// Arcade car when the project declares `player.vehicle`; parts that ride along with their parent (car body, monkey limbs).
-    pub car: Option<Car>, pub followers: Vec<Follow>,
+    pub car: Option<Car>, pub followers: Vec<Follow>, /// Things riding the waves, the hull the player steers, and the foam they leave.
+    pub afloat: Storage<crate::ship::Afloat>, pub helm: Option<EntityId>, pub foam: Vec<crate::ship::Foam>,
 }
 
 /// Arcade vehicle state. Heading 0 faces -z; positive heading turns left.
@@ -106,7 +107,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
+            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -123,6 +124,7 @@ impl Sim {
     pub fn hide_base(&mut self, e: EntityId) { if let Some(t) = self.ecs.transforms.get_mut(e) { t.scale = Vec3::splat(0.001); } }
     /// Switch the player to an arcade car with the given parts.
     pub fn make_car(&mut self, spec: &crate::game::VehicleSpec) {
+        if spec.kind == crate::game::VehicleKind::Ship { return self.make_ship(spec); }
         let Some(pl) = self.player else { return };
         let radius = 1.05;
         self.rigs.remove(pl);
@@ -173,7 +175,7 @@ impl Sim {
     pub fn despawn(&mut self, e: EntityId) -> bool {
         if let Some(i) = self.dolls.iter().position(|d| d.0 == e) { let d = self.dolls.remove(i); if let Some(p) = self.phys.as_mut() { p.bury(&d.1); } }
         if let Some(p) = self.phys.as_mut() { p.forget(e); }
-        self.offsets.remove(e); self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
+        self.afloat.remove(e); self.offsets.remove(e); self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
         if self.player == Some(e) { self.player = None; }
         let kids: Vec<EntityId> = self.followers.iter().filter(|f| f.parent == e).map(|f| f.e).collect();
         self.followers.retain(|f| f.parent != e && f.e != e);
@@ -450,6 +452,10 @@ impl Sim {
         let ground = |x: f32, z: f32| crate::terrain::height(x, z).max(crate::terrain::FLOOR);
         let ids: Vec<EntityId> = self.ecs.entities().filter(|&e| !self.parked(e) && self.actors.get(e).is_some()).collect();
         self.step_dolls(dt);
+        // People notice each other: whoever speaks is looked at, otherwise the nearest person close by. Speakers turn to face their listener.
+        let heads: Vec<(EntityId, Vec3, bool)> = ids.iter().filter(|e| !self.dolls.iter().any(|d| d.0 == **e)).filter_map(|&e| { let l = self.actors.get(e)?; Some((e, self.ecs.transforms.get(e)?.position + Vec3::Y * (l.actor.eye_height() - l.foot), l.features.line.is_some())) }).collect();
+        for &(e, p, talking) in &heads { let near = heads.iter().filter(|h| h.0 != e).map(|h| (h, h.1.distance(p))).filter(|(h, d)| *d < if h.2 || talking { 7.0 } else { 4.0 }).min_by(|a, b| { let rank = |h: &(EntityId, Vec3, bool), d: f32| (!h.2, !(talking && self.player == Some(h.0)), d); rank(a.0, a.1).partial_cmp(&rank(b.0, b.1)).unwrap_or(std::cmp::Ordering::Equal) }).map(|(h, _)| (h.1, h.2));
+            if let Some(l) = self.actors.get_mut(e) { l.look = near.map(|n| n.0); l.attend = (talking || near.is_some_and(|n| n.1)); } }
         for e in ids {
             if self.dolls.iter().any(|d| d.0 == e) { continue; }
             let Some(at) = self.ecs.transforms.get(e).map(|t| t.position) else { continue }; let me = self.player == Some(e);
@@ -484,7 +490,7 @@ impl Sim {
         // Player control: camera-relative movement and jump.
         let inp = self.input;
         for &e in &ids {
-            if self.car.is_some() && self.player == Some(e) { self.drive(e, dt, inp); continue; }
+            if self.car.is_some() && self.player == Some(e) { if self.helm.is_some() { self.sail(dt); } else { self.drive(e, dt, inp); } continue; }
             let (Some(pc), Some(b)) = (self.ecs.players.get(e).copied(), self.ecs.bodies.get(e).copied()) else { continue };
             let Some(v) = self.ecs.velocities.get_mut(e) else { continue };
             let fwd = Vec3::new(-inp.cam_yaw.sin(), 0.0, -inp.cam_yaw.cos());
@@ -569,6 +575,7 @@ impl Sim {
             self.ecs.bodies.insert(e, BodyType::Dynamic { mass, restitution, friction, grounded });
         }
         if self.open.is_some() { self.stand_on_terrain(&ids); }
+        self.step_afloat(dt);
         self.step_physics(dt, &ids);
         // Pickups and trigger zones react to the player.
         if let Some(pp) = self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position) {

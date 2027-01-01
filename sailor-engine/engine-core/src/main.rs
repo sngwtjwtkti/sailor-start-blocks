@@ -8,7 +8,7 @@ use winit::{application::ApplicationHandler, event::{ElementState, WindowEvent},
     keyboard::{KeyCode, PhysicalKey}, window::{Window, WindowId}};
 
 struct App { dash_held: bool, window: Option<Arc<Window>>, renderer: Option<renderer::Renderer>, clock: sim::Clock, sim: sim::Sim, project: Option<game::Project>, plants: Vec<terrain::Plant>,
-    fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
+    fx: gamefx::GameFx, fx_edge: gamefx::FxInput, talk: dialogue::Dialogue, follow: camera::FollowCamera, keys: HashSet<KeyCode>, last: Instant, mixer: audio::Mixer<audio::NullSink> }
 
 impl App {
     /// Desktop dev build has no payment or ad network: purchases and ads are refused unless SAILOR_DEV_PURCHASES is set (then they succeed, for testing).
@@ -81,11 +81,11 @@ impl ApplicationHandler for App {
                 self.pump_host();
                 if let Some(r) = &mut self.renderer {
                     if let Some(c) = self.sim.car { self.follow.chase(c.heading, dt as f32); } let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; let vel = if self.fx.driving { self.fx.car_velocity() } else { self.sim.player_velocity() }; self.follow.update_moving(focus, vel, dt as f32, &mut r.camera);
-                    r.camera.eye += self.sim.shake_offset();
+                    self.talk.update(&self.sim, dt as f32, &mut r.camera); r.camera.eye += self.sim.shake_offset();
                     let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
                     let mut items = self.sim.draw_list(); if self.fx.ragdolled() || self.fx.driving { items.retain(|d| d.mesh_id != 3); } items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
                     if self.follow.fade { let head = self.sim.player_pos() + glam::Vec3::Y; perspective::fade_occluders(&mut items, r.camera.eye, head, &self.follow.obstacles, perspective::FADE_ALPHA); }
-                    r.render(&items, &hud::HudState::from_sim(&self.sim));
+                    let seen = r.camera.view_proj(); r.render(&items, &hud::HudState::from_sim(&self.sim).seen(seen));
                 }
                 if let Some(w) = &self.window { w.request_redraw(); }
             }
@@ -267,7 +267,7 @@ fn film(out: &str) {
     let (w, h) = arg("--size").and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))).unwrap_or((960, 540));
     let fps: u32 = arg("--fps").and_then(|v| v.parse().ok()).unwrap_or(30); let secs: f32 = arg("--seconds").and_then(|v| v.parse().ok()).unwrap_or(8.0); let skip: f32 = arg("--from").and_then(|v| v.parse().ok()).unwrap_or(0.0); let hud_on = !std::env::args().any(|a| a == "--nohud");
     let acts: Option<Vec<(f32, String)>> = arg("--acts").map(|v| v.split(';').filter_map(|x| { let (t, a) = x.trim().split_once(' ')?; Some((t.parse().ok()?, a.trim().to_string())) }).collect());
-    let mut follow = camera::FollowCamera::new(s.player_pos()); stage::frame(&p, &mut follow); let mut cam = camera::Camera::new(w as f32 / h as f32); let mut fx = gamefx::GameFx::new();
+    let mut talk = dialogue::Dialogue::default(); let mut follow = camera::FollowCamera::new(s.player_pos()); stage::frame(&p, &mut follow); let mut cam = camera::Camera::new(w as f32 / h as f32); let mut fx = gamefx::GameFx::new();
     let mut off = renderer::Offscreen::new(w, h).unwrap_or_else(|e| fail(e)); let mut f = std::io::BufWriter::new(std::fs::File::create(out).unwrap_or_else(|e| fail(e.to_string())));
     let (mut dir, mut pace, mut bot) = (Vec2::ZERO, 1.0f32, gamerules::Bot::new(&p)); let mut next = 0usize; let shot: Option<Vec<f32>> = std::env::var("SAILOR_SHOT").ok().map(|v| v.split(',').filter_map(|p| p.trim().parse().ok()).collect::<Vec<f32>>()).filter(|n| n.len() == 4);
     let every = (60 / fps.max(1)).max(1); let mut heading = 0.0f32; let mut focus = s.player_pos(); let mut n = 0;
@@ -278,10 +278,11 @@ fn film(out: &str) {
             None => bot.drive(&mut s) }
         s.step(); fx.step(&mut s, off.vfx(), Default::default());
         focus = focus.lerp(s.player_pos(), 0.2);
-        follow.update_moving(s.player_pos(), s.player_velocity(), 1.0 / 60.0, &mut cam);
+        if let Some(c) = s.car { follow.chase(c.heading, 1.0 / 60.0); }
+        follow.update_moving(s.player_pos(), s.player_velocity(), 1.0 / 60.0, &mut cam); talk.update(&s, 1.0 / 60.0, &mut cam);
         if tick % every == 0 && t >= skip {
             if let Some(n) = &shot { let g = focus - glam::Vec3::Y * 0.9; cam.eye = g + glam::Vec3::new(n[1], n[2], n[0]); cam.target = g + glam::Vec3::Y * n[3]; cam.eye.y = cam.eye.y.max(terrain::height(cam.eye.x, cam.eye.z) + 0.3); }
-            let mut items = s.draw_list(); items.extend(fx.items(&s)); items.extend(terrain::scenery(&plants, t)); let lights = s.lights(t); let hud = if hud_on { hud::HudState::from_sim(&s).layout(w, h) } else { vec![] };
+            let mut items = s.draw_list(); items.extend(fx.items(&s)); items.extend(terrain::scenery(&plants, t)); let lights = s.lights(t); let hud = if hud_on { hud::HudState::from_sim(&s).seen(cam.view_proj()).layout(w, h) } else { vec![] };
             let px = off.frame(&cam, &items, &hud, t, &lights).unwrap_or_else(|e| fail(e)); f.write_all(&px).unwrap_or_else(|e| fail(e.to_string())); n += 1; }
     }
     println!("film: {n} frames {w}x{h} at {fps} fps on {}", off.adapter);
@@ -1090,6 +1091,6 @@ fn main() {
     if let Some(p) = &project { stage::frame(p, &mut follow); }
     let plants = project.as_ref().map_or_else(terrain::scatter, |p| stage::set(p, scenedir::DeviceClass::from_env()));
     let mut app = App { dash_held: false, window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants,
-        fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
+        fx: gamefx::GameFx::new(), fx_edge: Default::default(), talk: Default::default(), follow, keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");
 }

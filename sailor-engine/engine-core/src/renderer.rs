@@ -322,9 +322,13 @@ pub fn set_ground(g: Option<&crate::environment::Ground>) {
 }
 pub const MAX_PAVED: usize = 32;
 static PAVED: std::sync::Mutex<Vec<[f32; 4]>> = std::sync::Mutex::new(Vec::new());
+static FOAM: std::sync::Mutex<Vec<[f32; 4]>> = std::sync::Mutex::new(Vec::new());
+/// At sea: the foam patches ships leave behind (x, z, radius, strength).
+pub fn set_foam(f: Vec<[f32; 4]>) { *FOAM.lock().unwrap() = f; }
 pub fn set_paved(r: Vec<[f32; 4]>) { *PAVED.lock().unwrap() = r; }
 /// The paved rectangles nearest the camera, and how many.
 fn paved_near(eye: Vec3) -> ([[f32; 4]; MAX_PAVED], usize) {
+    if crate::terrain::is_sea() { let v = FOAM.lock().unwrap(); let mut o = [[0.0; 4]; MAX_PAVED]; let mut near: Vec<[f32; 4]> = v.iter().filter(|f| (f[0] - eye.x).hypot(f[1] - eye.z) < 400.0).copied().collect(); near.sort_by(|a, b| b[3].total_cmp(&a[3])); near.truncate(MAX_PAVED); for (a, b) in o.iter_mut().zip(&near) { *a = *b; } return (o, near.len()); }
     let mut v = PAVED.lock().unwrap().clone(); let d = |r: &[f32; 4]| ((eye.x - r[0]).abs() - r[2]).max(0.0) + ((eye.z - r[1]).abs() - r[3]).max(0.0); if v.len() > MAX_PAVED { v.sort_by(|a, b| d(a).total_cmp(&d(b))); v.truncate(MAX_PAVED); }
     let mut o = [[0.0; 4]; MAX_PAVED]; for (a, b) in o.iter_mut().zip(&v) { *a = *b; } (o, v.len())
 }
@@ -404,7 +408,7 @@ impl Scene {
             .create_view(&Default::default())).collect();
         let gi_grid = device.create_buffer(&wgpu::BufferDescriptor { label: Some("GI grid"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let gi_u = device.create_buffer(&wgpu::BufferDescriptor { label: Some("GI update"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let gi_src = { let sh = include_str!("shader.wgsl"); let a = sh.find("// --- Mirrors of terrain.rs").unwrap(); let b = sh.find("fn wave_grad").unwrap(); format!("{}\n{}", &sh[a..b], include_str!("gi.wgsl")) };
+        let gi_src = { let sh = crate::terrain::shader_text(); let a = sh.find("// --- Mirrors of terrain.rs").unwrap(); let b = sh.find("fn wave_grad").unwrap(); format!("{}\n{}", &sh[a..b], include_str!("gi.wgsl")) };
         let gi_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("GI probes"), source: wgpu::ShaderSource::Wgsl(gi_src.into()) });
         let wo = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, count: None, ty: wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba16Float, view_dimension: wgpu::TextureViewDimension::D3 } };
         let gi_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("GI probes"), entries: &[
@@ -717,6 +721,7 @@ impl Scene {
         optical_items.extend(items.iter().filter(|d| d.mesh_id == HUMANOID_MESH).map(|d| {
             let mut eye = copy_item(d); eye.mesh_id = crate::character::CORNEA_MESH; eye.color = [1.0, 1.0, 1.0, 0.16]; eye
         }));
+        if crate::terrain::is_sea() { for d in optical_items.iter_mut().filter(|d| d.mesh_id == crate::terrain::WATER_MESH) { d.model = Mat4::from_translation(Vec3::new((cam.eye.x / 0.6).round() * 0.6, 0.0, (cam.eye.z / 0.6).round() * 0.6)); } } // the sea's rings travel with the camera
         let lod_cam; let mut cam = cam;
         if terrain_lod_enabled() {
             optical_items.retain(|d| d.mesh_id != crate::terrain::TERRAIN_MESH);
@@ -740,7 +745,7 @@ impl Scene {
         let (tw, th) = self.vp_size;
         let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), crate::prop::ground_layer() as f32, paved_near(cam.eye).1 as f32, 0.0], ground: ground_look().0, ground2: ground_look().1, paved: paved_near(cam.eye).0 };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), crate::prop::ground_layer() as f32, paved_near(cam.eye).1 as f32, if taa_on { (self.taa_frame % 8 + 1) as f32 } else { 0.0 }], ground: ground_look().0, ground2: ground_look().1, paved: paved_near(cam.eye).0 };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, air()] };
         self.post_prev_vp = cam.view_proj();

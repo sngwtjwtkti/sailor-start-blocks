@@ -13,7 +13,7 @@ pub fn report(s: &str) { js_report(s); }
 #[wasm_bindgen]
 pub struct Player {
     renderer: renderer::Renderer, clock: sim::Clock, sim: sim::Sim, project: game::Project, plants: Vec<terrain::Plant>,
-    fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<String>, dash_held: bool, stick: Option<(f32, f32)>, frames: u32,
+    fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, talk: dialogue::Dialogue, keys: HashSet<String>, dash_held: bool, stick: Option<(f32, f32)>, frames: u32,
 }
 
 
@@ -46,7 +46,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, game_json: String, overri
     let renderer = renderer::Renderer::from_canvas(canvas).await.map_err(|e| JsValue::from_str(&e))?;
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
     stage::frame(&project, &mut follow);
-    Ok(Player { renderer, clock: sim::Clock::new(), sim: s, project, plants, fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), dash_held: false, stick: None, frames: 0 })
+    Ok(Player { renderer, clock: sim::Clock::new(), sim: s, project, plants, fx: gamefx::GameFx::new(), fx_edge: Default::default(), talk: Default::default(), follow, keys: HashSet::new(), dash_held: false, stick: None, frames: 0 })
 }
 
 #[wasm_bindgen]
@@ -106,14 +106,15 @@ impl Player {
         }
         let focus = self.sim.player_pos(); let vel = self.sim.player_velocity();
         if self.frames <= 3 || self.frames == 60 { report(&format!("sim f{} ticks {} player {:?} vel {:?} entities {}", self.frames, self.clock.ticks, focus, vel, self.sim.draw_list().len())); }
-        self.follow.update_moving(focus, vel, dt as f32, &mut self.renderer.camera);
+        if let Some(c) = self.sim.car { self.follow.chase(c.heading, dt as f32); }
+        self.follow.update_moving(focus, vel, dt as f32, &mut self.renderer.camera); self.talk.update(&self.sim, dt as f32, &mut self.renderer.camera);
         self.renderer.camera.eye += self.sim.shake_offset();
         let t = self.clock.ticks as f32 * sim::STEP as f32;
         self.renderer.scene.time = t; self.renderer.scene.lights = self.sim.lights(t);
         let mut items = self.sim.draw_list(); items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
         if self.follow.fade { let head = focus + glam::Vec3::Y; perspective::fade_occluders(&mut items, self.renderer.camera.eye, head, &self.follow.obstacles, perspective::FADE_ALPHA); }
         let n = items.len();
-        self.renderer.render(&items, &hud::HudState::from_sim(&self.sim));
+        let seen = self.renderer.camera.view_proj(); self.renderer.render(&items, &hud::HudState::from_sim(&self.sim).seen(seen));
         self.frames += 1;
         if self.frames == 2 || self.frames == 60 { let c = &self.renderer.camera; report(&format!("frame {}: {} draw items, eye {:?} target {:?} aspect {:.2} vp {:?}", self.frames, n, c.eye, c.target, c.aspect, self.renderer.scene.vp_size)); }
     }

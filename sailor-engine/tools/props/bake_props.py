@@ -134,6 +134,8 @@ def bake(name, r, a):
     if r.get('build'): pieces = build(pieces, r['build'])
     if a.list: print(r['asset'], sorted({(p[0], len(p[5])) for p in pieces})[:40]); return
     assert pieces, 'nothing picked'
+    if r.get('turn'):                                                # quarter turns so that every ship and cannon points the same way (-z)
+        an = np.radians(r['turn']); T = np.array([[np.cos(an), 0, np.sin(an)], [0, 1, 0], [-np.sin(an), 0, np.cos(an)]], np.float32); pieces = [(p[0], p[1], p[2] @ T.T, p[3] @ T.T, *p[4:]) for p in pieces]
     allp = np.concatenate([p[2] for p in pieces]); lo, hi = allp.min(0), allp.max(0); lo[1] = 0.0 if r.get('build') else lo[1]; c = (lo + hi) / 2; stem = None
     if r.get('tree'): b = allp[allp[:, 1] < lo[1] + 0.06 * (hi[1] - lo[1])]; c[[0, 2]] = np.median(b[:, [0, 2]], 0); stem = float(np.percentile(np.linalg.norm(b[:, [0, 2]] - c[[0, 2]], axis=1), 60))
     s = r['height'] / (hi[1] - lo[1]) if 'height' in r else r.get('scale', 1.0); H = (hi[1] - lo[1]) * s; off = np.array([c[0], lo[1], c[2]], np.float32)

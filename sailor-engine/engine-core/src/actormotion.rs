@@ -34,6 +34,8 @@ impl Clip {
     }
 }
 impl MotionSet {
+    /// The middle of the idle clip: people standing around shift their weight a little around this pose (the actor in the capture swayed far more than a game wants).
+    fn calm(&self) -> (Body, [bool; 2]) { let c = &self.clips[self.idle]; let (mut a, k) = c.sample(0.0); for i in 1..8 { let (b, _) = c.sample(i as f32 / 8.0); a.mix(&b, 1.0 / (i as f32 + 1.0)); } (a, k) }
     pub fn parse(d: &[u8]) -> Result<Self, String> {
         let u = |o: usize| d.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize).ok_or("motion file is cut short".to_string());
         if d.get(..4) != Some(b"SMOT") || u(4)? != 1 { return Err("not a version 1 .motion file".into()); }
@@ -77,12 +79,14 @@ pub struct Live {
     pub ankles: [Vec3; 2],
     /// Bone rotations and positions of the last step, in the body's own space.
     rot: Vec<Quat>, at: Vec<Vec3>, held: bool,
+    pub features: crate::face::Face, /// Point in the world this person is interested in, and whether they turn to face it.
+    pub look: Option<Vec3>, pub attend: bool,
 }
 impl Live {
     pub fn new(actor: Arc<Actor>, foot: f32, seed: u32) -> Result<Self, String> {
         let set = load(actor.motion_name())?; if set.bones.iter().any(|b| actor.bone(b).is_none()) { return Err("the motion set does not fit this actor's skeleton".into()); }
         let n = actor.bones(); let r = (seed.wrapping_mul(2654435761) >> 8) as f32 / (1u32 << 24) as f32; // people do not breathe in unison
-        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2], rot: vec![Quat::IDENTITY; n], at: vec![Vec3::ZERO; n], held: false })
+        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2], rot: vec![Quat::IDENTITY; n], at: vec![Vec3::ZERO; n], held: false, features: crate::face::Face::new(seed.wrapping_add(11)), look: None, attend: false })
     }
     /// Plays a one-shot clip (`strike`, `wait`...) over the current movement. Unknown names are ignored.
     pub fn play(&mut self, name: &str) { if let Some(i) = self.set.clips.iter().position(|c| c.name == name && !c.gait) { self.action = Some((i, 0.0)); } }
@@ -101,7 +105,8 @@ impl Live {
         let v = if moved.length() > 2.0 { self.plant = [None; 2]; Vec3::ZERO } else { moved / dt };
         let was = self.speed; self.vel = self.vel.lerp(v, ease(18.0, dt)); let flat = Vec3::new(self.vel.x, 0.0, self.vel.z); let target = flat.length();
         self.speed += (target - self.speed) * ease(10.0, dt); self.accel += ((self.speed - was) / dt - self.accel) * ease(6.0, dt);
-        if target > 0.25 { let want = (-flat.x).atan2(-flat.z); let d = wrap(want - self.yaw); let turn = d * ease(11.0, dt); self.yaw = wrap(self.yaw + turn); self.yaw_rate += (turn / dt - self.yaw_rate) * ease(8.0, dt); } else { self.yaw_rate *= 1.0 - ease(8.0, dt); }
+        if target > 0.25 { let want = (-flat.x).atan2(-flat.z); let d = wrap(want - self.yaw); let turn = d * ease(11.0, dt); self.yaw = wrap(self.yaw + turn); self.yaw_rate += (turn / dt - self.yaw_rate) * ease(8.0, dt); } else { self.yaw_rate *= 1.0 - ease(8.0, dt);
+            if let (true, Some(p)) = (self.attend, self.look) { let to = p - centre; let d = wrap((-to.x).atan2(-to.z) - self.yaw); if d.abs() > 0.3 { self.yaw = wrap(self.yaw + d * ease(3.5, dt)); } } }
         let feet = centre - Vec3::Y * self.foot;
 
         // --- gait: which two captured gaits surround this speed, how far one cycle should carry the body, how fast to play it
@@ -112,7 +117,7 @@ impl Live {
         let go = smooth(0.08, 0.55, s);
         if go > 0.0 { self.phase = (self.phase + dt * cadence / secs).rem_euclid(1.0); } else { self.phase = 0.0; }
         self.idle = (self.idle + dt / set.clips[set.idle].secs).rem_euclid(1.0);
-        let (mut pose, mut contact) = set.clips[set.idle].sample(self.idle); contact = [contact[0] || go < 0.5, contact[1] || go < 0.5];
+        let (mut pose, mut contact) = set.clips[set.idle].sample(self.idle); { let (calm, _) = set.calm(); pose.mix(&calm, 0.62); } contact = [contact[0] || go < 0.5, contact[1] || go < 0.5];
         if go > 0.0 { let (mut a, ca) = c(lo).sample(self.phase); let (b, cb) = c(hi).sample(self.phase); a.mix(&b, w); pose.mix(&a, go); if go > 0.5 { contact = if w > 0.5 { cb } else { ca }; } }
 
         // --- jump and landing
@@ -129,8 +134,9 @@ impl Live {
 
         // --- lean into turns and into acceleration, head looks where the body is going
         let roll = (self.yaw_rate * s * 0.022).clamp(-0.22, 0.22); let pitch = (-self.accel * 0.018).clamp(-0.12, 0.10) * go; let lean = Quat::from_rotation_z(roll) * Quat::from_rotation_x(pitch);
-        let look = (self.yaw_rate * 0.10).clamp(-0.5, 0.5);
-        for (b, name) in set.bones.iter().enumerate() { let extra = match name.as_str() { "head" => look, "neck_01" => look * 0.5, _ => 0.0 }; let legs = name.starts_with("foot") || name.starts_with("ball"); if !legs { pose.rot[b] = lean * Quat::from_rotation_y(extra) * pose.rot[b]; } }
+        let eye = centre + Vec3::Y * (self.actor.eye_height() - self.foot); let to = self.look.map(|p| Quat::from_rotation_y(-self.yaw) * (p - eye)); self.features.step(dt, to);
+        let turn = self.features.turn; let look = (self.yaw_rate * 0.10).clamp(-0.5, 0.5) + turn[0]; let nod = Quat::from_rotation_x(turn[1]);
+        for (b, name) in set.bones.iter().enumerate() { let extra = match name.as_str() { "head" => look, "neck_01" => look * 0.5, _ => 0.0 }; let legs = name.starts_with("foot") || name.starts_with("ball"); if !legs { pose.rot[b] = lean * Quat::from_rotation_y(extra) * if name == "head" { nod } else { Quat::IDENTITY } * pose.rot[b]; } }
 
         // --- skeleton
         let a = self.actor.clone(); let (mut rot, rest_pelvis) = a.global(&set.bones, &pose.rot); let hip = a.pelvis(); let base = rest_pelvis + pose.pelvis; let base = lean * base;
@@ -151,7 +157,7 @@ impl Live {
         self.settle += (need.clamp(-0.4, 0.0) * on_floor - self.settle) * ease(20.0, dt); at = a.place(&rot, base + Vec3::Y * self.settle);
         for k in 0..2 { a.solve_leg(&mut rot, &at, k, goal[k]); } at = a.place(&rot, base + Vec3::Y * self.settle); let _ = hip;
         for k in 0..2 { self.ankles[k] = to_world(at[a.foot(k)]); }
-        self.palette = a.skin(&rot, &at); (self.rot, self.at) = (rot, at); self.model = Mat4::from_rotation_translation(yaw, feet);
+        self.features.pose(&a, &mut rot, &mut at); self.palette = a.skin(&rot, &at); (self.rot, self.at) = (rot, at); self.model = Mat4::from_rotation_translation(yaw, feet);
     }
 }
 
@@ -177,6 +183,13 @@ mod tests {
             let pts: Vec<Vec3> = (0..l.actor.bones()).map(|b| l.model.transform_point3(l.palette[b].transform_point3(l.actor.head(b)))).collect();
             if let Some(q) = &last { let j = pts.iter().zip(q).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max); assert!(j < 0.40, "frame {i}: a joint jumped {j} m"); } last = Some(pts); }
     }
+    /// Widest point of the shoulders of a person standing relaxed, as a share of their height, clothes included.
+    fn shoulder_share(name: &str) -> f32 {
+        let a = crate::actor::load(name).unwrap(); let mut l = Live::new(a.clone(), 0.9, 1).unwrap(); for _ in 0..90 { l.step(DT, Vec3::new(0.0, 0.9, 0.0), false, &flat); }
+        let p: Vec<Vec3> = a.vertices.iter().map(|v| (0..4).map(|k| l.palette[v.joints[k] as usize].transform_point3(v.pos.into()) * v.weights[k]).sum()).collect(); let h = p.iter().map(|q| q.y).fold(0.0, f32::max);
+        let b = p.iter().filter(|q| q.y > h * 0.74 && q.y < h * 0.84); let (lo, hi) = b.fold((9.0f32, -9.0f32), |(l, h), q| (l.min(q.x), h.max(q.x))); let rest = a.vertices.iter().filter(|v| v.pos[1] > h * 0.80 && v.pos[1] < h * 0.84).map(|v| v.pos[0]).fold(0.0, f32::max); println!("{name}: shoulders {:.3} of height {h:.2} (rest half {:.3})", (hi - lo) / h, rest / h); (hi - lo) / h
+    }
+    #[test] fn shoulders_are_as_wide_as_real_ones() { for n in crate::actor::BUILT_IN { let s = shoulder_share(n); assert!((0.235..0.30).contains(&s), "{n}: {s}"); } } // people measure 0.25 to 0.28 without a jacket
     #[test] fn broken_motion_files_are_refused() { assert!(MotionSet::parse(b"SMOT").is_err()); let d = crate::actor::file("human", "motion").unwrap(); assert!(MotionSet::parse(&d[..d.len() - 3]).is_err()); assert!(MotionSet::parse(&d).is_ok()); }
     #[test] fn the_same_path_gives_the_same_pose() { let run = || { let mut l = live(); for i in 0..200 { l.step(DT, Vec3::new((i as f32 * 0.02).sin(), 0.9, -(i as f32) * 0.03), false, &flat); } l.palette.iter().flat_map(|m| m.to_cols_array()).map(f32::to_bits).collect::<Vec<_>>() }; assert_eq!(run(), run()); }
 }

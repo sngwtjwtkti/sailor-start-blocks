@@ -6,7 +6,8 @@ use glam::{Mat4, Quat, Vec3};
 use std::sync::{atomic::{AtomicU32, Ordering}, Arc, Mutex};
 
 #[derive(Clone, Debug, serde::Deserialize)]
-struct BoneDef { name: String, parent: Option<usize>, head: [f32; 3], tail: [f32; 3] }
+struct BoneDef { name: String, parent: Option<usize>, head: [f32; 3], tail: [f32; 3], /// Face bones only: the full turn about the left-right axis, and the full shift.
+    #[serde(default)] turn: f32, #[serde(default)] shift: [f32; 3] }
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct Part { pub name: String, pub verts: usize, pub tris: usize }
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -16,7 +17,8 @@ struct Header { name: String, bones: Vec<BoneDef>, verts: usize, tris: usize, pa
 
 #[derive(Clone, Debug)]
 pub struct Actor { pub name: String, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub parts: Vec<Part>, /// Encoded pictures by name: skin, skin_normal, outfit, outfit_normal, atlas, atlas_normal, atlas_alpha.
-    pub images: Vec<(String, Vec<u8>)>, root_of: Vec<Option<(usize, Vec3, f32)>>, names: Vec<String>, parent: Vec<Option<usize>>, head: Vec<Vec3>, curl: Vec<Quat>, hip: usize, thigh: [usize; 2], calf: [usize; 2], foot: [usize; 2], leg: f32 }
+    pub images: Vec<(String, Vec<u8>)>, root_of: Vec<Option<(usize, Vec3, f32)>>, names: Vec<String>, parent: Vec<Option<usize>>, head: Vec<Vec3>, curl: Vec<Quat>, hip: usize, thigh: [usize; 2], calf: [usize; 2], foot: [usize; 2], leg: f32, moves: Vec<(f32, Vec3)>, /// Eyelids, eyes, jaw, mouth corners and brows, if this file has them.
+    pub face: Option<crate::face::Bones> }
 
 /// Actors that ship with the engine.
 pub const BUILT_IN: [&str; 7] = ["ava", "victor", "kofi", "mei", "walt", "nia", "leo"];
@@ -64,8 +66,13 @@ impl Actor {
             for j in ["02", "03"] { if let Ok(b) = at(&format!("thumb_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, 0.22); } } } }
         let ends = |b: &str| match &b[..b.len().saturating_sub(2)] { "upperarm" => Some(("lowerarm", 0.75f32)), "thigh" => Some(("calf", 0.8)), _ => None };
         let root_of = names.iter().map(|n| { let b = n.strip_suffix("_root")?; let (e, share) = ends(b)?; let i = at(b).ok()?; let c = at(&format!("{e}{}", &b[b.len() - 2..])).ok()?; Some((i, (head[c] - head[i]).try_normalize()?, share)) }).collect();
-        Ok(Self { name: h.name, root_of, vertices, indices, parts: h.parts, images: { let mut o = po; h.images.into_iter().map(|x| { let d = b[o..o + x.bytes].to_vec(); o += x.bytes; (x.name, d) }).collect() }, parent: h.bones.iter().map(|x| x.parent).collect(), hip: at("pelvis")?, names, head, curl, thigh, calf, foot, leg })
+        let moves = h.bones.iter().map(|x| (x.turn, x.shift.into())).collect(); let face = crate::face::Bones::find(&|n| at(n).ok());
+        Ok(Self { moves, face, name: h.name, root_of, vertices, indices, parts: h.parts, images: { let mut o = po; h.images.into_iter().map(|x| { let d = b[o..o + x.bytes].to_vec(); o += x.bytes; (x.name, d) }).collect() }, parent: h.bones.iter().map(|x| x.parent).collect(), hip: at("pelvis")?, names, head, curl, thigh, calf, foot, leg })
     }
+    /// A face bone's full move: turn about the left-right axis (radians) and shift (metres).
+    pub fn face_move(&self, b: usize) -> (f32, Vec3) { self.moves[b] }
+    /// Height of the eyes above the floor.
+    pub fn eye_height(&self) -> f32 { self.face.map_or_else(|| self.bone("head").map_or(1.6, |b| self.head[b].y + 0.08), |f| self.head[f.eye[0]].y) }
     pub fn bones(&self) -> usize { self.names.len() }
     pub fn bone(&self, n: &str) -> Option<usize> { self.names.iter().position(|x| x == n) }
     pub fn motion_name(&self) -> &str { "human" }
@@ -162,7 +169,7 @@ mod tests {
     fn ava() -> Arc<Actor> { load("ava").expect("the built-in actor loads") }
     #[test] fn the_actor_is_a_dressed_person() {
         let a = ava(); let (lo, hi) = a.vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), v| (l.min(v.pos.into()), h.max(v.pos.into())));
-        assert!(lo.y.abs() < 0.01, "stands on the ground: {lo}"); assert!((1.6..1.95).contains(&hi.y), "height {hi}"); assert_eq!(a.bones(), 57);
+        assert!(lo.y.abs() < 0.01, "stands on the ground: {lo}"); assert!((1.6..1.95).contains(&hi.y), "height {hi}"); assert_eq!(a.bones(), 68);
         for n in ["body", "hair", "eyes", "eyebrows", "shoes", "female_casualsuit01"] { assert!(a.parts.iter().any(|p| p.name == n), "missing {n}"); }
         assert!(a.vertices.iter().all(|v| (v.weights.iter().sum::<f32>() - 1.0).abs() < 1e-4));
     }

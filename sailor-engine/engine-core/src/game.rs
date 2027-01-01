@@ -94,12 +94,14 @@ pub struct World {
     #[serde(default = "d_true")] pub walls: bool,
     /// An open landscape of hills, woods and a lake instead of a flat arena: no walls, `half` up to 1000 m, up to 3000 things. Every y is measured from the ground at that spot.
     #[serde(default)] pub open: bool,
+    /// With `open`: a sea full of islands instead of hills. The number is how rough it is, 0 (glassy) to 1 (storm). Things with `floats` and ships ride the waves.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub sea: Option<f32>,
     #[serde(default = "d_gravity")] pub gravity: f32,
     #[serde(default)] pub obstacles: Vec<Obstacle>,
 }
 fn d_world_half() -> [f32; 2] { [20.0, 20.0] }
 fn d_gravity() -> f32 { -20.0 }
-impl Default for World { fn default() -> Self { Self { half: d_world_half(), walls: true, open: false, gravity: d_gravity(), obstacles: vec![] } } }
+impl Default for World { fn default() -> Self { Self { half: d_world_half(), walls: true, open: false, sea: None, gravity: d_gravity(), obstacles: vec![] } } }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -131,11 +133,14 @@ pub struct PlayerSpec {
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
-pub enum VehicleKind { #[default] Sportscar, Pickup, Taxi }
+pub enum VehicleKind { #[default] Sportscar, Pickup, Taxi, /// Needs `world.sea` and `prop`: the hull you sail.
+    Ship }
 /// Arcade car. max_speed 8..28 m/s, accel 4..40, turn 0.8..4 rad/s, grip 1..20 (how fast sideways slip dies; drift lowers it).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct VehicleSpec {
+    /// Ship only: the scanned hull (pinnace, ship, galleon, warship) and how deep its lowest point sits under water, in metres.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub prop: Option<String>, #[serde(default, skip_serializing_if = "Option::is_none")] pub draft: Option<f32>,
     #[serde(default)] pub kind: VehicleKind,
     #[serde(default = "d_car_color")] pub color: [f32; 4],
     #[serde(default = "d_car_max")] pub max_speed: f32,
@@ -212,7 +217,7 @@ pub enum Physics { Static, Dynamic }
 
 impl Template {
     /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
-    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, cloth: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
+    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, floats: None, cloth: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -235,6 +240,8 @@ pub struct Template {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub prop: Option<String>,
     /// Simulated cloth: a flag (a pole is drawn down to the ground) or a curtain/banner. The placement is the top of the held edge, so y is its height above the ground.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub cloth: Option<crate::gamecloth::ClothSpec>,
+    /// Rides the waves of `world.sea`, its lowest point this many metres under water. It turns its nose where it goes; its y is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub floats: Option<f32>,
     /// Size multiplier for `prop`, 0.1 to 10.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub scale: Option<f32>,
     /// What the surface is made of. Default: the plain look of the shape.
@@ -527,7 +534,7 @@ impl Project {
         if self.player.cape.is_some() && self.player.character.is_none() { v.push(Issue::err("player.cape", "a cape needs `player.character`")); }
         if self.player.air_jumps > 3 { v.push(Issue::err("player.air_jumps", "air_jumps must be 0 to 3")); }
         if let Some(d) = self.player.dash { if !(8.0..=40.0).contains(&d.speed) || !(0.05..=0.6).contains(&d.secs) || !(0.0..=5.0).contains(&d.cooldown) { v.push(Issue::err("player.dash", "dash needs speed 8..40, secs 0.05..0.6, cooldown 0..5")); } }
-        if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
+        if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) && !(self.world.sea.is_some() && (3.0..=90.0).contains(&d)) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
         for (path, x) in [("player.camera.dof", self.player.camera.dof), ("player.camera.motion_blur", self.player.camera.motion_blur)] { if let Some(x) = x { if !(0.0..=1.0).contains(&x) { v.push(Issue::err(path, "blur strength must be 0 to 1 (0 = sharp, the default)")); } } }
         if let Some(e) = &self.environment { for (path, msg) in e.issues() { v.push(Issue::err(path, msg)); } }
         if let Some(f) = self.player.camera.fov { if !(20.0..=110.0).contains(&f) { v.push(Issue::err("player.camera.fov", "fov must be 20 to 110 degrees")); } }

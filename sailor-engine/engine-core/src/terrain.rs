@@ -41,8 +41,22 @@ pub fn moisture(x: f32, z: f32) -> f32 { noise(x * 0.07, z * 0.07, 7) * 0.65 + n
 static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn set_open(o: bool) { OPEN.store(o, std::sync::atomic::Ordering::Relaxed); }
 pub fn is_open() -> bool { OPEN.load(std::sync::atomic::Ordering::Relaxed) }
+/// A sea with islands instead of hills and a lake.
+static SEA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); static WAVES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn set_sea(waves: Option<f32>) { SEA.store(waves.is_some(), std::sync::atomic::Ordering::Relaxed); WAVES.store(waves.unwrap_or(0.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+pub fn is_sea() -> bool { SEA.load(std::sync::atomic::Ordering::Relaxed) }
+pub fn waves() -> f32 { f32::from_bits(WAVES.load(std::sync::atomic::Ordering::Relaxed)) }
+/// The shader text for the world being played: the sea's seabed and islands are switched on inside it.
+pub fn shader_text() -> String { let s = include_str!("shader.wgsl"); if is_sea() { s.replace("const SEA: bool = false;", "const SEA: bool = true;") } else { s.into() } }
+/// Seabed and islands: open water where the journey starts, then islands a few hundred metres apart with beaches, hills and rocky tops.
+pub fn sea_height(x: f32, z: f32) -> f32 {
+    let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035; for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
+    let m = smoothstep(0.60, 0.78, noise(x * 0.0052 + 3.7, z * 0.0052 + 1.3, 31)) * smoothstep(80.0, 170.0, (x * x + z * z).sqrt());
+    let land = fbm * 7.0 + 3.0 + 21.0 * noise(x * 0.012, z * 0.012, 19) * m; let bed = -8.0 + fbm * 2.0; bed + (land - bed) * m
+}
 /// Ground height: flat under the play floor, rolling hills and mountains outside, a lake basin to the east.
 pub fn height(x: f32, z: f32) -> f32 {
+    if is_sea() { return sea_height(x, z); }
     let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035;
     for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
     let edge = x.abs().max(z.abs());
@@ -94,8 +108,16 @@ fn grid(n: u32, f: impl Fn(f32, f32) -> Vertex) -> (Vec<Vertex>, Vec<u32>) {
 pub fn terrain_mesh() -> (Vec<Vertex>, Vec<u32>) {
     grid(180, |u, w| { let (x, z) = (-EXTENT + u * 2.0 * EXTENT, -EXTENT + w * 2.0 * EXTENT); v(Vec3::new(x, height(x, z), z), normal(x, z), [x, z]) })
 }
+/// The sea around the camera: rings that grow with distance, half a metre apart near you and out to the horizon.
+pub fn sea_mesh() -> (Vec<Vertex>, Vec<u32>) {
+    const SECTORS: u32 = 192; let mut vs = vec![v(Vec3::new(0.0, WATER_LEVEL, 0.0), Vec3::Y, [8.0, 0.0])]; let mut is = vec![]; let (mut r, mut step, mut ring) = (0.0f32, 0.6f32, 0u32);
+    while r < 6000.0 { r += step; step *= 1.036; for k in 0..SECTORS { let a = (k as f32 + 0.5 * (ring % 2) as f32) / SECTORS as f32 * std::f32::consts::TAU; vs.push(v(Vec3::new(r * a.cos(), WATER_LEVEL, r * a.sin()), Vec3::Y, [8.0, 0.0])); }
+        for k in 0..SECTORS { let (a, b) = (1 + ring * SECTORS + k, 1 + ring * SECTORS + (k + 1) % SECTORS); if ring == 0 { is.extend([0, b, a]); } else { let (c, d) = (a - SECTORS, b - SECTORS); if ring % 2 == 1 { is.extend([c, d, a, d, b, a]); } else { is.extend([c, b, a, c, d, b]); } } } ring += 1; }
+    (vs, is)
+}
 /// Lake surface; uv.x carries water depth above the lake bed for the depth tint.
 pub fn water_mesh() -> (Vec<Vertex>, Vec<u32>) {
+    if is_sea() { return sea_mesh(); }
     let r = LAKE.2 * 1.25;
     grid(64, |u, w| { let (x, z) = (LAKE.0 - r + u * 2.0 * r, LAKE.1 - r + w * 2.0 * r);
         v(Vec3::new(x, WATER_LEVEL, z), Vec3::Y, [(WATER_LEVEL - height(x, z)).max(0.0), 0.0]) })

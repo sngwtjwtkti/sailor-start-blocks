@@ -50,9 +50,9 @@ impl ParticleSystem {
     pub fn take_pending(&mut self) -> Vec<(usize, GpuP)> { std::mem::take(&mut self.pending) }
 }
 /// Compute-shader source: the terrain mirrors from shader.wgsl (for ground collision) followed by the particle update.
-pub fn sim_source() -> String { let sh = include_str!("shader.wgsl"); let a = sh.find("// --- Mirrors of terrain.rs").unwrap(); let b = sh.find("fn wave_grad").unwrap(); format!("{}\n{}", &sh[a..b], include_str!("particles_sim.wgsl")) }
+pub fn sim_source() -> String { let sh = crate::terrain::shader_text(); let a = sh.find("// --- Mirrors of terrain.rs").unwrap(); let b = sh.find("fn wave_grad").unwrap(); format!("{}\n{}", &sh[a..b], include_str!("particles_sim.wgsl")) }
 /// Draw-shader source: the Globals block from shader.wgsl (group 0) followed by the billboard shader.
-pub fn draw_source() -> String { let sh = include_str!("shader.wgsl"); let b = sh.find("@group(0) @binding(1)").unwrap(); format!("{}\n@group(0) @binding(1) var<storage, read> bones: array<mat4x4<f32>>;\n{}", &sh[..b], include_str!("particles_draw.wgsl")) }
+pub fn draw_source() -> String { let sh = crate::terrain::shader_text(); let b = sh.find("@group(0) @binding(1)").unwrap(); format!("{}\n@group(0) @binding(1) var<storage, read> bones: array<mat4x4<f32>>;\n{}", &sh[..b], include_str!("particles_draw.wgsl")) }
 
 #[cfg(test)] mod tests {
     use super::*;

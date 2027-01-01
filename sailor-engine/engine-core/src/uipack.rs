@@ -146,6 +146,16 @@ impl Look {
 }
 
 /// The HUD every data-driven game gets: its counters, vitals, objective and banners, in the game's own look.
+/// A speech bubble over somebody's head: words wrapped to a comfortable width, a tail pointing at the speaker, kept inside the screen.
+pub fn speech(c: &mut Canvas, l: &Look, m: glam::Mat4, at: glam::Vec3, text: &str, show: f32) {
+    let p = m * at.extend(1.0); if p.w < 0.3 || p.w > 30.0 || show <= 0.0 { return; } let (nx, ny) = (p.x / p.w, p.y / p.w); if nx.abs() > 1.15 || ny < -1.1 || ny > 1.6 { return; }
+    let f = font_pack(l.font); let px = (26.0 - p.w * 0.6).clamp(17.0, 24.0); let (lh, pad) = (px * 1.28, px * 0.62); let mut lines: Vec<String> = vec![String::new()];
+    for w in text.split_whitespace() { let cur = lines.last_mut().unwrap(); let next = if cur.is_empty() { w.to_string() } else { format!("{cur} {w}") }; if !cur.is_empty() && f.width(&next, px) > 330.0 { lines.push(w.to_string()); } else { *cur = next; } } lines.truncate(5);
+    let w = lines.iter().map(|s| f.width(s, px)).fold(40.0f32, f32::max) + pad * 2.0; let h = lines.len() as f32 * lh + pad * 1.5; let sx = (nx * 0.5 + 0.5) * c.width(); let sy = (0.5 - ny * 0.5) * 720.0;
+    let x = (sx - w * 0.5).clamp(8.0, (c.width() - w - 8.0).max(8.0)); let y = (sy - h - 16.0).clamp(8.0, 700.0 - h); let x = if x < 300.0 && y < 170.0 && c.width() - w > 308.0 { 300.0 } else { x }; let fade = |k: Color| [k[0], k[1], k[2], k[3] * show]; let (paper, ink) = (fade([0.98, 0.975, 0.96, 0.96]), fade([0.09, 0.10, 0.13, 1.0]));
+    c.rrect(x + 2.0, y + 4.0, w, h, 14.0, fade([0.0, 0.0, 0.0, 0.22])); c.rrect(x, y, w, h, 14.0, paper); let tx = sx.clamp(x + 24.0, x + w - 24.0); if sy > y + h { c.tri(Vec2::new(tx - 9.0, y + h - 1.0), Vec2::new(tx + 9.0, y + h - 1.0), Vec2::new(sx.clamp(tx - 14.0, tx + 14.0), (sy - 2.0).min(y + h + 15.0)), paper); }
+    c.font_id = l.font; for (i, s) in lines.iter().enumerate() { c.text(x + pad, y + pad * 0.7 + i as f32 * lh, px, s, ink, None, Align::Start); }
+}
 pub fn game_hud(c: &mut Canvas, l: &Look, g: &crate::gamerules::GameHud, health: f32, stamina: f32) {
     let f = font_pack(l.font); let sw = c.width(); let px = 20.0; let row = 30.0;
     if !g.lines.is_empty() || g.show_vitals {

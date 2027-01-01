@@ -8,7 +8,8 @@ const G: f32 = 9.81;
 impl Wave { pub fn omega(&self) -> f32 { (G * self.k).sqrt() } }
 #[derive(Clone, Debug)]
 pub struct WaterDesc { pub level: f32, pub waves: Vec<Wave>, /// 0 calm .. 1 storm; scales amplitude of every wave.
-    pub storm: f32, pub current: Vec2 }
+    pub storm: f32, pub current: Vec2, /// 1 = round waves; higher = flat troughs and pointed crests (swell only).
+    pub sharp: f32 }
 fn lcg(s: &mut u64) -> f32 { *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); ((*s >> 40) as f32) / 16777216.0 }
 impl WaterDesc {
     /// `big` waves (gameplay-relevant swell) and `detail` ripples (visual only), both from a seed so every platform builds the same table.
@@ -22,11 +23,19 @@ impl WaterDesc {
             let am = if is_detail { 0.012 + 0.02 * lcg(&mut s) } else { amp.0 + (amp.1 - amp.0) * lcg(&mut s) };
             waves.push(Wave { dir: Vec2::new(a.cos(), a.sin()), k: std::f32::consts::TAU / lam, amp: am, phase: lcg(&mut s) * std::f32::consts::TAU, detail: is_detail });
         }
-        Self { level, waves, storm: 0.0, current: Vec2::ZERO }
+        Self { level, waves, storm: 0.0, current: Vec2::ZERO, sharp: 1.0 }
     }
     fn amp_scale(&self, w: &Wave) -> f32 { if w.detail { 1.0 + 0.5 * self.storm } else { 0.35 + 1.65 * self.storm } }
+    /// Open sea: long swell, shorter wind waves across it and ripples on top. `waves` 0 = glassy, 1 = rough.
+    pub fn sea(waves: f32) -> Self {
+        let mut d = Self::scaled(crate::terrain::WATER_LEVEL, 11, 5, 10, (26.0, 74.0), (0.22, 0.50)); let mut s = 77u64; let wind = d.waves[0].dir;
+        for _ in 0..7 { let a = wind.y.atan2(wind.x) + (lcg(&mut s) - 0.5) * 1.9; let lam = 5.0 + 11.0 * lcg(&mut s); d.waves.push(Wave { dir: Vec2::new(a.cos(), a.sin()), k: std::f32::consts::TAU / lam, amp: lam * 0.0105, phase: lcg(&mut s) * std::f32::consts::TAU, detail: false }); }
+        d.storm = waves.clamp(0.0, 1.0) * 0.6; d.sharp = 1.7; d
+    }
+    /// One wave's shape for a phase: round, or pointed when `sharp` > 1. Stays within -1..1.
+    fn shape(&self, a: f32, detail: bool) -> f32 { let s = a.sin(); if detail || self.sharp <= 1.0 { s } else { 2.0 * ((s + 1.0) * 0.5).powf(self.sharp) - 1.0 } }
     fn sum(&self, x: f32, z: f32, t: f32, detail: bool) -> f32 {
-        self.waves.iter().filter(|w| detail || !w.detail).map(|w| self.amp_scale(w) * w.amp * (w.k * (w.dir.x * x + w.dir.y * z) - w.omega() * t + w.phase).sin()).sum()
+        self.waves.iter().filter(|w| detail || !w.detail).map(|w| self.amp_scale(w) * w.amp * self.shape(w.k * (w.dir.x * x + w.dir.y * z) - w.omega() * t + w.phase, w.detail)).sum()
     }
     /// Gameplay height: swell only. Identical formula everywhere; this is what buoyancy, AI and audio read.
     pub fn gameplay_height(&self, x: f32, z: f32, t: f32) -> f32 { self.level + self.sum(x, z, t, false) }
@@ -36,11 +45,14 @@ impl WaterDesc {
     pub fn detail_bound(&self) -> f32 { self.waves.iter().filter(|w| w.detail).map(|w| self.amp_scale(w) * w.amp).sum() }
     /// Shader-ready `water_height(p, t)` / `water_normal(p, t)` for the live renderer (all waves, analytic gradient).
     pub fn wgsl_surface(&self) -> String {
-        let n = self.waves.len(); let mut t = format!("const LK_N: u32 = {n}u;\nconst LK_LEVEL: f32 = {:?};\nconst LK_STORM: f32 = {:?};\nconst LK_WAVES = array<WaterWave, {n}>(\n", self.level, self.storm);
+        let n = self.waves.len(); let mut t = format!("const LK_N: u32 = {n}u;\nconst LK_LEVEL: f32 = {:?};\nconst LK_STORM: f32 = {:?};\nconst LK_SHARP: f32 = {:?};\nconst LK_WAVES = array<WaterWave, {n}>(\n", self.level, self.storm, self.sharp);
         for (i, w) in self.waves.iter().enumerate() { t += &format!("  WaterWave(vec2<f32>({:?}, {:?}), {:?}, {:?}, {:?}, {:?}){}\n", w.dir.x, w.dir.y, w.k, w.amp, w.phase, if w.detail { 1.0 } else { 0.0 }, if i + 1 < n { "," } else { "" }); }
         t += ");\nfn lk_scale(d: f32) -> f32 { if (d > 0.5) { return 1.0 + 0.5 * LK_STORM; } return 0.35 + 1.65 * LK_STORM; }\n";
-        t += "fn water_height(p: vec2<f32>, t: f32) -> f32 {\n  var h = 0.0;\n  for (var i = 0u; i < LK_N; i = i + 1u) { let w = LK_WAVES[i]; h = h + lk_scale(w.detail) * w.amp * sin(w.k * dot(w.dir, p) - sqrt(9.81 * w.k) * t + w.phase); }\n  return h;\n}\n";
-        t += "fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {\n  var g = vec2<f32>(0.0);\n  for (var i = 0u; i < LK_N; i = i + 1u) { let w = LK_WAVES[i]; g = g + lk_scale(w.detail) * w.amp * w.k * w.dir * cos(w.k * dot(w.dir, p) - sqrt(9.81 * w.k) * t + w.phase); }\n  return normalize(vec3<f32>(-g.x, 1.0, -g.y));\n}\n";
+        t += "fn lk_shape(a: f32, d: f32) -> vec2<f32> { let s = sin(a); if (d > 0.5 || LK_SHARP <= 1.0) { return vec2<f32>(s, cos(a)); } let u = max((s + 1.0) * 0.5, 1e-5); return vec2<f32>(2.0 * pow(u, LK_SHARP) - 1.0, LK_SHARP * pow(u, LK_SHARP - 1.0) * cos(a)); }\n"; // height and slope of one wave
+        t += "fn water_height(p: vec2<f32>, t: f32) -> f32 {\n  var h = 0.0;\n  for (var i = 0u; i < LK_N; i = i + 1u) { let w = LK_WAVES[i]; h = h + lk_scale(w.detail) * w.amp * lk_shape(w.k * dot(w.dir, p) - sqrt(9.81 * w.k) * t + w.phase, w.detail).x; }\n  return h;\n}\n";
+        t += "fn water_normal(p: vec2<f32>, t: f32) -> vec3<f32> {\n  var g = vec2<f32>(0.0);\n  for (var i = 0u; i < LK_N; i = i + 1u) { let w = LK_WAVES[i]; g = g + lk_scale(w.detail) * w.amp * w.k * w.dir * lk_shape(w.k * dot(w.dir, p) - sqrt(9.81 * w.k) * t + w.phase, w.detail).y; }\n  return normalize(vec3<f32>(-g.x, 1.0, -g.y));\n}\n";
+        // For the open sea: waves shorter than a few pixels fade out with distance, so the horizon does not sparkle. Returns the normal and how much of the slope was lost.
+        t += "fn sea_normal(p: vec2<f32>, t: f32, far: f32) -> vec4<f32> {\n  var g = vec2<f32>(0.0); var lost = 0.0;\n  for (var i = 0u; i < LK_N; i = i + 1u) { let w = LK_WAVES[i]; let keep = clamp(6.2831853 / w.k / max(far * 0.012, 0.02) - 0.6, 0.0, 1.0); let s = lk_scale(w.detail) * w.amp * w.k; lost = lost + s * s * (1.0 - keep); if (keep > 0.0) { g = g + keep * s * w.dir * lk_shape(w.k * dot(w.dir, p) - sqrt(9.81 * w.k) * t + w.phase, w.detail).y; } }\n  return vec4<f32>(normalize(vec3<f32>(-g.x, 1.0, -g.y)), sqrt(lost));\n}\n";
         t
     }
     pub fn normal(&self, x: f32, z: f32, t: f32) -> Vec3 { let e = 0.05; Vec3::new(self.visible_height(x - e, z, t) - self.visible_height(x + e, z, t), 2.0 * e, self.visible_height(x, z - e, t) - self.visible_height(x, z + e, t)).normalize() }
@@ -55,10 +67,10 @@ impl WaterDesc {
 }
 
 /// The lake in the world: metre-scale swell plus fine ripples, slightly stirred.
-pub fn lake_desc() -> WaterDesc { let mut d = WaterDesc::scaled(crate::terrain::WATER_LEVEL, 2026, 3, 10, (6.0, 14.0), (0.06, 0.13)); d.storm = 0.25; d }
+pub fn lake_desc() -> WaterDesc { if crate::terrain::is_sea() { return WaterDesc::sea(crate::terrain::waves()); } let mut d = WaterDesc::scaled(crate::terrain::WATER_LEVEL, 2026, 3, 10, (6.0, 14.0), (0.06, 0.13)); d.storm = 0.25; d }
 /// shader.wgsl with its built-in lake waves replaced by the generated table (single source of truth with the CPU formula).
 pub fn shader_source() -> String {
-    let sh = include_str!("shader.wgsl"); let a = sh.find("fn wave_grad").unwrap(); let b = sh.find("// Water sky reflection").unwrap(); let d = lake_desc();
+    let sh = crate::terrain::shader_text(); let a = sh.find("fn wave_grad").unwrap(); let b = sh.find("// Water sky reflection").unwrap(); let d = lake_desc();
     format!("{}struct WaterWave {{ dir: vec2<f32>, k: f32, amp: f32, phase: f32, detail: f32 }}\n{}{}", &sh[..a], d.wgsl_surface(), &sh[b..])
 }
 

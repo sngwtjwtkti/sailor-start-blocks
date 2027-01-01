@@ -15,7 +15,9 @@ pub struct World { pub things: Vec<Thing>, pub player: Vec3, pub player_vel: Vec
 #[derive(Clone, Debug)]
 pub enum Cmd {
     Set(String, f64), Spawn { h: i64, template: String, at: Vec3, vel: Option<Vec3> }, Remove(i64), Damage(i64, f32), Velocity(i64, Vec3), Push(i64, Vec3), Place(i64, Vec3), Walk(i64, Vec3, f32), Stop(i64), Play(i64, String), Color(i64, [f32; 3]),
-    Explode { at: Vec3, radius: f32, push: f32, damage: f32 }, Message(String, f32), Emit(String), Sound(String), Shake(f32), Hurt(f32), Heal(f32), Teleport(Vec3), PushPlayer(Vec3), Win(String), Lose(String), Goto(String, String),
+    Explode { at: Vec3, radius: f32, push: f32, damage: f32 }, Message(String, f32), /// A person says something: speech bubble, moving lips, facing whoever they talk to.
+    Say(i64, String, Option<f32>), /// A person's mood: smile -1..1, brows -1..1.
+    Mood(i64, f32, f32), Emit(String), Sound(String), Shake(f32), Hurt(f32), Heal(f32), Teleport(Vec3), PushPlayer(Vec3), Win(String), Lose(String), Goto(String, String),
 }
 #[derive(Default)] struct Ctx { w: World, out: Vec<Cmd>, next: i64, rng: u64 }
 type Shared = Rc<RefCell<Ctx>>;
@@ -49,7 +51,7 @@ fn engine(ctx: &Shared) -> Engine {
     { let k = ctx.clone(); e.register_fn("set", move |n: &str, v: Dynamic| { let v = v.as_bool().map(|b| b as i64 as f64).unwrap_or(f(&v) as f64); let mut k = k.borrow_mut(); k.w.vars.insert(n.into(), v); if k.out.len() < MAX_CMDS { k.out.push(Cmd::Set(n.into(), v)); } }); } // `get` sees it at once
     cmd!("remove", |h: i64| Cmd::Remove(h)); cmd!("damage", |h: i64, n: Dynamic| Cmd::Damage(h, f(&n))); cmd!("set_velocity", |h: i64, v: Dynamic| Cmd::Velocity(h, v3(&v))); cmd!("push", |h: i64, v: Dynamic| Cmd::Push(h, v3(&v)));
     cmd!("place", |h: i64, p: Dynamic| Cmd::Place(h, v3(&p))); cmd!("walk_to", |h: i64, p: Dynamic, s: Dynamic| Cmd::Walk(h, v3(&p), f(&s))); cmd!("stop", |h: i64| Cmd::Stop(h)); cmd!("play", |h: i64, n: &str| Cmd::Play(h, n.into())); cmd!("color", |h: i64, r: Dynamic, g: Dynamic, b: Dynamic| Cmd::Color(h, [f(&r), f(&g), f(&b)]));
-    cmd!("explode", |p: Dynamic, r: Dynamic, push: Dynamic, d: Dynamic| Cmd::Explode { at: v3(&p), radius: f(&r), push: f(&push), damage: f(&d) }); cmd!("message", |t: &str, s: Dynamic| Cmd::Message(t.into(), f(&s))); cmd!("message", |t: &str| Cmd::Message(t.into(), 2.5)); cmd!("emit", |n: &str| Cmd::Emit(n.into())); cmd!("sound", |n: &str| Cmd::Sound(n.into()));
+    cmd!("explode", |p: Dynamic, r: Dynamic, push: Dynamic, d: Dynamic| Cmd::Explode { at: v3(&p), radius: f(&r), push: f(&push), damage: f(&d) }); cmd!("message", |t: &str, s: Dynamic| Cmd::Message(t.into(), f(&s))); cmd!("message", |t: &str| Cmd::Message(t.into(), 2.5)); cmd!("say", |h: i64, t: &str| Cmd::Say(h, t.into(), None)); cmd!("say", |h: i64, t: &str, s: Dynamic| Cmd::Say(h, t.into(), Some(f(&s)))); cmd!("mood", |h: i64, smile: Dynamic, brow: Dynamic| Cmd::Mood(h, f(&smile), f(&brow))); cmd!("emit", |n: &str| Cmd::Emit(n.into())); cmd!("sound", |n: &str| Cmd::Sound(n.into()));
     cmd!("shake", |a: Dynamic| Cmd::Shake(f(&a))); cmd!("hurt", |a: Dynamic| Cmd::Hurt(f(&a))); cmd!("heal", |a: Dynamic| Cmd::Heal(f(&a))); cmd!("teleport", |p: Dynamic| Cmd::Teleport(v3(&p))); cmd!("push_player", |v: Dynamic| Cmd::PushPlayer(v3(&v))); cmd!("win", |m: &str| Cmd::Win(m.into())); cmd!("lose", |m: &str| Cmd::Lose(m.into())); cmd!("goto_state", |m: &str, s: &str| Cmd::Goto(m.into(), s.into()));
     for moving in [false, true] { let k = ctx.clone(); let add = move |t: &str, p: &Dynamic, v: Option<Vec3>| -> i64 { let mut k = k.borrow_mut(); k.next -= 1; let h = k.next; if k.out.len() < MAX_CMDS { k.out.push(Cmd::Spawn { h, template: t.into(), at: v3(p), vel: v }); } h };
         if moving { e.register_fn("make", move |t: &str, p: Dynamic, v: Dynamic| add(t, &p, Some(v3(&v)))); } else { e.register_fn("make", move |t: &str, p: Dynamic| add(t, &p, None)); } }

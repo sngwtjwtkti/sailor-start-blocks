@@ -2,7 +2,12 @@
  "name": "ava",
  "body": {
   "macrodetails/caucasian-female-young": 1.0,
-  "macrodetails/universal-female-young-averagemuscle-averageweight": 1.0
+  "macrodetails/universal-female-young-averagemuscle-averageweight": 0.35,
+  "macrodetails/universal-female-young-averagemuscle-minweight": 0.65,
+  "torso/measure-shoulder-dist-decr": 0.45,
+  "arms/l-upperarm-shoulder-muscle-decr": 0.5,
+  "arms/r-upperarm-shoulder-muscle-decr": 0.5,
+  "neck/neck-scale-horiz-decr": 0.25
  },
  "skin": "young_caucasian_female",
  "shoes": [
@@ -11,15 +16,40 @@
   }
  ],
  "hair": {
-  "name": "ponytail01"
+  "name": "long01",
+  "tint": "#5a3820"
  },
- "brows": "eyebrow010",
+ "brows": "eyebrow006",
  "brow_color": "#4a3324",
  "eyes": "brownlight_eye",
  "face": {
-  "expression/units/caucasian/mouth-corner-puller": 0.18,
-  "expression/units/caucasian/eyebrows-left-inner-up": 0.25,
-  "expression/units/caucasian/eyebrows-right-inner-up": 0.25
+  "expression/units/caucasian/mouth-corner-puller": 0.3,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.45,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.45,
+  "eyebrows/eyebrows-trans-up": 0.35,
+  "eyes/l-eye-scale-incr": 0.24499999999999997,
+  "eyes/r-eye-scale-incr": 0.24499999999999997,
+  "eyes/l-eye-height2-incr": 0.35,
+  "eyes/r-eye-height2-incr": 0.35,
+  "eyes/l-eye-corner2-up": 0.175,
+  "eyes/r-eye-corner2-up": 0.175,
+  "mouth/mouth-upperlip-volume-incr": 0.35,
+  "mouth/mouth-lowerlip-volume-incr": 0.35,
+  "mouth/mouth-upperlip-height-incr": 0.175,
+  "mouth/mouth-angles-up": 0.24499999999999997,
+  "chin/chin-width-decr": 0.35,
+  "chin/chin-jaw-drop-decr": 0.27999999999999997,
+  "chin/chin-prominent-decr": 0.105,
+  "nose/nose-scale-horiz-decr": 0.24499999999999997,
+  "nose/nose-point-width-decr": 0.27999999999999997,
+  "nose/nose-point-up": 0.175,
+  "nose/nose-hump-decr": 0.21,
+  "nose/nose-volume-decr": 0.21,
+  "cheek/l-cheek-bones-incr": 0.21,
+  "cheek/r-cheek-bones-incr": 0.21,
+  "head/head-oval": 0.27999999999999997,
+  "forehead/forehead-scale-vert-decr": 0.175,
+  "eyebrows/eyebrows-angle-up": 0.35
  },
  "height": 1.7,
  "outfit": "female_casualsuit01",

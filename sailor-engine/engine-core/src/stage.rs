@@ -6,7 +6,7 @@ use crate::{environment, game::Project, perspective, renderer, scenedir, terrain
 pub fn set(p: &Project, class: scenedir::DeviceClass) -> Vec<Plant> {
     let cam = &p.player.camera;
     renderer::set_blur(cam.dof.unwrap_or(0.0), cam.motion_blur.unwrap_or(0.0));
-    renderer::set_models(crate::actor::game_meshes(p)); renderer::set_actors_only(p.player.character.as_deref().is_some_and(|n| crate::actor::load(n).is_ok()));
+    terrain::set_sea(p.world.sea.filter(|_| p.world.open)); renderer::set_models(crate::actor::game_meshes(p)); renderer::set_actors_only(p.player.character.as_deref().is_some_and(|n| crate::actor::load(n).is_ok()));
     if let Some(e) = &p.environment {
         renderer::set_air(e.air); renderer::set_ground(e.ground.as_ref()); renderer::set_wild(e.plants);
         renderer::set_forest_floor(e.biome.floor()); environment::apply_time_of_day(e);
@@ -37,7 +37,7 @@ fn ground_cover(p: &Project, class: scenedir::DeviceClass) -> Vec<Plant> {
 pub fn files_needed(game_json: &str) -> String {
     let v: serde_json::Value = serde_json::from_str(game_json).unwrap_or_default(); let mut out: Vec<[String; 2]> = vec![]; let mut add = |k: &str, n: &str| { let e = [k.to_string(), n.to_string()]; if !out.contains(&e) { out.push(e); } };
     let t = v["templates"].as_object().cloned().unwrap_or_default(); let people: Vec<String> = std::iter::once(&v["player"]["character"]).chain(t.values().map(|t| &t["character"])).filter_map(|c| c.as_str().map(String::from)).collect();
-    if !people.is_empty() { add("motion", "human"); } for p in &people { add("actor", p); } for p in t.values().filter_map(|t| t["prop"].as_str()) { add("prop", p); }
+    if !people.is_empty() { add("motion", "human"); } for p in &people { add("actor", p); } for p in t.values().filter_map(|t| t["prop"].as_str()).chain(v["player"]["vehicle"]["prop"].as_str()) { add("prop", p); }
     if let Ok(e) = serde_json::from_value::<environment::EnvSpec>(v["environment"].clone()) { add("prop", crate::prop::ground_of(e.biome)); if e.plants { for k in 0..6 { for (n, _) in crate::prop::flora(e.biome, k) { add("prop", n); } } } }
     serde_json::to_string(&out).unwrap_or_default()
 }
@@ -45,7 +45,7 @@ pub fn files_needed(game_json: &str) -> String {
 /// Tells the terrain, the plants and the physics that this game is an open world (or is not), and where nothing may grow. Called for every game that starts, drawn or not,
 /// so a playtest on a server bumps into the same trees the player sees.
 pub fn open_world(p: &Project) {
-    terrain::set_open(p.world.open); if !p.world.open { return; }
+    terrain::set_sea(p.world.sea.filter(|_| p.world.open)); terrain::set_open(p.world.open); if !p.world.open { return; }
     let size = |n: &str| p.templates.get(n).map_or(1.5, |t| t.prop.as_deref().and_then(|q| crate::prop::load(q).ok()).map_or(t.size[0].max(t.size[2]), |q| { let s = q.solid() * t.scale.unwrap_or(1.0); s.x.max(s.z) }) + 0.8);
     let mut clear: Vec<[f32; 3]> = p.objects.iter().flat_map(|o| (0..o.count).map(move |k| (o, k))).map(|(o, k)| [o.at[0] + o.spacing * k as f32, o.at[2], size(&o.template)]).collect();
     clear.extend(p.world.obstacles.iter().map(|o| [o.at[0], o.at[2], o.half[0].max(o.half[2]) + 1.0])); clear.push([p.player.start[0], p.player.start[2], 5.0]);
