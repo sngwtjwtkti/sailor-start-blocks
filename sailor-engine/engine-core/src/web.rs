@@ -21,6 +21,12 @@ pub struct Player {
 /// Hands the player a `.motion` file (captured movement) it fetched, before `start`.
 #[wasm_bindgen]
 pub fn provide_motion(name: &str, bytes: &[u8]) -> Result<(), JsValue> { actormotion::provide(name, bytes).map(|_| ()).map_err(|e| JsValue::from_str(&e)) }
+/// Hands the player a `.prop` file (scanned model) it fetched, before `start`.
+#[wasm_bindgen]
+pub fn provide_prop(name: &str, bytes: &[u8]) -> Result<(), JsValue> { crate::prop::provide(name, bytes).map(|_| ()).map_err(|e| JsValue::from_str(&e)) }
+/// Every file this game draws with, as JSON [["actor","ava"],["motion","human"],["prop","oak"]...]: fetch these and hand them over before `start`.
+#[wasm_bindgen]
+pub fn files_needed(game_json: &str) -> String { crate::stage::files_needed(game_json) }
 /// Hands the player an `.actor` file it fetched, before `start`. `name` is what the game calls it in `player.character`.
 #[wasm_bindgen]
 pub fn provide_actor(name: &str, bytes: &[u8]) -> Result<(), JsValue> { actor::provide(name, bytes).map(|_| ()).map_err(|e| JsValue::from_str(&e)) }

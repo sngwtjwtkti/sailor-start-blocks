@@ -88,7 +88,7 @@ pub const GRASS_MAX_TILES: usize = 128; const GRASS_STRIDE: u32 = 49152;
 pub fn grass_gpu_enabled() -> bool { crate::envx::var("SAILOR_GRASS_GPU").as_deref() != Ok("0") }
 /// Blades per tile on the GPU path: dense under the player, thinner and larger with distance; the quality tier scales it.
 pub fn gpu_blades(level: u8, tier: u32) -> f32 {
-    let per_m2 = match level { 0 => 40.0, 1 => 12.0, 2 => 3.0, _ => 0.0 }; let size = crate::terrain_lod::BASE_SIZE * (1u32 << level) as f32;
+    let per_m2 = match level { 0 => 48.0, 1 => 12.0, 2 => 3.0, _ => 0.0 }; let size = crate::terrain_lod::BASE_SIZE * (1u32 << level) as f32;
     (per_m2 * size * size * [0.2, 0.5, 1.0][tier.min(2) as usize]).min(GRASS_STRIDE as f32)
 }
 pub fn terrain_lod_enabled() -> bool { crate::envx::var("SAILOR_TERRAIN_LOD").as_deref() != Ok("0") }
@@ -102,7 +102,8 @@ pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { crate::atmosphere::radia
 static MODELS: std::sync::Mutex<Vec<(Vec<Vertex>, Vec<u32>)>> = std::sync::Mutex::new(Vec::new());
 /// Registers the project's shape recipes; call before the renderer is created.
 pub fn set_models(m: Vec<(Vec<Vertex>, Vec<u32>)>) { *MODELS.lock().unwrap() = m; }
-struct Mesh { vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)>, bound: crate::cull::Bound, lods: Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> }
+struct Mesh { /// Has cut-out leaves: its shadow needs the picture's mask.
+    cut: bool, vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)>, bound: crate::cull::Bound, lods: Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> }
 /// Coarser index sets for static, dense meshes (vertex clustering over the original vertex buffer); two levels, none for small or skinned meshes.
 fn build_lods(device: &wgpu::Device, v: &[Vertex], i: &[u32], subs: &[(std::ops::Range<u32>, Option<u32>)], bound: &crate::cull::Bound) -> Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> {
     if i.len() < 3000 || v.iter().any(|x| x.weights[0] < 0.999) || !bound.radius.is_finite() || bound.radius > 1000.0 { return vec![]; }
@@ -116,8 +117,9 @@ fn build_lods(device: &wgpu::Device, v: &[Vertex], i: &[u32], subs: &[(std::ops:
     out
 }
 /// Draws every (mesh, lod, submesh) run built for a pass.
-fn draw_runs<'a>(pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Mesh], runs: &[Vec<Vec<std::ops::Range<u32>>>]) {
+fn draw_runs<'a>(pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Mesh], runs: &[Vec<Vec<std::ops::Range<u32>>>], cut: Option<bool>) {
     for (m, per_lod) in meshes.iter().zip(runs) {
+        if cut.is_some_and(|c| c != m.cut) { continue; }
         if per_lod.iter().all(|l| l.iter().all(|x| x.is_empty())) { continue; }
         pass.set_vertex_buffer(0, m.vbuf.slice(..));
         for (lod, per_sub) in per_lod.iter().enumerate() {
@@ -129,7 +131,7 @@ fn draw_runs<'a>(pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Mesh], runs: &[Ve
 }
 pub struct Scene {
     pub device: wgpu::Device, pub queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, tone_pipeline: wgpu::RenderPipeline,
+    pipeline: wgpu::RenderPipeline, glass_pipeline: wgpu::RenderPipeline, shadow_pipeline: wgpu::RenderPipeline, shadow_cut: wgpu::RenderPipeline, shadow_cut_bg: wgpu::BindGroup, tone_pipeline: wgpu::RenderPipeline,
     taa_pipeline: wgpu::RenderPipeline, taa_layout: wgpu::BindGroupLayout, taa_buf: wgpu::Buffer, taa_tex: [wgpu::TextureView; 2], taa_bg: [wgpu::BindGroup; 2], taa_tone_bg: [wgpu::BindGroup; 2],
     /// (items submitted, items drawn after culling, items drawn at a coarser LOD) for the last frame.
     pub stats: (usize, usize, usize),
@@ -257,9 +259,8 @@ fn array_texture(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], format
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
 /// Actor pictures: full mip chains, colour averaged in linear light, alpha kept strong so distant hair does not thin out.
-fn actor_textures(device: &wgpu::Device, queue: &wgpu::Queue) -> [wgpu::TextureView; 2] {
-    let size: u32 = crate::envx::var("SAILOR_ACTOR_TEX").ok().and_then(|v| v.parse().ok()).filter(|v| [256, 512, 1024, 2048].contains(v)).unwrap_or(if quality_tier() >= 2 { 2048 } else { 1024 });
-    let pics = crate::actor::pictures(size); let (size, pics) = if pics.is_empty() { (4, vec![crate::actor::Picture { albedo: vec![255; 64], normal: [128u8, 128, 255, 255].repeat(16) }]) } else { (size, pics) };
+fn picture_textures(device: &wgpu::Device, queue: &wgpu::Queue, size: u32, pics: Vec<crate::actor::Picture>) -> [wgpu::TextureView; 2] {
+    let (size, pics) = if pics.is_empty() { (4, vec![crate::actor::Picture { albedo: vec![255; 64], normal: [128u8, 128, 255, 255].repeat(16) }]) } else { (size, pics) };
     let to_lin: Vec<f32> = (0..256).map(|i| (i as f32 / 255.0).powf(2.2)).collect(); let to_srgb: Vec<u8> = (0..4096).map(|i| ((i as f32 / 4095.0).powf(1.0 / 2.2) * 255.0 + 0.5) as u8).collect();
     let make = |format: wgpu::TextureFormat, colour: bool| { let mips = size.ilog2() + 1;
         let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("actor pictures"), size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: pics.len() as u32 }, mip_level_count: mips, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
@@ -401,8 +402,11 @@ impl Scene {
             texture_entry(9, wgpu::TextureViewDimension::D3, float), texture_entry(10, wgpu::TextureViewDimension::D3, float), texture_entry(11, wgpu::TextureViewDimension::D3, float),
             wgpu::BindGroupLayoutEntry { binding: 12, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
             texture_entry(13, wgpu::TextureViewDimension::D2Array, float), texture_entry(14, wgpu::TextureViewDimension::D2Array, float),
+            texture_entry(15, wgpu::TextureViewDimension::D2Array, float), texture_entry(16, wgpu::TextureViewDimension::D2Array, float),
         ] });
-        let actor_tex = actor_textures(&device, &queue);
+        let tex_size = |var: &str, high: u32, low: u32| crate::envx::var(var).ok().and_then(|v| v.parse().ok()).filter(|v| [256u32, 512, 1024, 2048].contains(v)).unwrap_or(if quality_tier() >= 2 { high } else { low });
+        let (at, pt) = (tex_size("SAILOR_ACTOR_TEX", 2048, 1024), tex_size("SAILOR_PROP_TEX", 1024, 512));
+        let actor_tex = picture_textures(&device, &queue, at, crate::actor::pictures(at)); let prop_tex = picture_textures(&device, &queue, pt, crate::prop::pictures(pt));
         let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
         let loaded = crate::asset_loader::load_asset(glb.as_deref(), material::SIZE);
         if let Some(e) = &loaded.error { eprintln!("SAILOR_GLB: {e}; using fallback mesh"); }
@@ -417,7 +421,7 @@ impl Scene {
         let albedo = array_texture(&device, &queue, &t.albedo, wgpu::TextureFormat::Rgba8UnormSrgb);
         let normal = array_texture(&device, &queue, &t.normal, wgpu::TextureFormat::Rgba8Unorm);
         let orm = array_texture(&device, &queue, &t.orm, wgpu::TextureFormat::Rgba8Unorm);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("repeat trilinear"), address_mode_u: wgpu::AddressMode::Repeat,
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("repeat trilinear"), anisotropy_clamp: if quality_tier() >= 1 { 8 } else { 1 }, address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let shadow_tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("sun shadow cascades"), size: wgpu::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: CASCADES as u32 },
             mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: DEPTH, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] });
@@ -461,6 +465,7 @@ impl Scene {
             wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&gi_tex[0]) }, wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&gi_tex[1]) }, wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&gi_tex[2]) },
             wgpu::BindGroupEntry { binding: 12, resource: gi_grid.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&actor_tex[0]) }, wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(&actor_tex[1]) },
+            wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&prop_tex[0]) }, wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(&prop_tex[1]) },
         ] });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("PBR skinning"), source: wgpu::ShaderSource::Wgsl(crate::water::shader_source().into()) });
         let hdr = texture_view(&device, "HDR scene", w, h, HDR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
@@ -509,6 +514,16 @@ impl Scene {
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("skinned sun shadows"), layout: Some(&shadow_layout),
             vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_shadow"), compilation_options: Default::default(), buffers: &buffers },
             fragment: None, primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(),
+                bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 } }), multisample: Default::default(), multiview: None, cache: None });
+        // Leaves cast leaf-shaped shadows: same pass, but the fragment stage reads the cut-out mask. The shadow map itself is not bound here.
+        let cut_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("leaf shadows"), entries: &[sampler_entry(3, wgpu::SamplerBindingType::Filtering), texture_entry(15, wgpu::TextureViewDimension::D2Array, float)] });
+        let shadow_cut_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("leaf shadows"), layout: &cut_layout, entries: &[wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) }, wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(&prop_tex[0]) }] });
+        let cut_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&global_layout, &cut_layout], push_constant_ranges: &[] });
+        let shadow_cut = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("leaf shadows"), layout: Some(&cut_pl),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_shadow_cut"), compilation_options: Default::default(), buffers: &buffers },
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_shadow_cut"), compilation_options: Default::default(), targets: &[] }),
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() }, depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 } }), multisample: Default::default(), multiview: None, cache: None });
         let tone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("HDR source"), entries: &[
@@ -573,10 +588,15 @@ impl Scene {
         // Ids 20.. are the game's own shape recipes (sdfmodel::FIRST_MODEL_MESH), in name order; terrain tiles take the slots after them.
         for m in std::mem::take(&mut *MODELS.lock().unwrap()) { sources.push((m, None)); }
         let meshes = sources.into_iter().map(|((v, i), subs)| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = build_lods(&device, &v, &i, &subs, &bound); Mesh {
-            bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
+            cut: false, bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
             subs,
-        } }).collect();
+        } }).collect::<Vec<Mesh>>();
+        // Scanned props bring their own levels of detail and picture layers (prop.rs); their slots follow the game's own models.
+        let mut meshes = meshes; for (p, layer) in crate::prop::meshes() {
+            let ib = |i: &[u32]| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("prop indices"), contents: bytemuck::cast_slice(i), usage: wgpu::BufferUsages::INDEX });
+            meshes.push(Mesh { cut: p.cut, bound: crate::cull::Bound::of(p.vertices.iter().map(|x| x.pos)), lods: p.lods[1..].iter().map(|l| (ib(l), vec![0..l.len() as u32])).collect(),
+                vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("prop"), contents: bytemuck::cast_slice(&p.vertices), usage: wgpu::BufferUsages::VERTEX }), ibuf: ib(&p.lods[0]), subs: vec![(0..p.lods[0].len() as u32, Some(crate::prop::MODE + layer))] }); }
         #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE meshes ready after {:.2}s", t_start.elapsed().as_secs_f32()); }
         let (tile_req, tile_done) = spawn_tile_workers();
         let inst = inst_buffer(&device, 256);
@@ -634,7 +654,7 @@ impl Scene {
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
         let low = texture_view(&device, "internal-resolution colour", w, h, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
         let up_bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("upscale"), layout: &up_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&low) }, wgpu::BindGroupEntry { binding: 1, resource: up_buf.as_entire_binding() }] });
-        Self { stats: (0, 0, 0), vfx: crate::particles::ParticleSystem::new(0x5a11), vfx_time: 0.0, vfx_clock: 0.0, pt_buf, pt_sim, pt_sim_bg, pt_sim_u, pt_draw, pt_layout, pt_bg, pt_u, cov, gi_pipeline, gi_bg, gi_u, gi_grid, gi_origin: None, out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
+        Self { shadow_cut, shadow_cut_bg, stats: (0, 0, 0), vfx: crate::particles::ParticleSystem::new(0x5a11), vfx_time: 0.0, vfx_clock: 0.0, pt_buf, pt_sim, pt_sim_bg, pt_sim_u, pt_draw, pt_layout, pt_bg, pt_u, cov, gi_pipeline, gi_bg, gi_u, gi_grid, gi_origin: None, out_size, format, low, up_pipeline, up_layout, up_buf, up_bg, taa_pipeline, taa_layout, taa_buf, taa_tex, taa_bg, taa_tone_bg, vp_size: (w, h), post_prev_vp: Mat4::IDENTITY, taa_flip: 0, taa_prev_vp: Mat4::IDENTITY, taa_frame: 0, taa_reset: true, device, queue, pipeline, glass_pipeline, grass_pipeline, grass_buf, grass_bg, grass_tiles: vec![], shadow_pipeline, tone_pipeline, meshes, tiles: crate::terrain_lod::TileCache::new(700), tile_slots: Default::default(), grass_slots: Default::default(), tile_plants: Default::default(), pending: Default::default(), tile_req, tile_done, free_slots: vec![], globals, bg, resources, skin, skin_cap: 256, global_layout,
             inst, inst_cap: 256, depth, shadow, cascade_buf, shadow_globals, hdr, tone_bg, tone_layout, post, hud_pipeline, hud_buf, hud_cap: 4096, time: 0.0,
             ssao_pipeline, ssao_layout, ssao_bg, ao, lights: vec![],facial_mesh,facial_glass,transport,
             facial_controls:crate::facial_channels::Controls::selected(),facial_clip:crate::character_face_rig::FacialClip::selected() }
@@ -668,7 +688,7 @@ impl Scene {
     /// Uploads one finished tile (terrain, grass, plants) into GPU meshes, reusing freed slots.
     fn upload_tile(&mut self, b: BuiltTile) {
         let mut put = |this: &mut Self, v: &[Vertex], i: &[u32], label: &'static str| -> usize {
-            let mesh = Mesh {
+            let mesh = Mesh { cut: false,
                 vbuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
                 ibuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(i), usage: wgpu::BufferUsages::INDEX }),
                 subs: vec![(0..i.len() as u32, None)], bound: crate::cull::Bound::of(v.iter().map(|x| x.pos)), lods: vec![] };
@@ -752,7 +772,7 @@ impl Scene {
         let (tw, th) = self.vp_size;
         let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), 0.0, 0.0, 0.0], ground: ground_look().0, ground2: ground_look().1 };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), crate::prop::ground_layer() as f32, 0.0, 0.0], ground: ground_look().0, ground2: ground_look().1 };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, air()] };
         self.post_prev_vp = cam.view_proj();
@@ -778,6 +798,7 @@ impl Scene {
             if !d.skin.is_empty() { return Some(0); } // skinned bodies animate outside their bind-pose bound
             let wb = m.bound.transformed(&d.model);
             if !(main_fr.sphere_visible(&wb) || cascade_fr.iter().any(|f| f.sphere_visible(&wb))) { return None; }
+            if m.cut { let r = wb.radius / wb.centre.distance(cam.eye).max(0.01); return Some((if r > 0.17 { 0 } else if r > 0.05 { 1 } else { 2 }).min(m.lods.len())); } // leaves thin out visibly, so plants change level on their own schedule
             Some(crate::cull::lod_for(wb.radius, wb.centre.distance(cam.eye), m.lods.len()))
         }).collect();
         self.stats = (items.len(), state.iter().filter(|s| s.is_some()).count(), state.iter().filter(|s| matches!(s, Some(l) if *l > 0)).count());
@@ -832,7 +853,8 @@ impl Scene {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow[ci],
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &shadow_bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
-            draw_runs(&mut pass, &self.meshes, &ranges);
+            draw_runs(&mut pass, &self.meshes, &ranges, Some(false));
+            if self.meshes.iter().any(|m| m.cut) { pass.set_pipeline(&self.shadow_cut); pass.set_bind_group(1, &self.shadow_cut_bg, &[]); draw_runs(&mut pass, &self.meshes, &ranges, Some(true)); }
         }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("HDR main"),
@@ -843,7 +865,7 @@ impl Scene {
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.depth,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
             pass.set_pipeline(&self.pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
-            draw_runs(&mut pass, &self.meshes, &ranges);
+            draw_runs(&mut pass, &self.meshes, &ranges, None);
             if !self.grass_tiles.is_empty() {
                 pass.set_pipeline(&self.grass_pipeline); pass.set_bind_group(0, &self.bg, &[]); pass.set_bind_group(1, &self.resources, &[]); pass.set_bind_group(2, &self.grass_bg, &[]);
                 pass.draw(0..3, 0..self.grass_tiles.len() as u32 * GRASS_STRIDE);
@@ -856,7 +878,7 @@ impl Scene {
                 depth_stencil_attachment:Some(wgpu::RenderPassDepthStencilAttachment {view:&self.depth,depth_ops:None,stencil_ops:None}),..Default::default()});
             pass.set_bind_group(0,&self.bg,&[]);pass.set_bind_group(1,&self.resources,&[]);pass.set_bind_group(2,&self.transport.optical_bg,&[]);pass.set_vertex_buffer(1,self.inst.slice(..));
             pass.set_pipeline(&self.glass_pipeline);
-            draw_runs(&mut pass, &self.meshes, &glass_ranges);
+            draw_runs(&mut pass, &self.meshes, &glass_ranges, None);
         }
         if self.vfx.spawned > 0 {
             let fwd = (cam.target - cam.eye).normalize_or_zero(); let right = fwd.cross(cam.up).normalize_or_zero(); let upv = right.cross(fwd);

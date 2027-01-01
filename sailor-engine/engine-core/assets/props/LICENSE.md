@@ -1,0 +1,1 @@
+All models and ground scans here come from [Poly Haven](https://polyhaven.com) and are CC0 (public domain): free for any use, including commercial. Each `.prop` file names its source asset in its header. Rebuild them with `tools/props/bake_props.py tools/props/props.json`.

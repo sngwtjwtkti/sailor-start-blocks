@@ -71,6 +71,7 @@ impl Actor {
     pub fn motion_name(&self) -> &str { "human" }
     pub fn foot(&self, k: usize) -> usize { self.foot[k] }
     pub fn head(&self, b: usize) -> Vec3 { self.head[b] }
+    pub fn parent_of(&self, b: usize) -> Option<usize> { self.parent[b] }
     pub fn pelvis(&self) -> usize { self.hip }
     pub fn leg(&self) -> f32 { self.leg }
     pub fn head_at(&self, at: &[Vec3], k: usize) -> Vec3 { at[self.thigh[k]] }
@@ -111,7 +112,7 @@ fn swing(q: Quat, axis: Vec3, share: f32) -> Quat { Quat::IDENTITY.slerp(Quat::f
 pub fn file(name: &str, ext: &str) -> Result<Vec<u8>, String> {
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') { return Err(format!("`{name}` is not an actor name")); }
     #[cfg(not(target_arch = "wasm32"))] {
-        let dir = crate::envx::var("SAILOR_ACTORS").ok(); let dirs = [dir.as_deref().unwrap_or("assets/actors"), "assets/actors", "sailor-engine/engine-core/assets/actors", concat!(env!("CARGO_MANIFEST_DIR"), "/assets/actors")];
+        let dir = crate::envx::var("SAILOR_ACTORS").ok(); let dirs = [dir.as_deref().unwrap_or("assets/actors"), "assets/actors", "sailor-engine/engine-core/assets/actors", concat!(env!("CARGO_MANIFEST_DIR"), "/assets/actors"), "assets/props", concat!(env!("CARGO_MANIFEST_DIR"), "/assets/props")];
         for d in dirs { if let Ok(b) = std::fs::read(format!("{d}/{name}.{ext}")) { return Ok(b); } }
     }
     Err(format!("no {ext} file called `{name}`"))
@@ -134,7 +135,8 @@ pub fn game_meshes(p: &crate::game::Project) -> Vec<(Vec<Vertex>, Vec<u32>)> {
     let mut m = crate::sdfmodel::game_meshes(&p.models); let mut names = vec![]; FIRST.store(crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32, Ordering::Relaxed);
     for n in cast(p) { match load(&n) { Ok(a) => { m.push((a.vertices.clone(), a.indices.clone())); names.push(n); } Err(e) => eprintln!("{e}; using the plain shape") } }
     COUNT.store(names.len() as u32, Ordering::Relaxed); *CAST.lock().unwrap() = names;
-    let first = crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32; m.extend(crate::physworld::piece_meshes(p, first)); m
+    let first = crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32; m.extend(crate::physworld::piece_meshes(p, first));
+    crate::prop::prepare(p, crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32); m
 }
 /// One RGBA picture pair for the texture array: colour (alpha cuts hair into strands) and surface normal.
 pub struct Picture { pub albedo: Vec<u8>, pub normal: Vec<u8> }

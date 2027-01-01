@@ -1,0 +1,1 @@
+Bodies, skins, outfits, hair, eyes and shoes: MakeHuman / MPFB2 system assets, CC0. Motion (`human.motion`): adapted from the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, created with funding from NSF EIA-0196217; free for commercial use. Rebuild with `tools/actors/build_cast.sh`.

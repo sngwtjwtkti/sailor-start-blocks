@@ -146,6 +146,10 @@ pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
     let mut out = vec![item(TERRAIN_MESH, TERRAIN_MATERIAL, Mat4::IDENTITY, [1.0; 4]), item(WATER_MESH, WATER_MATERIAL, Mat4::IDENTITY, [1.0; 4])];
     for p in plants {
         let s = p.scale; let g = 0.75 + p.tint * 0.35;
+        if let Some((id, k)) = crate::prop::plant(p.kind, hash((p.pos.x * 31.0) as i32, (p.pos.z * 17.0) as i32, 97)) { // scanned plants: wind is in the shader, and every one is turned and tinted a little differently
+            let w = |a: f32| 0.86 + 0.28 * hash((p.pos.z * 23.0) as i32, (p.pos.x * 29.0) as i32, 101) * a; let turn = Quat::from_rotation_y(hash((p.pos.x * 13.0) as i32, (p.pos.z * 41.0) as i32, 103) * 6.283);
+            out.push(item(id, 1, Mat4::from_scale_rotation_translation(Vec3::splat(s * k), turn, p.pos - Vec3::Y * 0.05 * s * k), [w(1.0), w(0.9), w(0.8), 1.0])); continue;
+        }
         match p.kind {
             0 => { // tree: stiff trunk, swaying canopy hinged at its top
                 let sway = wind_sway(p.pos, t, 0.05);
@@ -154,6 +158,7 @@ pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
                 let top = trunk.transform_point3(Vec3::Y * 0.85);
                 out.push(item(CANOPY_MESH, crate::material::LEAF_MATERIAL, sway_model(top, sway, Vec3::new(1.6 * s, 3.6 * s, 1.6 * s)), [0.42 * g, 0.68 * g, 0.30 * g, 1.0]));
             }
+            5 => {} // ground cover exists only as scanned plants
             1 => { let sway = wind_sway(p.pos, t, 0.09); // bush
                 out.push(item(2, crate::material::LEAF_MATERIAL, sway_model(p.pos + Vec3::Y * 0.3 * s, sway, Vec3::new(0.9, 0.6, 0.9) * s), [0.5 * g, 0.72 * g, 0.32 * g, 1.0])); }
             3 => { let sway = wind_sway(p.pos, t, 0.07); // fern

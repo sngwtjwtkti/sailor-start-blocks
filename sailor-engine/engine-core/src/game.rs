@@ -198,7 +198,7 @@ pub enum Physics { Static, Dynamic }
 
 impl Template {
     /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
-    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
+    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -217,6 +217,10 @@ pub struct Template {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub model: Option<String>,
     /// Draw this thing as a person: an actor name (`ava`...), moved by captured human motion as its behaviour moves it. Use a box about 0.35 x 0.86 x 0.35 as its hit volume.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub character: Option<String>,
+    /// Draw a scanned real-world model: oil_barrel, crate, oak, covered_car... (list in prop.rs `BUILT_IN`). It collides as its own shape (`size` is ignored) and a placement's y is the ground under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub prop: Option<String>,
+    /// Size multiplier for `prop`, 0.1 to 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub scale: Option<f32>,
     /// What the surface is made of. Default: the plain look of the shape.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub surface: Option<Surface>,
     /// Light the object gives off (neon, screens, lava): 0 = none, 1 = bright, up to 20 = blinding. Only the colour tint is used, so pick a vivid colour.
@@ -525,6 +529,7 @@ impl Project {
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
             if let Some(m) = &t.model { if !self.models.contains_key(m) { v.push(Issue::err(format!("{p}.model"), format!("unknown model '{m}'. Defined models: {}", names(self.models.keys())))); } }
+            if let Some(n) = &t.prop { if let Err(e) = crate::prop::load(n) { v.push(Issue::err(format!("{p}.prop"), format!("{e}. Built-in props: {}", crate::prop::BUILT_IN.join(", ")))); } if t.scale.is_some_and(|s| !(0.1..=10.0).contains(&s)) { v.push(Issue::err(format!("{p}.scale"), "scale must be 0.1 to 10")); } if t.model.is_some() { v.push(Issue::err(format!("{p}.prop"), "use either prop or model, not both")); } }
             if let Some(n) = &t.character { if let Err(e) = crate::actor::load(n) { v.push(Issue::err(format!("{p}.character"), format!("{e}. Built-in actors: {}", crate::actor::BUILT_IN.join(", ")))); } }
             if !(fin(t.glow) && (0.0..=20.0).contains(&t.glow)) { v.push(Issue::err(format!("{p}.glow"), "glow must be 0 to 20")); }
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }

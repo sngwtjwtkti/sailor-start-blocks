@@ -207,7 +207,7 @@ impl GameRuntime {
         if self.ents.len() >= MAX_ENTITIES || !pos.is_finite() { return None; }
         let body = match t.physics { Some(Physics::Static) => BodyType::Static, Some(Physics::Dynamic) => BodyType::dynamic(5.0, 0.2, 0.6), None => BodyType::Kinematic };
         let (shape, size) = dims(&p, t);
-        let pos = if t.model.is_some() { pos + Vec3::new(0.0, size[1], 0.0) } else { pos }; // models stand on the placement point
+        let pos = if t.model.is_some() || scanned(t).is_some() { pos + Vec3::new(0.0, size[1], 0.0) } else { pos }; // models stand on the placement point
         let e = match shape { Shape::Sphere => sim.spawn_sphere(pos, size[0], body, t.color), Shape::Box => sim.spawn_box(pos, v3(size), body, t.color) };
         dress(sim, e, &p, t);
         if t.physics.is_none() { sim.ecs.colliders.remove(e); }
@@ -232,7 +232,8 @@ impl GameRuntime {
         let ent = self.ents.remove(i);
         let pos = sim.ecs.transforms.get(id).map(|t| t.position).unwrap_or(ent.home); let p = self.p.clone();
         if matches!(why, Why::Death) { if p.templates.get(&ent.template).is_some_and(|t| t.body.as_ref().is_some_and(|b| b.breaks.is_some())) { let from = self.hit_from.unwrap_or(pos - Vec3::Y * 0.2); sim.shatter(id, &ent.template, from, 6.0); } }
-        sim.despawn(id);
+        let fell = matches!(why, Why::Death) && { let (from, hard) = self.hit_from.map_or((pos - sim.player_forward(), 3.0), |h| (h, 5.5)); sim.fall(id, from, hard) };
+        if !fell { sim.despawn(id); }
         let w = who(id);
         self.touching.retain(|(_, a, b)| *a != w && *b != w);
         let p = self.p.clone();
@@ -292,6 +293,7 @@ impl GameRuntime {
         sim.events.push(crate::ai::GameEvent::Blast { at: at.into(), radius, fire: true });
         if let Some(p) = sim.phys.as_mut() { for (e, _) in p.blast(at, radius, push) { if let Some(nv) = p.velocity(e) { if let Some(v) = sim.ecs.velocities.get_mut(e) { v.linear = nv; } } } }
         let hit: Vec<(EntityId, f32)> = self.ents.iter().map(|e| (e.id, 1.0 - self.ent_pos(sim, e).distance(at) / radius)).filter(|(_, f)| *f > 0.0).collect();
+        sim.kick_fallen(at, radius, push);
         let was = self.hit_from.replace(at); for (id, f) in hit { self.damage_ent(sim, id, damage * f.sqrt()); } self.hit_from = was;
         let d = sim.player_pos() - at; let f = 1.0 - d.length() / radius; if f > 0.0 { if damage > 0.0 { sim.health = (sim.health - damage * f * 0.5).max(0.0); } if let Some(v) = sim.player.and_then(|p| sim.ecs.velocities.get_mut(p)) { v.linear += (flat(d).normalize_or_zero() + Vec3::Y * 0.5) * push * f * 0.7; } }
     }
@@ -466,7 +468,7 @@ impl GameRuntime {
         // Ending the game.
         if self.status == Status::Playing {
             if p.win_when.as_ref().is_some_and(|c| self.cond(sim, c)) { self.end(sim, Status::Won, ""); }
-            else if sim.health <= 0.0 { self.end(sim, Status::Lost, ""); }
+            else if sim.health <= 0.0 { if let Some(pl) = sim.player { let from = sim.player_pos() + sim.player_forward(); sim.fall(pl, from, 3.0); } self.end(sim, Status::Lost, ""); }
             else if p.lose_when.as_ref().is_some_and(|c| self.cond(sim, c)) { self.end(sim, Status::Lost, ""); }
             else if p.time_limit.is_some_and(|t| self.elapsed >= t) { self.end(sim, Status::Lost, "TIME UP"); }
         }
@@ -1068,7 +1070,10 @@ mod tests {
 }
 
 /// The shape and half-size a template really uses: a model's own bounds, or the template's box/sphere.
+/// The scanned model a template draws, if it names one that loads.
+fn scanned(t: &Template) -> Option<std::sync::Arc<crate::prop::Prop>> { t.prop.as_deref().and_then(|n| crate::prop::load(n).ok()) }
 fn dims(p: &Project, t: &Template) -> (Shape, [f32; 3]) {
+    if let Some(s) = scanned(t) { return (Shape::Box, (s.solid() * t.scale.unwrap_or(1.0)).into()); }
     match t.model.as_ref().and_then(|m| p.models.get(m)) { Some(m) => (Shape::Box, [m.half[0], m.height * 0.5, m.half[1]]), None => (t.shape, t.size) }
 }
 /// A person for an entity whose centre is `foot` metres above its soles. A missing actor file leaves the plain shape (validation already warned).
@@ -1077,6 +1082,13 @@ fn live(name: &str, foot: f32, seed: u32) -> Option<crate::actormotion::Live> { 
 fn dress(sim: &mut Sim, e: EntityId, p: &Project, t: &Template) {
     let mesh = t.model.as_ref().and_then(|m| crate::sdfmodel::mesh_id(&p.models, m));
     if let Some(l) = t.character.as_deref().and_then(|n| live(n, match t.shape { Shape::Box => t.size[1], Shape::Sphere => t.size[0] }, e.index + 1)) { sim.actors.insert(e, l); }
+    if let (Some(s), Some(n)) = (scanned(t), t.prop.as_deref()) { // the mesh stands on its own ground point, which is half a height below the body's centre
+        let k = t.scale.unwrap_or(1.0); let mid = (s.lo + s.hi) * 0.5; let off = Vec3::new(mid.x, s.solid().y, mid.z) * k;
+        if t.physics == Some(Physics::Dynamic) { let c = Vec3::new(if s.stem.is_some() { 0.0 } else { mid.x }, s.solid().y, if s.stem.is_some() { 0.0 } else { mid.z }); let pts = s.hull.iter().map(|p| (*p - c) * k).collect(); sim.physics().hull(e, pts); }
+sim.offsets.insert(e, (n.to_string(), -if s.stem.is_some() { Vec3::new(0.0, off.y, 0.0) } else { off }));
+        if let Some(r) = sim.ecs.renderables.get_mut(e) { r.color = if t.color == [0.9, 0.9, 0.9, 1.0] { [1.0; 4] } else { t.color }; } if let Some(tr) = sim.ecs.transforms.get_mut(e) { tr.scale = Vec3::splat(k); }
+        return;
+    }
     let Some(r) = sim.ecs.renderables.get_mut(e) else { return };
     r.color = t.color;
     if let Some(id) = mesh { r.mesh_id = id; r.material_id = 1; }

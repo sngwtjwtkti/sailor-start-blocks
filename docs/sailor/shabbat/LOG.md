@@ -62,3 +62,6 @@ Status words: **solved** = a game in `games/` uses it and a frame shows it. **wo
 - **Physics (working):** one Rapier world inside the game (`src/physworld.rs`): loose things hit each other, stacks stand, ropes, hinges, breakable walls, chain explosions, and the player pushes, is stopped by, and stands on props. Game format: `body`, `explode`, `push`. Game: `games/demolition_yard.json`. Older games replay to the same tick.
 - **Picture:** new film curve (AgX style), anti-aliasing rewritten (the old one blurred and ghosted every frame), bounce light uses the game's own ground colour instead of always green, and ground scans no longer darken the ground about four times.
 - **Bug fixed:** footsteps used to re-emit dust every tick for the rest of the game, which ended as a white fog.
+- **Props (working):** 48 scanned real-world models and 3 sets of ground scans, all CC0 from Poly Haven (`tools/props`, `src/prop.rs`). In a game: `"prop": "oil_barrel"`. Three levels of detail, cut-out leaves with leaf-shaped shadows, wind, own collision hull. Landscapes now use scanned trees, shrubs, rocks and ground.
+- **Falling people (working):** anyone drawn as a person goes limp when killed and is moved by the physics world (`go_limp`).
+- Checks: 901 tests pass, 0 fail, 1 ignored; browser build compiles (not yet run in a real browser).

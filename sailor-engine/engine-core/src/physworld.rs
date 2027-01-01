@@ -155,6 +155,44 @@ impl PhysWorld {
     pub fn velocity(&mut self, e: EntityId) -> Option<Vec3> { let s = self.slots.get_mut(&(e.index, e.generation))?; let b = self.w.bodies.get(s.h)?; s.vel = g(b.linvel()); Some(s.vel) }
 }
 
+// ---- falling people ----
+/// A person who has gone limp: eleven capsules joined like a body, carrying the actor's whole skeleton with them.
+pub struct Doll { parts: Vec<(usize, RigidBodyHandle, Quat, Vec3)>, rot0: Vec<Quat>, at0: Vec<Vec3> }
+/// (bone, bone it reaches to, radius, kilograms, parent part, how far it may swing)
+const LIMBS: [(&str, &str, f32, f32, usize, f32); 11] = [("pelvis", "spine_02", 0.13, 14.0, 0, 0.0), ("spine_02", "neck_01", 0.14, 20.0, 0, 0.5), ("neck_01", "", 0.095, 5.5, 1, 0.6),
+    ("upperarm_l", "lowerarm_l", 0.048, 2.3, 1, 1.5), ("lowerarm_l", "hand_l", 0.04, 1.8, 3, 1.2), ("upperarm_r", "lowerarm_r", 0.048, 2.3, 1, 1.5), ("lowerarm_r", "hand_r", 0.04, 1.8, 5, 1.2),
+    ("thigh_l", "calf_l", 0.075, 8.0, 0, 1.1), ("calf_l", "foot_l", 0.055, 4.0, 7, 1.2), ("thigh_r", "calf_r", 0.075, 8.0, 0, 1.1), ("calf_r", "foot_r", 0.055, 4.0, 9, 1.2)];
+impl PhysWorld {
+    /// Turns a posed skeleton (world space) into a falling body. `push` is the velocity of the blow, strongest at the height it landed.
+    pub fn go_limp(&mut self, actor: &crate::actor::Actor, rot: &[Quat], at: &[Vec3], carry: Vec3, push: Vec3, hit: Vec3) -> Option<Doll> {
+        let mut parts = vec![]; let mut heads = vec![];
+        for (b, to, r, m, parent, swing) in LIMBS {
+            let i = actor.bone(b)?; let a = at[i]; let e = if to.is_empty() { a + rot[i] * Vec3::Y * 0.20 } else { at[actor.bone(to)?] }; let (mid, d) = ((a + e) * 0.5, e - a); let q = Quat::from_rotation_arc(Vec3::Y, d.normalize_or(Vec3::Y));
+            let near = (-(mid - hit).length() * 1.6).exp(); let vel = carry + push * (0.35 + 0.9 * near);
+            let h = self.w.insert_body(RigidBodyBuilder::dynamic().pose(pose(mid, q)).linvel(v(vel)).angvel(v(d.cross(push) * 0.8 * near)).linear_damping(0.08).angular_damping(1.4).ccd_enabled(true));
+            self.w.insert_collider(ColliderBuilder::capsule_y((d.length() * 0.5 - r * 0.5).max(0.02), r).mass(m).friction(0.9).restitution(0.02).collision_groups(InteractionGroups::new(Group::GROUP_2, Group::ALL ^ Group::GROUP_2, InteractionTestMode::And)), Some(h));
+            if !parts.is_empty() { let (_, ph, pq, _): (usize, RigidBodyHandle, Quat, Vec3) = parts[parent]; let pm = g(self.w.bodies.get(ph)?.translation());
+                let j = SphericalJointBuilder::new().local_anchor1(v(pq.inverse() * (a - pm))).local_anchor2(v(q.inverse() * (a - mid))).contacts_enabled(false).motor_position(JointAxis::AngX, 0.0, 1.5, 1.2).motor_position(JointAxis::AngZ, 0.0, 1.5, 1.2);
+                // Limits are measured from the pose the body fell in.
+                let mut j: GenericJoint = j.build().into(); let rel = pq.inverse() * q; j.local_frame1.rotation = rot_of(rel); for (ax, k) in [(JointAxis::AngX, 1.0), (JointAxis::AngY, 0.35), (JointAxis::AngZ, 0.8)] { j.set_limits(ax, [-swing * k, swing * k]); }
+                self.w.insert_impulse_joint(ph, h, j); }
+            parts.push((i, h, q, mid)); heads.push(a);
+        }
+        Some(Doll { parts, rot0: rot.to_vec(), at0: at.to_vec() })
+    }
+    /// Where every bone is now (world space).
+    pub fn limp_pose(&self, d: &Doll, actor: &crate::actor::Actor) -> Option<(Vec<Quat>, Vec<Vec3>)> {
+        let (mut rot, mut at) = (d.rot0.clone(), d.at0.clone()); let mut set = vec![false; rot.len()];
+        for (i, h, q0, mid) in &d.parts { let b = self.w.bodies.get(*h)?; let q = quat(b.rotation()); let t = g(b.translation()); if !t.is_finite() { return None; } let turn = q * q0.inverse(); rot[*i] = turn * d.rot0[*i]; at[*i] = t + turn * (d.at0[*i] - *mid); set[*i] = true; }
+        for i in 0..rot.len() { if set[i] { continue; } if let Some(p) = actor.parent_of(i) { let turn = rot[p] * d.rot0[p].inverse(); rot[i] = turn * d.rot0[i]; at[i] = at[p] + turn * (d.at0[i] - d.at0[p]); } }
+        Some((rot, at))
+    }
+    pub fn bury(&mut self, d: &Doll) { for (_, h, _, _) in &d.parts { self.w.remove_body(*h); } }
+    /// A blast also throws the fallen.
+    pub fn kick(&mut self, d: &Doll, at: Vec3, radius: f32, speed: f32) { for (_, h, _, _) in &d.parts { if let Some(b) = self.w.bodies.get_mut(*h) { let r = g(b.translation()) - at; let f = 1.0 - r.length() / radius; if f > 0.0 { let m = b.mass(); b.apply_impulse(v((r.normalize_or(Vec3::Y) + Vec3::Y * 0.4) * m * speed * f), true); } } } }
+}
+fn rot_of(q: Quat) -> Rotation { rot(q) }
+
 // ---- breaking things ----
 /// Pieces of every breakable template of the running game: GPU mesh slot plus the piece itself. Filled by `actor::game_meshes`, in template order.
 static PIECES: std::sync::Mutex<BTreeMap<String, Vec<(u32, crate::fracture::Chunk)>>> = std::sync::Mutex::new(BTreeMap::new());
@@ -225,6 +263,14 @@ mod tests {
         run(&mut s, 0.5); assert!(at(&s, "barrel").is_empty(), "the second barrel was set off by the first"); assert!(at(&s, "wall").is_empty(), "the wall broke");
         assert!(s.phys.as_ref().unwrap().count() >= 10, "pieces are flying: {}", s.phys.as_ref().unwrap().count()); run(&mut s, 4.0);
         assert!(s.ecs.entities().all(|e| s.ecs.transforms.get(e).is_none_or(|t| t.position.is_finite())));
+    }
+    #[test] fn a_person_struck_down_falls_whole_and_comes_to_rest() {
+        let mut s = game(json!({ "p": { "shape": "box", "size": [0.35, 0.9, 0.35], "character": "victor", "health": 5 } }), json!([{ "template": "p", "at": [0, 0.9, 0] }]), json!([{ "when": { "on": "every", "seconds": 0.5 }, "once": true, "do": [{ "act": "explode", "pos": { "at": [-1.5, 0.4, 0] }, "radius": 4, "push": 9, "damage": 50 }] }]));
+        run(&mut s, 0.3); let e = s.ecs.entities().find(|&e| s.actors.get(e).is_some()).unwrap(); let bones = |s: &crate::sim::Sim| { let l = s.actors.get(e).unwrap(); (0..l.actor.bones()).map(|b| l.model.transform_point3(l.palette[b].transform_point3(l.actor.head(b)))).collect::<Vec<Vec3>>() };
+        let stand = bones(&s); let a = s.actors.get(e).unwrap().actor.clone(); let (hd, pv, hl, fl) = (a.bone("head").unwrap(), a.bone("pelvis").unwrap(), a.bone("hand_l").unwrap(), a.bone("foot_l").unwrap()); assert!(stand[hd].y > 1.4);
+        run(&mut s, 5.0); assert!(at(&s, "p").is_empty(), "no longer a living thing in the rules"); let down = bones(&s); assert!(down.iter().all(|p| p.is_finite() && p.y > -0.15 && p.y < 0.9), "lying on the ground: head {} pelvis {}", down[hd], down[pv]);
+        for (x, y) in [(hd, pv), (hl, pv), (fl, pv)] { assert!(down[x].distance(down[y]) < stand[x].distance(stand[y]).max(0.75) + 0.25, "no limb came off"); }
+        let again = { run(&mut s, 1.0); bones(&s) }; assert!(again[pv].distance(down[pv]) < 0.05, "settled"); run(&mut s, 12.0); assert!(s.actors.get(e).is_none(), "carried off after a while");
     }
     #[test] fn physics_replays_exactly() {
         let go = || { let mut s = game(json!({ "c": crate_(0.3) }), json!([{ "template": "c", "at": [0, 3, 0], "count": 12, "spacing": 0.35 }]), json!([{ "when": { "on": "every", "seconds": 0.7 }, "do": [{ "act": "explode", "pos": { "at": [1, 0.2, 0.3] }, "radius": 4 }] }])); run(&mut s, 4.0); at(&s, "c") };

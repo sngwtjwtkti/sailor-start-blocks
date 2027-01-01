@@ -75,15 +75,21 @@ pub struct Live {
     pub palette: Vec<Mat4>, pub model: Mat4,
     /// Ankle positions in the world (for footsteps and tests).
     pub ankles: [Vec3; 2],
+    /// Bone rotations and positions of the last step, in the body's own space.
+    rot: Vec<Quat>, at: Vec<Vec3>,
 }
 impl Live {
     pub fn new(actor: Arc<Actor>, foot: f32, seed: u32) -> Result<Self, String> {
         let set = load(actor.motion_name())?; if set.bones.iter().any(|b| actor.bone(b).is_none()) { return Err("the motion set does not fit this actor's skeleton".into()); }
         let n = actor.bones(); let r = (seed.wrapping_mul(2654435761) >> 8) as f32 / (1u32 << 24) as f32; // people do not breathe in unison
-        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2] })
+        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2], rot: vec![Quat::IDENTITY; n], at: vec![Vec3::ZERO; n] })
     }
     /// Plays a one-shot clip (`strike`, `wait`...) over the current movement. Unknown names are ignored.
     pub fn play(&mut self, name: &str) { if let Some(i) = self.set.clips.iter().position(|c| c.name == name && !c.gait) { self.action = Some((i, 0.0)); } }
+    /// The skeleton as it stands in the world: rotations and positions of every bone.
+    pub fn world_pose(&self) -> (Vec<Quat>, Vec<Vec3>) { let (_, q, _) = self.model.to_scale_rotation_translation(); (self.rot.iter().map(|r| (q * *r).normalize()).collect(), self.at.iter().map(|p| self.model.transform_point3(*p)).collect()) }
+    /// Draws this exact world-space skeleton (somebody else moves it: physics).
+    pub fn hold(&mut self, rot: &[Quat], at: &[Vec3]) { self.palette = self.actor.skin(rot, at); self.model = Mat4::IDENTITY; }
     pub fn face(&mut self, yaw: f32) { self.yaw = yaw; }
 
     /// Advance by one tick. `centre` is the entity position, `airborne` only matters for things that can jump, `ground(x, z)` is the terrain height there.
@@ -143,7 +149,7 @@ impl Live {
         self.settle += (need.clamp(-0.4, 0.0) * on_floor - self.settle) * ease(20.0, dt); at = a.place(&rot, base + Vec3::Y * self.settle);
         for k in 0..2 { a.solve_leg(&mut rot, &at, k, goal[k]); } at = a.place(&rot, base + Vec3::Y * self.settle); let _ = hip;
         for k in 0..2 { self.ankles[k] = to_world(at[a.foot(k)]); }
-        self.palette = a.skin(&rot, &at); self.model = Mat4::from_rotation_translation(yaw, feet);
+        self.palette = a.skin(&rot, &at); (self.rot, self.at) = (rot, at); self.model = Mat4::from_rotation_translation(yaw, feet);
     }
 }
 

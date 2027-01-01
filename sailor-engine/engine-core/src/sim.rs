@@ -29,8 +29,10 @@ pub struct Moves { pub lock: crate::perspective::LockAxis, pub lock_at: f32, pub
 
 pub struct Sim {
     /// The one physical world: loose props, debris, fallen people. Created when the first loose thing appears.
-    pub phys: Option<Box<crate::physworld::PhysWorld>>, debris: Vec<(EntityId, f32)>, /// Explosions still glowing: where, how big, seconds old.
-    flashes: Vec<(Vec3, f32, f32)>,
+    pub phys: Option<Box<crate::physworld::PhysWorld>>, /// Where a mesh's own origin sits relative to the body's centre (scanned props stand on the ground, bodies are centred).
+    pub offsets: Storage<(String, Vec3)>, debris: Vec<(EntityId, f32)>, /// Explosions still glowing: where, how big, seconds old.
+    flashes: Vec<(Vec3, f32, f32)>, /// People who have fallen and lie where physics left them, with seconds since.
+    dolls: Vec<(EntityId, crate::physworld::Doll, f32)>,
     /// Entities drawn as people: body, clothes and captured motion (visual only: never part of the state hash).
     pub actors: Storage<crate::actormotion::Live>,
     pub anim: Option<crate::animdata::Driver>, pub anim_pending: Vec<String>, pub tick_from: usize, pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
@@ -88,6 +90,8 @@ fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)
     }
 }
 
+const DOLL_SECONDS: f32 = 14.0;
+const MAX_DOLLS: usize = 12;
 const MAX_DEBRIS: usize = 180;
 const DEBRIS_SECONDS: f32 = 25.0;
 impl Sim {
@@ -97,7 +101,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, debris: Vec::new(), flashes: Vec::new() }
+            actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -162,8 +166,9 @@ impl Sim {
         }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
+        if let Some(i) = self.dolls.iter().position(|d| d.0 == e) { let d = self.dolls.remove(i); if let Some(p) = self.phys.as_mut() { p.bury(&d.1); } }
         if let Some(p) = self.phys.as_mut() { p.forget(e); }
-        self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
+        self.offsets.remove(e); self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
         if self.player == Some(e) { self.player = None; }
         let kids: Vec<EntityId> = self.followers.iter().filter(|f| f.parent == e).map(|f| f.e).collect();
         self.followers.retain(|f| f.parent != e && f.e != e);
@@ -344,11 +349,12 @@ impl Sim {
     pub fn physics(&mut self) -> &mut crate::physworld::PhysWorld { self.phys.get_or_insert_with(Default::default) }
     fn step_physics(&mut self, dt: f32, ids: &[EntityId]) {
         use crate::physworld::{Item, Walker};
-        if self.phys.is_none() && !ids.iter().any(|&e| self.loose(e)) { return; }
+        if self.dolls.is_empty() && self.phys.is_none() && !ids.iter().any(|&e| self.loose(e)) { return; }
         let mut items: Vec<Item> = vec![]; let mut walkers: Vec<(EntityId, Walker)> = vec![];
         for &e in ids {
             let (Some(t), v) = (self.ecs.transforms.get(e).copied(), self.ecs.velocities.get(e).copied().unwrap_or_default()) else { continue }; let loose = self.loose(e);
             let (body, col) = (self.ecs.bodies.get(e).copied(), self.ecs.colliders.get(e).copied());
+            if self.dolls.iter().any(|d| d.0 == e) { continue; }
             let person = self.player == Some(e) || self.brains.get(e).is_some() || self.actors.get(e).is_some();
             if person { let (half, solid) = match col { Some(Collider::Aabb { half_extents }) => (half_extents, true), Some(Collider::Sphere { radius }) => (Vec3::splat(radius), true), None => (t.scale * 0.5, false) };
                 let mass = if self.car.is_some() && self.player == Some(e) { 1200.0 } else { 75.0 };
@@ -369,6 +375,20 @@ impl Sim {
         for d in &mut self.debris { d.1 += dt; } let over = self.debris.len().saturating_sub(MAX_DEBRIS);
         let gone: Vec<EntityId> = self.debris.iter().enumerate().filter(|(i, d)| *i < over || d.1 > DEBRIS_SECONDS).map(|(_, d)| d.0).collect(); self.debris.retain(|d| !gone.contains(&d.0)); for e in gone { self.despawn(e); }
     }
+    /// The person `e` goes limp, struck from `from` at `speed` m/s. Returns false when `e` is not drawn as a person. The entity stays, as a body on the ground, for a while.
+    pub fn fall(&mut self, e: EntityId, from: Vec3, speed: f32) -> bool {
+        if self.dolls.iter().any(|d| d.0 == e) { return true; } let Some(l) = self.actors.get(e) else { return false }; let (rot, at) = l.world_pose(); let actor = l.actor.clone(); let Some(c) = self.ecs.transforms.get(e).map(|t| t.position) else { return false };
+        let away = c - from; let push = (Vec3::new(away.x, 0.0, away.z).normalize_or(Vec3::Z) + Vec3::Y * 0.35) * speed; let carry = self.ecs.velocities.get(e).map_or(Vec3::ZERO, |v| v.linear);
+        let Some(d) = self.physics().go_limp(&actor, &rot, &at, carry, push, c + Vec3::Y * 0.35 - away.normalize_or_zero() * 0.2) else { return false };
+        self.dolls.push((e, d, 0.0)); self.brains.remove(e); if self.player != Some(e) { self.ecs.colliders.remove(e); self.ecs.bodies.remove(e); } if let Some(v) = self.ecs.velocities.get_mut(e) { *v = Velocity::default(); } true
+    }
+    /// A blast reaches people already on the ground too.
+    pub fn kick_fallen(&mut self, at: Vec3, radius: f32, speed: f32) { if let Some(p) = self.phys.as_mut() { for d in &self.dolls { p.kick(&d.1, at, radius, speed); } } }
+    fn step_dolls(&mut self, dt: f32) {
+        if self.dolls.is_empty() { return; } let Some(p) = self.phys.as_ref() else { return }; let mut gone = vec![];
+        for (e, d, age) in &mut self.dolls { *age += dt; let Some(l) = self.actors.get_mut(*e) else { gone.push(*e); continue }; match p.limp_pose(d, &l.actor.clone()) { Some((r, a)) => l.hold(&r, &a), None => gone.push(*e) } if *age > DOLL_SECONDS && self.player != Some(*e) { gone.push(*e); } }
+        let extra = self.dolls.len().saturating_sub(MAX_DOLLS); gone.extend(self.dolls.iter().filter(|d| self.player != Some(d.0)).take(extra).map(|d| d.0)); for e in gone { self.despawn(e); }
+    }
     /// Replaces `e` with its pieces, flung away from `from`. The caller removes `e` itself.
     pub fn shatter(&mut self, e: EntityId, template: &str, from: Vec3, speed: f32) {
         let (Some(t), Some(r)) = (self.ecs.transforms.get(e).copied(), self.ecs.renderables.get(e).copied()) else { return }; let base = self.ecs.velocities.get(e).map_or(Vec3::ZERO, |v| v.linear);
@@ -386,7 +406,9 @@ impl Sim {
     fn step_actors(&mut self, dt: f32, acted: bool) {
         let ground = |x: f32, z: f32| crate::terrain::height(x, z).max(crate::terrain::FLOOR);
         let ids: Vec<EntityId> = self.ecs.entities().filter(|&e| !self.parked(e) && self.actors.get(e).is_some()).collect();
+        self.step_dolls(dt);
         for e in ids {
+            if self.dolls.iter().any(|d| d.0 == e) { continue; }
             let Some(at) = self.ecs.transforms.get(e).map(|t| t.position) else { continue }; let me = self.player == Some(e);
             let air = me && !self.ecs.bodies.get(e).is_some_and(|b| b.grounded());
             if let Some(l) = self.actors.get_mut(e) { if me && acted { l.play("strike"); } l.step(dt, at, air, &ground); }
@@ -560,9 +582,10 @@ impl Sim {
             let model = if rig.is_some() {
                 // Physics proxy is a box; the mesh lives in metre-scale bind coordinates from its feet.
                 glam::Mat4::from_rotation_translation(t.rotation, t.position - Vec3::Y * 0.9)
-            } else { t.model_matrix() };
+            } else if let Some((_, o)) = self.offsets.get(e) { glam::Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.position + t.rotation * *o) } else { t.model_matrix() };
             let mut main = DrawItem { mesh_id: r.mesh_id, material_id: r.material_id, model, color: r.color,
                 skin: rig.map_or_else(Vec::new, |r| r.skin_matrices.clone()) };
+            if let Some(id) = self.offsets.get(e).and_then(|(n, _)| crate::prop::mesh_of(n)) { main.mesh_id = id; main.material_id = 1; return Some(vec![main]); }
             if let Some(l) = self.actors.get(e) { if let Some(id) = crate::actor::mesh_of(&l.actor.name) { main = DrawItem { mesh_id: id, material_id: 1, model: l.model, color: [crate::actor::layer_of(id) as f32, 1.0, 1.0, 1.0], skin: l.palette.clone() }; return Some(vec![main]); } }
             let glow = crate::sdfmodel::lights_of(r.mesh_id).map(|(id, c)| DrawItem { mesh_id: id, material_id: crate::material::GLOW_MATERIAL, model, color: [c[0], c[1], c[2], r.color[3]], skin: vec![] });
             Some(std::iter::once(main).chain(glow).collect::<Vec<_>>())

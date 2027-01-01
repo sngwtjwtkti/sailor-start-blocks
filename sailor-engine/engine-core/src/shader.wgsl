@@ -34,6 +34,8 @@ fn gi_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
 
 @group(1) @binding(13) var actor_map: texture_2d_array<f32>;
 @group(1) @binding(14) var actor_normal: texture_2d_array<f32>;
+@group(1) @binding(15) var prop_map: texture_2d_array<f32>; // alpha = metal, or the leaf mask
+@group(1) @binding(16) var prop_surface: texture_2d_array<f32>; // normal xy, roughness, occlusion
 @group(1) @binding(5) var shadow_sampler: sampler_comparison;
 @group(1) @binding(6) var sky_map: texture_cube<f32>;
 @group(1) @binding(7) var sky_sampler: sampler;
@@ -96,7 +98,10 @@ fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xff
     if (f32(b) >= td.w) { return o; }
     let level = u32(round(log2(td.z / 32.0)));
     let seed = gh(b ^ gh((bitcast<u32>(i32(td.x)) * 73856093u) ^ (bitcast<u32>(i32(td.y)) * 19349663u) ^ level));
-    let x = td.x + gr(seed, 0u) * td.z; let z = td.y + gr(seed, 1u) * td.z;
+    // Blades grow in tufts: a dozen share one root spot, with bare ground between.
+    let tuft = gh((b / 12u) ^ gh((bitcast<u32>(i32(td.x)) * 73856093u) ^ (bitcast<u32>(i32(td.y)) * 19349663u) ^ level ^ 977u));
+    let ta = gr(seed, 0u) * 6.2831853; let trd = sqrt(gr(seed, 1u)) * (0.07 + 0.12 * gr(tuft, 3u)) * (1.0 + f32(level));
+    let x = td.x + gr(tuft, 0u) * td.z + cos(ta) * trd; let z = td.y + gr(tuft, 1u) * td.z + sin(ta) * trd;
     if (distance(vec2<f32>(x, z), g.eye.xz) > 110.0 * f32(1u << level)) { return o; }
     let y = t_height(x, z);
     let clip0 = g.view_proj * vec4<f32>(x, y, z, 1.0);
@@ -104,13 +109,20 @@ fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xff
     if (g.ground2.w > 0.5 || gr(seed, 2u) > t_grass_weight(x, z) * (1.0 - 0.7 * g.look.x)) { return o; } // forest floors carry sparse grass
     let grow = 1.0 + 0.9 * f32(level); let ang = gr(seed, 3u) * 6.2831853; let sa = sin(ang); let ca = cos(ang);
     let side = vec3<f32>(ca, 0.0, sa); let front = vec3<f32>(-sa, 0.0, ca);
-    let height = (0.22 + 0.45 * gr(seed, 4u)) * grow; let width = 0.035 * grow * (0.7 + 0.6 * gr(seed, 5u)); let bend = (0.25 + 0.5 * gr(seed, 6u)) * height;
+    let tall = 0.45 + 0.9 * smoothstep(0.35, 0.7, t_noise(x * 0.21, z * 0.21, 151u)); let height = (0.16 + 0.34 * gr(seed, 4u)) * tall * (0.7 + 0.6 * gr(tuft, 5u)) * grow; let width = 0.019 * grow * grow * (0.7 + 0.6 * gr(seed, 5u)); let bend = (0.25 + 0.5 * gr(seed, 6u)) * height;
     let base = vec3<f32>(x, y - 0.03, z); var pos = base; var tv = 0.0;
     if (vi == 0u) { pos = base - side * width; } else if (vi == 1u) { pos = base + side * width; } else { pos = base + vec3<f32>(0.0, height, 0.0) + front * bend; tv = 1.0; }
     pos = grass_sway(pos, tv);
     o.clip = g.view_proj * vec4<f32>(pos, 1.0); o.world = pos; o.normal = normalize(vec3<f32>(0.0, 0.8, 0.0) + front * 0.2); o.uv = vec2<f32>(gr(seed, 7u) * 0.4, tv);
     o.tangent = vec4<f32>(side, 1.0); o.light_clip = g.light_proj * vec4<f32>(pos, 1.0); o.obj = pos;
     return o;
+}
+// Scanned plants (params.w >= 200): joints.y is how freely this vertex moves, 0 at the roots to 255 at the leaf tips.
+fn prop_wind(i: VIn, w: vec3<f32>) -> vec3<f32> {
+    let k = f32(i.joints.y) / 255.0; if (i.params.w < 199.5 || k <= 0.0) { return w; }
+    let t = g.sky.w; let root = i.m3.xz; let high = clamp((w.y - i.m3.y) * 0.09, 0.012, 0.5) * k;
+    let gust = 0.55 + 0.45 * sin(t * 0.7 + root.x * 0.05 + root.y * 0.04); let sway = sin(t * 1.5 + root.x * 0.6 + root.y * 0.8) * 0.6 + 0.5; let flutter = vec3<f32>(sin(t * 5.1 + w.x * 3.1 + w.y * 2.3), sin(t * 4.3 + w.z * 3.7), cos(t * 5.7 + w.z * 2.9 + w.y * 1.7));
+    return w + (vec3<f32>(0.8, -0.1, 0.35) * sway * gust + flutter * 0.10 * gust) * high;
 }
 @vertex fn vs(i: VIn) -> VOut {
     let model = mat4x4<f32>(i.m0, i.m1, i.m2, i.m3);
@@ -119,6 +131,7 @@ fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xff
     // Water vertices physically swell with the same sim-time waves that drive the fragment normal.
     if (i32(round(i.params.w)) == 101) { w.y += water_height(w.xz, g.sky.w); }
     if (i32(round(i.params.w)) == 102) { w = vec4<f32>(grass_sway(w.xyz, i.uv.y), 1.0); }
+    w = vec4<f32>(prop_wind(i, w.xyz), 1.0);
     var o: VOut;
     o.clip = g.view_proj * w; o.world = w.xyz; o.normal = nm * (sk * vec4<f32>(i.normal, 0.0)).xyz;
     // Painted character surfaces carry their colour map in tangent (xyz albedo, w roughness): pass it through untransformed.
@@ -132,6 +145,12 @@ fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xff
 @vertex fn vs_shadow(i: VIn) -> @builtin(position) vec4<f32> {
     return g.light_proj * mat4x4<f32>(i.m0, i.m1, i.m2, i.m3) * skin(i) * vec4<f32>(i.pos, 1.0);
 }
+struct CutV { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) @interpolate(flat) layer: i32, @location(2) @interpolate(flat) cut: i32 };
+@vertex fn vs_shadow_cut(i: VIn) -> CutV {
+    let w = mat4x4<f32>(i.m0, i.m1, i.m2, i.m3) * skin(i) * vec4<f32>(i.pos, 1.0); let code = i32(round(abs(i.tangent.w))); var o: CutV;
+    o.clip = g.light_proj * vec4<f32>(prop_wind(i, w.xyz), 1.0); o.uv = i.uv; o.layer = i32(round(i.params.w)) - 200 + (code & 15) - 1; o.cut = code >> 4u; return o;
+}
+@fragment fn fs_shadow_cut(i: CutV) { let a = textureSample(prop_map, material_sampler, i.uv, i.layer).a; if (i.cut > 0 && a < 0.4) { discard; } }
 fn fresnel(cosine: f32, f0: vec3<f32>) -> vec3<f32> {
     return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - clamp(cosine, 0.0, 1.0), 5.0);
 }
@@ -303,6 +322,25 @@ fn skin_thickness(p:vec3<f32>,region:i32)->f32 {
 fn grit(p: vec2<f32>) -> f32 { return t_noise(p.x * 30.0, p.y * 30.0, 83u) * 0.5 + t_noise(p.x * 90.0, p.y * 90.0, 89u) * 0.35 + t_noise(p.x * 1.2, p.y * 1.2, 97u) * 0.25; }
 struct SurfaceOutput { @location(0) color:vec4<f32>, @location(1) irradiance:vec4<f32>, @location(2) pigment:vec4<f32> };
 const HUMANOID_FLAG: u32 = 1024u;
+// ---- scanned ground: four photographed layers (grass, soil, rock, snow) blended by their own height, each seen at two scales so the tiling never shows. ----
+struct GroundScan { base: vec3<f32>, n: vec3<f32>, rough: f32, ao: f32 };
+struct Scan { c: vec4<f32>, s: vec4<f32> };
+fn scan2(p: vec2<f32>, layer: i32, metres: f32, mixv: f32) -> Scan {
+    let a = p / metres; let q = vec2<f32>(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / (metres * 2.7) + 0.37; var o: Scan;
+    o.c = mix(textureSample(prop_map, material_sampler, a, layer), textureSample(prop_map, material_sampler, q, layer), mixv);
+    let s0 = textureSample(prop_surface, material_sampler, a, layer); let s1 = textureSample(prop_surface, material_sampler, q, layer); let m1 = s1.rg * 2.0 - 1.0; // turn the second copy's relief back into the first one's frame
+    o.s = mix(s0, vec4<f32>(vec2<f32>(m1.x * 0.8 - m1.y * 0.6, m1.x * 0.6 + m1.y * 0.8) * 0.5 + 0.5, s1.ba), mixv); return o;
+}
+fn ground_scan(w: vec3<f32>, n: vec3<f32>, k: vec4<f32>, first: i32) -> GroundScan {
+    let v = smoothstep(0.3, 0.7, t_noise(w.x * 0.23, w.z * 0.23, 141u)); let broad = t_noise(w.x * 0.045, w.z * 0.045, 143u) * 0.6 + t_noise(w.x * 0.19, w.z * 0.19, 147u) * 0.4;
+    let g0 = scan2(w.xz, first, 2.6, v); let g1 = scan2(w.xz, first + 1, 2.4, v); let g3 = scan2(w.xz, first + 3, 3.2, v);
+    let side = abs(n.x) > abs(n.z); let rp = select(select(vec2<f32>(w.x, -w.y), vec2<f32>(w.z, -w.y), side), w.xz, n.y > 0.72); let g2 = scan2(rp, first + 2, 5.5, v);
+    let rag = (t_noise(w.x * 1.3, w.z * 1.3, 149u) - 0.5) * 0.5 + (t_noise(w.x * 4.7, w.z * 4.7, 151u) - 0.5) * 0.3; // soil frays into the grass, no drawn outline
+    let h = vec4<f32>(g0.c.a, g1.c.a, g2.c.a, g3.c.a) * 0.55 + k + vec4<f32>(rag, -rag, 0.0, 0.0) * 4.0 * k.x * k.y; let top = max(max(h.x, h.y), max(h.z, h.w)); var b = max(h - (top - 0.16), vec4<f32>(0.0)) * step(vec4<f32>(0.004), k); b /= max(b.x + b.y + b.z + b.w, 1e-4);
+    var o: GroundScan; let c = g0.c.rgb * vec3<f32>(0.84, 0.97, 0.80) * b.x + g1.c.rgb * b.y + g2.c.rgb * b.z + g3.c.rgb * b.w; o.base = c * mix(0.74, 1.18, broad);
+    let s = g0.s * b.x + g1.s * b.y + g2.s * b.z + g3.s * b.w; o.rough = clamp(s.b, 0.25, 1.0); o.ao = s.a; let m = (s.rg * 2.0 - 1.0) * 1.15;
+    let flat_n = vec3<f32>(m.x, 0.0, -m.y); let wall = select(vec3<f32>(m.x, m.y, 0.0), vec3<f32>(0.0, m.y, m.x), side); o.n = normalize(n + mix(flat_n, wall, b.z * step(n.y, 0.72))); return o;
+}
 fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let mode = i32(round(i.params.w)); // interpolated floats like 3.9999 must not flip to another layer
     let terrain = mode == 100; let water = mode == 101; let grass_blade = mode == 102;
@@ -328,6 +366,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let world_tri = (layer >= 6 && layer <= 12) || layer >= 18 || custom_ground;
     var dl = layer; var dp = i.world * i.params.z * 0.5; var tn = n;
     if (humanoid) { let skinlike = region == 0 || region == 13; dl = select(5, 4, skinlike); dp = i.obj * select(9.0, 5.0, skinlike); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
+    let scanned_ground = mode == 100 && g.look.y > 0.5 && g.ground2.w < 0.5; var scan_ao = 1.0;
     if (terrain) { dl = select(7, 18 + i32(round(g.ground2.w - 1.0)), custom_ground); dp = select(i.world * 0.55, i.world * 0.5, custom_ground); }
     let tw = tri_weights(select(n, tn, humanoid));
     // Parallax (bump offset): each triplanar projection shifts its lookup along the view direction by the height map, so relief has depth up close.
@@ -479,6 +518,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         }
         base = grass * w.x + dirt * w.y + rock * w.z + snow * w.w;
         roughness = dot(w, vec4<f32>(0.92, 0.85, 0.7, 0.45)); metallic = 0.0;
+        if (scanned_ground) { let s = ground_scan(i.world, n, w_lin, i32(g.look.y) - 1); base = s.base; roughness = s.rough; n = s.n; scan_ao = s.ao; }
         if (g.ground2.w > 0.5) { // the game's own ground: two tones in soft patches, over everything flat; steep slopes keep rock
             let pn = t_noise(i.world.x * 0.35, i.world.z * 0.35, 53u) * 0.6 + t_noise(i.world.x * 1.7, i.world.z * 1.7, 59u) * 0.4;
             let own = mix(g.ground.rgb, g.ground2.rgb, smoothstep(0.35, 0.65, pn)) * (0.88 + 0.24 * t_noise(i.world.x * 2.3, i.world.z * 2.3, 61u) * t_noise(i.world.x * 0.9, i.world.z * 0.9, 67u));
@@ -490,7 +530,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
             base = mix(base, scanned, flat); roughness = mix(roughness, clamp(g.ground.w * (0.55 + to.g * 0.7), 0.2, 1.0), flat);
         } orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
         if (custom_ground) { n = normalize(mix(n, normalize(detail_n + (fine_n - n) * 0.85), smoothstep(0.55, 0.8, n.y))); }
-        n = normalize(mix(n, detail_n, select(w.z, 0.0, custom_ground))); // rock grain and cracks on steep faces and boulders
+        if (!scanned_ground) { n = normalize(mix(n, detail_n, select(w.z, 0.0, custom_ground))); } else { orm.r = scan_ao; } // rock grain and cracks on steep faces and boulders
     }
     if (water) {
         n = water_normal(i.world.xz, g.sky.w); if (!front) { n = -n; }
@@ -499,25 +539,35 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         roughness = 0.045; metallic = 0.0; orm = vec3<f32>(1.0, 1.0, 0.0);
     }
     if (grass_blade) {
-        let tip = i.uv.y; let root = vec3<f32>(0.020, 0.055, 0.012); let top = mix(vec3<f32>(0.20, 0.34, 0.07), vec3<f32>(0.09, 0.22, 0.05), g.look.x * 0.75) * (0.8 + i.uv.x * 1.2);
+        let tip = i.uv.y; let dry = t_noise(i.world.x * 0.6, i.world.z * 0.6, 157u); let root = vec3<f32>(0.060, 0.075, 0.028); let top = mix(mix(vec3<f32>(0.20, 0.27, 0.075), vec3<f32>(0.34, 0.31, 0.14), dry * dry), vec3<f32>(0.10, 0.18, 0.05), g.look.x * 0.75) * (0.8 + i.uv.x * 1.0);
         base = mix(root, top, smoothstep(0.0, 1.0, tip)); roughness = 0.55; metallic = 0.0; orm = vec3<f32>(mix(0.35, 1.0, tip), 1.0, 0.0);
         if (!front) { n = -n; }
+    }
+    var leaf = false;
+    if (mode >= 200) { // scanned prop: its own photographed colour, relief, roughness and occlusion
+        let code = i32(round(abs(i.tangent.w))); let at = mode - 200 + (code & 15) - 1; leaf = code >= 16; let t = textureSample(prop_map, material_sampler, i.uv, at); let s = textureSample(prop_surface, material_sampler, i.uv, at);
+        if (leaf) { let h = fract(52.9829189 * fract(dot(floor(i.clip.xy), vec2<f32>(0.06711056, 0.00583715)))); if (t.a < 0.3 + 0.25 * h) { discard; } }
+        base = t.rgb * pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); roughness = clamp(s.b, 0.08, 1.0); metallic = select(t.a, 0.0, leaf); orm = vec3<f32>(s.a, 1.0, 0.0);
+        var gn = normalize(i.normal); if (leaf && !front) { gn = -gn; }
+        let tg = i.tangent.xyz - gn * dot(gn, i.tangent.xyz); let tl = length(tg); n = gn;
+        if (tl > 1e-5) { let m = vec3<f32>(s.rg * 2.0 - 1.0, 0.0); let tz = sqrt(max(1.0 - dot(m.xy, m.xy), 0.05)); let tx = tg / tl; let ty = cross(gn, tx) * select(-1.0, 1.0, i.tangent.w >= 0.0); n = normalize(tx * m.x + ty * m.y + gn * tz); }
+        if (leaf) { n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), 0.25)); } // a crown is lit as a volume, not as a pile of cards
     }
     // Degenerate/missing tangents (zero length, NaN) would produce NaN normals -> speckle; fall back to the geometric normal.
     let t_raw = i.tangent.xyz - n * dot(n, i.tangent.xyz); let t_len = length(t_raw);
     var normal_sample = normalize(textureSample(normal_map, material_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0));
-    if (terrain) { // any ground: fine grit from multi-scale noise instead of the tiled floor texture, whose stripes read as ripples
+    if (terrain && !scanned_ground) { // any ground: fine grit from multi-scale noise instead of the tiled floor texture, whose stripes read as ripples
         let q = i.world.xz; let e = 0.02;
         let gx = grit(q + vec2<f32>(e, 0.0)) - grit(q - vec2<f32>(e, 0.0)); let gz = grit(q + vec2<f32>(0.0, e)) - grit(q - vec2<f32>(0.0, e));
         normal_sample = normalize(vec3<f32>(-gx * 0.28, -gz * 0.28, 1.0));
     }
-    if (!water && !grass_blade && !humanoid && !world_tri && t_len > 0.0001 && t_len == t_len) {
+    if (!water && !grass_blade && !humanoid && !world_tri && mode < 200 && t_len > 0.0001 && t_len == t_len) {
         let tangent = t_raw / t_len; let bitangent = cross(n, tangent) * select(-1.0, 1.0, i.tangent.w >= 0.0);
         let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
         // A mapped normal that turns away from the surface (bad mesh tangents) would make Fresnel go white; keep the geometric one.
         if (dot(mapped, mapped) > 0.0001 && dot(normalize(mapped), n) > 0.3) { n = normalize(mapped); }
     }
-    let coat = f32(o_coat(i.surface)) / 255.0; let foliage = (i.surface & 256u) != 0u;
+    let coat = f32(o_coat(i.surface)) / 255.0; let foliage = (i.surface & 256u) != 0u || leaf;
     let l = normalize(-g.sun_dir.xyz); let v = normalize(g.eye.xyz - i.world);
     let ndl = max(dot(n, l), 0.0); let ndv = max(dot(n, v), 0.001);
     let dielectric=select(0.04,pow((1.376-1.0)/(1.376+1.0),2.0),cornea);
@@ -535,6 +585,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         let transmitted=exp(-vec3<f32>(0.45,1.4,2.0)*thickness)*max(dot(-n,l),0.0)*0.15*g.sun_color.rgb;
         c+=base*transmitted;diffuse_irradiance+=transmitted;
     }
+    if (leaf) { c += base * vec3<f32>(1.15, 1.25, 0.55) * max(dot(-n, l), 0.0) * 0.42 * g.sun_color.rgb * sun_vis / 3.14159265; } // light through the blade
     // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
     if (hair) {
         c += hair_spec(n, strand, l, v, base, g.ambient.w) * g.sun_color.rgb * sun_vis;

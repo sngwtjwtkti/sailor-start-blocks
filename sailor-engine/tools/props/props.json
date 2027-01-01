@@ -1,0 +1,512 @@
+{
+ "oak": {
+  "asset": "island_tree_02",
+  "tris": [
+   56000,
+   12000,
+   2200
+  ],
+  "tree": true,
+  "wind": 1.0
+ },
+ "round_tree": {
+  "asset": "tree_small_02",
+  "tris": [
+   56000,
+   12000,
+   2200
+  ],
+  "tree": true,
+  "wind": 1.0
+ },
+ "jacaranda": {
+  "asset": "jacaranda_tree",
+  "tris": [
+   56000,
+   12000,
+   2200
+  ],
+  "tree": true,
+  "wind": 1.0
+ },
+ "quiver_tree": {
+  "asset": "quiver_tree_01",
+  "tris": [
+   26000,
+   5000,
+   900
+  ],
+  "tree": true,
+  "wind": 1.0
+ },
+ "fir": {
+  "asset": "fir_sapling",
+  "tris": [
+   56000,
+   12000,
+   2200
+  ],
+  "tree": true,
+  "wind": 1.0,
+  "pick": [
+   "sapling_a"
+  ],
+  "height": 7.5
+ },
+ "pine": {
+  "asset": "pine_sapling_small",
+  "tris": [
+   56000,
+   12000,
+   2200
+  ],
+  "tree": true,
+  "wind": 1.0,
+  "pick": [
+   "small_a"
+  ],
+  "height": 8.5
+ },
+ "bush": {
+  "asset": "shrub_02",
+  "tris": [
+   5000,
+   1250,
+   312
+  ],
+  "wind": 0.8,
+  "pick": [
+   "_a"
+  ]
+ },
+ "low_bush": {
+  "asset": "shrub_03",
+  "tris": [
+   3000,
+   750,
+   187
+  ],
+  "wind": 0.8,
+  "pick": [
+   "_a"
+  ],
+  "tex": 512
+ },
+ "wild_bush": {
+  "asset": "searsia_lucida",
+  "tris": [
+   14000,
+   3000,
+   600
+  ],
+  "wind": 0.8,
+  "pick": [
+   "lucida_a"
+  ]
+ },
+ "fern": {
+  "asset": "fern_02",
+  "tris": [
+   2500,
+   625,
+   156
+  ],
+  "wind": 0.8,
+  "pick": [
+   "_b"
+  ],
+  "tex": 512
+ },
+ "grass_clump": {
+  "asset": "grass_medium_01",
+  "tris": [
+   1800,
+   900,
+   260
+  ],
+  "wind": 0.8,
+  "pick": [
+   "large_a"
+  ],
+  "tex": 512,
+  "tint": [
+   1.75,
+   1.75,
+   1.5
+  ]
+ },
+ "weed": {
+  "asset": "weed_plant_02",
+  "tris": [
+   2500,
+   625,
+   156
+  ],
+  "wind": 0.8,
+  "pick": [
+   "_a_"
+  ],
+  "tex": 512
+ },
+ "daisy": {
+  "asset": "flower_gazania",
+  "tris": [
+   2700,
+   900,
+   200
+  ],
+  "wind": 0.8,
+  "pick": [
+   "_f_"
+  ],
+  "tex": 512
+ },
+ "boulder": {
+  "asset": "boulder_01",
+  "tris": [
+   6000,
+   1200,
+   240
+  ]
+ },
+ "desert_boulder": {
+  "asset": "namaqualand_boulder_03",
+  "tris": [
+   6000,
+   1200,
+   240
+  ]
+ },
+ "mossy_rocks": {
+  "asset": "rock_moss_set_01",
+  "tris": [
+   6000,
+   1200,
+   240
+  ],
+  "pick": [
+   "rock05"
+  ]
+ },
+ "rock": {
+  "asset": "rock_07",
+  "tris": [
+   3500,
+   700,
+   140
+  ],
+  "tex": 512
+ },
+ "stump": {
+  "asset": "tree_stump_01",
+  "tris": [
+   5000,
+   1000,
+   200
+  ]
+ },
+ "fallen_trunk": {
+  "asset": "dead_tree_trunk",
+  "tris": [
+   7000,
+   1400,
+   280
+  ]
+ },
+ "oil_barrel": {
+  "asset": "Barrel_01",
+  "tris": [
+   2600,
+   520,
+   104
+  ]
+ },
+ "fuel_barrel": {
+  "asset": "barrel_03",
+  "tris": [
+   1500,
+   300,
+   60
+  ]
+ },
+ "military_crate": {
+  "asset": "old_military_crate",
+  "tris": [
+   4000,
+   800,
+   160
+  ],
+  "pick": [
+   "crate_a",
+   "_lid_a",
+   "latch_a",
+   "loop_a"
+  ]
+ },
+ "cardboard_box": {
+  "asset": "cardboard_box_01",
+  "tris": [
+   2500,
+   500,
+   100
+  ],
+  "tex": 512
+ },
+ "plastic_crate": {
+  "asset": "plastic_crate_02",
+  "tris": [
+   4000,
+   800,
+   160
+  ],
+  "rigid": true
+ },
+ "road_barrier": {
+  "asset": "concrete_road_barrier",
+  "tris": [
+   4000,
+   800,
+   160
+  ]
+ },
+ "hydrant": {
+  "asset": "fire_hydrant",
+  "tris": [
+   5000,
+   1000,
+   200
+  ],
+  "drop": [
+   "aged"
+  ]
+ },
+ "trash_can": {
+  "asset": "metal_trash_can",
+  "tris": [
+   4000,
+   800,
+   160
+  ],
+  "pick": [
+   "metal_trash_can"
+  ],
+  "drop": [
+   "rust"
+  ]
+ },
+ "covered_car": {
+  "asset": "covered_car",
+  "tris": [
+   9000,
+   1800,
+   360
+  ]
+ },
+ "tyre": {
+  "asset": "old_tyre",
+  "tris": [
+   2500,
+   500,
+   100
+  ],
+  "tex": 512
+ },
+ "bench": {
+  "asset": "painted_wooden_bench",
+  "tris": [
+   630,
+   126,
+   40
+  ]
+ },
+ "planter": {
+  "asset": "planter_box_02",
+  "tris": [
+   5000,
+   1000,
+   200
+  ]
+ },
+ "gas_tank": {
+  "asset": "propane_tank",
+  "tris": [
+   3000,
+   600,
+   120
+  ]
+ },
+ "cement_bag": {
+  "asset": "cement_bag",
+  "tris": [
+   844,
+   168,
+   40
+  ],
+  "tex": 512
+ },
+ "statue": {
+  "asset": "gothic_statue",
+  "tris": [
+   9000,
+   1800,
+   360
+  ]
+ },
+ "horse_statue": {
+  "asset": "horse_statue_01",
+  "tris": [
+   9000,
+   1800,
+   360
+  ]
+ },
+ "fire_pit": {
+  "asset": "stone_fire_pit",
+  "tris": [
+   3800,
+   760,
+   152
+  ]
+ },
+ "utility_box": {
+  "asset": "utility_box_02",
+  "tris": [
+   4000,
+   800,
+   160
+  ]
+ },
+ "wood_table": {
+  "asset": "WoodenTable_02",
+  "tris": [
+   1514,
+   302,
+   60
+  ],
+  "tex": 512,
+  "scale": 1.7
+ },
+ "wood_chair": {
+  "asset": "painted_wooden_chair_01",
+  "tris": [
+   724,
+   144,
+   40
+  ],
+  "tex": 512
+ },
+ "shutter": {
+  "asset": "rollershutter_door",
+  "tris": [
+   1104,
+   220,
+   44
+  ],
+  "drop": [
+   "graffiti"
+  ]
+ },
+ "crate": {
+  "asset": "wooden_crate_01",
+  "tris": [
+   2500,
+   500,
+   100
+  ]
+ },
+ "crate_slats": {
+  "asset": "wooden_crate_02",
+  "tris": [
+   3000,
+   600,
+   120
+  ]
+ },
+ "wood_barrels": {
+  "asset": "wooden_barrels_01",
+  "tris": [
+   5000,
+   1000,
+   200
+  ]
+ },
+ "picnic_table": {
+  "asset": "wooden_picnic_table",
+  "tris": [
+   2500,
+   500,
+   100
+  ]
+ },
+ "street_lamp": {
+  "asset": "street_lamp_01",
+  "tris": [
+   4000,
+   800,
+   160
+  ]
+ },
+ "street_bench": {
+  "asset": "modular_street_seating",
+  "tris": [
+   5000,
+   1000,
+   200
+  ],
+  "drop": [
+   "connector",
+   "seat_bench",
+   "suspended"
+  ]
+ },
+ "treasure_chest": {
+  "asset": "treasure_chest",
+  "tris": [
+   5000,
+   1000,
+   200
+  ]
+ },
+ "bucket": {
+  "asset": "wooden_bucket_01",
+  "tris": [
+   2000,
+   400,
+   80
+  ],
+  "tex": 512
+ },
+ "plastic_chair": {
+  "asset": "plastic_monobloc_chair_01",
+  "tris": [
+   3000,
+   600,
+   120
+  ],
+  "tex": 512
+ },
+ "ground_temperate": {
+  "ground": [
+   "leafy_grass",
+   "grass_path_2",
+   "aerial_rocks_02",
+   "snow_02"
+  ]
+ },
+ "ground_forest": {
+  "ground": [
+   "forrest_ground_01",
+   "forest_ground_04",
+   "aerial_rocks_02",
+   "snow_02"
+  ]
+ },
+ "ground_dry": {
+  "ground": [
+   "park_dirt",
+   "dry_ground_rocks",
+   "rock_ground",
+   "snow_02"
+  ]
+ }
+}
