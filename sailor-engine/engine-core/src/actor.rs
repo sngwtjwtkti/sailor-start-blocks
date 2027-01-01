@@ -141,16 +141,15 @@ pub fn game_meshes(p: &crate::game::Project) -> Vec<(Vec<Vertex>, Vec<u32>)> {
 }
 /// One RGBA picture pair for the texture array: colour (alpha cuts hair into strands) and surface normal.
 pub struct Picture { pub albedo: Vec<u8>, pub normal: Vec<u8> }
-/// Pictures of every actor in the game, LAYERS per actor in cast order, all `size` x `size`.
-pub fn pictures(size: u32) -> Vec<Picture> {
-    let dec = |a: &Actor, n: &str| -> Option<image::DynamicImage> { let d = &a.images.iter().find(|x| x.0 == n)?.1; image::load_from_memory(d).ok().map(|i| if i.width() == size && i.height() == size { i } else { i.resize_exact(size, size, image::imageops::FilterType::Triangle) }) };
-    let mut out = vec![]; let n = (size * size) as usize;
-    for name in CAST.lock().unwrap().clone() { let Ok(a) = load(&name) else { continue };
-        for l in ["skin", "outfit", "atlas"] {
-            let mut albedo = dec(&a, l).map_or_else(|| [128u8, 128, 128, 255].repeat(n), |i| i.to_rgba8().into_raw()); let normal = dec(&a, &format!("{l}_normal")).map_or_else(|| [128u8, 128, 255, 255].repeat(n), |i| i.to_rgba8().into_raw());
-            if let Some(m) = dec(&a, &format!("{l}_alpha")) { for (p, m) in albedo.chunks_exact_mut(4).zip(m.to_luma8().into_raw()) { p[3] = m; } }
-            out.push(Picture { albedo, normal }); } }
-    out
+/// Every picture of every actor in the game, LAYERS per actor in cast order: whose, and which.
+pub fn layers() -> Vec<(std::sync::Arc<Actor>, &'static str)> { CAST.lock().unwrap().clone().iter().filter_map(|n| load(n).ok()).flat_map(|a| ["skin", "outfit", "atlas"].map(|l| (a.clone(), l))).collect() }
+/// One of an actor's pictures, `size` square.
+pub fn picture(a: &Actor, l: &str, size: u32) -> Picture {
+    let dec = |n: &str| -> Option<image::DynamicImage> { let d = &a.images.iter().find(|x| x.0 == n)?.1; image::load_from_memory(d).ok().map(|i| if i.width() == size && i.height() == size { i } else { i.resize_exact(size, size, image::imageops::FilterType::Triangle) }) };
+    let n = (size * size) as usize;
+    let mut albedo = dec(l).map_or_else(|| [128u8, 128, 128, 255].repeat(n), |i| i.to_rgba8().into_raw()); let normal = dec(&format!("{l}_normal")).map_or_else(|| [128u8, 128, 255, 255].repeat(n), |i| i.to_rgba8().into_raw());
+    if let Some(m) = dec(&format!("{l}_alpha")) { for (p, m) in albedo.chunks_exact_mut(4).zip(m.to_luma8().into_raw()) { p[3] = m; } }
+    Picture { albedo, normal }
 }
 /// First picture layer of a loaded actor.
 pub fn layer_of(mesh: u32) -> u32 { mesh.saturating_sub(FIRST.load(Ordering::Relaxed)) * LAYERS as u32 }

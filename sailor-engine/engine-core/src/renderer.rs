@@ -229,55 +229,6 @@ fn texture_entry(binding: u32, dimension: wgpu::TextureViewDimension, sample_typ
 fn sampler_entry(binding: u32, kind: wgpu::SamplerBindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(kind), count: None }
 }
-fn array_texture(device: &wgpu::Device, queue: &wgpu::Queue, data: &[u8], format: wgpu::TextureFormat) -> wgpu::TextureView {
-    let bytes = (material::SIZE * material::SIZE * 4) as usize;
-    let layers = (data.len() / bytes) as u32;
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("procedural PBR array"), size: wgpu::Extent3d { width: material::SIZE, height: material::SIZE, depth_or_array_layers: layers },
-        mip_level_count: material::MIPS, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
-    });
-    // Build mip chains in memory; average albedo in linear space and re-encode sRGB.
-    for layer in 0..layers {
-        let mut pixels = data[layer as usize * bytes..(layer as usize + 1) * bytes].to_vec();
-        let mut size = material::SIZE;
-        for mip in 0..material::MIPS {
-            queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: layer }, aspect: wgpu::TextureAspect::All },
-                &pixels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size * 4), rows_per_image: Some(size) }, wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 });
-            if size == 1 { break; }
-            let next = size / 2; let mut down = vec![0; (next * next * 4) as usize];
-            for y in 0..next { for x in 0..next { for c in 0..4 {
-                let mut sum = 0.0f32;
-                for dy in 0..2 { for dx in 0..2 {
-                    let value = pixels[(((y * 2 + dy) * size + x * 2 + dx) * 4 + c) as usize] as f32 / 255.0;
-                    sum += if format.is_srgb() && c < 3 { value.powf(2.2) } else { value };
-                } }
-                let mean = sum * 0.25;
-                down[((y * next + x) * 4 + c) as usize] = ((if format.is_srgb() && c < 3 { mean.powf(1.0 / 2.2) } else { mean }) * 255.0) as u8;
-            } } }
-            pixels = down; size = next;
-        }
-    }
-    tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
-}
-/// Actor pictures: full mip chains, colour averaged in linear light, alpha kept strong so distant hair does not thin out.
-fn picture_textures(device: &wgpu::Device, queue: &wgpu::Queue, size: u32, pics: Vec<crate::actor::Picture>) -> [wgpu::TextureView; 2] {
-    let (size, pics) = if pics.is_empty() { (4, vec![crate::actor::Picture { albedo: vec![255; 64], normal: [128u8, 128, 255, 255].repeat(16) }]) } else { (size, pics) };
-    let to_lin: Vec<f32> = (0..256).map(|i| (i as f32 / 255.0).powf(2.2)).collect(); let to_srgb: Vec<u8> = (0..4096).map(|i| ((i as f32 / 4095.0).powf(1.0 / 2.2) * 255.0 + 0.5) as u8).collect();
-    let make = |format: wgpu::TextureFormat, colour: bool| { let mips = size.ilog2() + 1;
-        let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("actor pictures"), size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: pics.len() as u32 }, mip_level_count: mips, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[] });
-        for (layer, p) in pics.iter().enumerate() { let mut px = std::borrow::Cow::Borrowed(if colour { &p.albedo } else { &p.normal }); let mut s = size;
-            for mip in 0..mips {
-                queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: mip, origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 }, aspect: wgpu::TextureAspect::All }, &px, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(s * 4), rows_per_image: Some(s) }, wgpu::Extent3d { width: s, height: s, depth_or_array_layers: 1 });
-                if s == 1 { break; } let n = (s / 2) as usize; let w = s as usize; let mut d = vec![0u8; n * n * 4];
-                for y in 0..n { for x in 0..n { let q = [(y * 2 * w + x * 2) * 4, (y * 2 * w + x * 2 + 1) * 4, ((y * 2 + 1) * w + x * 2) * 4, ((y * 2 + 1) * w + x * 2 + 1) * 4];
-                    for c in 0..3 { d[(y * n + x) * 4 + c] = if colour { to_srgb[(q.iter().map(|o| to_lin[px[o + c] as usize]).sum::<f32>() * 0.25 * 4095.0) as usize] } else { (q.iter().map(|o| px[o + c] as u32).sum::<u32>() / 4) as u8 }; }
-                    d[(y * n + x) * 4 + 3] = (q.iter().map(|o| px[o + 3] as u32).sum::<u32>() * 27 / 100).min(255) as u8; } }
-                px = std::borrow::Cow::Owned(d); s /= 2; } }
-        queue.submit([]); tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }) };
-    [make(wgpu::TextureFormat::Rgba8UnormSrgb, true), make(wgpu::TextureFormat::Rgba8Unorm, false)]
-}
 /// Cube-face texel direction (wgpu/Vulkan face order +X,-X,+Y,-Y,+Z,-Z).
 pub fn cube_dir(face: u32, x: u32, y: u32, size: u32) -> Vec3 {
     let u = 2.0 * (x as f32 + 0.5) / size as f32 - 1.0; let v = 2.0 * (y as f32 + 0.5) / size as f32 - 1.0;
@@ -415,8 +366,10 @@ impl Scene {
             texture_entry(15, wgpu::TextureViewDimension::D2Array, float), texture_entry(16, wgpu::TextureViewDimension::D2Array, float),
         ] });
         let tex_size = |var: &str, high: u32, low: u32| crate::envx::var(var).ok().and_then(|v| v.parse().ok()).filter(|v| [256u32, 512, 1024, 2048].contains(v)).unwrap_or(if quality_tier() >= 2 { high } else { low });
-        let (at, pt) = (tex_size("SAILOR_ACTOR_TEX", 2048, 1024), tex_size("SAILOR_PROP_TEX", 1024, 512));
-        let actor_tex = picture_textures(&device, &queue, at, crate::actor::pictures(at)); let prop_tex = picture_textures(&device, &queue, pt, crate::prop::pictures(pt));
+        let plain = crate::texpress::plain(&device); // no packed pictures: half the size again, so a phone stays under about 400 MB
+        let (at, pt) = (tex_size("SAILOR_ACTOR_TEX", 2048, if plain { 512 } else { 1024 }), tex_size("SAILOR_PROP_TEX", 1024, if plain { 256 } else { 512 }));
+        let (al, pl) = (crate::actor::layers(), crate::prop::layers());
+        let actor_tex = crate::texpress::arrays(&device, &queue, "actor pictures", at, al.len(), |i| crate::actor::picture(&al[i].0, al[i].1, at)); let prop_tex = crate::texpress::arrays(&device, &queue, "prop pictures", pt, pl.len(), |i| pl[i].0.picture(pl[i].1, pt));
         let glb = std::env::var_os("SAILOR_GLB").map(std::path::PathBuf::from);
         let loaded = crate::asset_loader::load_asset(glb.as_deref(), material::SIZE);
         if let Some(e) = &loaded.error { eprintln!("SAILOR_GLB: {e}; using fallback mesh"); }
@@ -428,9 +381,11 @@ impl Scene {
         for _ in 0..material::SIZE * material::SIZE { t.normal.extend([128,128,255,255]); t.orm.extend([255,255,0,255]); }
         for l in crate::scans::all() { t.albedo.extend(&l.albedo); t.normal.extend(&l.normal); t.orm.extend(&l.orm); }
         assert_eq!(t.albedo.len(), (material::SIZE * material::SIZE * 4 * material::TOTAL_LAYERS) as usize);
-        let albedo = array_texture(&device, &queue, &t.albedo, wgpu::TextureFormat::Rgba8UnormSrgb);
-        let normal = array_texture(&device, &queue, &t.normal, wgpu::TextureFormat::Rgba8Unorm);
-        let orm = array_texture(&device, &queue, &t.orm, wgpu::TextureFormat::Rgba8Unorm);
+        // A GPU that can't read packed pictures (a phone) gets the ground and wall materials at half size: 130 MB instead of 540.
+        let press = crate::texpress::Press::new(&device, if quality_tier() == 0 && crate::texpress::plain(&device) { material::SIZE / 2 } else { material::SIZE }); use crate::texpress::{layers, Kind};
+        let albedo = layers(&device, &queue, &press, "materials colour", material::SIZE, &t.albedo, Kind::Colour);
+        let normal = layers(&device, &queue, &press, "materials normal", material::SIZE, &t.normal, Kind::Data);
+        let orm = layers(&device, &queue, &press, "materials surface", material::SIZE, &t.orm, Kind::Data);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("repeat trilinear"), anisotropy_clamp: if quality_tier() >= 1 { 8 } else { 1 }, address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let shadow_tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("sun shadow cascades"), size: wgpu::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: CASCADES as u32 },
@@ -960,12 +915,13 @@ impl Renderer {
         let instance = wgpu::Instance::default();
         let surface = instance.create_surface(window).expect("surface");
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })).expect("no GPU adapter");
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default(), None)).expect("device");
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features: crate::texpress::features(&adapter), ..Default::default() }, None)).expect("device");
         let (w, h) = (size.width.max(1), size.height.max(1));
         let mut config = surface.get_default_config(&adapter, w, h).expect("config");
         config.present_mode = wgpu::PresentMode::AutoVsync;
+        config.view_formats = vec![config.format.add_srgb_suffix()];
         surface.configure(&device, &config);
-        let scene = Scene::new(device, queue, config.format, w, h);
+        let scene = Scene::new(device, queue, config.format.add_srgb_suffix(), w, h);
         Self { surface, config, scene, camera: Camera::new(w as f32 / h as f32) }
     }
     /// Browser constructor: draws into a canvas; async because the web has no blocking GPU setup.
@@ -976,14 +932,16 @@ impl Renderer {
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| format!("surface: {e}"))?;
         let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() }).await
             .ok_or("This browser has no WebGPU. Try Chrome or Safari 26 or newer.")?;
-        let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_limits: adapter.limits(), ..Default::default() }, None).await.map_err(|e| format!("device: {e}"))?;
+        let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_limits: adapter.limits(), required_features: crate::texpress::features(&adapter), ..Default::default() }, None).await.map_err(|e| format!("device: {e}"))?;
         device.on_uncaptured_error(Box::new(|e| crate::web::report(&format!("GPU error: {e}"))));
         { let i = adapter.get_info(); crate::web::report(&format!("gpu: {} / {:?} / {}", i.name, i.backend, i.driver)); }
         let mut config = surface.get_default_config(&adapter, w, h).ok_or("no surface config")?;
         crate::web::report(&format!("surface format {:?}, {w}x{h}", config.format));
         config.present_mode = wgpu::PresentMode::AutoVsync;
+        // A browser canvas is never an sRGB format, so draw through an sRGB view of it: without this every picture comes out dark and harsh.
+        config.view_formats = vec![config.format.add_srgb_suffix()];
         surface.configure(&device, &config);
-        let scene = Scene::new(device, queue, config.format, w, h);
+        let scene = Scene::new(device, queue, config.format.add_srgb_suffix(), w, h);
         Ok(Self { surface, config, scene, camera: Camera::new(w as f32 / h as f32) })
     }
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -998,7 +956,7 @@ impl Renderer {
             Ok(f) => f,
             Err(e) => { #[cfg(target_arch = "wasm32")] crate::web::report(&format!("get_current_texture failed: {e:?}")); self.surface.configure(&self.scene.device, &self.config); return; }
         };
-        let view = frame.texture.create_view(&Default::default());
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(self.config.format.add_srgb_suffix()), ..Default::default() });
         let verts = hud.layout(self.config.width, self.config.height);
         self.scene.draw(&view, &self.camera, items, &verts);
         frame.present();
@@ -1030,7 +988,7 @@ impl Offscreen {
         let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).ok_or("no adapter (install a Vulkan/GL driver, e.g. Mesa lavapipe)")?;
         let info = adapter.get_info();
         if std::env::args().any(|a| a == "--require-hardware") { verify_hardware(info.device_type)?; }
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default(), None)).map_err(|e| e.to_string())?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features: crate::texpress::features(&adapter), ..Default::default() }, None)).map_err(|e| e.to_string())?;
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("shot"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });

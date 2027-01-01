@@ -82,7 +82,7 @@ impl EnvSpec {
 
 /// Make the renderer light the scene the way the game asks, unless the operator already chose a time with SAILOR_TIME_OF_DAY / --time-of-day.
 pub fn apply_time_of_day(env: &EnvSpec) {
-    if std::env::var_os("SAILOR_TIME_OF_DAY").is_none() { if let Some(t) = env.time_arg() { std::env::set_var("SAILOR_TIME_OF_DAY", t); } }
+    if crate::envx::var("SAILOR_TIME_OF_DAY").is_err() { if let Some(t) = env.time_arg() { crate::envx::set("SAILOR_TIME_OF_DAY", &t.to_string()); } }
 }
 
 #[cfg(test)]

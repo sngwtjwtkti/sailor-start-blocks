@@ -47,11 +47,18 @@ let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sai
     const mod={default:window.__sailorGlue.init,start:window.__sailorGlue.start};
     await step("decoding engine");const bytes=b64(WASM_B64);await step("compiling engine");
     await mod.default({module_or_path:bytes});await step("engine compiled");
-    const cv=$("c"); const size=()=>{const d=Math.min(devicePixelRatio||1,2);let w=innerWidth*d,h=innerHeight*d,m=Math.max(w,h),k=m>1000?1000/m:1;cv.width=Math.max(1,Math.floor(w*k));cv.height=Math.max(1,Math.floor(h*k));};
+    // People, movement, scanned props and ground come as files next to the page (window.SAILOR_ASSETS or ./assets): fetch only what this game uses, a few at a time.
+    {const G=window.__sailorGlue,base=(window.SAILOR_ASSETS||"assets").replace(/\/$/,""),need=G.files_needed?JSON.parse(G.files_needed(parentGame||GAME)):[];let done=0,got=0;const where={actor:"actors",motion:"actors",prop:"props"};
+      const one=async([k,n])=>{try{const r=await fetch(`${base}/${where[k]}/${n}.${k}`);if(!r.ok)throw new Error(r.status);const b=new Uint8Array(await r.arrayBuffer());got+=b.length;G["provide_"+k](n,b)}catch(e){window.__sailorReport(`could not load ${k} ${n}: ${e.message||e}`)}
+        $("sub").textContent=`loading the world ${++done} / ${need.length} (${(got/1048576).toFixed(1)} MB)`};
+      const q=[...need];await Promise.all([...Array(6)].map(async()=>{while(q.length)await one(q.shift())}))}
+    const phone=matchMedia("(pointer:coarse)").matches&&!matchMedia("(pointer:fine)").matches;
+    // The picture starts at full size (1920 on a computer, 1000 on a phone) and shrinks by itself if the machine can't keep up.
+    let share=1;const cv=$("c"); const size=()=>{const d=Math.min(devicePixelRatio||1,2),cap=phone?1000:1920;let w=innerWidth*d,h=innerHeight*d,m=Math.max(w,h),k=(m>cap?cap/m:1)*share;cv.width=Math.max(1,Math.floor(w*k));cv.height=Math.max(1,Math.floor(h*k))};
     size();
     await new Promise(r=>setTimeout(r,50)); if(parentGame===null&&parent!==window) await new Promise(r=>setTimeout(r,300));
     await step("preparing graphics (this can take a while on phones)");
-    const p=await Promise.race([mod.start(cv, parentGame||GAME, decodeURIComponent(location.hash.slice(1))),new Promise((_,j)=>setTimeout(()=>j(new Error("Graphics setup took over 90 seconds")),90000))]);
+    const p=await Promise.race([mod.start(cv, parentGame||GAME, (phone?"":"DEVICE=desktop;")+decodeURIComponent(location.hash.slice(1))),new Promise((_,j)=>setTimeout(()=>j(new Error("Graphics setup took over 90 seconds")),90000))]);
     addEventListener("resize",()=>{size();p.resize(cv.width,cv.height)});
     addEventListener("keydown",e=>{p.key(e.code,true);if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault()});
     addEventListener("keyup",e=>p.key(e.code,false));
@@ -90,7 +97,10 @@ let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sai
     }else{window.__hostPump=()=>{const m=p.host_take();if(m){try{for(const x of JSON.parse(m)){if(x.op==="ad"&&x.kind==="interstitial"&&window.SailorAds)SailorAds.interstitial({placement:"between"}).catch(()=>{})}}catch(_){}}};window.__shopUi=()=>{}}
     $("msg").classList.add("hide");started=true;
     let last=performance.now(),ended=false;
-    let frames=0;const loop=now=>{const dt=Math.max(0,Math.min((now-last)/1000,0.1));last=now;try{p.frame(dt);frames++;if(/still/.test(location.hash)&&frames>=45){window.__still=1;return}if(frames===3||frames===40){try{const t=document.createElement("canvas");t.width=16;t.height=16;const x=t.getContext("2d");x.drawImage(cv,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let r=0,g=0,b=0,a=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];a+=d[i+3]}window.__sailorReport("frame "+frames+" canvas avg rgba "+[r,g,b,a].map(v=>Math.round(v/256)).join(","))}catch(e){window.__sailorReport("probe fail "+e)}}}catch(e){window.__sailorReport("frame crashed: "+(e&&e.message||e));return}
+    let frames=0,slow=0,seen=0;const loop=now=>{const dt=Math.max(0,Math.min((now-last)/1000,0.1));last=now;
+      // Every 60 frames: under about 33 a second means a smaller picture, down to half.
+      if(frames>30&&dt<0.1){seen++;if(dt>0.030)slow++;if(seen===60){if(slow>40&&share>0.5&&!/still/.test(location.hash)){share=Math.max(0.5,share*0.8);size();p.resize(cv.width,cv.height)}seen=slow=0}}
+      try{p.frame(dt);frames++;if(/still/.test(location.hash)&&frames>=45){window.__still=1;return}if(frames===3||frames===40){try{const t=document.createElement("canvas");t.width=16;t.height=16;const x=t.getContext("2d");x.drawImage(cv,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let r=0,g=0,b=0,a=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];a+=d[i+3]}window.__sailorReport("frame "+frames+" canvas avg rgba "+[r,g,b,a].map(v=>Math.round(v/256)).join(","))}catch(e){window.__sailorReport("probe fail "+e)}}}catch(e){window.__sailorReport("frame crashed: "+(e&&e.message||e));return}
       try{window.__hostPump();window.__shopUi()}catch(_){}
       const o=p.outcome();if(o!=="playing"&&!ended){ended=true;$("et").textContent=o==="won"?"YOU WIN!":"YOU LOSE";$("end").style.display="flex"}if(o==="playing")ended=false;
       requestAnimationFrame(loop)};

@@ -129,6 +129,7 @@ pub mod anny_import;
 pub mod body_rig;
 pub mod char_fit;
 pub mod hero_render;
+pub mod texpress;
 pub mod fabrics;
 pub mod head_swap;
 pub mod skin_maps;

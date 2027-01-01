@@ -1,3 +1,4 @@
+diagnostic(off, derivative_uniformity); // materials are picked per draw (flat), so neighbours in a 2x2 block agree; browsers refuse the shader without this
 // Sailor hero-character renderer: studio key/fill/rim with soft PCF shadows, pre-integrated skin with dual-lobe specular,
 // Charlie-sheen cloth, texture-derived micro normals, baked AO, jittered accumulation and an ACES filmic tonemap.
 struct U {

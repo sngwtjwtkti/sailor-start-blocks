@@ -69,3 +69,18 @@ Status words: **solved** = a game in `games/` uses it and a frame shows it. **wo
 - **Open worlds (working):** `"world": {"open": true, "half": [260, 260]}`: walk, physics and trees on real hills, up to 1 km from the centre and 3000 things. Trees are solid where you see them. Game: `games/old_town.json`, which the autoplayer finishes by itself.
 - **Buildings (working):** whole buildings assembled from scanned facade kits (apartments, townhouse, cottage, warehouse, brick block). Not enterable.
 - **Bugs fixed:** falling forever off arenas without walls; no stepping up kerbs; the engine built a 13-second character at start-up that games with actors never show.
+
+## Friday evening: cloth, and the engine in a real browser
+
+- **Cloth in games.** Flags, banners and a cape are simulated (position-based, 15x15, wind, collision with the body). `cloth` template, `player.cape`. Used in Old Town.
+- **The browser player was broken and nobody knew.** First run in a real Chrome found, in order:
+  1. Chrome refused the main shader (pictures sampled under a per-draw branch). Nothing drew at all. Fixed.
+  2. Games that set a time of day crashed on start (environment variables don't exist in a browser). Fixed.
+  3. The page never fetched people, movement or scanned props. It now asks the game what it needs and loads just that.
+  4. Everything was dark and harsh: a browser canvas has no sRGB format. Now drawn through an sRGB view.
+  5. Computers were given the phone picture at half resolution. Computers now get the full native picture, and the size drops by itself if the machine can't keep up.
+  6. Old Town needed 5.2 GB at its peak, so the tab died.
+- **Picture press** (`texpress.rs/.wgsl`): pictures are unpacked one at a time, and their smaller copies and BC7 packing are made on the GPU. Graphics memory on a computer: about 2.2 GB to about 0.7 GB at the same detail. Measured against the originals: colour 44 to 54 dB, surface 29 to 41 dB.
+- Old Town and Coin Dash now run in Chrome (software GPU, so this proves correctness, not speed).
+- Not tested: a real graphics card, a real phone, Safari. Phones store pictures unpacked and get smaller ones (ASTC/ETC2 packing is the next step there).
+- A downloaded llvmpipe build loses packed textures between submissions; use `/opt/lavapipe`.

@@ -82,12 +82,16 @@ pub fn mesh_of(name: &str) -> Option<u32> { SLOTS.lock().unwrap().iter().find(|s
 pub fn plant_name(kind: u8, pos: Vec3) -> Option<(&'static str, f32)> { let b = (*BIOME.lock().unwrap())?; let f = flora(b, kind); let pick = crate::terrain::hash((pos.x * 31.0) as i32, (pos.z * 17.0) as i32, 97); Some(f[((pick.clamp(0.0, 0.999) * f.len() as f32) as usize).min(f.len() - 1)]) }
 /// Mesh and scale for a scattered plant, or None when this game has no scanned plants (then the built-in ones are drawn).
 pub fn plant(kind: u8, pick: f32) -> Option<(u32, f32)> { let b = (*BIOME.lock().unwrap())?; let f = flora(b, kind); let (n, s) = f[((pick.clamp(0.0, 0.999) * f.len() as f32) as usize).min(f.len() - 1)]; Some((mesh_of(n)?, s)) }
-/// Colour (alpha = metal, or the cut-out mask) and surface (normal xy, roughness, occlusion) for every material, `size` square.
-pub fn pictures(size: u32) -> Vec<crate::actor::Picture> {
-    let dec = |d: &[u8]| -> Vec<u8> { image::load_from_memory(d).map(|i| if i.width() == size && i.height() == size { i } else { i.resize_exact(size, size, image::imageops::FilterType::Triangle) }.to_rgba8().into_raw()).unwrap_or_else(|_| [128u8, 128, 200, 255].repeat((size * size) as usize)) };
-    SLOTS.lock().unwrap().iter().flat_map(|s| s.p.images.chunks_exact(3).map(|c| { let (mut albedo, mut normal, extra) = (dec(&c[0]), dec(&c[1]), dec(&c[2]));
-        for ((a, n), e) in albedo.chunks_exact_mut(4).zip(normal.chunks_exact_mut(4)).zip(extra.chunks_exact(4)) { a[3] = e[1]; n[3] = e[0]; } crate::actor::Picture { albedo, normal } }).collect::<Vec<_>>()).collect()
+impl Prop {
+    /// One material: colour (alpha = metal, or the cut-out mask) and surface (normal xy, roughness, occlusion), `size` square.
+    pub fn picture(&self, material: usize, size: u32) -> crate::actor::Picture {
+        let dec = |d: &[u8]| -> Vec<u8> { image::load_from_memory(d).map(|i| if i.width() == size && i.height() == size { i } else { i.resize_exact(size, size, image::imageops::FilterType::Triangle) }.to_rgba8().into_raw()).unwrap_or_else(|_| [128u8, 128, 200, 255].repeat((size * size) as usize)) };
+        let c = &self.images[material * 3..material * 3 + 3]; let (mut albedo, mut normal, extra) = (dec(&c[0]), dec(&c[1]), dec(&c[2]));
+        for ((a, n), e) in albedo.chunks_exact_mut(4).zip(normal.chunks_exact_mut(4)).zip(extra.chunks_exact(4)) { a[3] = e[1]; n[3] = e[0]; } crate::actor::Picture { albedo, normal }
+    }
 }
+/// Every material of every prop in the game, in layer order: which prop, which of its materials.
+pub fn layers() -> Vec<(Arc<Prop>, usize)> { SLOTS.lock().unwrap().iter().flat_map(|s| (0..s.p.images.len() / 3).map(|m| (s.p.clone(), m)).collect::<Vec<_>>()).collect() }
 
 #[cfg(test)]
 mod tests {

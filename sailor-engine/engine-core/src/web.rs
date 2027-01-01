@@ -34,14 +34,15 @@ pub fn provide_actor(name: &str, bytes: &[u8]) -> Result<(), JsValue> { actor::p
 #[wasm_bindgen]
 /// `overrides` is "KEY=VALUE;KEY=VALUE" engine settings that replace the phone-safe preset (for testing).
 pub async fn start(canvas: web_sys::HtmlCanvasElement, game_json: String, overrides: String) -> Result<Player, JsValue> {
-    // Phone-safe preset: the desktop defaults (millions of grass blades, SSAO, subsurface, GI, 1x resolution) can crash a phone GPU.
-    for (k, v) in [("SAILOR_QUALITY", "low"), ("SAILOR_RENDER_SCALE", "0.5"), ("SAILOR_SSAO", "0"), ("SAILOR_SSS", "0"), ("SAILOR_REFRACTION", "0"), ("SAILOR_GI", "0"), ("SAILOR_GRASS_MAX_TILES", "12")] { envx::set(k, v); }
+    // A computer gets the full picture, the same one the native engine draws. A phone gets a safe preset: the full one (grass by the million, SSAO, subsurface, GI) can crash a phone GPU.
+    let desktop = overrides.split(';').any(|kv| kv.trim() == "DEVICE=desktop");
+    if !desktop { for (k, v) in [("SAILOR_QUALITY", "low"), ("SAILOR_RENDER_SCALE", "0.5"), ("SAILOR_SSAO", "0"), ("SAILOR_SSS", "0"), ("SAILOR_REFRACTION", "0"), ("SAILOR_GI", "0"), ("SAILOR_GRASS_MAX_TILES", "12")] { envx::set(k, v); } }
     for kv in overrides.split(';') { if let Some((k, v)) = kv.split_once('=') { envx::set(k.trim(), v.trim()); } }
     console_error_panic_hook::set_once();
     std::panic::set_hook(Box::new(|info| { report(&format!("PANIC: {info}")); }));
     let (s, project, _) = gamerules::load(&game_json).map_err(|issues| JsValue::from_str(&serde_json::to_string(&issues).unwrap_or_default()))?;
     // The game's own models and its actor must be on the list before the renderer uploads meshes (this was missing: custom models never showed in the browser).
-    let plants = stage::set(&project, scenedir::DeviceClass::Phone);
+    let plants = stage::set(&project, if desktop { scenedir::DeviceClass::Desktop } else { scenedir::DeviceClass::Phone });
     let renderer = renderer::Renderer::from_canvas(canvas).await.map_err(|e| JsValue::from_str(&e))?;
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
     stage::frame(&project, &mut follow);
@@ -110,6 +111,7 @@ impl Player {
         let t = self.clock.ticks as f32 * sim::STEP as f32;
         self.renderer.scene.time = t; self.renderer.scene.lights = self.sim.lights(t);
         let mut items = self.sim.draw_list(); items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
+        if self.follow.fade { let head = focus + glam::Vec3::Y; perspective::fade_occluders(&mut items, self.renderer.camera.eye, head, &self.follow.obstacles, perspective::FADE_ALPHA); }
         let n = items.len();
         self.renderer.render(&items, &hud::HudState::from_sim(&self.sim));
         self.frames += 1;

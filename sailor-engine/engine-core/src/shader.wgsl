@@ -1,3 +1,4 @@
+diagnostic(off, derivative_uniformity); // materials are picked per draw (flat), so neighbours in a 2x2 block agree; browsers refuse the shader without this
 struct Light { pos_radius: vec4<f32>, color_intensity: vec4<f32>, dir_cone: vec4<f32> };
 struct Globals {
     view_proj: mat4x4<f32>, light_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>,
