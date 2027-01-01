@@ -29,7 +29,7 @@ impl Streamer {
         self.focus = Some(c);
         let mut want = HashSet::new();
         for dx in -self.radius..=self.radius { for dz in -self.radius..=self.radius {
-            want.insert(ChunkCoord { x: c.x + dx, z: c.z + dz });
+            want.insert(ChunkCoord { x: c.x.saturating_add(dx), z: c.z.saturating_add(dz) });
         } }
         let mut d = StreamDelta {
             loaded: want.difference(&self.active).copied().collect(),

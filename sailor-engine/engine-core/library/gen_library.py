@@ -143,11 +143,11 @@ def L(c, s=None, g=0.0):
     return d
 STYLES = [
  {"id": "street_realistic", "name": "Street, late afternoon (realistic)", "wear": 0.012, "hour": 17.2, "air": 1.5,
-  "ground": {"color": [0.17, 0.17, 0.18], "patch": [0.27, 0.26, 0.25], "rough": 0.72},
+  "ground": {"color": [0.17, 0.17, 0.18], "patch": [0.27, 0.26, 0.25], "rough": 0.72, "scan": "paving"},
   "roles": {"wood": L([0.8, 0.62, 0.42], "wood"), "grip": L([0.12, 0.12, 0.13], "rubber"), "metal": L([0.9, 0.92, 0.95], "metal"), "rubber": L([1.0, 0.95, 0.82], "rubber"),
-            "concrete": L([0.95, 0.94, 0.9], "concrete"), "plastic": L([0.3, 0.32, 0.36], "rubber"), "paint_primary": L([0.85, 0.16, 0.12], "paint"), "paint_accent": L([1.0, 0.55, 0.1], "paint"), "glow": L([1.0, 0.8, 0.52], None, 2.6), "glass": L([0.09, 0.12, 0.16], "glossy"), "window_lit": L([1.0, 0.76, 0.42], None, 0.7), "trim": L([0.9, 0.88, 0.82], "concrete"), "foliage": L([0.45, 0.62, 0.3], "leaf")}},
+            "concrete": L([1.0, 0.97, 0.95], "brick"), "plastic": L([0.3, 0.32, 0.36], "rubber"), "paint_primary": L([0.85, 0.16, 0.12], "paint"), "paint_accent": L([1.0, 0.55, 0.1], "paint"), "glow": L([1.0, 0.8, 0.52], None, 2.6), "glass": L([0.09, 0.12, 0.16], "glossy"), "window_lit": L([1.0, 0.76, 0.42], None, 0.7), "trim": L([0.9, 0.88, 0.82], "plaster"), "foliage": L([0.45, 0.62, 0.3], "leaf")}},
  {"id": "toy_cartoon", "name": "Toy plaza (cartoon)", "wear": 0.0, "hour": 12.0, "air": 0.5,
-  "ground": {"color": [0.55, 0.78, 0.62], "patch": [0.66, 0.88, 0.72], "rough": 0.9},
+  "ground": {"color": [0.55, 0.78, 0.62], "patch": [0.66, 0.88, 0.72], "rough": 0.9, "scan": "gravel"},
   "roles": {"wood": L([0.1, 0.78, 0.85], "glossy"), "grip": L([0.3, 0.25, 0.7], "rubber"), "metal": L([0.86, 0.88, 0.95], "glossy"), "rubber": L([1.0, 0.4, 0.62], "rubber"),
             "concrete": L([1.0, 0.88, 0.62], "concrete"), "plastic": L([0.5, 0.35, 0.95], "glossy"), "paint_primary": L([1.0, 0.3, 0.3], "glossy"), "paint_accent": L([1.0, 0.7, 0.1], "glossy"), "glow": L([1.0, 0.95, 0.5], None, 1.6), "glass": L([0.55, 0.82, 1.0], "glossy"), "window_lit": L([1.0, 0.95, 0.45], None, 1.1), "trim": L([1.0, 1.0, 0.95], "concrete"), "foliage": L([0.3, 0.85, 0.35], "glossy")}},
  {"id": "night_neon", "name": "Neon dusk (stylised; true night needs emissive lighting)", "wear": 0.004, "hour": 17.9, "air": 1.6,

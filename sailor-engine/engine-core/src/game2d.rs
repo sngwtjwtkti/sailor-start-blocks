@@ -102,7 +102,7 @@ impl Runner {
         if self.status != Status2D::Playing { return; }
         self.t += DT; let v = self.speed(); self.metres += v * DT / 100.0; self.inv = (self.inv - DT).max(0.0);
         if (i.jump || i.tap.is_some()) && self.on_ground() { self.vy = JUMP_V; }
-        self.vy -= GRAV * DT; self.h += self.vy * DT; if self.h <= 0.0 { self.h = 0.0; self.vy = self.vy.max(0.0).min(0.0); }
+        self.vy -= GRAV * DT; self.h += self.vy * DT; if self.h <= 0.0 { self.h = 0.0; self.vy = 0.0; }
         for o in &mut self.obstacles { o.0 -= v * DT; } for c in &mut self.coins { c.0 -= v * DT; }
         self.obstacles.retain(|o| o.0 + o.1 > -50.0); self.coins.retain(|c| c.0 > -50.0);
         self.next -= DT;

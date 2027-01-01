@@ -26,8 +26,9 @@ pub fn noise(x: f32, z: f32, seed: u32) -> f32 {
     let (xi, zi) = (x.floor(), z.floor()); let (fx, fz) = (x - xi, z - zi);
     let (u, v) = (fx * fx * (3.0 - 2.0 * fx), fz * fz * (3.0 - 2.0 * fz));
     let (xi, zi) = (xi as i32, zi as i32);
-    let a = hash(xi, zi, seed) + (hash(xi + 1, zi, seed) - hash(xi, zi, seed)) * u;
-    let b = hash(xi, zi + 1, seed) + (hash(xi + 1, zi + 1, seed) - hash(xi, zi + 1, seed)) * u;
+    let (xn, zn) = (xi.wrapping_add(1), zi.wrapping_add(1)); // saturated hostile coordinates must not overflow
+    let a = hash(xi, zi, seed) + (hash(xn, zi, seed) - hash(xi, zi, seed)) * u;
+    let b = hash(xi, zn, seed) + (hash(xn, zn, seed) - hash(xi, zn, seed)) * u;
     a + (b - a) * v
 }
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 { let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }

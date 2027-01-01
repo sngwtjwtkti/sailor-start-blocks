@@ -16,7 +16,8 @@
     0.26,
     0.25
    ],
-   "rough": 0.72
+   "rough": 0.72,
+   "scan": "paving"
   },
   "roles": {
    "wood": {
@@ -53,11 +54,11 @@
    },
    "concrete": {
     "color": [
-     0.95,
-     0.94,
-     0.9
+     1.0,
+     0.97,
+     0.95
     ],
-    "surface": "concrete"
+    "surface": "brick"
    },
    "plastic": {
     "color": [
@@ -113,7 +114,7 @@
      0.88,
      0.82
     ],
-    "surface": "concrete"
+    "surface": "plaster"
    },
    "foliage": {
     "color": [
@@ -142,7 +143,8 @@
     0.88,
     0.72
    ],
-   "rough": 0.9
+   "rough": 0.9,
+   "scan": "gravel"
   },
   "roles": {
    "wood": {

@@ -35,8 +35,10 @@ jobs:
       - name: Compile all engine targets
         run: cargo check --manifest-path sailor-engine/engine-core/Cargo.toml --all-targets
 
+      - name: Install a software Vulkan driver for the GPU tests
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1
       - name: Run engine tests
-        run: cargo test --manifest-path sailor-engine/engine-core/Cargo.toml -- --nocapture
+        run: cargo test --release --manifest-path sailor-engine/engine-core/Cargo.toml
 
       - name: Run Clippy
         run: cargo clippy --manifest-path sailor-engine/engine-core/Cargo.toml --all-targets
@@ -44,7 +46,7 @@ jobs:
       - name: Generate SG-004 interchange for all six pilots
         run: |
           mkdir -p artifacts/sg004
-          cargo run --manifest-path sailor-engine/engine-core/Cargo.toml -- --sg004 artifacts/sg004/sg004-report.json --cells 64
+          cargo run --release --manifest-path sailor-engine/engine-core/Cargo.toml -- --sg004 artifacts/sg004/sg004-report.json --cells 64
 
       - name: Upload SG-004 interchange artifacts
         if: always()

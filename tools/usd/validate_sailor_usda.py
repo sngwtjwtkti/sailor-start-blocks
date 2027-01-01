@@ -57,9 +57,9 @@ def validate(path: pathlib.Path) -> tuple[int, int, int]:
     api = UsdGeom.PrimvarsAPI(mesh)
     joint_indices = api.GetPrimvar("skel:jointIndices")
     joint_weights = api.GetPrimvar("skel:jointWeights")
-    if not joint_indices or not joint_indices.IsValid():
+    if not joint_indices or not joint_indices.IsDefined():
         fail(path, "missing skel:jointIndices primvar")
-    if not joint_weights or not joint_weights.IsValid():
+    if not joint_weights or not joint_weights.IsDefined():
         fail(path, "missing skel:jointWeights primvar")
     if joint_indices.GetInterpolation() != UsdGeom.Tokens.vertex:
         fail(path, "jointIndices interpolation must be vertex")

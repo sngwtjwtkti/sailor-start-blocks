@@ -21,6 +21,33 @@ pub fn two_bone(a: Vec3, b: Vec3, c: Vec3, target: Vec3, pole: Vec3) -> (Vec3, V
     (mid, a + dir * d, reached)
 }
 
+/// Bend (flexion) angle at the mid joint: 0 when the limb is straight, pi when folded flat.
+pub fn bend_angle(a: Vec3, b: Vec3, c: Vec3) -> f32 {
+    let (u, w) = ((a - b).normalize_or_zero(), (c - b).normalize_or_zero());
+    std::f32::consts::PI - u.dot(w).clamp(-1.0, 1.0).acos()
+}
+
+/// Two-bone IK that respects the mid joint's hinge range `bend = (lo, hi)` in radians of flexion.
+/// A target that would hyper-extend or over-fold the joint is pulled along the same direction to
+/// the nearest reachable distance, so the limb stays inside its range and lengths stay exact.
+/// Returns (mid, end, reached) where `reached` is false if reach or the range clamped the target.
+pub fn two_bone_limited(a: Vec3, b: Vec3, c: Vec3, target: Vec3, pole: Vec3, bend: (f32, f32)) -> (Vec3, Vec3, bool) {
+    let (l1, l2) = ((b - a).length(), (c - b).length());
+    let to = target - a; let d_raw = to.length();
+    if l1 < 1e-9 || l2 < 1e-9 || d_raw < 1e-9 { return two_bone(a, b, c, target, pole); }
+    let dir = to / d_raw;
+    let lo_d = (l1 - l2).abs() + 1e-6; let hi_d = (l1 + l2) * 0.99999;
+    let d = d_raw.clamp(lo_d, hi_d);
+    let cos_i = ((l1 * l1 + l2 * l2 - d * d) / (2.0 * l1 * l2)).clamp(-1.0, 1.0);
+    let bend_now = std::f32::consts::PI - cos_i.acos();
+    let (lo, hi) = (bend.0.min(bend.1).max(0.0), bend.0.max(bend.1).min(std::f32::consts::PI));
+    let bend_c = bend_now.clamp(lo, hi);
+    if (bend_c - bend_now).abs() < 1e-7 { return two_bone(a, b, c, target, pole); }
+    let d_c = (l1 * l1 + l2 * l2 + 2.0 * l1 * l2 * bend_c.cos()).max(0.0).sqrt().clamp(lo_d, hi_d);
+    let (m, e, _) = two_bone(a, b, c, a + dir * d_c, pole);
+    (m, e, false)
+}
+
 /// FABRIK on a chain of points with fixed root. Returns positions and the final end error.
 pub fn fabrik(points: &[Vec3], target: Vec3, iters: usize, tol: f32) -> (Vec<Vec3>, f32) {
     let n = points.len(); let mut p = points.to_vec();

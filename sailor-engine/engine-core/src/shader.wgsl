@@ -318,10 +318,11 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     // Synthesized detail layer, always sampled (uniform control flow): character skin/cloth, world metal/rock/leaf, terrain rock.
     let humanoid = (i.surface & HUMANOID_FLAG) != 0u;
     let region = i.region; // flat material regions; uv.y remains the smoothly varying paint/iris coordinate
-    let world_tri = (layer >= 6 && layer <= 12) || layer >= 18;
+    let custom_ground = terrain && g.ground2.w > 0.5;
+    let world_tri = (layer >= 6 && layer <= 12) || layer >= 18 || custom_ground;
     var dl = layer; var dp = i.world * i.params.z * 0.5; var tn = n;
     if (humanoid) { let skinlike = region == 0 || region == 13; dl = select(5, 4, skinlike); dp = i.obj * select(9.0, 5.0, skinlike); tn = normalize(i.obj - vec3<f32>(0.0, i.obj.y, 0.0) + vec3<f32>(0.0, 0.3, 0.0)); }
-    if (terrain) { dl = 7; dp = i.world * 0.55; }
+    if (terrain) { dl = select(7, 18 + i32(round(g.ground2.w - 1.0)), custom_ground); dp = select(i.world * 0.55, i.world * 0.5, custom_ground); }
     let tw = tri_weights(select(n, tn, humanoid));
     // Parallax (bump offset): each triplanar projection shifts its lookup along the view direction by the height map, so relief has depth up close.
     let vw = normalize(g.eye.xyz - i.world); let ps = select(0.0, 0.035, world_tri);
@@ -334,6 +335,14 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let tny = textureSample(normal_map, material_sampler, py, dl).xyz * 2.0 - 1.0;
     let tnz = textureSample(normal_map, material_sampler, pz, dl).xyz * 2.0 - 1.0;
     let detail_n = tri_normal(n, tri_weights(n), tnx, tny, tnz);
+    // Second scale of the same scan (5.3x finer, offset): breaks the tile repeat and multiplies apparent texel density, for the price of six taps.
+    let k2 = 5.3; let o2 = vec3<f32>(0.37, 0.61, 0.83);
+    let q2x = (dp.zy + o2.xy) * k2; let q2y = (dp.xz + o2.yz) * k2; let q2z = (dp.xy + o2.zx) * k2;
+    let da = textureSample(albedo_map, material_sampler, q2x, dl).rgb * tw.x + textureSample(albedo_map, material_sampler, q2y, dl).rgb * tw.y + textureSample(albedo_map, material_sampler, q2z, dl).rgb * tw.z;
+    let dn1 = textureSample(normal_map, material_sampler, q2x, dl).xyz * 2.0 - 1.0; let dn2 = textureSample(normal_map, material_sampler, q2y, dl).xyz * 2.0 - 1.0; let dn3 = textureSample(normal_map, material_sampler, q2z, dl).xyz * 2.0 - 1.0;
+    let fine_n = tri_normal(n, tw, dn1, dn2, dn3);
+    let scan_on = world_tri && dl >= 18;
+    let fine_mix = select(0.0, 1.0, scan_on);
     // Uniform derivative evaluation avoids derivative-uniformity violations across material boundaries.
     let mh=micro_relief(i.obj,region==13);
     let wx=dpdx(i.world); let wy=dpdy(i.world); let hx=dpdx(mh); let hy=dpdy(mh);
@@ -418,8 +427,8 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         if (skin) { n=normalize(mix(n,micro_n,0.25+g.ambient.w*0.5)); }
     }
     if (world_tri) {
-        base = ta * pow(i.color.rgb, vec3<f32>(2.2)); roughness = clamp(i.params.x * to.g, 0.07, 1.0); metallic = clamp(i.params.y * to.b, 0.0, 1.0);
-        orm = vec3<f32>(to.r, 1.0, 0.0); n = detail_n;
+        base = ta * mix(vec3<f32>(1.0), vec3<f32>(0.55) + da * 0.9, 0.55 * fine_mix) * pow(i.color.rgb, vec3<f32>(2.2)); roughness = clamp(i.params.x * to.g, 0.07, 1.0); metallic = clamp(i.params.y * to.b, 0.0, 1.0);
+        orm = vec3<f32>(to.r, 1.0, 0.0); n = normalize(detail_n + (fine_n - n) * 0.65 * fine_mix);
         // Break up tiling and ground the object: slow tone drift, grime pooling near the ground, rain streaks down upper faces.
         let drift = t_noise(i.world.x * 0.21 + i.world.z * 0.17, i.world.y * 0.23, 71u);
         let grime = 1.0 - 0.4 * exp(-max(i.world.y, 0.0) / 0.45);
@@ -458,9 +467,12 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
             let pn = t_noise(i.world.x * 0.35, i.world.z * 0.35, 53u) * 0.6 + t_noise(i.world.x * 1.7, i.world.z * 1.7, 59u) * 0.4;
             let own = mix(g.ground.rgb, g.ground2.rgb, smoothstep(0.35, 0.65, pn)) * (0.88 + 0.24 * t_noise(i.world.x * 2.3, i.world.z * 2.3, 61u) * t_noise(i.world.x * 0.9, i.world.z * 0.9, 67u));
             let flat = smoothstep(0.55, 0.8, n.y);
-            base = mix(base, own, flat); roughness = mix(roughness, g.ground.w, flat);
+            let lum = dot(ta, vec3<f32>(0.3333)) / 0.30; let lum2 = dot(da, vec3<f32>(0.3333)) / 0.30;
+            let scanned = own * clamp(mix(lum, lum * lum2, 0.6), 0.25, 2.2);
+            base = mix(base, scanned, flat); roughness = mix(roughness, clamp(g.ground.w * (0.55 + to.g * 0.7), 0.2, 1.0), flat);
         } orm = vec3<f32>(mix(1.0, to.r, w.z), 1.0, 0.0);
-        n = normalize(mix(n, detail_n, w.z)); // rock grain and cracks on steep faces and boulders
+        if (custom_ground) { n = normalize(mix(n, normalize(detail_n + (fine_n - n) * 0.85), smoothstep(0.55, 0.8, n.y))); }
+        n = normalize(mix(n, detail_n, select(w.z, 0.0, custom_ground))); // rock grain and cracks on steep faces and boulders
     }
     if (water) {
         n = water_normal(i.world.xz, g.sky.w); if (!front) { n = -n; }

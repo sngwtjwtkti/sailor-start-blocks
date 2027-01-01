@@ -1,5 +1,5 @@
 //! Inverse kinematics: FABRIK chains with length preservation, look-at with angular limits, and terrain foot planting (pelvis drop + two-bone legs).
-use crate::rigging::two_bone_ik;
+use crate::rigging::{two_bone_ik_limited, KNEE_BEND};
 use glam::{Quat, Vec3};
 
 /// FABRIK. `joints` are world positions root→tip; segment lengths are preserved. Returns whether the tip reached the target.
@@ -27,7 +27,7 @@ pub struct FootPlant { pub hip: Vec3, pub knee: Vec3, pub foot: Vec3, pub pelvis
 pub fn plant_leg(hip: Vec3, knee: Vec3, foot: Vec3, foot_h: f32, ground: &dyn Fn(f32, f32) -> f32, forward: Vec3) -> FootPlant {
     let target = Vec3::new(foot.x, ground(foot.x, foot.z) + foot_h, foot.z); let reach = hip.distance(knee) + knee.distance(foot);
     let drop = (hip.distance(target) - reach).max(0.0); // how much the leg is overextended; the caller lowers the pelvis by this
-    let (k, f) = two_bone_ik(hip, knee, foot, target, hip + forward * 10.0 + knee - hip);
+    let (k, f) = two_bone_ik_limited(hip, knee, foot, target, hip + forward * 10.0 + knee - hip, KNEE_BEND);
     FootPlant { hip, knee: k, foot: f, pelvis_drop: drop }
 }
 /// Pelvis offset for two planted legs: lower the pelvis by the larger foot drop so neither leg overextends, never raise it.
