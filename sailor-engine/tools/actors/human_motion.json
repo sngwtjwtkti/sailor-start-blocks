@@ -1,0 +1,9 @@
+{ "clips": [
+  {"name": "idle", "src": "113_21", "range": [3, 11], "loop": true, "center_head": true},
+  {"name": "wait", "src": "137_41", "range": [34.3, 38.6], "loop": true},
+  {"name": "walk", "src": "137_29", "cycle": [0.9, 1.35], "min_speed": 1.0},
+  {"name": "jog", "src": "16_35", "cycle": [0.6, 0.9], "min_speed": 2.4},
+  {"name": "run", "src": "35_22", "cycle": [0.6, 0.85], "min_speed": 3.2},
+  {"name": "jump", "src": "16_05", "range": [0.2, 2.4], "jump": true},
+  {"name": "strike", "src": "02_05", "range": [1.0, 2.3]}
+] }

@@ -18,6 +18,9 @@ pub struct Player {
 
 
 /// Load a Sailor game and attach it to a canvas. Rejects with a JSON list of problems if the game is invalid.
+/// Hands the player a `.motion` file (captured movement) it fetched, before `start`.
+#[wasm_bindgen]
+pub fn provide_motion(name: &str, bytes: &[u8]) -> Result<(), JsValue> { actormotion::provide(name, bytes).map(|_| ()).map_err(|e| JsValue::from_str(&e)) }
 /// Hands the player an `.actor` file it fetched, before `start`. `name` is what the game calls it in `player.character`.
 #[wasm_bindgen]
 pub fn provide_actor(name: &str, bytes: &[u8]) -> Result<(), JsValue> { actor::provide(name, bytes).map(|_| ()).map_err(|e| JsValue::from_str(&e)) }

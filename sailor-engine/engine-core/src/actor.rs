@@ -1,7 +1,7 @@
 //! Game-ready actors: one skinned mesh holding body, sewn garments, hair, brows, lashes, eyes and shoes (baked by `tools/actors/bake_actor.py`).
-//! This is the bridge between the character lab and the games: a project names an actor (`player.character`), the renderer uploads it, and the
-//! sim's own animation rig (walk, run, jump, IK, foot lock) drives the actor's 53 bones every frame.
-use crate::{animation::Rig, mesh::Vertex};
+//! This is the bridge between the character lab and the games: a project names an actor (`player.character`), the renderer uploads it, and and
+//! `actormotion` moves its 53 bones with captured human motion.
+use crate::mesh::Vertex;
 use glam::{Mat4, Quat, Vec3};
 use std::sync::{atomic::{AtomicU32, Ordering}, Arc, Mutex};
 
@@ -12,18 +12,19 @@ pub struct Part { pub name: String, pub verts: usize, pub tris: usize }
 #[derive(Clone, Debug, serde::Deserialize)]
 struct Header { name: String, bones: Vec<BoneDef>, verts: usize, tris: usize, parts: Vec<Part> }
 
-/// Which runtime joint(s) turn a bone: blend from joint `a` to joint `b` by `t`; `aim` = bring the bone's rest direction onto this direction first (the lab's A-pose -> the rig's relaxed arms).
-#[derive(Clone, Copy, Debug)]
-struct Drive { a: usize, b: usize, t: f32, align: Quat }
 #[derive(Clone, Debug)]
-pub struct Actor { pub name: String, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub parts: Vec<Part>, names: Vec<String>, parent: Vec<Option<usize>>, head: Vec<Vec3>, drive: Vec<Drive>, feet: [usize; 2], leg: f32 }
+pub struct Actor { pub name: String, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub parts: Vec<Part>, names: Vec<String>, parent: Vec<Option<usize>>, head: Vec<Vec3>, curl: Vec<Quat>, hip: usize, thigh: [usize; 2], calf: [usize; 2], foot: [usize; 2], leg: f32 }
 
+/// Actors that ship with the engine.
+pub const BUILT_IN: [&str; 1] = ["ava"];
 const STRIDE: usize = 36;
 const MAX_VERTS: usize = 400_000;
-/// Mesh slot of the loaded actor (0 = none): it sits right after the game's own shape recipes.
-static MESH: AtomicU32 = AtomicU32::new(0);
+/// Mesh slots of the actors a game uses: first slot and how many (0 = none). They sit right after the game's own shape recipes.
+static FIRST: AtomicU32 = AtomicU32::new(0);
+static COUNT: AtomicU32 = AtomicU32::new(0);
+static CAST: Mutex<Vec<String>> = Mutex::new(vec![]);
 static STORE: Mutex<Vec<(String, Arc<Actor>)>> = Mutex::new(vec![]);
-pub fn is_actor_mesh(id: u32) -> bool { id != 0 && id == MESH.load(Ordering::Relaxed) }
+pub fn is_actor_mesh(id: u32) -> bool { let f = FIRST.load(Ordering::Relaxed); id >= f && id < f + COUNT.load(Ordering::Relaxed) }
 
 impl Actor {
     pub fn parse(b: &[u8]) -> Result<Self, String> {
@@ -45,85 +46,89 @@ impl Actor {
         if indices.iter().any(|i| *i as usize >= h.verts) { return Err("actor triangle points outside the mesh".into()); }
         let names: Vec<String> = h.bones.iter().map(|x| x.name.clone()).collect(); let head: Vec<Vec3> = h.bones.iter().map(|x| x.head.into()).collect(); let tail: Vec<Vec3> = h.bones.iter().map(|x| x.tail.into()).collect();
         let at = |n: &str| names.iter().position(|x| x == n).ok_or(format!("actor has no bone `{n}`"));
-        let rest = Rig::body(); let dir = |a: usize, b: usize| (rest.bind_world[b].w_axis - rest.bind_world[a].w_axis).truncate().normalize();
-        let mut drive: Vec<Drive> = vec![Drive { a: 0, b: 0, t: 0.0, align: Quat::IDENTITY }; names.len()];
-        for (i, n) in names.iter().enumerate() {
-            let left = n.ends_with("_l"); let (sh, hip) = if left { (3, 9) } else { (6, 12) }; let stem = n.trim_end_matches("_l").trim_end_matches("_r");
-            let aim = |from: Vec3, to: Vec3| Quat::from_rotation_arc(from.normalize_or(to), to); let side = if left { -1.0 } else { 1.0 };
-            let d = match stem {
-                "Root" | "pelvis" => (0, 0, 0.0, Quat::IDENTITY), "spine_01" => (0, 1, 0.33, Quat::IDENTITY), "spine_02" => (0, 1, 0.66, Quat::IDENTITY), "spine_03" | "clavicle" => (1, 1, 0.0, Quat::IDENTITY),
-                "neck_01" => (1, 2, 0.5, Quat::IDENTITY), "head" => (2, 2, 0.0, Quat::IDENTITY),
-                "upperarm" => (sh, sh, 0.0, aim(tail[i] - head[i], dir(sh, sh + 1))),
-                "lowerarm" | "hand" => { let fore = at(if left { "lowerarm_l" } else { "lowerarm_r" })?; (sh + 1, sh + 1, 0.0, aim(tail[fore] - head[fore], Vec3::new(side * 0.10, -1.0, 0.0).normalize())) }
-                "thigh" | "calf" => (hip + (stem == "calf") as usize, hip + (stem == "calf") as usize, 0.0, aim(tail[i] - head[i], Vec3::NEG_Y)), "foot" | "ball" => (hip + 2, hip + 2, 0.0, Quat::IDENTITY),
-                _ => { let p = h.bones[i].parent.unwrap_or(0); let q = drive[p]; (q.a, q.b, q.t, q.align) } // fingers ride on the hand
-            };
-            drive[i] = Drive { a: d.0, b: d.1, t: d.2, align: d.3 };
-        }
-        let (fl, fr, tl) = (at("foot_l")?, at("foot_r")?, at("thigh_l")?); let leg = (head[tl] - head[fl]).length() / 0.84;
-        Ok(Self { name: h.name, vertices, indices, parts: h.parts, parent: h.bones.iter().map(|x| x.parent).collect(), names, head, drive, feet: [fl, fr], leg })
+        let pair = |n: &str| Ok::<_, String>([at(&format!("{n}_l"))?, at(&format!("{n}_r"))?]); let (thigh, calf, foot) = (pair("thigh")?, pair("calf")?, pair("foot")?);
+        let leg = head[thigh[0]].distance(head[calf[0]]) + head[calf[0]].distance(head[foot[0]]);
+        // Relaxed hands: every finger joint bends a little toward the palm, more toward the little finger. The bend axis is the knuckle line.
+        let mut curl = vec![Quat::IDENTITY; names.len()];
+        for s in ["l", "r"] { if let (Ok(a), Ok(z), Ok(tip), Ok(th)) = (at(&format!("index_01_{s}")), at(&format!("pinky_01_{s}")), at(&format!("middle_02_{s}")), at(&format!("thumb_02_{s}"))) {
+            let knuckles = (head[z] - head[a]).normalize_or(Vec3::Z); let along = (head[tip] - head[at(&format!("middle_01_{s}"))?]).normalize_or(Vec3::NEG_Y); let palm = { let n = knuckles.cross(along); if n.dot(tail[th] - head[a]) < 0.0 { -n } else { n } };
+            let axis = along.cross(palm).normalize_or(Vec3::X);
+            for (f, more) in [("index", 0.8f32), ("middle", 1.0), ("ring", 1.15), ("pinky", 1.3)] { for (j, deg) in [("01", 22.0f32), ("02", 30.0), ("03", 20.0)] { if let Ok(b) = at(&format!("{f}_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, (deg * more).to_radians()); } } }
+            for j in ["02", "03"] { if let Ok(b) = at(&format!("thumb_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, 0.22); } } } }
+        Ok(Self { name: h.name, vertices, indices, parts: h.parts, parent: h.bones.iter().map(|x| x.parent).collect(), hip: at("pelvis")?, names, head, curl, thigh, calf, foot, leg })
     }
     pub fn bones(&self) -> usize { self.names.len() }
-    /// Skin palette for the rig's current pose: same rotations as the runtime rig, the actor's own bone lengths, feet kept at the height the rig put them.
-    pub fn palette(&self, rig: &Rig) -> Vec<Mat4> {
-        if rig.world.len() < 15 { return vec![Mat4::IDENTITY; self.names.len()]; }
-        let r = |j: usize| Quat::from_mat4(&rig.world[j]).normalize(); let drop = |j: usize| (rig.world[j].w_axis - rig.bind_world[j].w_axis).truncate();
-        let rot: Vec<Quat> = self.drive.iter().map(|d| (if d.a == d.b { r(d.a) } else { r(d.a).slerp(r(d.b), d.t) } * d.align).normalize()).collect();
-        let mut at = vec![Vec3::ZERO; rot.len()];
-        for i in 0..rot.len() { at[i] = match self.parent[i] { None => self.head[i] + drop(0) * self.leg, Some(p) => at[p] + rot[p] * (self.head[i] - self.head[p]) }; }
-        // The actor's legs start wider and straighter than the rig's: settle the whole body so its lower foot is exactly as high as the rig's lower foot.
-        let want = drop(11).y.min(drop(14).y); let have = self.feet.iter().map(|&f| at[f].y - self.head[f].y).fold(f32::MAX, f32::min); let lift = Vec3::Y * (want - have);
-        (0..rot.len()).map(|i| Mat4::from_rotation_translation(rot[i], at[i] + lift) * Mat4::from_translation(-self.head[i])).collect()
+    pub fn bone(&self, n: &str) -> Option<usize> { self.names.iter().position(|x| x == n) }
+    pub fn motion_name(&self) -> &str { "human" }
+    pub fn foot(&self, k: usize) -> usize { self.foot[k] }
+    pub fn head(&self, b: usize) -> Vec3 { self.head[b] }
+    pub fn pelvis(&self) -> usize { self.hip }
+    pub fn leg(&self) -> f32 { self.leg }
+    pub fn head_at(&self, at: &[Vec3], k: usize) -> Vec3 { at[self.thigh[k]] }
+    /// Spreads the captured bones' global rotations over the whole skeleton (fingers ride on the hand, relaxed). Also returns the pelvis rest position.
+    pub fn global(&self, bones: &[String], q: &[Quat]) -> (Vec<Quat>, Vec3) {
+        let mut rot = vec![Quat::IDENTITY; self.names.len()];
+        for i in 0..rot.len() { rot[i] = match bones.iter().position(|b| *b == self.names[i]) { Some(k) => q[k], None => self.parent[i].map_or(Quat::IDENTITY, |p| rot[p]) * self.curl[i] }; }
+        (rot, self.head[self.hip])
     }
+    /// Bone positions for these rotations, with the pelvis at `hip`.
+    pub fn place(&self, rot: &[Quat], hip: Vec3) -> Vec<Vec3> {
+        let mut at = vec![Vec3::ZERO; rot.len()];
+        for i in 0..rot.len() { at[i] = if i == self.hip { hip } else { match self.parent[i] { None => self.head[i], Some(p) => at[p] + rot[p] * (self.head[i] - self.head[p]) } }; }
+        at
+    }
+    /// Two-bone leg solve: the ankle goes to `goal`, the knee keeps bending the way it already does, the foot keeps its own rotation.
+    pub fn solve_leg(&self, rot: &mut [Quat], at: &[Vec3], k: usize, goal: Vec3) {
+        let (t, c, f) = (self.thigh[k], self.calf[k], self.foot[k]); let (h, kn, an) = (at[t], at[c], at[f]); let (l1, l2) = (self.head[t].distance(self.head[c]), self.head[c].distance(self.head[f]));
+        let v = goal - h; let d = v.length().clamp((l1 - l2).abs() + 0.02, (l1 + l2) * 0.9985); let u = v.normalize_or(Vec3::NEG_Y);
+        let b = kn - h; let fwd = rot[self.hip] * Vec3::NEG_Z; let bend = (b - u * b.dot(u)) + fwd * 0.03; let bend = (bend - u * bend.dot(u)).normalize_or(fwd); // a straight leg still knows which way the knee goes
+        let x = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d); let y = (l1 * l1 - x * x).max(0.0).sqrt(); let k2 = h + u * x + bend * y; let a2 = h + u * d;
+        rot[t] = (Quat::from_rotation_arc((kn - h).normalize_or(Vec3::NEG_Y), (k2 - h).normalize_or(Vec3::NEG_Y)) * rot[t]).normalize();
+        rot[c] = (Quat::from_rotation_arc((an - kn).normalize_or(Vec3::NEG_Y), (a2 - k2).normalize_or(Vec3::NEG_Y)) * rot[c]).normalize();
+    }
+    pub fn skin(&self, rot: &[Quat], at: &[Vec3]) -> Vec<Mat4> { (0..rot.len()).map(|i| Mat4::from_rotation_translation(rot[i], at[i]) * Mat4::from_translation(-self.head[i])).collect() }
 }
 
+/// Reads `<name>.<ext>` from SAILOR_ACTORS or the engine's own actor folder (native builds; the browser hands files over with `provide`).
+pub fn file(name: &str, ext: &str) -> Result<Vec<u8>, String> {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') { return Err(format!("`{name}` is not an actor name")); }
+    #[cfg(not(target_arch = "wasm32"))] {
+        let dir = crate::envx::var("SAILOR_ACTORS").ok(); let dirs = [dir.as_deref().unwrap_or("assets/actors"), "assets/actors", "sailor-engine/engine-core/assets/actors", concat!(env!("CARGO_MANIFEST_DIR"), "/assets/actors")];
+        for d in dirs { if let Ok(b) = std::fs::read(format!("{d}/{name}.{ext}")) { return Ok(b); } }
+    }
+    Err(format!("no {ext} file called `{name}`"))
+}
 /// Registers an actor from bytes (the web player fetches the file; tests pass it directly).
 pub fn provide(name: &str, bytes: &[u8]) -> Result<Arc<Actor>, String> {
     let a = Arc::new(Actor::parse(bytes)?); let mut s = STORE.lock().unwrap(); s.retain(|x| x.0 != name); s.push((name.into(), a.clone())); Ok(a)
 }
-/// A registered actor, or `<SAILOR_ACTORS or assets/actors>/<name>.actor` on native builds.
+/// A registered actor, or `<name>.actor` from disk on native builds.
 pub fn load(name: &str) -> Result<Arc<Actor>, String> {
     if let Some(a) = STORE.lock().unwrap().iter().find(|x| x.0 == name) { return Ok(a.1.clone()); }
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') { return Err(format!("`{name}` is not an actor name")); }
-    #[cfg(not(target_arch = "wasm32"))] {
-        let dir = crate::envx::var("SAILOR_ACTORS").ok(); let dirs = [dir.as_deref().unwrap_or("assets/actors"), "assets/actors", "sailor-engine/engine-core/assets/actors", concat!(env!("CARGO_MANIFEST_DIR"), "/assets/actors")];
-        for d in dirs { if let Ok(b) = std::fs::read(format!("{d}/{name}.actor")) { return provide(name, &b); } }
-    }
-    Err(format!("no actor called `{name}`"))
+    provide(name, &file(name, "actor")?)
 }
-/// The game's own meshes: its shape recipes, then its player actor. Call once before the renderer is built.
+/// Every actor a project names, each once: the player first, then templates in name order.
+pub fn cast(p: &crate::game::Project) -> Vec<String> {
+    let mut v: Vec<String> = vec![]; for n in p.player.character.iter().chain(p.templates.values().filter_map(|t| t.character.as_ref())) { if !v.contains(n) { v.push(n.clone()); } } v
+}
+/// The game's own meshes: its shape recipes, then its actors. Call once before the renderer is built.
 pub fn game_meshes(p: &crate::game::Project) -> Vec<(Vec<Vertex>, Vec<u32>)> {
-    let mut m = crate::sdfmodel::game_meshes(&p.models); MESH.store(0, Ordering::Relaxed);
-    if let Some(n) = &p.player.character { match load(n) {
-        Ok(a) => { MESH.store(crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32, Ordering::Relaxed); m.push((a.vertices.clone(), a.indices.clone())); }
-        Err(e) => eprintln!("{e}; using the built-in character") } }
-    m
+    let mut m = crate::sdfmodel::game_meshes(&p.models); let mut names = vec![]; FIRST.store(crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32, Ordering::Relaxed);
+    for n in cast(p) { match load(&n) { Ok(a) => { m.push((a.vertices.clone(), a.indices.clone())); names.push(n); } Err(e) => eprintln!("{e}; using the plain shape") } }
+    COUNT.store(names.len() as u32, Ordering::Relaxed); *CAST.lock().unwrap() = names; m
 }
-/// Redirects the player's draw to the actor once its mesh is on the GPU.
-pub fn dress(actor: &Actor, rig: &Rig, d: &mut crate::sim::DrawItem) {
-    let id = MESH.load(Ordering::Relaxed); if id == 0 { return; }
-    d.mesh_id = id; d.skin = actor.palette(rig);
-}
+/// GPU mesh slot of a loaded actor.
+pub fn mesh_of(name: &str) -> Option<u32> { CAST.lock().unwrap().iter().position(|n| n == name).map(|i| FIRST.load(Ordering::Relaxed) + i as u32) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     fn ava() -> Arc<Actor> { load("ava").expect("the built-in actor loads") }
-    fn posed(a: &Actor, rig: &Rig) -> Vec<Vec3> { let m = a.palette(rig);
-        a.vertices.iter().map(|v| (0..4).map(|k| m[v.joints[k] as usize].transform_point3(v.pos.into()) * v.weights[k]).sum()).collect() }
     #[test] fn the_actor_is_a_dressed_person() {
         let a = ava(); let (lo, hi) = a.vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), v| (l.min(v.pos.into()), h.max(v.pos.into())));
         assert!(lo.y.abs() < 0.01, "stands on the ground: {lo}"); assert!((1.6..1.95).contains(&hi.y), "height {hi}"); assert_eq!(a.bones(), 53);
         for n in ["body", "hair", "eyes", "eyebrows", "shoes", "slim_pants"] { assert!(a.parts.iter().any(|p| p.name == n), "missing {n}"); }
         assert!(a.vertices.iter().all(|v| (v.weights.iter().sum::<f32>() - 1.0).abs() < 1e-4));
-    }
-    #[test] fn walking_keeps_the_feet_on_the_ground_and_the_mesh_whole() {
-        let a = ava(); let mut rig = Rig::humanoid(); let rest: Vec<f32> = a.indices.chunks(3).map(|t| (Vec3::from(a.vertices[t[0] as usize].pos) - Vec3::from(a.vertices[t[1] as usize].pos)).length()).collect();
-        for speed in [0.0f32, 1.5, 6.0] { for _ in 0..90 { rig.step(1.0 / 60.0, speed, true, 0.0); }
-            let p = posed(&a, &rig); let low = p.iter().map(|v| v.y).fold(f32::MAX, f32::min); assert!((-0.06..0.06).contains(&low), "speed {speed}: lowest point {low}");
-            let far = a.indices.chunks(3).zip(&rest).map(|(t, r)| (p[t[0] as usize] - p[t[1] as usize]).length() - r).fold(0.0, f32::max); assert!(far < 0.12, "speed {speed}: an edge tore by {far} m"); }
-        // arms hang down instead of staying in the lab's A-pose
-        let hand = a.names.iter().position(|n| n == "hand_l").unwrap(); let m = a.palette(&Rig::humanoid())[hand].transform_point3(a.head[hand]); assert!(m.x.abs() < 0.42 && m.y < 0.95, "hand at {m}");
     }
     #[test] fn broken_files_are_refused_not_crashed_on() {
         let good = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/actors/ava.actor")).unwrap();

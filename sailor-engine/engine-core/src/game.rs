@@ -198,7 +198,7 @@ pub enum Physics { Static, Dynamic }
 
 impl Template {
     /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
-    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
+    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -215,6 +215,8 @@ pub struct Template {
     /// Draw this named shape recipe (from `models`) instead of a box/sphere. Collision uses the recipe's own bounds (size is ignored);
     /// a placement's y is the ground point under the model.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub model: Option<String>,
+    /// Draw this thing as a person: an actor name (`ava`...), moved by captured human motion as its behaviour moves it. Use a box about 0.35 x 0.86 x 0.35 as its hit volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub character: Option<String>,
     /// What the surface is made of. Default: the plain look of the shape.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub surface: Option<Surface>,
     /// Light the object gives off (neon, screens, lava): 0 = none, 1 = bright, up to 20 = blinding. Only the colour tint is used, so pick a vivid colour.
@@ -512,9 +514,11 @@ impl Project {
         let ctx = Ctx { ads: &ad_ids, monet: self.monetization.is_some(), strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
         for (name, m) in &self.models { for s in m.issues() { v.push(Issue::err(format!("models.{name}"), s)); } }
         if self.models.len() > 96 { v.push(Issue::err("models", "at most 96 models per game")); }
+        if let Some(n) = &self.player.character { if let Err(e) = crate::actor::load(n) { v.push(Issue::err("player.character", format!("{e}. Built-in actors: {}", crate::actor::BUILT_IN.join(", ")))); } }
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
             if let Some(m) = &t.model { if !self.models.contains_key(m) { v.push(Issue::err(format!("{p}.model"), format!("unknown model '{m}'. Defined models: {}", names(self.models.keys())))); } }
+            if let Some(n) = &t.character { if let Err(e) = crate::actor::load(n) { v.push(Issue::err(format!("{p}.character"), format!("{e}. Built-in actors: {}", crate::actor::BUILT_IN.join(", ")))); } }
             if !(fin(t.glow) && (0.0..=20.0).contains(&t.glow)) { v.push(Issue::err(format!("{p}.glow"), "glow must be 0 to 20")); }
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }
             if t.tags.is_empty() && t.on_touch.is_empty() && t.behavior_is_static() && t.physics.is_none() { v.push(Issue::warn(&p, "has no tags, no on_touch and does nothing: nothing can refer to it")); }

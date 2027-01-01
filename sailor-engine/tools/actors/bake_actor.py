@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Bake one game-ready Sailor actor: CC0 MakeHuman/MPFB2 body + gate-passed draped garments + CC0 hair, brows, lashes, eyes, shoes
--> a single skinned mesh with per-vertex painted colour (`.actor`), which src/actor.rs loads into any game.
+"""Bake one game-ready Sailor actor: a CC0 MakeHuman/MPFB2 body of any shape with photographic skin, dressed in designed CC0 outfits and/or our own
+sewn, gate-passed garments, with CC0 hair, brows, lashes, eyes and shoes -> one skinned, textured mesh (`.actor`) that src/actor.rs loads into any game.
 
-  bake_actor.py recipe.json --mpfb <anny>/src/anny/data/mpfb2 --assets <assets-mh> --drapes <dir with cloth-N> --out ava.actor
+  bake_actor.py recipe.json --mpfb <anny>/src/anny/data/mpfb2 --assets <MakeHuman system assets, CC0> --drapes <dir with cloth-N> --out ava.actor
 
-File: magic 'SACT', u32 version, u32 header bytes, header JSON {bones:[{name,parent,head}], verts, tris, parts}, then
-verts * 36 B (pos f32x3, normal i16x3, region i8 + pad, paint i16x4, joints u8x4, weights u8x4) and tris * 3 * u32.
+File: magic 'SACT', u32 version (2), u32 header bytes, header JSON {bones, verts, tris, parts, images}, then verts * 36 B (pos f32x3, normal i16x3, region i8,
+texture layer + 1 as u8 (0 = painted), paint i16x4 = linear rgb + roughness, or u, v, roughness, occlusion), joints u8x4, weights u8x4), tris * 3 * u32, then the images
+(JPEG) back to back. Texture layers: 0 skin, 1 outfit, 2 atlas (hair, shoes, eyes, brows, lashes; its alpha image cuts hair into strands).
 Coordinates: metres, Y up, feet at 0, facing -Z (the runtime's convention)."""
-import argparse, gzip, json, struct, sys
+import argparse, glob, gzip, json, struct, sys
 import numpy as np, cv2
 from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
@@ -90,11 +91,16 @@ def split_uv(pos, vt, tris):
     u, inv = np.unique(tris.reshape(-1, 2), axis=0, return_inverse=True)
     return pos[u[:, 0]], vt[u[:, 1]], inv.reshape(-1, 3), u[:, 0]
 
+def bump(img, strength):
+    """Fine relief from a photograph: pores, weave and creases are darker than their surroundings."""
+    l = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32); h = cv2.GaussianBlur(l, (0, 0), 0.8) - cv2.GaussianBlur(l, (0, 0), 6); h = np.clip(h, -18, 18) / 18
+    gx = cv2.Sobel(h, cv2.CV_32F, 1, 0, ksize=3) * strength; gy = cv2.Sobel(h, cv2.CV_32F, 0, 1, ksize=3) * strength; n = np.dstack([-gx, gy, np.ones_like(gx)]); n /= np.linalg.norm(n, axis=2, keepdims=True); return ((n * 0.5 + 0.5) * 255).round().astype(np.uint8)
+
 class Out:
-    def __init__(s): s.P = []; s.N = []; s.R = []; s.C = []; s.J = []; s.W = []; s.T = []; s.n = 0; s.parts = []
-    def add(s, name, p, n, region, paint, jw, t):
+    def __init__(s): s.L = []; s.P = []; s.N = []; s.R = []; s.C = []; s.J = []; s.W = []; s.T = []; s.n = 0; s.parts = []
+    def add(s, name, p, n, region, paint, jw, t, layer=0):
         used, inv = np.unique(t, return_inverse=True); t = inv.reshape(-1, 3) + s.n
-        s.P.append(p[used]); s.N.append(n[used]); s.R.append(np.full(len(used), region)); s.C.append(paint[used]); s.J.append(jw[0][used]); s.W.append(jw[1][used]); s.T.append(t)
+        s.L.append(np.full(len(used), layer)); s.P.append(p[used]); s.N.append(n[used]); s.R.append(np.full(len(used), region)); s.C.append(paint[used]); s.J.append(jw[0][used]); s.W.append(jw[1][used]); s.T.append(t)
         s.parts.append({'name': name, 'verts': int(len(used)), 'tris': int(len(t))}); s.n += len(used)
 
 def main():
@@ -108,21 +114,35 @@ def main():
     def depth(n): d = 0; p = rig[n]['parent']; 
     def dep(n): p = rig[n].get('parent'); return 0 if not p else 1 + dep(p)
     names = sorted(rig, key=lambda n: (dep(n), n)); ix = {n: i for i, n in enumerate(names)}
-    joint = lambda n, k: norm(np.array([rig[n][k]['default_position'][0], rig[n][k]['default_position'][2], -rig[n][k]['default_position'][1]]))
-    heads = np.array([joint(n, 'head') for n in names]); tails = np.array([joint(n, 'tail') for n in names])
+    groups, g = {}, None
+    for l in open(f'{M}/3dobjs/base.obj'):
+        if l[0] == 'g': g = l.split()[1]; groups.setdefault(g, set())
+        elif l[0] == 'f' and g and g.startswith('joint-'): groups[g].update(int(w.split('/')[0]) - 1 for w in l.split()[1:])
+    groups = {k: np.array(sorted(v)) for k, v in groups.items() if v}
+    def joint(n, k, bs): j = rig[n][k]; return bs[groups[j['cube_name']]].mean(0) if j['strategy'] == 'CUBE' else bs[np.array(j['vertex_indices'])].mean(0)
+    joints = lambda bs: (np.array([joint(n, 'head', bs) for n in names]), np.array([joint(n, 'tail', bs) for n in names]))
+    def target(name, k):
+        d = np.zeros_like(base)
+        for l in gzip.open(f'{M}/targets/{name}.target.gz', 'rt'):
+            w = l.split()
+            if len(w) == 4 and w[0] != '#': d[int(w[0])] += np.array([float(x) for x in w[1:]]) * 0.1 * s * k
+        return d
+    draped = base.copy()                                            # the body our sewn garments were simulated on
+    for name, k in R.get('body', {}).items(): base = base + target(name, k)
+    heads, tails = joints(base)
     W = np.zeros((len(allv), len(names)))
     for bn, l in wts.items():
         for vi, w in l:
             if vi < len(allv): W[vi, ix[bn]] += w
     # Face identity: blend MakeHuman macro targets into the head only, so the sewn clothes keep the exact body they were draped on.
     neck, chin = heads[ix['neck_01']][1] + 0.02, heads[ix['head']][1] + 0.015
-    d = np.zeros_like(base)
-    for name, k in R.get('face', {}).items():
-        for l in gzip.open(f'{M}/targets/{name}.target.gz', 'rt'):
-            w = l.split()
-            if len(w) == 4 and w[0] != '#': d[int(w[0])] += np.array([float(x) for x in w[1:]]) * 0.1 * s * k
+    d = sum((target(n, k) for n, k in R.get('face', {}).items()), np.zeros_like(base))
     ring = used[np.abs(base[used, 1] - chin) < 0.02]; hm = smoothstep(neck, chin + 0.03, base[:, 1])[:, None] * (np.abs(base[:, :1]) < 0.16)
-    base = base + (d - d[ring].mean(0)) * hm
+    base = base + (d - d[ring].mean(0) * (not R.get('body'))) * hm
+    low = base[used, 1].min(); base[:, 1] -= low; heads[:, 1] -= low; tails[:, 1] -= low; draped[:, 1] -= 0
+    morph = base - draped; dtree = cKDTree(draped[used]); draped_n = normals(draped, tris[:, :, 0])
+    def follow(p): dist, i = dtree.query(p, 12); q = 1 / (dist + 4e-3) ** 2; return p + (morph[used][i] * q[:, :, None]).sum(1) / q.sum(1)[:, None]
+    def reskin(p, k=8): return skin(p, k)
     bt = tris[:, :, 0]; body_n = normals(base, bt); tree = cKDTree(base[used])
     L = coo_matrix((np.ones(len(bt) * 6), (np.r_[bt[:, 0], bt[:, 1], bt[:, 2], bt[:, 1], bt[:, 2], bt[:, 0]], np.r_[bt[:, 1], bt[:, 2], bt[:, 0], bt[:, 0], bt[:, 1], bt[:, 2]])), shape=(len(allv),) * 2).tocsr()
     def pack(w):
@@ -132,12 +152,17 @@ def main():
     def rigid(n, b): w = np.zeros((n, len(names))); w[:, ix[b]] = 1; return pack(w)
     out = Out(); cover_p, cover_ok = [], []
 
-    for gi, g in enumerate(R['garments']):
-        p, uv, t = read_obj(f"{a.drapes}/{g['drape']}"); t = t[:, :, 0]
+    for gi, g in enumerate(R.get('garments', [])):
+        p, uv, t = read_obj(f"{a.drapes}/{g['drape']}"); t = t[:, :, 0]; p = follow(p)
         # Sew for real: panels are separate meshes whose seam vertices sit within ~1 mm. Weld them so shading, skinning and hems are continuous.
         pr = cKDTree(p).query_pairs(0.0035, output_type='ndarray'); lab = connected_components(coo_matrix((np.ones(len(pr)), (pr[:, 0], pr[:, 1])), shape=(len(p),) * 2), directed=False)[1]
         cnt = np.bincount(lab); q = np.stack([np.bincount(lab, p[:, k]) / cnt for k in range(3)], 1); uv0t = t; t = lab[t]; good = (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2]); t = t[good]; uv0t = uv0t[good]
         e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1); ue, n_e = np.unique(e, axis=0, return_counts=True); hem = np.unique(ue[n_e == 1])
+        # A boundary vertex that faces another panel's boundary is an open seam (a few mm), not a hem: close it and keep it out of the hem list.
+        adj = coo_matrix((np.ones(len(ue) * 2), (np.r_[ue[:, 0], ue[:, 1]], np.r_[ue[:, 1], ue[:, 0]])), shape=(len(q),) * 2).tocsr(); near2 = (adj @ adj + adj); hk = cKDTree(q[hem]); seam = set()
+        for i, j in hk.query_pairs(0.012):
+            if near2[hem[i], hem[j]] == 0: seam.add(hem[i]); seam.add(hem[j]); m = (q[hem[i]] + q[hem[j]]) / 2; q[hem[i]] = q[hem[j]] = m
+        hem = np.array([h for h in hem if h not in seam])
         # orient outward (panels can be wound either way): compare with the body surface normal below
         # each panel has its own winding: turn every triangle to face away from the body before normals are averaged across seams
         fn = np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]); mid = q[t].mean(1); _, bi = tree.query(mid, 12); away = body_n[used][bi].sum(1)
@@ -159,70 +184,84 @@ def main():
         out.add(g['name'], q2, n2, TROUSER if 'pant' in g['name'] or 'trouser' in g['name'] else CLOTH, np.c_[col * k[:, None], np.full(len(q2), g.get('rough', 0.85))], pack(w2), t2)
         cover_p.append(q2); cover_ok.append(dh2 > 0.022)
 
+    skin_img = load_rgba(glob.glob(f"{a.assets}/skins/{R['skin']}/*.png")[0])[:, :, :3]
+    outfit_img = outfit_nrm = None; atlas = np.zeros((2048, 2048, 4), np.uint8); atlas_n = np.full((2048, 2048, 3), (128, 128, 255), np.uint8)
+    def put(img, x, y, size, nrm=None): atlas[y:y + size, x:x + size] = cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA); atlas_n[y:y + size, x:x + size] = cv2.resize(nrm, (size, size), interpolation=cv2.INTER_AREA) if nrm is not None else (128, 128, 255); return np.array([x, y, size]) / 2048.0
+    def place(uv, slot): u = np.clip(np.c_[uv[:, 0], 1 - uv[:, 1]], 0.002, 0.998); return u if slot is None else slot[:2] + u * slot[2]
+    def find(d, what): f = glob.glob(f'{d}/*{what}*.png'); return load_rgba(f[0]) if f else None
+    removed = np.zeros(len(allv), bool)
+    def worn(name, slot_fn, layer, region, rough, lift=0.0):
+        """A designed CC0 garment: fitted to this body by its own binding, textured, and the skin its author marked as hidden is removed."""
+        d0 = f'{a.assets}/clothes/{name}'; clo = glob.glob(f'{d0}/*.mhclo')[0]; ob = glob.glob(f'{d0}/*.obj')[0]; p = fit(clo, base); _, uv, t = read_obj(ob)
+        toks = open(clo).read().split('delete_verts')[1].split() if 'delete_verts' in open(clo).read() else []; i = 0
+        while i < len(toks):
+            if i + 2 < len(toks) and toks[i + 1] == '-': removed[int(toks[i]):int(toks[i + 2]) + 1] = True; i += 3
+            elif toks[i].isdigit(): removed[int(toks[i])] = True; i += 1
+            else: i += 1
+        n = normals(p, t[:, :, 0]); p = p + n * lift; w = skin(p, 6); p2, u2, t2, src = split_uv(p, uv, t); slot = slot_fn(d0)
+        out.add('shoes' if region == SHOE else name, p2, n[src], region, np.c_[place(u2, slot), np.full(len(p2), rough), np.ones(len(p2))], pack(w[src]), t2, layer)
+        return p
+    def outfit_slot(d0):
+        nonlocal outfit_img, outfit_nrm
+        di, ao, nr = find(d0, 'diffuse'), find(d0, '_ao'), find(d0, 'normal'); c = di[:, :, :3].astype(float)
+        if ao is not None: c *= cv2.resize(ao[:, :, :3], (c.shape[1], c.shape[0])) / 255.0 * 0.75 + 0.25
+        if R.get('outfit_tint'): c = c * np.array([int(R['outfit_tint'][i:i + 2], 16) for i in (1, 3, 5)]) / 255.0
+        outfit_img = cv2.resize(np.clip(c, 0, 255).astype(np.uint8), (2048, 2048)); outfit_nrm = cv2.resize(nr[:, :, :3], (2048, 2048), interpolation=cv2.INTER_AREA) if nr is not None else bump(outfit_img, 1.2); return None
+    sole = 0.0
     for sh in R.get('shoes', []):
-        d0 = f"{a.assets}/clothes/{sh['name']}"; p = fit(f"{d0}/{sh['name']}.mhclo", base); _, uv, t = read_obj(f"{d0}/{sh['name']}.obj"); sole = -p[:, 1].min()
-        p2, u2, t2, src = split_uv(p, uv, t); n2 = normals(p, t[:, :, 0])[src]; w2 = skin(p2)
-        (p2, u2, n2, w2), t2 = subdivide([p2, u2, n2, w2], t2, 0.009); c2 = srgb2lin(sample(load_rgba(f"{d0}/{sh['name']}_diffuse.png"), u2)[:, :3] / 255)
-        if cover_p: cq = cKDTree(np.concatenate(cover_p)); dd, ci = cq.query(p2); under = (dd < 0.05) & (p2[:, 1] > np.concatenate(cover_p)[:, 1].min() + 0.012); out_drop = under[t2].all(1)
-        else: out_drop = np.zeros(len(t2), bool)
-        out.add('shoes', p2, n2 / np.linalg.norm(n2, axis=1, keepdims=True), SHOE, np.c_[np.clip(c2 * lin(sh.get('tint', '#ffffff')), 0, 1), np.full(len(p2), 0.5)], pack(w2), t2[~out_drop])
-        ankle = p2[:, 1].max(); R['_sole'] = float(max(0, sole)); cover_p.append(p2); cover_ok.append(p2[:, 1] < ankle - 0.02)
+        p = worn(sh['name'], lambda d0: put(find(d0, 'diffuse'), 1024, 0, 1024, (find(d0, 'normal') if find(d0, 'normal') is not None else np.zeros((4, 4, 3), np.uint8) + np.array([128, 128, 255], np.uint8))[:, :, :3]), 3, SHOE, 0.45); sole = float(max(0, -p[:, 1].min()))
+    if R.get('outfit'): worn(R['outfit'], outfit_slot, 2, CLOTH, R.get('outfit_rough', 0.82), 0.002)
 
-    # Body: painted skin; whatever is well inside a garment or shoe is removed, so cloth can never be poked through.
-    cp, ok = np.concatenate(cover_p), np.concatenate(cover_ok); dist, i = cKDTree(cp).query(base[used]); hid = np.zeros(len(allv), bool); hid[used] = (dist < 0.06) & ok[i]
-    if R.get('shoes'): hid[used] |= base[used, 1] < ankle - 0.03
-    keep = ~hid[bt].all(1)
-    near = np.zeros(len(allv)); near[used] = 1 - smoothstep(0.012, 0.03, dist)
-    tuck = base - body_n * (0.009 * near)[:, None]
-    scalp_d = cKDTree(fit(f"{a.assets}/hair/{R['hair']['name']}/{R['hair']['name']}.mhclo", base)).query(base)[0]
-    bp, buv, t2, src = split_uv(tuck, vt, tris[keep]); bn = body_n[src]; tone = lin(R['skin']); col = np.tile(tone, (len(bp), 1))
-    mask = lambda f: sample(np.dstack([cv2.imread(f'{M}/textures/mpfb_{f}.jpg', 0)] * 3), buv)[:, :1] / 255
-    col = col * (1 - 0.22 * mask('ears') * [0.1, 1, 0.9]); lips = mask('lips'); col = col * (1 - lips) + lin(R['lips']) * lips
-    eyec = {}
-    for side in 'lr': pass
-    fc = smoothstep(chin - 0.02, chin + 0.03, bp[:, 1]) * (bp[:, 2] > heads[ix['head']][2])
-    hx, hy = np.abs(bp[:, 0]), bp[:, 1] - chin
-    R_rough = np.full(len(bp), 0.52) - 0.16 * lips[:, 0]
-    sc = ((1 - smoothstep(0.003, 0.009, scalp_d[src])) * (bp[:, 1] > chin + 0.07))[:, None]; col = col * (1 - 0.75 * sc) + lin(R['brow_color']) * 0.75 * sc
-    fade = mask('inside-mouth')[:, 0]; col = col * (1 - 0.75 * fade[:, None])
-    (bp, bn, col, bw, rg), t2 = subdivide([bp, bn, col, W[src], R_rough[:, None]], t2, 0.009); bn /= np.linalg.norm(bn, axis=1, keepdims=True)
-    bi = out.n; out.add('body', bp, bn, SKIN, np.c_[col, rg], pack(bw), t2)
+    # Body: whatever is well inside a garment is removed, so cloth can never be poked through; skin next to an edge tucks in under it.
+    hid = removed.copy(); tuck = base.copy()
+    if cover_p:
+        cp, ok = np.concatenate(cover_p), np.concatenate(cover_ok); dist, i = cKDTree(cp).query(base[used]); hid[used] |= (dist < 0.06) & ok[i]
+        near = np.zeros(len(allv)); near[used] = 1 - smoothstep(0.012, 0.03, dist); tuck = base - body_n * (0.009 * near)[:, None]
+    keep = ~hid[bt].all(1); bp, buv, t2, src = split_uv(tuck, vt, tris[keep]); bn = body_n[src]
+    lips = sample(np.dstack([cv2.imread(f'{M}/textures/mpfb_lips.jpg', 0)] * 3), buv)[:, 0] / 255
+    attrs = [bp, bn, buv, W[src], (0.50 - 0.18 * lips)[:, None]]; face = (bp[t2][:, :, 1].min(1) > neck - 0.03)
+    fa, ft = subdivide([x for x in attrs], t2[face], 0.0045)        # a denser face, rounded off along its normals (Phong tessellation)
+    n0 = len(bp); nn = fa[1] / np.linalg.norm(fa[1], axis=1, keepdims=True); ht = cKDTree(bp); dd, ii = ht.query(fa[0][n0:], 3); pr = np.stack([fa[0][n0:] - ((fa[0][n0:] - bp[ii[:, k]]) * bn[ii[:, k]]).sum(1)[:, None] * bn[ii[:, k]] for k in range(3)], 0); wq = 1 / (dd.T + 1e-3) ** 2
+    fa[0][n0:] += 0.35 * ((pr * wq[:, :, None]).sum(0) / wq.sum(0)[:, None] - fa[0][n0:]); bp, bn, buv, bw, rg = fa; bn = nn; t2 = np.concatenate([t2[~face], ft])
+    out.add('body', bp, bn, SKIN, np.c_[place(buv, None), rg, np.ones(len(bp))], pack(bw), t2, 1)
+    # only the skin that is still on the body is kept in the picture
+    m = np.zeros(skin_img.shape[:2], np.uint8); S = skin_img.shape[0]; cv2.fillPoly(m, list((np.c_[buv[:, 0], 1 - buv[:, 1]][t2] * S).astype(np.int32)), 255); m = cv2.dilate(m, np.ones((25, 25), np.uint8)); skin_img = np.where(m[:, :, None] > 0, skin_img, skin_img[m > 0].mean(0).astype(np.uint8))
+    if R.get('skin_tint'): skin_img = np.clip(skin_img * np.array(R['skin_tint']), 0, 255).astype(np.uint8)
+    skin_nrm = bump(skin_img, 1.6)
 
-    def proxy(kind, name, edge, region, rig_bone='head', alpha=0.45, tex=None, pigment=None, tint=None, rough=0.5, lift=0.0):
+    def proxy(kind, name, slot, region, layer=3, tex=None, tint=None, rough=0.5, lift=0.0, gain=1.0):
         d0 = f'{a.assets}/{kind}/{name}'; p = fit(f'{d0}/{name}.mhclo', base); _, uv, t = read_obj(f'{d0}/{name}.obj')
-        import glob; img = load_rgba(tex or sorted(glob.glob(f'{d0}/*diffuse.png') + glob.glob(f'{d0}/*.png'))[0])
-        vn = normals(p, t[:, :, 0]); p2, u2, t2, src = split_uv(p, uv, t); n2 = vn[src]
-        # strand direction = the texture's v axis on the surface (hair flows along v)
-        e1, e2 = p2[t2[:, 1]] - p2[t2[:, 0]], p2[t2[:, 2]] - p2[t2[:, 0]]; a1, a2 = u2[t2[:, 1]] - u2[t2[:, 0]], u2[t2[:, 2]] - u2[t2[:, 0]]
-        det = a1[:, 0] * a2[:, 1] - a2[:, 0] * a1[:, 1]; f = (e2 * a1[:, :1] - e1 * a2[:, :1]) * np.sign(det)[:, None]; fl = np.zeros_like(p2)
-        for k in range(3): np.add.at(fl, t2[:, k], f)
-        fl /= np.maximum(np.linalg.norm(fl, axis=1, keepdims=True), 1e-12)
-        (p2, u2, n2, fl), t2 = subdivide([p2, u2, n2, fl], t2, edge); px = sample(img, u2)
-        t2 = t2[px[:, 3][t2].mean(1) > alpha * 255]; n2 /= np.maximum(np.linalg.norm(n2, axis=1, keepdims=True), 1e-9); p2 = p2 + n2 * lift
-        if region == HAIR: out_dir = p2 - (heads[ix['head']] + [0, 0.10, 0.02]); n2[(n2 * out_dir).sum(1) < 0] *= -1
-        if region == HAIR:                                            # blend strand direction and normal between neighbouring cards: no hard highlight bands
-            fl[fl[:, 1] > 0] *= -1; kd = cKDTree(p2); _, nb = kd.query(p2, 24)
-            for _ in range(3): fl = fl[nb].mean(1); n2 = n2[nb].mean(1); n2 /= np.maximum(np.linalg.norm(n2, axis=1, keepdims=True), 1e-9)
-        if region == HAIR: fl /= np.maximum(np.linalg.norm(fl, axis=1, keepdims=True), 1e-9); paint = np.c_[fl, np.full(len(p2), pigment)]
-        else: paint = np.c_[np.clip(srgb2lin(px[:, :3] / 255) if tint is None else np.tile(lin(tint), (len(p2), 1)), 0, 1), np.full(len(p2), rough)]
-        jw = rigid(len(p2), rig_bone)
+        img = load_rgba(tex or sorted(glob.glob(f'{d0}/*diffuse.png') + [f for f in glob.glob(f'{d0}/*.png') if 'normal' not in f])[0]).copy(); img = cv2.resize(img, (1024, 1024), interpolation=cv2.INTER_AREA)
+        if tint is not None:                                          # recolour by brightness: keeps every strand, changes the pigment
+            l = img[:, :, :3].astype(float).mean(2); on = img[:, :, 3] > 60; l = l / max(l[on].mean(), 1); c = np.array([int(tint[i:i + 2], 16) for i in (1, 3, 5)]); img[:, :, :3] = np.clip(c * (0.35 + 0.65 * l)[:, :, None], 0, 255)
+        if gain != 1: img[:, :, 3] = np.clip(img[:, :, 3] * gain, 0, 255)
+        on = img[:, :, 3] > 90
+        if on.any() and not on.all(): mean = img[on][:, :3].mean(0); bl = cv2.GaussianBlur(np.dstack([img[:, :, :3] * on[:, :, None], on.astype(np.uint8) * 255]).astype(np.float32), (0, 0), 8); fill = np.where(bl[:, :, 3:] > 2, bl[:, :, :3] / np.maximum(bl[:, :, 3:] / 255, 1e-3), mean); img[:, :, :3] = np.where(on[:, :, None], img[:, :, :3], np.clip(fill, 0, 255))   # no dark fringe around strands
+        sl = put(img, *slot); vn = normals(p, t[:, :, 0])
+        if region == HAIR:
+            o = p - (heads[ix['head']] + [0, 0.10, 0.02]); vn[(vn * o).sum(1) < 0] *= -1; _, nb = cKDTree(p).query(p, 20)
+            for _ in range(2): vn = vn[nb].mean(1); vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
+        p = p + vn * lift; p2, u2, t2, src = split_uv(p, uv, t); jw = rigid(len(p2), 'head')
         if kind == 'hair':                                            # long hair below the skull follows the neck and upper back
             w = np.zeros((len(p2), len(names))); k = smoothstep(chin - 0.16, chin + 0.01, p2[:, 1]); w[:, ix['head']] = k; w[:, ix['spine_03']] = (1 - k) * 0.6; w[:, ix['neck_01']] = (1 - k) * 0.4; jw = pack(w)
-        out.add(kind, p2, n2, region, paint, jw, t2)
-    h = R['hair']; proxy('hair', h['name'], h.get('edge', 0.005), HAIR, pigment=h['pigment'])
-    proxy('eyebrows', R['brows'], 0.0012, CLOTH, alpha=0.35, tint=R['brow_color'], rough=0.8, lift=0.0008)
-    if R.get('lashes'): proxy('eyelashes', R['lashes'], 0.0009, CLOTH, alpha=0.5, tint='#1c1310', rough=0.7)
-    proxy('eyes', 'low-poly', 0.0015, CLOTH, alpha=-1, tex=f"{a.assets}/eyes/materials/{R['eyes']}.png", rough=0.16)
+        out.add(kind, p2, vn[src], region, np.c_[place(u2, sl), np.full(len(p2), rough), np.ones(len(p2))], jw, t2, layer)
+    if R.get('hair'): proxy('hair', R['hair']['name'], (0, 0, 1024), HAIR, tint=R['hair'].get('tint'), rough=0.42, gain=1.15)
+    proxy('eyebrows', R['brows'], (1024, 1024, 512), CLOTH, tint=R.get('brow_color'), rough=0.8, lift=0.0006, gain=1.3)
+    proxy('eyelashes', R.get('lashes', 'eyelashes01'), (1536, 1024, 512), CLOTH, tint='#15100d', rough=0.7, gain=1.2)
+    proxy('eyes', 'high-poly', (0, 1024, 1024), CLOTH, tex=f"{a.assets}/eyes/materials/{R['eyes']}.png", rough=0.12)
+    R['_sole'] = sole
 
     P, N, C = np.concatenate(out.P), np.concatenate(out.N), np.concatenate(out.C); Rg, J, Wt, T = np.concatenate(out.R), np.concatenate(out.J), np.concatenate(out.W), np.concatenate(out.T)
     sole = R.get('_sole', 0.0); P[:, 1] += sole; heads[:, 1] += sole; tails[:, 1] += sole
-    turn = np.array([-1, 1, -1]); P = P * turn; N = N * turn; heads = heads * turn; tails = tails * turn; hr = Rg == HAIR; C[hr, :3] *= turn
+    turn = np.array([-1, 1, -1]); P = P * turn; N = N * turn; heads = heads * turn; tails = tails * turn; Ly = np.concatenate(out.L); hr = (Rg == HAIR) & (Ly == 0); C[hr, :3] *= turn
     if not (np.isfinite(P).all() and np.isfinite(C).all()): sys.exit('non-finite vertex')
     wq = np.round(Wt * 255).astype(int); wq[:, 0] += 255 - wq.sum(1)
-    rec = np.zeros(len(P), dtype=[('p', '<f4', 3), ('n', '<i2', 3), ('r', 'i1'), ('_', 'i1'), ('c', '<i2', 4), ('j', 'u1', 4), ('w', 'u1', 4)])
-    rec['p'] = P; rec['n'] = np.clip(N * 32767, -32767, 32767); rec['r'] = Rg; rec['c'] = np.clip(C * 32767, -32767, 32767); rec['j'] = J; rec['w'] = wq
-    hdr = json.dumps({'name': R['name'], 'license': 'body, hair, eyes, shoes: CC0 (MakeHuman/MPFB2); garments: Sailor catalog', 'bones': [{'name': n, 'parent': ix.get(rig[n].get('parent') or '', None), 'head': heads[i].round(6).tolist(), 'tail': tails[i].round(6).tolist()} for i, n in enumerate(names)],
+    rec = np.zeros(len(P), dtype=[('p', '<f4', 3), ('n', '<i2', 3), ('r', 'i1'), ('l', 'u1'), ('c', '<i2', 4), ('j', 'u1', 4), ('w', 'u1', 4)])
+    rec['p'] = P; rec['n'] = np.clip(N * 32767, -32767, 32767); rec['r'] = Rg; rec['l'] = Ly; rec['c'] = np.clip(C * 32767, -32767, 32767); rec['j'] = J; rec['w'] = wq
+    jpg = lambda i, q=92: cv2.imencode('.jpg', i[:, :, ::-1] if i.ndim == 3 else i, [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes()
+    used_l = set(Ly.tolist()); imgs = [('skin', jpg(skin_img)), ('skin_normal', jpg(skin_nrm, 88))] + ([('outfit', jpg(outfit_img)), ('outfit_normal', jpg(outfit_nrm, 88))] if outfit_img is not None else []) + [('atlas', jpg(atlas[:, :, :3])), ('atlas_normal', jpg(atlas_n, 88)), ('atlas_alpha', jpg(atlas[:, :, 3], 88))]
+    hdr = json.dumps({'images': [{'name': n, 'bytes': len(b)} for n, b in imgs], 'name': R['name'], 'license': 'body, hair, eyes, shoes: CC0 (MakeHuman/MPFB2); garments: Sailor catalog', 'bones': [{'name': n, 'parent': ix.get(rig[n].get('parent') or '', None), 'head': heads[i].round(6).tolist(), 'tail': tails[i].round(6).tolist()} for i, n in enumerate(names)],
                       'verts': len(P), 'tris': len(T), 'parts': out.parts}).encode()
-    open(a.out, 'wb').write(b'SACT' + struct.pack('<II', 1, len(hdr)) + hdr + rec.tobytes() + T.astype('<u4').tobytes())
+    open(a.out, 'wb').write(b'SACT' + struct.pack('<II', 2, len(hdr)) + hdr + rec.tobytes() + T.astype('<u4').tobytes() + b''.join(b for _, b in imgs))
     print(json.dumps({'parts': out.parts, 'verts': len(P), 'tris': len(T), 'hidden_body_verts': int(hid[used].sum()), 'sole_mm': round(sole * 1000, 1)}))
 main()

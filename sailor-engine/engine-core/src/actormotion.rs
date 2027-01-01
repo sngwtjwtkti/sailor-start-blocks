@@ -1,0 +1,173 @@
+//! Real human movement for actors. Plays the motion-capture clips baked by `tools/actors/bake_motion.py` on the actor's own bones:
+//! idle, walk, jog and run blended in step by speed, stride warping so feet match the ground at any speed, world-space foot planting on uneven ground,
+//! a captured jump driven by the real vertical speed, one-shot actions (strike), leaning into turns and relaxed fingers.
+//! Purely visual: it reads where an entity is and never writes to the simulation, so replays and hashes do not change.
+use crate::actor::Actor;
+use glam::{Mat4, Quat, Vec3};
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Debug, serde::Deserialize)]
+struct ClipHead { name: String, kind: String, speed: f32, secs: f32, #[serde(rename = "loop")] looping: bool, frames: usize }
+#[derive(Clone, Debug, serde::Deserialize)]
+struct Head { bones: Vec<String>, clips: Vec<ClipHead> }
+#[derive(Clone, Debug)]
+pub struct Clip { pub name: String, gait: bool, pub speed: f32, pub secs: f32, looping: bool, rot: Vec<Quat>, pelvis: Vec<Vec3>, contact: Vec<[bool; 2]>, bones: usize }
+#[derive(Clone, Debug)]
+pub struct MotionSet { pub bones: Vec<String>, pub clips: Vec<Clip>, gaits: Vec<usize>, idle: usize, jump: Option<(usize, usize, usize)> }
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+/// Frame-rate independent easing factor.
+fn ease(rate: f32, dt: f32) -> f32 { 1.0 - (-rate * dt).exp() }
+fn wrap(a: f32) -> f32 { (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI }
+
+/// One body pose: global rotations of the captured bones and the pelvis offset from rest.
+#[derive(Clone, Debug)]
+struct Body { rot: Vec<Quat>, pelvis: Vec3 }
+impl Body {
+    fn mix(&mut self, o: &Body, w: f32) { if w <= 0.0 { return; } for (a, b) in self.rot.iter_mut().zip(&o.rot) { *a = a.slerp(*b, w); } self.pelvis = self.pelvis.lerp(o.pelvis, w); }
+}
+impl Clip {
+    fn sample(&self, t: f32) -> (Body, [bool; 2]) {
+        let n = self.contact.len(); let x = if self.looping { t.rem_euclid(1.0) * n as f32 } else { t.clamp(0.0, 1.0) * (n - 1) as f32 };
+        let i = (x.floor() as usize).min(n - 1); let j = if self.looping { (i + 1) % n } else { (i + 1).min(n - 1) }; let f = x - i as f32; let b = self.bones;
+        (Body { rot: (0..b).map(|k| self.rot[i * b + k].slerp(self.rot[j * b + k], f)).collect(), pelvis: self.pelvis[i].lerp(self.pelvis[j], f) }, self.contact[if f < 0.5 { i } else { j }])
+    }
+}
+impl MotionSet {
+    pub fn parse(d: &[u8]) -> Result<Self, String> {
+        let u = |o: usize| d.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize).ok_or("motion file is cut short".to_string());
+        if d.get(..4) != Some(b"SMOT") || u(4)? != 1 { return Err("not a version 1 .motion file".into()); }
+        let hl = u(8)?; let h: Head = serde_json::from_slice(d.get(12..12usize.saturating_add(hl)).ok_or("motion header is cut short")?).map_err(|e| format!("motion header: {e}"))?;
+        let nb = h.bones.len(); if nb == 0 || nb > 200 || h.clips.iter().any(|c| c.frames < 2 || c.frames > 20_000 || !(c.secs > 0.0)) { return Err("motion size is out of range".into()); }
+        let st = nb * 8 + 16; let mut o = 12 + hl; if d.len() != o + h.clips.iter().map(|c| c.frames * st).sum::<usize>() { return Err("motion file does not match its header".into()); }
+        let mut clips = vec![];
+        for c in h.clips {
+            let mut k = Clip { name: c.name, gait: c.kind == "gait", speed: c.speed, secs: c.secs, looping: c.looping, rot: vec![], pelvis: vec![], contact: vec![], bones: nb };
+            for _ in 0..c.frames { let s = |p: usize| i16::from_le_bytes([d[p], d[p + 1]]) as f32; let f = |p: usize| f32::from_le_bytes(d[p..p + 4].try_into().unwrap());
+                for b in 0..nb { let p = o + b * 8; let q = Quat::from_xyzw(s(p), s(p + 2), s(p + 4), s(p + 6)); if q.length_squared() < 1.0 { return Err("motion has an empty rotation".into()); } k.rot.push(q.normalize()); }
+                let p = o + nb * 8; let v = Vec3::new(f(p), f(p + 4), f(p + 8)); if !v.is_finite() { return Err("motion has a broken position".into()); } k.pelvis.push(v); k.contact.push([d[p + 12] != 0, d[p + 13] != 0]); o += st; }
+            clips.push(k);
+        }
+        let find = |n: &str| clips.iter().position(|c| c.name == n); let idle = find("idle").ok_or("motion set has no `idle`")?;
+        let mut gaits: Vec<usize> = (0..clips.len()).filter(|&i| clips[i].gait && clips[i].speed > 0.1).collect(); gaits.sort_by(|a, b| clips[*a].speed.total_cmp(&clips[*b].speed)); if gaits.is_empty() { return Err("motion set has no gaits".into()); }
+        // The captured jump: the frames between the last take-off contact and the first landing contact are the flight.
+        let jump = find("jump").and_then(|j| { let c = &clips[j].contact; let up = c.iter().position(|x| !x[0] && !x[1])?; let down = (up..c.len()).find(|&i| c[i][0] || c[i][1])?; (down > up + 3).then_some((j, up, down)) });
+        Ok(Self { bones: h.bones, clips, gaits, idle, jump })
+    }
+}
+
+static STORE: Mutex<Vec<(String, Arc<MotionSet>)>> = Mutex::new(vec![]);
+pub fn provide(name: &str, bytes: &[u8]) -> Result<Arc<MotionSet>, String> { let m = Arc::new(MotionSet::parse(bytes)?); let mut s = STORE.lock().unwrap(); s.retain(|x| x.0 != name); s.push((name.into(), m.clone())); Ok(m) }
+pub fn load(name: &str) -> Result<Arc<MotionSet>, String> {
+    if let Some(m) = STORE.lock().unwrap().iter().find(|x| x.0 == name) { return Ok(m.1.clone()); }
+    provide(name, &crate::actor::file(name, "motion")?)
+}
+
+/// A living instance of an actor: one per entity that is drawn as a person.
+#[derive(Clone, Debug)]
+pub struct Live {
+    pub actor: Arc<Actor>, set: Arc<MotionSet>,
+    /// Height of the entity's centre above its feet.
+    pub foot: f32,
+    last: Option<Vec3>, vel: Vec3, speed: f32, pub yaw: f32, yaw_rate: f32, accel: f32, phase: f32, idle: f32, air: f32, air_v0: f32, land: f32, action: Option<(usize, f32)>, lift: [f32; 2],
+    plant: [Option<Vec3>; 2], plant_w: [f32; 2], settle: f32,
+    /// Skin palette and model matrix for this frame.
+    pub palette: Vec<Mat4>, pub model: Mat4,
+    /// Ankle positions in the world (for footsteps and tests).
+    pub ankles: [Vec3; 2],
+}
+impl Live {
+    pub fn new(actor: Arc<Actor>, foot: f32, seed: u32) -> Result<Self, String> {
+        let set = load(actor.motion_name())?; if set.bones.iter().any(|b| actor.bone(b).is_none()) { return Err("the motion set does not fit this actor's skeleton".into()); }
+        let n = actor.bones(); let r = (seed.wrapping_mul(2654435761) >> 8) as f32 / (1u32 << 24) as f32; // people do not breathe in unison
+        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2] })
+    }
+    /// Plays a one-shot clip (`strike`, `wait`...) over the current movement. Unknown names are ignored.
+    pub fn play(&mut self, name: &str) { if let Some(i) = self.set.clips.iter().position(|c| c.name == name && !c.gait) { self.action = Some((i, 0.0)); } }
+    pub fn face(&mut self, yaw: f32) { self.yaw = yaw; }
+
+    /// Advance by one tick. `centre` is the entity position, `airborne` only matters for things that can jump, `ground(x, z)` is the terrain height there.
+    pub fn step(&mut self, dt: f32, centre: Vec3, airborne: bool, ground: &dyn Fn(f32, f32) -> f32) {
+        if !(dt > 0.0) || !centre.is_finite() { return; }
+        let moved = centre - self.last.unwrap_or(centre); self.last = Some(centre);
+        let v = if moved.length() > 2.0 { self.plant = [None; 2]; Vec3::ZERO } else { moved / dt };
+        let was = self.speed; self.vel = self.vel.lerp(v, ease(18.0, dt)); let flat = Vec3::new(self.vel.x, 0.0, self.vel.z); let target = flat.length();
+        self.speed += (target - self.speed) * ease(10.0, dt); self.accel += ((self.speed - was) / dt - self.accel) * ease(6.0, dt);
+        if target > 0.25 { let want = (-flat.x).atan2(-flat.z); let d = wrap(want - self.yaw); let turn = d * ease(11.0, dt); self.yaw = wrap(self.yaw + turn); self.yaw_rate += (turn / dt - self.yaw_rate) * ease(8.0, dt); } else { self.yaw_rate *= 1.0 - ease(8.0, dt); }
+        let feet = centre - Vec3::Y * self.foot;
+
+        // --- gait: which two captured gaits surround this speed, how far one cycle should carry the body, how fast to play it
+        let set = self.set.clone(); let g = &set.gaits; let c = |i: usize| &set.clips[g[i]]; let s = self.speed;
+        let hi = (0..g.len()).find(|&i| c(i).speed >= s).unwrap_or(g.len() - 1); let lo = hi.saturating_sub(1); let w = if hi == lo || c(hi).speed <= c(lo).speed { 1.0 } else { ((s - c(lo).speed) / (c(hi).speed - c(lo).speed)).clamp(0.0, 1.0) };
+        let natural = c(lo).speed + (c(hi).speed - c(lo).speed) * w; let secs = c(lo).secs + (c(hi).secs - c(lo).secs) * w; let ratio = (s / natural.max(0.1)).clamp(0.25, 2.6);
+        let cadence = ratio.sqrt(); let stride = (ratio / cadence).clamp(0.55, 1.45); // slower or faster than any capture: change step length and step rate together, as people do
+        let go = smooth(0.08, 0.55, s);
+        if go > 0.0 { self.phase = (self.phase + dt * cadence / secs).rem_euclid(1.0); } else { self.phase = 0.0; }
+        self.idle = (self.idle + dt / set.clips[set.idle].secs).rem_euclid(1.0);
+        let (mut pose, mut contact) = set.clips[set.idle].sample(self.idle); contact = [contact[0] || go < 0.5, contact[1] || go < 0.5];
+        if go > 0.0 { let (mut a, ca) = c(lo).sample(self.phase); let (b, cb) = c(hi).sample(self.phase); a.mix(&b, w); pose.mix(&a, go); if go > 0.5 { contact = if w > 0.5 { cb } else { ca }; } }
+
+        // --- jump and landing
+        let vy = self.vel.y; if airborne { if self.air <= 0.0 { self.air_v0 = vy.max(2.5); } self.land = 0.0; } else { self.land += dt; }
+        self.air += ((airborne as u32 as f32) - self.air) * ease(if airborne { 22.0 } else { 16.0 }, dt); if !airborne && self.air < 0.01 { self.air = 0.0; }
+        if let Some((j, up, down)) = set.jump { let k = &set.clips[j]; let n = (k.contact.len() - 1) as f32;
+            if self.air > 0.0 { let u = ((self.air_v0 - vy) / (2.0 * self.air_v0)).clamp(0.0, 1.0); let (mut f, _) = k.sample((up as f32 + u * (down - up) as f32) / n); f.pelvis.y = f.pelvis.y.min(0.0); pose.mix(&f, self.air); }
+            else if self.land < 0.45 { let (f, _) = k.sample((down as f32 + self.land * 30.0) / n); pose.mix(&f, (1.0 - self.land / 0.45) * (1.0 - 0.75 * go)); } }
+        // --- one-shot action: whole body when standing, upper body only while moving
+        if let Some((i, t)) = self.action { let k = &set.clips[i]; let t2 = t + dt; if t2 >= k.secs { self.action = None; } else { self.action = Some((i, t2)); }
+            let (f, _) = k.sample(t / k.secs); let fade = smooth(0.0, 0.12, t) * smooth(k.secs, k.secs - 0.25, t); let legs = 1.0 - go;
+            for (b, name) in set.bones.iter().enumerate() { let lower = name.starts_with("thigh") || name.starts_with("calf") || name.starts_with("foot") || name.starts_with("ball") || name == "pelvis"; pose.rot[b] = pose.rot[b].slerp(f.rot[b], fade * if lower { legs } else { 1.0 }); }
+            pose.pelvis = pose.pelvis.lerp(f.pelvis, fade * legs); }
+
+        // --- lean into turns and into acceleration, head looks where the body is going
+        let roll = (self.yaw_rate * s * 0.022).clamp(-0.22, 0.22); let pitch = (-self.accel * 0.018).clamp(-0.12, 0.10) * go; let lean = Quat::from_rotation_z(roll) * Quat::from_rotation_x(pitch);
+        let look = (self.yaw_rate * 0.10).clamp(-0.5, 0.5);
+        for (b, name) in set.bones.iter().enumerate() { let extra = match name.as_str() { "head" => look, "neck_01" => look * 0.5, _ => 0.0 }; let legs = name.starts_with("foot") || name.starts_with("ball"); if !legs { pose.rot[b] = lean * Quat::from_rotation_y(extra) * pose.rot[b]; } }
+
+        // --- skeleton
+        let a = self.actor.clone(); let (mut rot, rest_pelvis) = a.global(&set.bones, &pose.rot); let hip = a.pelvis(); let base = rest_pelvis + pose.pelvis; let base = lean * base;
+        let mut at = a.place(&rot, base);
+        // --- feet: where the capture puts them (stretched to the stride), moved onto the real ground, and held still while they carry weight
+        let yaw = Quat::from_rotation_y(self.yaw); let to_world = |p: Vec3| feet + yaw * p; let on_floor = 1.0 - self.air; let here = ground(feet.x, feet.z);
+        let mut goal = [Vec3::ZERO; 2]; let mut low = 0.0f32;
+        for k in 0..2 { let f = a.foot(k); let mut p = at[f]; let z0 = a.head(f).z; p.z = z0 + (p.z - z0) * (1.0 + (stride - 1.0) * go);
+            let w0 = to_world(p); let up = (ground(w0.x, w0.z) - here).clamp(-0.45, 0.45); self.lift[k] += (up - self.lift[k]) * ease(14.0, dt); p.y += self.lift[k] * on_floor;
+            let world = to_world(p); let hold = contact[k] && on_floor > 0.9;
+            if hold { let pin = *self.plant[k].get_or_insert(world); let drift = Vec3::new(pin.x - world.x, 0.0, pin.z - world.z); if drift.length() > 0.16 + 0.05 * s { self.plant[k] = None; } } else { self.plant[k] = None; }
+            self.plant_w[k] += ((self.plant[k].is_some() as u32 as f32) - self.plant_w[k]) * ease(25.0, dt);
+            if let Some(pin) = self.plant[k] { let q = yaw.inverse() * (pin - feet); p.x += (q.x - p.x) * self.plant_w[k]; p.z += (q.z - p.z) * self.plant_w[k]; }
+            goal[k] = p; low = low.min(self.lift[k] * on_floor); }
+        // The pelvis drops so the lower foot can reach, and never so far that a leg has to over-stretch.
+        let mut need = low; for k in 0..2 { let h = a.head_at(&at, k); let reach = a.leg() * 0.995; let side = Vec3::new(goal[k].x - h.x, 0.0, goal[k].z - h.z).length().min(reach * 0.9); need = need.min(goal[k].y + (reach * reach - side * side).sqrt() - h.y); }
+        self.settle += (need.clamp(-0.4, 0.0) * on_floor - self.settle) * ease(20.0, dt); at = a.place(&rot, base + Vec3::Y * self.settle);
+        for k in 0..2 { a.solve_leg(&mut rot, &at, k, goal[k]); } at = a.place(&rot, base + Vec3::Y * self.settle); let _ = hip;
+        for k in 0..2 { self.ankles[k] = to_world(at[a.foot(k)]); }
+        self.palette = a.skin(&rot, &at); self.model = Mat4::from_rotation_translation(yaw, feet);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const DT: f32 = 1.0 / 60.0;
+    fn live() -> Live { Live::new(crate::actor::load("ava").unwrap(), 0.9, 1).unwrap() }
+    fn flat(_: f32, _: f32) -> f32 { 0.0 }
+    /// Walks at a steady speed and returns (worst slide of a planted foot in metres per step, lowest ankle, highest ankle).
+    fn walk(speed: f32, ground: &dyn Fn(f32, f32) -> f32) -> (f32, f32, f32) {
+        let mut l = live(); let mut slide = 0.0f32; let (mut lo, mut hi) = (9.0f32, -9.0f32); let mut start: [Option<Vec3>; 2] = [None; 2];
+        for i in 0..360 { let z = -(i as f32) * speed * DT; l.step(DT, Vec3::new(0.0, 0.9 + ground(0.0, z), z), false, ground); if i < 120 { continue; }
+            for k in 0..2 { let p = l.ankles[k]; lo = lo.min(p.y - ground(p.x, p.z)); hi = hi.max(p.y - ground(p.x, p.z)); if l.plant[k].is_some() && l.plant_w[k] > 0.9 { let s = start[k].get_or_insert(p); slide = slide.max(Vec3::new(p.x - s.x, 0.0, p.z - s.z).length()); } else { start[k] = None; } } }
+        (slide, lo, hi)
+    }
+    #[test] fn planted_feet_do_not_slide_at_any_speed() { for v in [0.7f32, 1.25, 2.0, 2.8, 3.4, 4.5] { let (slide, lo, hi) = walk(v, &flat); assert!(slide < 0.02, "{v} m/s: a planted foot slid {:.1} cm", slide * 100.0); assert!(lo > 0.02, "{v} m/s: ankle sank to {lo}"); assert!(hi > lo + 0.05, "{v} m/s: feet never lift"); } }
+    #[test] fn feet_follow_a_slope() { let hill = |_: f32, z: f32| -z * 0.2; let (slide, lo, _) = walk(1.4, &hill); assert!(slide < 0.03, "slid {slide}"); assert!(lo > -0.02, "ankle {lo} under the hill"); }
+    #[test] fn turning_jumping_and_striking_keep_the_body_whole() {
+        let mut l = live(); let mut p = Vec3::new(0.0, 0.9, 0.0); let mut vy = 0.0f32; let mut last: Option<Vec<Vec3>> = None;
+        for i in 0..600 { let a = i as f32 * DT; let v = Vec3::new((a * 1.3).sin(), 0.0, (a * 1.1).cos()) * 3.5; if i % 150 == 149 { vy = 7.0; } if i == 300 { l.play("strike"); } vy -= 20.0 * DT; p += v * DT; p.y = (p.y + vy * DT).max(0.9); let air = p.y > 0.901; if !air { vy = 0.0; }
+            l.step(DT, p, air, &flat); assert!(l.palette.iter().all(|m| m.is_finite()));
+            let pts: Vec<Vec3> = (0..l.actor.bones()).map(|b| l.model.transform_point3(l.palette[b].transform_point3(l.actor.head(b)))).collect();
+            if let Some(q) = &last { let j = pts.iter().zip(q).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max); assert!(j < 0.40, "frame {i}: a joint jumped {j} m"); } last = Some(pts); }
+    }
+    #[test] fn broken_motion_files_are_refused() { assert!(MotionSet::parse(b"SMOT").is_err()); let d = crate::actor::file("human", "motion").unwrap(); assert!(MotionSet::parse(&d[..d.len() - 3]).is_err()); assert!(MotionSet::parse(&d).is_ok()); }
+    #[test] fn the_same_path_gives_the_same_pose() { let run = || { let mut l = live(); for i in 0..200 { l.step(DT, Vec3::new((i as f32 * 0.02).sin(), 0.9, -(i as f32) * 0.03), false, &flat); } l.palette.iter().flat_map(|m| m.to_cols_array()).map(f32::to_bits).collect::<Vec<_>>() }; assert_eq!(run(), run()); }
+}

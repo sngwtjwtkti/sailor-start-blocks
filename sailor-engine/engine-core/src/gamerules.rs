@@ -638,7 +638,7 @@ pub fn instantiate(p: Project) -> Sim {
     s.ecs.renderables.insert(pl, Renderable { mesh_id: 3, material_id: 3, color: [0.23, 0.55, 0.96, 1.0] });
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
     s.player = Some(pl);
-    s.actor = p.player.character.as_deref().and_then(|n| crate::actor::load(n).ok());
+    if let Some(l) = p.player.character.as_deref().and_then(|n| live(n, 0.9, 0)) { s.actors.insert(pl, l); }
     s.health = p.player.health;
     if let Some(v) = &p.player.vehicle { s.make_car(v); }
     let mut rt = GameRuntime::new(p);
@@ -709,28 +709,29 @@ pub fn shop_test(p: &Project) -> ShopReport {
 }
 
 /// Let the built-in bot play the game headlessly. A game that `bot` can win is provably winnable.
-pub fn playtest(p: &Project, max_seconds: f32) -> Report {
-    let mut s = instantiate(p.clone());
-    let bot = p.bot.clone().unwrap_or_default();
-    let limit = bot.give_up.unwrap_or(max_seconds).min(max_seconds);
-    let steps = (limit / STEP as f32) as u64;
-    // Walls the bot must walk around: ground-level obstacles only (raised platforms are jumped onto, not avoided).
-    let nav = { let (hx, hz) = (p.world.half[0].ceil() as i32, p.world.half[1].ceil() as i32);
-        let mut g = crate::nav::NavGrid::new(hx * 2, hz * 2, 1.0, Vec2::new(-(hx as f32), -(hz as f32)));
-        for o in &p.world.obstacles { if o.at[1] - o.half[2 - 1] < 1.2 { g.add_box(v3(o.at), v3(o.half), 0.5); } } g };
-    for n in 0..steps {
+/// The built-in autoplayer: seeks, fights and avoids what the game's `bot` block says, one tick at a time.
+pub struct Bot { nav: crate::nav::NavGrid, bot: crate::game::BotSpec, n: u64 }
+impl Bot {
+    pub fn new(p: &Project) -> Self {
+        // Walls the bot must walk around: ground-level obstacles only (raised platforms are jumped onto, not avoided).
+        let nav = { let (hx, hz) = (p.world.half[0].ceil() as i32, p.world.half[1].ceil() as i32);
+            let mut g = crate::nav::NavGrid::new(hx * 2, hz * 2, 1.0, Vec2::new(-(hx as f32), -(hz as f32)));
+            for o in &p.world.obstacles { if o.at[1] - o.half[2 - 1] < 1.2 { g.add_box(v3(o.at), v3(o.half), 0.5); } } g };
+        Self { nav, bot: p.bot.clone().unwrap_or_default(), n: 0 }
+    }
+    /// Sets this tick's input; the caller then steps the sim.
+    pub fn drive(&mut self, s: &mut Sim) {
         let pos = s.player_pos();
-        let g = s.game.as_ref().unwrap();
-        if g.status != Status::Playing { break; }
-        let nearest = |tags: &[String]| -> Option<(f32, Vec3)> { tags.iter().filter_map(|t| g.positions(&s, t).into_iter().map(|q| (flat(q - pos).length(), q)).min_by(|a, b| a.0.total_cmp(&b.0))).next() };
+        let n = self.n; self.n += 1; let bot = &self.bot; let Some(g) = s.game.as_ref() else { return };
+        let nearest = |tags: &[String]| -> Option<(f32, Vec3)> { tags.iter().filter_map(|t| g.positions(s, t).into_iter().map(|q| (flat(q - pos).length(), q)).min_by(|a, b| a.0.total_cmp(&b.0))).next() };
         let mut target: Option<Vec3> = None; let mut press = false;
         if let Some((d, q)) = nearest(&bot.fight) { if d < 14.0 || s.car.is_some() { target = Some(q); press = d < 2.4; } }
         if target.is_none() { for t in &bot.seek { if let Some((_, q)) = nearest(std::slice::from_ref(t)) { target = Some(q); break; } } }
         if target.is_none() { target = bot.goal.map(v3); }
         if target.is_none() && s.car.is_some() { target = Some(Vec3::new(0.0, pos.y, 0.0)); }
-        if s.car.is_none() { if let Some(q) = target { if let Some(path) = nav.path(Vec2::new(pos.x, pos.z), Vec2::new(q.x, q.z)) { if let Some(w) = path.iter().find(|w| (**w - Vec2::new(pos.x, pos.z)).length() > 1.2) { target = Some(Vec3::new(w.x, q.y, w.y)); } } } }
+        if s.car.is_none() { if let Some(q) = target { if let Some(path) = self.nav.path(Vec2::new(pos.x, pos.z), Vec2::new(q.x, q.z)) { if let Some(w) = path.iter().find(|w| (**w - Vec2::new(pos.x, pos.z)).length() > 1.2) { target = Some(Vec3::new(w.x, q.y, w.y)); } } } }
         let mut dir = target.map(|q| { let d = flat(q - pos); if d.length() > 0.3 { d.normalize() } else { Vec3::ZERO } }).unwrap_or(Vec3::ZERO);
-        for t in &bot.avoid { for q in g.positions(&s, t) { let a = flat(pos - q); let d = a.length(); let r = if s.car.is_some() { 9.0 } else { 4.5 }; if d < r { dir += a.normalize_or(Vec3::X) * (r - d) / r * 2.5; } } }
+        for t in &bot.avoid { for q in g.positions(s, t) { let a = flat(pos - q); let d = a.length(); let r = if s.car.is_some() { 9.0 } else { 4.5 }; if d < r { dir += a.normalize_or(Vec3::X) * (r - d) / r * 2.5; } } }
         let dir = dir.clamp_length_max(1.0);
         if let Some(car) = s.car {
             // Driving bot: turn toward the wanted direction, back out when pinned against something.
@@ -746,7 +747,14 @@ pub fn playtest(p: &Project, max_seconds: f32) -> Report {
             s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, jump_queued: target.is_some_and(|q| q.y > pos.y + 0.9 || (flat(q - pos).length() < 4.5 && q.y > pos.y + 0.5)) && n % 20 == 0, ..Input::default() };
             if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
         }
-        s.step();
+    }
+}
+pub fn playtest(p: &Project, max_seconds: f32) -> Report {
+    let mut s = instantiate(p.clone()); let mut bot = Bot::new(p);
+    let limit = bot.bot.give_up.unwrap_or(max_seconds).min(max_seconds);
+    for _ in 0..(limit / STEP as f32) as u64 {
+        if s.game.as_ref().unwrap().status != Status::Playing { break; }
+        bot.drive(&mut s); s.step();
     }
     let g = s.game.as_ref().unwrap();
     let never = g.rules_fired.iter().enumerate().filter(|(_, c)| **c == 0).map(|(i, _)| p.rules[i].id.clone().unwrap_or_else(|| format!("rules[{i}]"))).collect();
@@ -1045,9 +1053,12 @@ mod tests {
 fn dims(p: &Project, t: &Template) -> (Shape, [f32; 3]) {
     match t.model.as_ref().and_then(|m| p.models.get(m)) { Some(m) => (Shape::Box, [m.half[0], m.height * 0.5, m.half[1]]), None => (t.shape, t.size) }
 }
+/// A person for an entity whose centre is `foot` metres above its soles. A missing actor file leaves the plain shape (validation already warned).
+fn live(name: &str, foot: f32, seed: u32) -> Option<crate::actormotion::Live> { crate::actor::load(name).and_then(|a| crate::actormotion::Live::new(a, foot, seed)).map_err(|e| eprintln!("{name}: {e}")).ok() }
 /// Mesh, material and glow for a spawned thing (models, surfaces, emissive colour).
 fn dress(sim: &mut Sim, e: EntityId, p: &Project, t: &Template) {
     let mesh = t.model.as_ref().and_then(|m| crate::sdfmodel::mesh_id(&p.models, m));
+    if let Some(l) = t.character.as_deref().and_then(|n| live(n, match t.shape { Shape::Box => t.size[1], Shape::Sphere => t.size[0] }, e.index + 1)) { sim.actors.insert(e, l); }
     let Some(r) = sim.ecs.renderables.get_mut(e) else { return };
     r.color = t.color;
     if let Some(id) = mesh { r.mesh_id = id; r.material_id = 1; }

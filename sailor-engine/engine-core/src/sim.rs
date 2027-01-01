@@ -28,8 +28,8 @@ pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::M
 pub struct Moves { pub lock: crate::perspective::LockAxis, pub lock_at: f32, pub air_jumps: u32, pub dash_speed: f32, pub dash_secs: f32, pub dash_cooldown: f32, pub air_left: u32, pub dash_t: f32, pub dash_cd: f32, pub dash_dir: Vec2 }
 
 pub struct Sim {
-    /// The actor the player is drawn as (visual only: never part of the state hash).
-    pub actor: Option<std::sync::Arc<crate::actor::Actor>>,
+    /// Entities drawn as people: body, clothes and captured motion (visual only: never part of the state hash).
+    pub actors: Storage<crate::actormotion::Live>,
     pub anim: Option<crate::animdata::Driver>, pub anim_pending: Vec<String>, pub tick_from: usize, pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
     pub brains: Storage<Brain>, pub pickups: Storage<Pickup>, pub triggers: Storage<Trigger>, pub chunks: Storage<ChunkCoord>,
     pub streamer: Streamer, pub score: u32, pub events: Vec<GameEvent>,
@@ -92,7 +92,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            actor: None, footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new() }
+            actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -118,6 +118,8 @@ impl Sim {
         self.car = Some(Car { heading: std::f32::consts::PI * 0.0, speed: 0.0, slip: 0.0, max_speed: spec.max_speed, accel: spec.accel, turn: spec.turn, grip: spec.grip, radius });
         for p in crate::carmodels::parts(spec.kind, spec.color) { self.attach_part(pl, radius, &p); }
     }
+    /// Only what happened in the last step: effects, sound and haptics listen to this, never to the whole history.
+    pub fn new_events(&self) -> &[GameEvent] { self.events.get(self.tick_from..).unwrap_or(&[]) }
     /// Horizontal speed of the player (the car, or the walker).
     pub fn player_speed(&self) -> f32 { self.player.and_then(|p| self.ecs.velocities.get(p)).map(|v| Vec2::new(v.linear.x, v.linear.z).length()).unwrap_or(0.0) }
     fn drive(&mut self, e: EntityId, dt: f32, inp: Input) {
@@ -155,7 +157,7 @@ impl Sim {
         }
     }
     pub fn despawn(&mut self, e: EntityId) -> bool {
-        self.rigs.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
+        self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
         if self.player == Some(e) { self.player = None; }
         let kids: Vec<EntityId> = self.followers.iter().filter(|f| f.parent == e).map(|f| f.e).collect();
         self.followers.retain(|f| f.parent != e && f.e != e);
@@ -315,13 +317,27 @@ impl Sim {
         let dt = STEP as f32 * self.time_scale;
         if !dt.is_finite() || dt <= 0.0 { return; }
         self.tick += 1;
+        // Keep only a short history: events used to pile up for the whole game, and every listener replayed all of them every tick.
+        if self.events.len() > 512 { let n = self.events.len() - 128; self.events.drain(..n); }
+        self.tick_from = self.events.len();
         self.trauma.tick(dt, &self.tuning);
         if self.hitstop.freeze() { return; }
-        let from = self.events.len(); self.tick_from = from;
+        let from = self.events.len(); self.tick_from = from; let acted = self.pending_actions.iter().any(|a| a == "action");
         self.step_core();
         self.react(from, dt);
         if let Some(mut g) = self.game.take() { g.step(self, dt, from); self.game = Some(g); }
         self.update_followers();
+        self.step_actors(dt, acted);
+    }
+    /// Moves every person to where the simulation put them this tick.
+    fn step_actors(&mut self, dt: f32, acted: bool) {
+        let ground = |x: f32, z: f32| crate::terrain::height(x, z).max(crate::terrain::FLOOR);
+        let ids: Vec<EntityId> = self.ecs.entities().filter(|&e| !self.parked(e) && self.actors.get(e).is_some()).collect();
+        for e in ids {
+            let Some(at) = self.ecs.transforms.get(e).map(|t| t.position) else { continue }; let me = self.player == Some(e);
+            let air = me && !self.ecs.bodies.get(e).is_some_and(|b| b.grounded());
+            if let Some(l) = self.actors.get_mut(e) { if me && acted { l.play("strike"); } l.step(dt, at, air, &ground); }
+        }
     }
 
     fn step_core(&mut self) {
@@ -491,7 +507,7 @@ impl Sim {
             } else { t.model_matrix() };
             let mut main = DrawItem { mesh_id: r.mesh_id, material_id: r.material_id, model, color: r.color,
                 skin: rig.map_or_else(Vec::new, |r| r.skin_matrices.clone()) };
-            if let (Some(a), Some(g), true) = (&self.actor, rig, self.player == Some(e)) { crate::actor::dress(a, g, &mut main); }
+            if let Some(l) = self.actors.get(e) { if let Some(id) = crate::actor::mesh_of(&l.actor.name) { main = DrawItem { mesh_id: id, material_id: 1, model: l.model, color: [1.0; 4], skin: l.palette.clone() }; return Some(vec![main]); } }
             let glow = crate::sdfmodel::lights_of(r.mesh_id).map(|(id, c)| DrawItem { mesh_id: id, material_id: crate::material::GLOW_MATERIAL, model, color: [c[0], c[1], c[2], r.color[3]], skin: vec![] });
             Some(std::iter::once(main).chain(glow).collect::<Vec<_>>())
         }).flatten().collect()

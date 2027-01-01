@@ -76,7 +76,7 @@ impl ApplicationHandler for App {
                     self.sim.step();
                     let mut fi = self.fx_edge; fi.throttle = drive.0.min(1.0); fi.brake = drive.1.min(1.0); fi.steer = drive.2.min(1.0) - drive.3.min(1.0); self.fx_edge = Default::default();
                     if let Some(r) = &mut self.renderer { self.fx.step(&mut self.sim, &mut r.scene.vfx, fi); }
-                    self.mixer.consume(&self.sim.events); self.mixer.render(sim::STEP);
+                    self.mixer.cues(self.sim.new_events()); self.mixer.render(sim::STEP);
                 }
                 self.pump_host();
                 if let Some(r) = &mut self.renderer {
@@ -115,7 +115,7 @@ fn headless(path: &str) {
         s.input.cam_yaw = follow.yaw;
         s.input.move_input = if s.car.is_some() { Vec2::new(0.45 * (i as f32 * 0.035).sin(), 1.0) } else if i < 110 { Vec2::new(0.0, 1.0) } else { Vec2::ZERO };
         if i == 70 && s.car.is_none() { s.input.jump_queued = true; }
-        s.step(); mixer.consume(&s.events); mixer.render(sim::STEP);
+        s.step(); mixer.cues(s.new_events()); mixer.render(sim::STEP);
         if let Some(c) = s.car { follow.chase(c.heading, sim::STEP as f32); }
         follow.update(s.player_pos(), sim::STEP as f32, &mut cam);
     }
@@ -203,7 +203,7 @@ fn headless(path: &str) {
     if std::env::var_os("SAILOR_FX_DEMO").is_some() {
         let mut fx = gamefx::GameFx::new(); let mut vfx = particles::ParticleSystem::new(3); let pp = s.player_pos(); let f = s.player_forward();
         s.spawn_box(pp + f * 4.0 + glam::Vec3::Y * 0.3, glam::Vec3::splat(0.8), ecs::BodyType::Static, [0.8, 0.4, 0.3, 1.0]);
-        let mut fi = gamefx::FxInput { toggle_car: true, ..Default::default() }; s.events.clear(); fx.step(&mut s, &mut vfx, fi);
+        let mut fi = gamefx::FxInput { toggle_car: true, ..Default::default() }; s.events.clear(); s.tick_from = 0; fx.step(&mut s, &mut vfx, fi);
         fi = gamefx::FxInput { throttle: 0.7, ..Default::default() }; for _ in 0..70 { fx.step(&mut s, &mut vfx, fi); }
         fx.step(&mut s, &mut vfx, gamefx::FxInput { smash: true, ..Default::default() }); s.events.push(ai::GameEvent::Caught); fx.step(&mut s, &mut vfx, Default::default()); s.events.clear();
         for _ in 0..20 { fx.step(&mut s, &mut vfx, Default::default()); }
@@ -256,6 +256,35 @@ fn headless(path: &str) {
         Ok(a) => println!("saved {path} using {a}"),
         Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1); }
     }
+}
+
+/// `--film <out.rgba> --game g.json [--size WxH] [--fps 30] [--seconds 8] [--acts "0 walk; 2 run; 4 jump; 5 act; 6 turn; 7 stop"] [--nohud]`: plays the game through the real
+/// runtime and writes raw RGBA frames (pipe to ffmpeg). Without --acts the game's own autoplayer plays. SAILOR_SHOT="forward,side,up,look_up" films from a fixed offset in world axes.
+fn film(out: &str) {
+    use std::io::Write;
+    let arg = |n: &str| std::env::args().skip_while(|a| a != n).nth(1); let fail = |e: String| -> ! { eprintln!("film: {e}"); std::process::exit(1) };
+    let (mut s, p) = game_from_args().unwrap_or_else(|| fail("--game is required".into())); let plants = stage::set(&p, scenedir::DeviceClass::from_env());
+    let (w, h) = arg("--size").and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))).unwrap_or((960, 540));
+    let fps: u32 = arg("--fps").and_then(|v| v.parse().ok()).unwrap_or(30); let secs: f32 = arg("--seconds").and_then(|v| v.parse().ok()).unwrap_or(8.0); let skip: f32 = arg("--from").and_then(|v| v.parse().ok()).unwrap_or(0.0); let hud_on = !std::env::args().any(|a| a == "--nohud");
+    let acts: Option<Vec<(f32, String)>> = arg("--acts").map(|v| v.split(';').filter_map(|x| { let (t, a) = x.trim().split_once(' ')?; Some((t.parse().ok()?, a.trim().to_string())) }).collect());
+    let mut follow = camera::FollowCamera::new(s.player_pos()); stage::frame(&p, &mut follow); let mut cam = camera::Camera::new(w as f32 / h as f32); let mut fx = gamefx::GameFx::new();
+    let mut off = renderer::Offscreen::new(w, h).unwrap_or_else(|e| fail(e)); let mut f = std::io::BufWriter::new(std::fs::File::create(out).unwrap_or_else(|e| fail(e.to_string())));
+    let (mut dir, mut pace, mut bot) = (Vec2::ZERO, 1.0f32, gamerules::Bot::new(&p)); let mut next = 0usize; let shot: Option<Vec<f32>> = std::env::var("SAILOR_SHOT").ok().map(|v| v.split(',').filter_map(|p| p.trim().parse().ok()).collect::<Vec<f32>>()).filter(|n| n.len() == 4);
+    let every = (60 / fps.max(1)).max(1); let mut heading = 0.0f32; let mut focus = s.player_pos(); let mut n = 0;
+    for tick in 0..((secs + skip) * 60.0) as u32 { let t = tick as f32 / 60.0;
+        match &acts { Some(a) => { while a.get(next).is_some_and(|x| x.0 <= t) { match a[next].1.as_str() { "walk" => { dir = Vec2::new(0.0, 1.0); pace = 0.45; } "run" => { dir = Vec2::new(0.0, 1.0); pace = 1.0; } "stop" => dir = Vec2::ZERO, "jump" => s.input.jump_queued = true, "act" => s.pending_actions.push("action".into()),
+                    "left" => heading += 1.3, "right" => heading -= 1.3, "turn" => heading += std::f32::consts::PI, o => eprintln!("unknown act {o}") } next += 1; }
+                s.input.cam_yaw = heading; s.input.move_input = dir * pace; }
+            None => bot.drive(&mut s) }
+        s.step(); fx.step(&mut s, off.vfx(), Default::default());
+        focus = focus.lerp(s.player_pos(), 0.2);
+        follow.update_moving(s.player_pos(), s.player_velocity(), 1.0 / 60.0, &mut cam);
+        if tick % every == 0 && t >= skip {
+            if let Some(n) = &shot { let g = focus - glam::Vec3::Y * 0.9; cam.eye = g + glam::Vec3::new(n[1], n[2], n[0]); cam.target = g + glam::Vec3::Y * n[3]; cam.eye.y = cam.eye.y.max(terrain::height(cam.eye.x, cam.eye.z) + 0.3); }
+            let mut items = s.draw_list(); items.extend(fx.items(&s)); items.extend(terrain::scenery(&plants, t)); let lights = s.lights(t); let hud = if hud_on { hud::HudState::from_sim(&s).layout(w, h) } else { vec![] };
+            let px = off.frame(&cam, &items, &hud, t, &lights).unwrap_or_else(|e| fail(e)); f.write_all(&px).unwrap_or_else(|e| fail(e.to_string())); n += 1; }
+    }
+    println!("film: {n} frames {w}x{h} at {fps} fps on {}", off.adapter);
 }
 
 /// Render the judged platformer run at several moments: `--platformer-shot <prefix>` writes <prefix>-<tick>.png.
@@ -1050,6 +1079,7 @@ fn main() {
         let (a, b) = (c.to_bytes(), k.to_bytes()); let mut f = (a.len() as u32).to_le_bytes().to_vec(); f.extend(a); f.extend(b);
         std::fs::write(&out, &f).expect("write"); println!("wrote {out} ({} bytes)", f.len()); return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--film") { return film(args.get(i + 1).map(String::as_str).unwrap_or("film.rgba")); }
     if let Some(i) = args.iter().position(|a| a == "--platformer-shot") { return platformer_shots(args.get(i + 1).map(String::as_str).unwrap_or("platformer")); }
     if let Some(i) = args.iter().position(|a| a == "--screenshot") {
         return headless(args.get(i + 1).map(String::as_str).unwrap_or("screenshot.png"));

@@ -19,7 +19,7 @@ impl GameFx {
     /// One fixed step. `sim.events` holds only this step's events (call straight after `sim.step()`).
     pub fn step(&mut self, sim: &mut Sim, vfx: &mut ParticleSystem, inp: FxInput) {
         self.tick += 1; let pp = sim.player_pos(); let feet = pp - Vec3::Y * 0.85;
-        for e in sim.events.clone() { match e {
+        for e in sim.new_events().to_vec() { match e {
             GameEvent::Footstep => vfx.emit(Kind::Dust, feet, Vec3::Y, 0.8, (0.3, 0.9), (0.5, 1.0), (0.15, 0.3), 3),
             GameEvent::Jumped => vfx.dust_puff(feet, 0.8),
             GameEvent::PickedUp { .. } => vfx.emit(Kind::Spark, pp + Vec3::Y * 0.3, Vec3::Y, 1.2, (2.0, 4.5), (0.4, 0.9), (0.05, 0.1), 18),
@@ -105,24 +105,29 @@ impl GameFx {
 #[cfg(test)] mod tests {
     use super::*;
     fn world() -> (Sim, ParticleSystem, GameFx) { let mut s = Sim::demo(); for _ in 0..60 { s.step(); } (s, ParticleSystem::new(1), GameFx::new()) }
+    #[test] fn a_footstep_makes_dust_once_not_forever() {
+        let (mut s, mut v, mut fx) = world(); s.step(); s.events.push(GameEvent::Footstep); fx.step(&mut s, &mut v, FxInput::default()); let n = v.spawned; assert!(n > 0);
+        for _ in 0..200 { s.step(); fx.step(&mut s, &mut v, FxInput::default()); } assert_eq!(v.spawned, n, "standing still must not keep making dust");
+        for _ in 0..2000 { s.events.push(GameEvent::Footstep); s.step(); } assert!(s.events.len() <= 520, "history is bounded: {}", s.events.len());
+    }
     #[test] fn a_catch_ragdolls_the_player_and_it_settles_then_gives_control_back() {
-        let (mut s, mut v, mut fx) = world(); s.events.push(GameEvent::Caught); fx.step(&mut s, &mut v, FxInput::default()); assert!(fx.ragdolled());
-        let it = fx.items(&s); assert!(it.len() == 1 || it.len() == 11, "skeleton (1) or limb fallback (11): {}", it.len()); if it.len() == 1 { assert!(it[0].mesh_id == 3 && !it[0].skin.is_empty() && it[0].skin.iter().all(|m| m.to_cols_array().iter().all(|x| x.is_finite())), "finite skeleton skin"); } s.events.clear();
+        let (mut s, mut v, mut fx) = world(); s.tick_from = s.events.len(); s.events.push(GameEvent::Caught); fx.step(&mut s, &mut v, FxInput::default()); assert!(fx.ragdolled());
+        let it = fx.items(&s); assert!(it.len() == 1 || it.len() == 11, "skeleton (1) or limb fallback (11): {}", it.len()); if it.len() == 1 { assert!(it[0].mesh_id == 3 && !it[0].skin.is_empty() && it[0].skin.iter().all(|m| m.to_cols_array().iter().all(|x| x.is_finite())), "finite skeleton skin"); } s.events.clear(); s.tick_from = 0;
         for _ in 0..(60 * 3) { fx.step(&mut s, &mut v, FxInput::default()); } assert!(!fx.ragdolled(), "ragdoll hands the player back after it settles");
     }
     #[test] fn events_emit_dust_and_sparks() {
-        let (mut s, mut v, mut fx) = world(); let n0 = v.spawned; s.events.push(GameEvent::Footstep); s.events.push(GameEvent::Jumped); s.events.push(GameEvent::PickedUp { value: 10 });
+        let (mut s, mut v, mut fx) = world(); let n0 = v.spawned; s.tick_from = s.events.len(); s.events.push(GameEvent::Footstep); s.events.push(GameEvent::Jumped); s.events.push(GameEvent::PickedUp { value: 10 });
         fx.step(&mut s, &mut v, FxInput::default()); assert!(v.spawned > n0 + 20, "dust and sparks spawned: {}", v.spawned - n0);
     }
     #[test] fn smash_turns_the_nearest_block_ahead_into_rubble() {
         let (mut s, mut v, mut fx) = world(); let pp = s.player_pos(); let f = s.player_forward();
-        let b = s.spawn_box(pp + f * 3.0 + Vec3::Y * 0.2, Vec3::splat(0.8), BodyType::Static, [0.8, 0.4, 0.3, 1.0]); s.events.clear();
+        let b = s.spawn_box(pp + f * 3.0 + Vec3::Y * 0.2, Vec3::splat(0.8), BodyType::Static, [0.8, 0.4, 0.3, 1.0]); s.events.clear(); s.tick_from = 0;
         fx.step(&mut s, &mut v, FxInput { smash: true, ..Default::default() }); assert!(s.ecs.transforms.get(b).is_none(), "block removed");
         let n = fx.items(&s).len(); assert!(n >= 8, "rubble chunks drawn: {n}");
         for _ in 0..(60 * 7) { fx.step(&mut s, &mut v, FxInput::default()); } assert!(fx.items(&s).is_empty(), "rubble cleaned up");
     }
     #[test] fn the_car_spawns_drives_forward_and_comes_back_into_the_arena() {
-        let (mut s, mut v, mut fx) = world(); s.events.clear(); fx.step(&mut s, &mut v, FxInput { toggle_car: true, ..Default::default() }); assert!(fx.driving && fx.car_pos().is_some());
+        let (mut s, mut v, mut fx) = world(); s.events.clear(); s.tick_from = 0; fx.step(&mut s, &mut v, FxInput { toggle_car: true, ..Default::default() }); assert!(fx.driving && fx.car_pos().is_some());
         for _ in 0..120 { fx.step(&mut s, &mut v, FxInput::default()); } let p0 = fx.car_pos().unwrap();
         for _ in 0..(60 * 4) { fx.step(&mut s, &mut v, FxInput { throttle: 1.0, ..Default::default() }); } let p1 = fx.car_pos().unwrap();
         assert!(p0.distance(p1) > 8.0, "car moved {}", p0.distance(p1)); assert_eq!(fx.items(&s).len(), 5, "body plus four wheels");

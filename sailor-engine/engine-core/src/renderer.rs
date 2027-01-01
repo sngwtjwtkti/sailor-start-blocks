@@ -959,51 +959,50 @@ pub fn downsample(px: &[u8], w: u32, h: u32, s: u32) -> Vec<u8> {
         let o = ((y * ow + x) * 4) as usize; for c in 0..3 { out[o + c] = to_srgb(acc[c] / n); } out[o + 3] = (acc[3] / n + 0.5) as u8; } }
     out
 }
+/// Off-screen renderer that stays alive between frames: stills, film strips and the judge all draw through it.
+pub struct Offscreen { scene: Scene, tex: wgpu::Texture, buf: wgpu::Buffer, w: u32, h: u32, ss: u32, pub adapter: String, warm: bool }
+impl Offscreen {
+    pub fn new(ow: u32, oh: u32) -> Result<Self, String> {
+        if ow == 0 || oh == 0 { return Err("screenshot dimensions must be positive".into()); }
+        let ss = supersample(); let (w, h) = (ow * ss, oh * ss);
+        let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).ok_or("no adapter (install a Vulkan/GL driver, e.g. Mesa lavapipe)")?;
+        let info = adapter.get_info();
+        if std::env::args().any(|a| a == "--require-hardware") { verify_hardware(info.device_type)?; }
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default(), None)).map_err(|e| e.to_string())?;
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("shot"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[] });
+        let row = (w * 4).div_ceil(256) * 256;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        Ok(Self { scene: Scene::new(device, queue, format, w, h), tex, buf, w, h, ss, adapter: format!("{} ({:?})", info.name, info.backend), warm: false })
+    }
+    /// The live particle system, for game effects.
+    pub fn vfx(&mut self) -> &mut crate::particles::ParticleSystem { &mut self.scene.vfx }
+    /// Draws one frame and returns it as RGBA.
+    pub fn frame(&mut self, cam: &Camera, items: &[DrawItem], hud: &[HudVertex], time: f32, lights: &[LocalLight]) -> Result<Vec<u8>, String> {
+        let (w, h) = (self.w, self.h); let scene = &mut self.scene; scene.time = time; scene.lights = lights.to_vec(); let view = self.tex.create_view(&Default::default());
+        if !self.warm { self.warm = true; if let Ok(v) = crate::envx::var("SAILOR_VFX_DEMO") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect(); // "x,z[,scale]": a campfire, simulated for a few seconds first
+            if n.len() >= 2 { let pos = Vec3::new(n[0], crate::terrain::height(n[0], n[1]), n[1]); let sc = n.get(2).copied().unwrap_or(1.0); for _ in 0..150 { scene.vfx.campfire(pos, sc, 1.0 / 30.0); scene.simulate_vfx(1.0 / 30.0); } } } }
+        // SAILOR_TAA_FRAMES=N renders N frames of the same view so temporal anti-aliasing can converge before the capture.
+        for _ in 0..crate::envx::var("SAILOR_TAA_FRAMES").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).clamp(1, 32) { scene.draw(&view, cam, items, hud); }
+        if std::env::var_os("SAILOR_STATS").is_some() { eprintln!("STATS items submitted {} drawn {} coarser-LOD {}", scene.stats.0, scene.stats.1, scene.stats.2); }
+        let row = (w * 4).div_ceil(256) * 256; let mut enc = scene.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(wgpu::TexelCopyTextureInfo { texture: &self.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &self.buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+        scene.queue.submit(Some(enc.finish()));
+        let slice = self.buf.slice(..); let (sender, receiver) = std::sync::mpsc::channel(); slice.map_async(wgpu::MapMode::Read, move |result| { let _ = sender.send(result); });
+        scene.device.poll(wgpu::Maintain::Wait); receiver.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        { let data = slice.get_mapped_range(); for y in 0..h as usize { px.extend_from_slice(&data[y * row as usize..y * row as usize + (w * 4) as usize]); } }
+        self.buf.unmap(); Ok(downsample(&px, w, h, self.ss))
+    }
+}
+pub fn write_png(path: &str, w: u32, h: u32, px: &[u8]) -> Result<(), String> {
+    let f = std::fs::File::create(path).map_err(|e| e.to_string())?; let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h); enc.set_color(png::ColorType::Rgba); enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().and_then(|mut wr| wr.write_image_data(px)).map_err(|e| e.to_string())
+}
 pub fn screenshot(path: &str, ow: u32, oh: u32, cam: &Camera, items: &[DrawItem], hud: &[HudVertex], time: f32, lights: &[LocalLight]) -> Result<String, String> {
-    if ow == 0 || oh == 0 { return Err("screenshot dimensions must be positive".into()); }
-    let ss = supersample(); let (w, h) = (ow * ss, oh * ss);
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok_or("no adapter (install a Vulkan/GL driver, e.g. Mesa lavapipe)")?;
-    let info = adapter.get_info();
-    if std::env::args().any(|a| a == "--require-hardware") { verify_hardware(info.device_type)?; }
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default(), None)).map_err(|e| e.to_string())?;
-    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("shot"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
-    });
-    let mut scene = Scene::new(device, queue, format, w, h); scene.time = time; scene.lights = lights.to_vec();
-    // SAILOR_VFX_DEMO="x,z[,scale]" lights a campfire on the terrain and runs the particle simulation for a few seconds before the first frame.
-    if let Ok(v) = crate::envx::var("SAILOR_VFX_DEMO") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
-        if n.len() >= 2 { let pos = Vec3::new(n[0], crate::terrain::height(n[0], n[1]), n[1]); let sc = n.get(2).copied().unwrap_or(1.0);
-            for _ in 0..150 { scene.vfx.campfire(pos, sc, 1.0 / 30.0); scene.simulate_vfx(1.0 / 30.0); } } }
-    scene.draw(&tex.create_view(&Default::default()), cam, items, hud);
-    // SAILOR_TAA_FRAMES=N renders N frames of the same view so temporal anti-aliasing can converge before the capture.
-    for _ in 1..crate::envx::var("SAILOR_TAA_FRAMES").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1).min(32) { scene.draw(&tex.create_view(&Default::default()), cam, items, hud); }
-    if std::env::var_os("SAILOR_STATS").is_some() { eprintln!("STATS items submitted {} drawn {} coarser-LOD {}", scene.stats.0, scene.stats.1, scene.stats.2); }
-    let row = (w * 4).div_ceil(256) * 256;
-    let buf = scene.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
-    let mut enc = scene.device.create_command_encoder(&Default::default());
-    enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
-        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
-    scene.queue.submit(Some(enc.finish()));
-    let slice = buf.slice(..);
-    let (sender, receiver) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |result| { let _ = sender.send(result); });
-    scene.device.poll(wgpu::Maintain::Wait);
-    receiver.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    let data = slice.get_mapped_range();
-    let mut px = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h as usize { px.extend_from_slice(&data[y * row as usize..y * row as usize + (w * 4) as usize]); }
-    let px = downsample(&px, w, h, ss);
-    let f = std::fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), ow, oh);
-    enc.set_color(png::ColorType::Rgba); enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().and_then(|mut wr| wr.write_image_data(&px)).map_err(|e| e.to_string())?;
-    Ok(format!("{} ({:?})", info.name, info.backend))
+    let mut o = Offscreen::new(ow, oh)?; let px = o.frame(cam, items, hud, time, lights)?; write_png(path, ow, oh, &px)?; Ok(o.adapter)
 }
 
 #[cfg(test)]

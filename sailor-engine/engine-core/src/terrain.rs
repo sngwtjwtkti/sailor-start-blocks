@@ -3,6 +3,8 @@
 use crate::{mesh::Vertex, sim::DrawItem};
 use glam::{Mat4, Quat, Vec3};
 
+/// Top of the flat floor a game arena stands on.
+pub const FLOOR: f32 = 0.0;
 pub const TERRAIN_MESH: u32 = 5;
 pub const TRUNK_MESH: u32 = 6;
 pub const CANOPY_MESH: u32 = 7;

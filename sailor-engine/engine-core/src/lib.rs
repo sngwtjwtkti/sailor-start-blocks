@@ -6,6 +6,7 @@
 
 pub mod mhclo;
 pub mod actor;
+pub mod actormotion;
 pub mod stage;
 pub mod garment;
 pub mod ai;
