@@ -308,6 +308,8 @@ impl Sim {
         let t = self.tick;
         for ev in &new {
             match ev {
+                GameEvent::Shot { .. } => { self.telemetry.emit(t, Channel::Sound, "shot", "explosion"); }
+                GameEvent::Splash { .. } => { self.telemetry.emit(t, Channel::Sound, "splash", "splash"); }
                 GameEvent::Jumped => { self.telemetry.emit(t, Channel::Motion, "jump", "squash_stretch"); self.telemetry.emit(t, Channel::Sound, "jump", "jump_sfx"); }
                 GameEvent::Dashed => { self.telemetry.emit(t, Channel::Motion, "dash", "stretch"); self.telemetry.emit(t, Channel::Sound, "dash", "dash_sfx"); }
                 GameEvent::Footstep => { let i = self.footsteps.pick(4, t); self.telemetry.emit(t, Channel::Sound, "footstep", &format!("footstep_{i}")); }

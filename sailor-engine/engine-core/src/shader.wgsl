@@ -231,7 +231,7 @@ fn moisture(p: vec2<f32>) -> f32 { return t_noise(p.x * 0.07, p.y * 0.07, 7u) * 
 const WATER_LEVEL: f32 = -0.8;
 fn splat_weights(h: f32, slope: f32, m: f32) -> vec4<f32> {
     let rock = smoothstep(0.22, 0.45, slope);
-    let snow = smoothstep(11.0, 14.0, h) * (1.0 - rock);
+    let snow = select(smoothstep(11.0, 14.0, h) * (1.0 - rock), 0.0, SEA);
     let shore = 1.0 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 0.7, h);
     let dirt = max(smoothstep(0.58, 0.72, m), shore) * (1.0 - rock) * (1.0 - snow);
     let w = vec4<f32>(max(1.0 - rock - snow - dirt, 0.0), dirt, rock, snow);
@@ -243,7 +243,8 @@ const SEA: bool = false;
 fn t_sea(x: f32, z: f32) -> f32 {
     var fbm = 0.0; var amp = 1.0; var f = 0.035;
     for (var o = 0u; o < 5u; o++) { fbm += (t_noise(x * f, z * f, 3u + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
-    let m = smoothstep(0.60, 0.78, t_noise(x * 0.0052 + 3.7, z * 0.0052 + 1.3, 31u)) * smoothstep(80.0, 170.0, length(vec2<f32>(x, z)));
+    let wx = x + 150.0 * (t_noise(x * 0.0083, z * 0.0083, 41u) - 0.5) + 44.0 * (t_noise(x * 0.027, z * 0.027, 43u) - 0.5); let wz = z + 150.0 * (t_noise(x * 0.0083, z * 0.0083, 47u) - 0.5) + 44.0 * (t_noise(x * 0.027, z * 0.027, 53u) - 0.5);
+    let m = smoothstep(0.60, 0.78, t_noise((wx * 0.8 + wz * 0.6) * 0.0052 + 3.7, (wz * 0.8 - wx * 0.6) * 0.0052 + 1.3, 31u)) * smoothstep(80.0, 170.0, length(vec2<f32>(x, z)));
     let land = fbm * 7.0 + 3.0 + 21.0 * t_noise(x * 0.012, z * 0.012, 19u) * m; let bed = -8.0 + fbm * 2.0; return bed + (land - bed) * m;
 }
 /// Mirror of terrain::height (parity-tested on a real compute adapter).
@@ -565,7 +566,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
             // Foam: breaking crests, surf along the beach, and the wake of every ship.
             let fine = t_noise(p.x * 2.3 + t * 0.35, p.y * 2.3, 51u) * 0.55 + t_noise(p.x * 6.1, p.y * 6.1 - t * 0.5, 53u) * 0.45; let patchy = t_noise(p.x * 0.11, p.y * 0.11 + t * 0.03, 57u);
             var white = smoothstep(0.75, 1.55, crest + (patchy - 0.5) * 0.9) * smoothstep(0.42, 0.72, fine + patchy * 0.25);
-            let surf = depth + 0.35 * sin(t * 0.8 + t_noise(p.x * 0.15, p.y * 0.15, 59u) * 9.0); white = max(white, (1.0 - smoothstep(0.05, 1.25, surf)) * smoothstep(0.25, 0.65, fine)); white = max(white, 1.0 - smoothstep(0.0, 0.30, surf));
+            let surf = depth + 0.35 * sin(t * 0.8 + t_noise(p.x * 0.15, p.y * 0.15, 59u) * 9.0); let close = 1.0 - smoothstep(160.0, 420.0, far); white = max(white, (1.0 - smoothstep(0.05, 1.25, surf)) * smoothstep(0.25, 0.65, fine) * close); white = max(white, (1.0 - smoothstep(0.0, 0.30, surf)) * close);
             for (var k = 0; k < i32(g.look.z); k++) { let f = g.paved[k]; let d = distance(p, f.xy) / max(f.z, 0.1); if (d < 1.0) { white = max(white, (1.0 - d * d) * f.w * smoothstep(0.30 + 0.3 * d, 0.75, fine + f.w * 0.25)); } }
             white = clamp(white, 0.0, 1.0) * (1.0 - smoothstep(500.0, 1400.0, far)); base = mix(base, vec3<f32>(0.82, 0.86, 0.88), white); roughness = mix(roughness, 0.85, white); foam = white;
         }

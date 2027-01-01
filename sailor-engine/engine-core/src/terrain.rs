@@ -51,7 +51,8 @@ pub fn shader_text() -> String { let s = include_str!("shader.wgsl"); if is_sea(
 /// Seabed and islands: open water where the journey starts, then islands a few hundred metres apart with beaches, hills and rocky tops.
 pub fn sea_height(x: f32, z: f32) -> f32 {
     let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035; for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
-    let m = smoothstep(0.60, 0.78, noise(x * 0.0052 + 3.7, z * 0.0052 + 1.3, 31)) * smoothstep(80.0, 170.0, (x * x + z * z).sqrt());
+    let (wx, wz) = (x + 150.0 * (noise(x * 0.0083, z * 0.0083, 41) - 0.5) + 44.0 * (noise(x * 0.027, z * 0.027, 43) - 0.5), z + 150.0 * (noise(x * 0.0083, z * 0.0083, 47) - 0.5) + 44.0 * (noise(x * 0.027, z * 0.027, 53) - 0.5)); // bends the coast into bays and headlands
+    let m = smoothstep(0.60, 0.78, noise((wx * 0.8 + wz * 0.6) * 0.0052 + 3.7, (wz * 0.8 - wx * 0.6) * 0.0052 + 1.3, 31)) * smoothstep(80.0, 170.0, (x * x + z * z).sqrt());
     let land = fbm * 7.0 + 3.0 + 21.0 * noise(x * 0.012, z * 0.012, 19) * m; let bed = -8.0 + fbm * 2.0; bed + (land - bed) * m
 }
 /// Ground height: flat under the play floor, rolling hills and mountains outside, a lake basin to the east.
@@ -75,7 +76,7 @@ pub fn normal(x: f32, z: f32) -> Vec3 {
 /// Splat weights [grass, dirt, rock, snow] from height, slope (1 - n.y) and moisture; always sums to 1.
 pub fn splat_weights(h: f32, slope: f32, m: f32) -> [f32; 4] {
     let rock = smoothstep(0.22, 0.45, slope);
-    let snow = smoothstep(11.0, 14.0, h) * (1.0 - rock);
+    let snow = if is_sea() { 0.0 } else { smoothstep(11.0, 14.0, h) * (1.0 - rock) };
     let shore = 1.0 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 0.7, h);
     let dirt = smoothstep(0.58, 0.72, m).max(shore) * (1.0 - rock) * (1.0 - snow);
     let grass = (1.0 - rock - snow - dirt).max(0.0);

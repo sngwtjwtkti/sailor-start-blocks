@@ -5,9 +5,10 @@ use glam::{Quat, Vec2, Vec3};
 /// A floating body: how big, how deep it sits, how it is moving.
 #[derive(Clone, Debug)]
 pub struct Afloat { /// Half length and half beam at the waterline, and how far its lowest point is under water when at rest.
-    pub half: Vec2, pub draft: f32, pub yaw: f32, pub turn: f32, lift: f32, lift_v: f32, lean: Vec2, lean_v: Vec2, last: Vec3, pub speed: f32, pub fixed: bool, trail: f32 }
+    pub half: Vec2, pub draft: f32, pub yaw: f32, pub turn: f32, lift: f32, lift_v: f32, lean: Vec2, lean_v: Vec2, last: Vec3, pub speed: f32, pub fixed: bool, trail: f32, /// Seconds since it started to go down; None while it floats.
+    pub sinking: Option<f32> }
 impl Afloat {
-    pub fn new(half: Vec2, draft: f32, yaw: f32) -> Self { Self { half, draft, yaw, turn: 0.0, lift: f32::NAN, lift_v: 0.0, lean: Vec2::ZERO, lean_v: Vec2::ZERO, last: Vec3::NAN, speed: 0.0, fixed: false, trail: 0.0 } }
+    pub fn new(half: Vec2, draft: f32, yaw: f32) -> Self { Self { half, draft, yaw, turn: 0.0, lift: f32::NAN, lift_v: 0.0, lean: Vec2::ZERO, lean_v: Vec2::ZERO, last: Vec3::NAN, speed: 0.0, fixed: false, trail: 0.0, sinking: None } }
     /// One tick on the water at `p` (x, z count). Returns the height of the waterline and the attitude.
     pub fn ride(&mut self, w: &WaterDesc, p: Vec3, t: f32, dt: f32) -> (f32, Quat) {
         let (f, r) = (Vec2::new(-self.yaw.sin(), -self.yaw.cos()), Vec2::new(self.yaw.cos(), -self.yaw.sin())); let at = |a: f32, b: f32| { let q = f * (self.half.x * a) + r * (self.half.y * b); w.gameplay_height(p.x + q.x, p.z + q.y, t) };
@@ -18,11 +19,12 @@ impl Afloat {
         self.lift = spring(self.lift, &mut self.lift_v, want, k);
         let pitch = ((bow - stern) / (1.6 * self.half.x)).atan(); let roll = ((star - port) / (1.8 * self.half.y)).atan() * 0.55 - (self.turn * self.speed * 0.045).clamp(-0.22, 0.22);
         self.lean.x = spring(self.lean.x, &mut self.lean_v.x, pitch, k); self.lean.y = spring(self.lean.y, &mut self.lean_v.y, roll, k);
-        (self.lift, Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(self.lean.x) * Quat::from_rotation_z(self.lean.y))
+        let (down, nose) = self.sinking.as_mut().map_or((0.0, 0.0), |s| { *s += dt; ((*s * 0.18).powi(2) * self.half.x * 0.16, (*s * 0.07).min(0.55)) });
+        (self.lift - down, Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(-nose) * Quat::from_rotation_z(nose * 0.5) * Quat::from_rotation_x(self.lean.x) * Quat::from_rotation_z(self.lean.y))
     }
 }
-/// A patch of foam left on the water: x, z, radius, strength.
-pub type Foam = [f32; 4];
+/// A patch of foam left on the water: x, z, radius, strength, drift x, drift z.
+pub type Foam = [f32; 6]; // ... and how it drifts (x, z)
 fn wrap(a: f32) -> f32 { (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI }
 
 impl Sim {
@@ -54,15 +56,23 @@ impl Sim {
         if let Some([hx, hz]) = self.open { p.x = p.x.clamp(-hx, hx); p.z = p.z.clamp(-hz, hz); }
         t.position.x = p.x; t.position.z = p.z; if let Some(v) = self.ecs.velocities.get_mut(pl) { v.linear = fwd * c.speed; } self.car = Some(c);
     }
+    /// Shot at: smoke and flame at a gun's mouth; a column of water where a ball falls.
+    pub fn puff(&mut self, at: Vec3, dir: Vec3, size: f32) { self.events.push(crate::ai::GameEvent::Shot { at: at.into(), dir: dir.normalize_or(Vec3::Y).into(), size }); }
+    pub fn splash(&mut self, at: Vec3, size: f32) { self.events.push(crate::ai::GameEvent::Splash { at: at.into(), size }); self.foam.push([at.x, at.z, size * 1.3, 0.9, 0.0, 0.0]); }
     /// Puts everything afloat on the waves of this tick, and lays foam behind whatever is under way.
     pub(crate) fn step_afloat(&mut self, dt: f32) {
         let ids: Vec<EntityId> = self.ecs.entities().filter(|e| self.afloat.get(*e).is_some()).collect(); if ids.is_empty() { return; } let w = crate::water::lake_desc(); let time = self.tick as f32 * STEP as f32; let mut foam = vec![];
-        for e in ids { let (Some(t), Some(a)) = (self.ecs.transforms.get_mut(e), self.afloat.get_mut(e)) else { continue }; let p = t.position;
+        for e in ids { let (Some(t), Some(a)) = (self.ecs.transforms.get_mut(e), self.afloat.get_mut(e)) else { continue }; let mut p = t.position;
+            if !a.fixed && a.half.x > 3.0 && a.last.is_finite() && terrain::height(p.x, p.z) > WATER_LEVEL - a.draft - 1.5 { // ships keep off the land: pushed back toward deep water
+                let g = terrain::normal(p.x, p.z); let out = Vec3::new(g.x, 0.0, g.z).normalize_or_zero(); let q = a.last + out * 7.0 * dt; p.x = q.x; p.z = q.z; t.position = p; }
             if !a.fixed { let d = if a.last.is_finite() { p - a.last } else { Vec3::ZERO }; let v = Vec2::new(d.x, d.z).length() / dt.max(1e-4); a.speed += (v.min(30.0) - a.speed) * (1.0 - (-3.0 * dt).exp());
                 if v > 0.4 && v < 60.0 { let to = wrap((-d.x).atan2(-d.z) - a.yaw); let most = (6.0f32 / a.half.x.max(1.0)).clamp(0.25, 3.0); let turn = (to * 1.2).clamp(-most, most); a.turn += (turn - a.turn) * (1.0 - (-2.0 * dt).exp()); a.yaw = wrap(a.yaw + a.turn * dt); } else { a.turn *= 1.0 - (2.0 * dt).min(1.0); } }
+            // A hull goes where its nose points: whoever steers it only says which way and how fast.
+            if !a.fixed && a.half.x > 3.0 && a.last.is_finite() && a.sinking.is_none() { let ask = Vec2::new(p.x - a.last.x, p.z - a.last.z).length() / dt.max(1e-4); if ask < 60.0 { let f = Vec3::new(-a.yaw.sin(), 0.0, -a.yaw.cos()); p = a.last + f * a.speed * dt; t.position.x = p.x; t.position.z = p.z; } }
             let (y, q) = a.ride(&w, p, time, dt); t.rotation = q; t.position.y = y; a.last = t.position;
-            if a.speed.abs() > 0.8 { a.trail += a.speed.abs() * dt; if a.trail > a.half.y * 0.9 { a.trail = 0.0; let f = Vec3::new(-a.yaw.sin(), 0.0, -a.yaw.cos()); let s = (a.speed.abs() / 9.0).min(1.0); foam.push([p.x - f.x * a.half.x * 0.9, p.z - f.z * a.half.x * 0.9, a.half.y * 0.8, s]); } } }
-        for f in &mut self.foam { f[2] += dt * 0.35; f[3] -= dt * 0.085; } self.foam.retain(|f| f[3] > 0.02); self.foam.extend(foam); if self.foam.len() > 96 { let n = self.foam.len() - 96; self.foam.drain(..n); } crate::renderer::set_foam(self.foam.clone());
+            if a.speed.abs() > 0.8 { a.trail += a.speed.abs() * dt; if a.trail > a.half.y * 0.9 { a.trail = 0.0; let f = Vec3::new(-a.yaw.sin(), 0.0, -a.yaw.cos()); let s = (a.speed.abs() / 9.0).min(1.0); foam.push([p.x - f.x * a.half.x * 0.9, p.z - f.z * a.half.x * 0.9, a.half.y * 0.8, s, 0.0, 0.0]);
+                for k in [-1.0f32, 1.0] { let r = Vec3::new(a.yaw.cos(), 0.0, -a.yaw.sin()) * k; foam.push([p.x + f.x * a.half.x * 0.72 + r.x * a.half.y * 0.45, p.z + f.z * a.half.x * 0.72 + r.z * a.half.y * 0.45, a.half.y * 0.38, s * 0.85, r.x * a.speed * 0.28, r.z * a.speed * 0.28]); } } } }
+        for f in &mut self.foam { f[0] += f[4] * dt; f[1] += f[5] * dt; f[2] += dt * 0.35; f[3] -= dt * if f[4] == 0.0 { 0.085 } else { 0.16 }; } self.foam.retain(|f| f[3] > 0.02); self.foam.extend(foam); if self.foam.len() > 160 { let n = self.foam.len() - 160; self.foam.drain(..n); } crate::renderer::set_foam(self.foam.iter().map(|f| [f[0], f[1], f[2], f[3]]).collect());
         if let (Some(h), Some(pl)) = (self.helm, self.player) { if let Some(t) = self.ecs.transforms.get(h).copied() { if let Some(x) = self.ecs.transforms.get_mut(pl) { x.position = Vec3::new(t.position.x, WATER_LEVEL + 1.0, t.position.z); } } }
     }
 }

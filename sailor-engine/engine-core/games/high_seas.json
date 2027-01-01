@@ -1,0 +1,553 @@
+{
+ "sailor": 1,
+ "name": "High Seas",
+ "seed": 5,
+ "description": "Captain a 17th century pinnace. Three raiders hunt you among the islands: turn your side to them and fire.",
+ "world": {
+  "open": true,
+  "sea": 0.5,
+  "half": [
+   700,
+   700
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "vehicle": {
+   "kind": "ship",
+   "prop": "pinnace",
+   "draft": 2.7,
+   "max_speed": 12,
+   "accel": 4,
+   "turn": 0.8
+  },
+  "camera": {
+   "distance": 58
+  }
+ },
+ "environment": {
+  "biome": "meadow",
+  "hour": 16.5,
+  "air": 0.35
+ },
+ "vars": {
+  "sunk": 0,
+  "loaded": 1,
+  "hull": 100
+ },
+ "templates": {
+  "raider": {
+   "prop": "galleon",
+   "floats": 2.5,
+   "tags": [
+    "raider"
+   ],
+   "health": 100
+  },
+  "ball": {
+   "shape": "sphere",
+   "size": [
+    0.24,
+    0.24,
+    0.24
+   ],
+   "color": [
+    0.05,
+    0.05,
+    0.055,
+    1
+   ],
+   "physics": "dynamic",
+   "lifetime": 7,
+   "tags": [
+    "ball"
+   ]
+  },
+  "shot": {
+   "shape": "sphere",
+   "size": [
+    0.24,
+    0.24,
+    0.24
+   ],
+   "color": [
+    0.05,
+    0.05,
+    0.055,
+    1
+   ],
+   "physics": "dynamic",
+   "lifetime": 7,
+   "tags": [
+    "shot"
+   ]
+  },
+  "barrel": {
+   "prop": "wood_barrels",
+   "floats": 0.3
+  },
+  "chest": {
+   "prop": "treasure_chest",
+   "floats": 0.15,
+   "scale": 1.6
+  },
+  "reef": {
+   "prop": "sea_rock"
+  },
+  "tower": {
+   "prop": "fort_tower",
+   "physics": "static"
+  },
+  "wall": {
+   "prop": "fort_wall",
+   "physics": "static"
+  }
+ },
+ "objects": [
+  {
+   "template": "raider",
+   "at": [
+    60,
+    0,
+    -160
+   ]
+  },
+  {
+   "template": "raider",
+   "at": [
+    -170,
+    0,
+    -330
+   ]
+  },
+  {
+   "template": "raider",
+   "at": [
+    190,
+    0,
+    -170
+   ]
+  },
+  {
+   "template": "barrel",
+   "at": [
+    14,
+    0,
+    -34
+   ]
+  },
+  {
+   "template": "barrel",
+   "at": [
+    -20,
+    0,
+    -70
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    34.9,
+    -0.9,
+    -409.5
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    149.3,
+    -0.9,
+    -362.7
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -222.7,
+    -0.9,
+    -353.9
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -236.0,
+    -0.9,
+    -298.0
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -55.0,
+    -0.9,
+    -295.3
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -251.9,
+    -0.9,
+    -258.6
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -247.9,
+    -0.9,
+    -238.8
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -260.9,
+    -0.9,
+    -220.7
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -248.7,
+    -0.9,
+    -227.0
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -321.7,
+    -0.9,
+    -210.9
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    3.5,
+    -0.9,
+    -138.6
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    27.0,
+    -0.9,
+    -127.1
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    175.6,
+    -0.9,
+    -38.5
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    109.3,
+    -0.9,
+    -10.0
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    278.5,
+    -0.9,
+    34.2
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    386.2,
+    -0.9,
+    70.8
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    84.6,
+    -0.9,
+    91.1
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    98.0,
+    -0.9,
+    87.4
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -37.1,
+    -0.9,
+    114.6
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -10.7,
+    -0.9,
+    111.2
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -300.0,
+    -0.9,
+    121.3
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    87.8,
+    -0.9,
+    134.6
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -326.5,
+    -0.9,
+    162.3
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -312.0,
+    -0.9,
+    166.7
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -275.2,
+    -0.9,
+    198.4
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    200.7,
+    -0.9,
+    198.2
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -288.1,
+    -0.9,
+    211.4
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    59.2,
+    -0.9,
+    212.6
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -290.5,
+    -0.9,
+    229.3
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    334.0,
+    -0.9,
+    222.8
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -290.2,
+    -0.9,
+    237.9
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    324.2,
+    -0.9,
+    239.2
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    262.9,
+    -0.9,
+    253.8
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    300.9,
+    -0.9,
+    246.7
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -254.4,
+    -0.9,
+    261.7
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -248.3,
+    -0.9,
+    274.1
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -248.0,
+    -0.9,
+    285.6
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    -188.1,
+    -0.9,
+    316.2
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    10.9,
+    -0.9,
+    315.2
+   ]
+  },
+  {
+   "template": "reef",
+   "at": [
+    151.7,
+    -0.9,
+    376.2
+   ]
+  },
+  {
+   "template": "tower",
+   "at": [
+    50.0,
+    -0.6,
+    -200.0
+   ]
+  }
+ ],
+ "script": [
+  "// High Seas: broadside against three raiders. F fires the side that faces the nearest enemy.",
+  "fn start() { this.load = 0.0; this.guns = #{}; this.down = #{}; message(\"RAIDERS AHEAD! TURN YOUR SIDE TO THEM AND PRESS F\", 5); }",
+  "// A broadside: `n` guns along the hull, aimed so that the balls come down on the target, with a little scatter.",
+  "fn broadside(kind, from, nose, target, drift, n, scatter) {",
+  "  let side = vec(-nose.z, 0.0, nose.x); let to = target - from; if to.x * side.x + to.z * side.z < 0.0 { side = side * -1.0; }",
+  "  for i in 0..n {",
+  "    let along = (i - (n - 1) / 2.0) * 3.4; let p = from + nose * along + side * 4.3 + vec(0, 3.6, 0);",
+  "    let aim = target + drift + nose * along * 0.5 + vec(rand(-scatter, scatter), 2.0, rand(-scatter, scatter)); let d = aim - p; let t = length(flat(d)) / 55.0 + 0.05;",
+  "    let v = vec(d.x / t, d.y / t + 10.0 * t, d.z / t); let b = make(kind, p); set_velocity(b, v); puff(p, v, 1.5);",
+  "  }",
+  "  shake(0.35); sound(\"explosion\");",
+  "}",
+  "fn on_event(name) {",
+  "  if name != \"action\" || this.load > 0.0 { return; }",
+  "  let e = nearest(\"raider\", player()); if e == 0 { return; } let far = dist(player(), pos(e));",
+  "  if far > 190.0 { message(\"OUT OF RANGE\", 1.5); return; }",
+  "  broadside(\"ball\", player(), facing(), pos(e), velocity(e) * (far / 55.0), 6, 2.0 + far * 0.055); this.load = 3.2; set(\"loaded\", 0);",
+  "}",
+  "fn tick(dt) {",
+  "  if this.load > 0.0 { this.load -= dt; if this.load <= 0.0 { set(\"loaded\", 1); } }",
+  "  let me = player();",
+  "  for r in things(\"raider\") {",
+  "    let key = \"\" + r; if key in this.down { this.down[key] += dt; if this.down[key] > 14.0 { remove(r); } continue; }",
+  "    let p = pos(r); let gap = dist(p, me);",
+  "    if health_of(r) <= 5.0 { this.down[key] = 0.0; sink(r); stop(r); explode(p + vec(0, 5, 0), 14, 0, 0); set(\"sunk\", get(\"sunk\") + 1); make(\"chest\", p + vec(9, 0, 4)); if get(\"sunk\") >= 3 { win(\"THE SEA IS YOURS, CAPTAIN\"); } else { message(\"SHE IS GOING DOWN!\", 3); } continue; }",
+  "    // Circle the player at gun range; keep coming when far away.",
+  "    if gap < 230.0 { let away = unit(flat(p - me)); let round = vec(-away.z, 0, away.x); walk_to(r, me + away * 78.0 + round * 60.0, 8.5); } else { walk_to(r, me, 2.0); }",
+  "    let g = if key in this.guns { this.guns[key] } else { rand(3.0, 6.0) }; g -= dt;",
+  "    if g <= 0.0 && gap < 150.0 { broadside(\"shot\", p, heading(r), me, player_velocity() * (gap / 55.0), 3, 8.0 + gap * 0.11); g = rand(6.0, 9.0); } this.guns[key] = g;",
+  "  }",
+  "  for b in things(\"ball\") { let p = pos(b); if p.y < -1.2 { splash(vec(p.x, -0.6, p.z), 1.5); remove(b); continue; } for r in things(\"raider\") { let s = p - pos(r); let n = heading(r); let a = s.x * n.x + s.z * n.z; let c = s.x * n.z - s.z * n.x; if a > -16.0 && a < 16.0 && c > -4.4 && c < 4.4 && p.y < 9.0 { explode(p, 3.2, 0, 0); damage(r, 5); remove(b); break; } } }",
+  "  for b in things(\"shot\") { let p = pos(b); if p.y < -1.2 { splash(vec(p.x, -0.6, p.z), 1.5); remove(b); continue; } let s = p - me; let n = facing(); let a = s.x * n.x + s.z * n.z; let c = s.x * n.z - s.z * n.x; if a > -17.0 && a < 17.0 && c > -4.6 && c < 4.6 && p.y < 9.0 { explode(p, 3.0, 0, 0); hurt(3); shake(0.5); remove(b); } }",
+  "  set(\"hull\", health());",
+  "}"
+ ],
+ "hud": [
+  {
+   "text": "RAIDERS SUNK {sunk}/3"
+  },
+  {
+   "text": "HULL {hull}%"
+  }
+ ],
+ "objective": [
+  {
+   "text": "GUNS LOADED - PRESS F",
+   "if": {
+    "test": "var",
+    "name": "loaded",
+    "op": "==",
+    "value": 1
+   }
+  },
+  {
+   "text": "RELOADING..."
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "sunk",
+  "op": ">=",
+  "value": 3
+ },
+ "bot": {
+  "fight": [
+   "raider"
+  ],
+  "seek": [
+   "raider"
+  ],
+  "give_up": 400
+ }
+}

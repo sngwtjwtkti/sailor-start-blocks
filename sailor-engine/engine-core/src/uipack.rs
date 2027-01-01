@@ -171,7 +171,7 @@ pub fn game_hud(c: &mut Canvas, l: &Look, g: &crate::gamerules::GameHud, health:
     if g.ended {
         let w = (f.width(&g.banner, 56.0).max(f.width(&g.sub, 24.0)) + 120.0).min(sw - 40.0); let x = (sw - w) / 2.0; l.panel(c, x, 240.0, w, 180.0);
         l.text_center(c, (x, 262.0, w, 80.0), 56.0, &g.banner, l.accent); l.text_center(c, (x, 350.0, w, 40.0), 24.0, &g.sub, l.text);
-    } else if !g.banner.is_empty() { let w = (f.width(&g.banner, 32.0) + 72.0).min(sw - 40.0); let x = (sw - w) / 2.0; l.panel(c, x, 92.0, w, 60.0); l.text_center(c, (x, 92.0, w, 60.0), 32.0, &g.banner, l.text); }
+    } else if !g.banner.is_empty() { let w = (f.width(&g.banner, 32.0) + 72.0).min(sw - 40.0); let x = (sw - w) / 2.0; let wide = g.lines.iter().map(|t| f.width(t, px)).fold(0.0f32, f32::max); let y = if x < 20.0 + (wide + 40.0).clamp(220.0, 520.0) + 10.0 { 92.0f32.max(50.0 + if g.show_vitals { 52.0 } else { 0.0 } + g.lines.len() as f32 * row) } else { 92.0 }; l.panel(c, x, y, w, 60.0); l.text_center(c, (x, y, w, 60.0), 32.0, &g.banner, l.text); }
 }
 
 // ---------------------------------------------------------------- HUD library

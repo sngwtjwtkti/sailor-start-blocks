@@ -697,7 +697,8 @@
    24000,
    5000,
    900
-  ]
+  ],
+  "scale": 0.6
  },
  "cliff_tall": {
   "asset": "coastal_cliff_04",
@@ -705,7 +706,8 @@
    24000,
    5000,
    900
-  ]
+  ],
+  "scale": 0.65
  },
  "sea_rock": {
   "asset": "coast_land_rocks_02",

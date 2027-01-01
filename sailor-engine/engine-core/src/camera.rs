@@ -22,11 +22,11 @@ pub const FIXED_PAN: f32 = 0.2;
 /// How the camera frames the player. Fixed modes lock the yaw so controls stay world-aligned.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub enum Mode { #[default] Follow, TopDown, Side, Isometric, FirstPerson, Fixed }
-pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, pub mode: Mode,
+pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, raise: f32, glance: f32, clear: f32, pub mode: Mode,
     /// Lens and occlusion settings from the game's perspective (see perspective.rs).
     pub ortho: bool, pub fov: f32, pub fixed_eye: Option<Vec3>, pub pull_in: bool, pub fade: bool, pub obstacles: Vec<(Vec3, Vec3)> }
 impl FollowCamera {
-    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, mode: Mode::Follow,
+    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, raise: 0.0, glance: 0.0, clear: 1.0, mode: Mode::Follow,
         ortho: false, fov: 55f32.to_radians(), fixed_eye: None, pull_in: false, fade: false, obstacles: vec![] } }
     /// Switch mode; `distance` overrides the mode's default (metres).
     pub fn set_mode(&mut self, mode: Mode, distance: Option<f32>) {
@@ -36,6 +36,14 @@ impl FollowCamera {
     }
     /// Whether the player may turn the camera (Q/E).
     /// Swing the view behind a vehicle's heading (smoothly); used while driving.
+    /// Follows whatever the player steers. At sea the camera sits low behind the stern, looks up at the sails, and swings out toward an enemy ship in range.
+    pub fn drive(&mut self, s: &crate::sim::Sim, dt: f32) {
+        let Some(c) = s.car else { return }; let Some(h) = s.helm else { return self.chase(c.heading, dt) }; let size = s.afloat.get(h).map_or(12.0, |a| a.half.x);
+        self.raise = size * 0.42; self.pitch = 0.17; let me = s.player_pos(); let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        let foe = s.ecs.entities().filter(|&e| e != h).filter_map(|e| { let a = s.afloat.get(e)?; if a.half.x < 7.0 || a.sinking.is_some_and(|t| t > 4.0) { return None; } Some(s.ecs.transforms.get(e)?.position - me) }).filter(|d| d.length() < 190.0).min_by(|a, b| a.length().total_cmp(&b.length()));
+        let want = foe.map_or(0.0, |d| { let b = wrap((-d.x).atan2(-d.z) - c.heading); b.clamp(-2.0, 2.0) * 0.62 * ((200.0 - d.length()) / 60.0).clamp(0.0, 1.0) }); self.glance += (want - self.glance) * (1.0 - (-1.1 * dt).exp());
+        self.chase(c.heading + self.glance, dt);
+    }
     pub fn chase(&mut self, heading: f32, dt: f32) {
         let mut d = (heading - self.yaw) % std::f32::consts::TAU; if d > std::f32::consts::PI { d -= std::f32::consts::TAU; } if d < -std::f32::consts::PI { d += std::f32::consts::TAU; }
         self.yaw += d * (3.5 * dt).min(1.0);
@@ -64,10 +72,13 @@ impl FollowCamera {
             cam.eye = self.fixed_eye.unwrap_or(crate::perspective::DEFAULT_FIXED_EYE); cam.target = self.focus; self.lens(cam); return;
         }
         self.pitch = self.pitch.clamp(0.05, 1.3);
-        self.focus = self.focus.lerp(target + Vec3::Y, 1.0 - (-8.0 * dt).exp());
+        self.focus = self.focus.lerp(target + Vec3::Y * (1.0 + self.raise), 1.0 - (-8.0 * dt).exp());
         let off = Vec3::new(self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), self.yaw.cos() * self.pitch.cos());
         cam.eye = self.focus + off * self.distance;
         cam.target = self.focus; self.lens(cam);
+        // Open country: never inside a hill, and never with a hill between you and the player. Comes in quickly, goes back out slowly.
+        if crate::terrain::is_open() && !self.ortho { let mut clear = 1.0f32; for k in 1..=24 { let t = k as f32 / 24.0; let q = self.focus + off * self.distance * t; if crate::terrain::height(q.x, q.z) > q.y - 0.5 { clear = ((k - 1) as f32 / 24.0).max(0.25); break; } }
+            let rate = if clear < self.clear { 9.0 } else { 1.2 }; self.clear += (clear - self.clear) * (1.0 - (-rate * dt).exp()); cam.eye = self.focus + off * self.distance * self.clear; cam.eye.y = cam.eye.y.max(crate::terrain::height(cam.eye.x, cam.eye.z) + 0.6).max(if crate::terrain::is_sea() { crate::terrain::WATER_LEVEL + 3.0 } else { f32::MIN }); }
         // Never sit inside or behind a wall: pull in along the line from the player (perspective rigs only; ortho rigs fade instead).
         if self.pull_in && !self.ortho {
             let d0 = self.distance.max(1e-3); let mut d = d0;

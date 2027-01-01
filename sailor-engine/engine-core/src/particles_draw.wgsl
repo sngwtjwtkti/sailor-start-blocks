@@ -30,6 +30,9 @@ fn lin_depth(z: f32) -> f32 { return du.params.x * du.params.y / (du.params.y - 
             let stretch = 1.0 + sp * 0.07; ax = (r * d2.x + u * d2.y) * stretch; ay = (-r * d2.y + u * d2.x) * 0.35;
             col = mix(vec3<f32>(9.0, 5.5, 1.8), vec3<f32>(3.0, 0.7, 0.1), t); alpha = 1.0 - t * t;
         }
+        case 4u: { // spray: bright droplets that spread as they fall
+            size *= 1.0 + 2.0 * t; col = g.sky.rgb * 0.55 + g.sun_color.rgb * 0.16; alpha = 0.42 * (1.0 - t) * smoothstep(0.0, 0.05, t);
+        }
         default: { // dust
             size *= 1.0 + 1.6 * t; col = g.sky.rgb * 0.5 + g.sun_color.rgb * 0.045 + vec3<f32>(0.05, 0.035, 0.02); alpha = 0.18 * (1.0 - t);
         }
@@ -38,15 +41,17 @@ fn lin_depth(z: f32) -> f32 { return du.params.x * du.params.y / (du.params.y - 
     o.pos = g.view_proj * vec4<f32>(world, 1.0); o.uv = c; o.col = vec4<f32>(col, alpha); o.soft = vec2<f32>(size, f32(p.kind));
     return o;
 }
+fn ph2(p: vec2<f32>) -> f32 { return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.5453); }
+fn puff_noise(p: vec2<f32>) -> f32 { let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f); return mix(mix(ph2(i), ph2(i + vec2<f32>(1.0, 0.0)), u.x), mix(ph2(i + vec2<f32>(0.0, 1.0)), ph2(i + vec2<f32>(1.0, 1.0)), u.x), u.y); }
 struct FOut { @location(0) color: vec4<f32>, @location(1) cover: vec4<f32> };
 @fragment fn fs(i: VOut) -> FOut {
     var o: FOut;
     let d2 = dot(i.uv, i.uv); if (d2 >= 1.0) { discard; }
     var a = (1.0 - d2) * (1.0 - d2);
     let kind = u32(i.soft.y + 0.5);
-    if (kind == 0u || kind == 1u || kind == 3u) { // break the disc up with noise so puffs read as turbulent, not as round sprites
-        let n = fract(sin(dot(floor((i.uv + vec2<f32>(i.seed * 7.0)) * 5.0), vec2<f32>(12.9898, 78.233))) * 43758.5453);
-        a *= 0.65 + 0.35 * n;
+    if (kind == 0u || kind == 1u || kind >= 3u) { // break the disc up with noise so puffs read as turbulent, not as round sprites
+        let an = i.seed * 6.2832; let q = mat2x2<f32>(cos(an), sin(an), -sin(an), cos(an)) * i.uv * 1.5 + vec2<f32>(i.seed * 61.0, i.seed * 23.0);
+        let n = puff_noise(q) * 0.55 + puff_noise(q * 2.3 + 7.1) * 0.3 + puff_noise(q * 5.1 + 3.7) * 0.15; a = smoothstep(0.30, 0.95, n * 0.75 + (1.0 - d2) * 0.62) * (1.0 - d2);
     }
     // Soft particles: fade where the quad meets scene geometry.
     let z = textureLoad(scene_depth, vec2<i32>(i.pos.xy), 0);

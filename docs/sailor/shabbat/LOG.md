@@ -84,3 +84,13 @@ Status words: **solved** = a game in `games/` uses it and a frame shows it. **wo
 - Old Town and Coin Dash now run in Chrome (software GPU, so this proves correctness, not speed).
 - Not tested: a real graphics card, a real phone, Safari. Phones store pictures unpacked and get smaller ones (ASTC/ETC2 packing is the next step there).
 - A downloaded llvmpipe build loses packed textures between submissions; use `/opt/lavapipe`.
+
+## Night: faces, talk, and the sea
+
+- **Living faces (working).** 11 face bones per person (lids, eyes, jaw, mouth corners, brows), solved from MakeHuman's own expression shapes: one jaw hinge explains 97 to 98% of the mouth-opening shape. People blink, their eyes dart, heads turn to whoever is near, lips follow the letters of what they say, moods (`mood`). `src/face.rs`.
+- **Talk.** Script: `say(who, "text")` gives a speech bubble, moving lips and eye contact; an over-the-shoulder portrait camera frames the speaker (`src/dialogue.rs`). Used by Walt in Old Town.
+- **Cast redesigned** for shape and proportion; shoulder width measured at 0.25 to 0.29 of height (real people: 0.25 to 0.28 without a jacket). Hair and leaf edges now smooth out through temporal anti-aliasing.
+- **The sea (working).** `"world": {"open": true, "sea": 0.5}`: pointed swell, wind waves, foam on crests, surf on beaches, islands. Ships and anything with `floats` ride the same waves the GPU draws. `player.vehicle.kind: "ship"`. Script: `puff`, `splash`, `sink`, `heading`. Scanned Dutch ships, sea rocks, fort, pier, cannon (Poly Haven, CC0). Game: `games/high_seas.json`, won by the autoplayer in 64 s with 61% hull left.
+- **Bugs found by playing:** script-made things beyond about 40 m were asleep (shots hung in the air); ships slid sideways; scripts saw floating things at the wrong height; the camera could enter a hill in open worlds.
+- The idle capture swayed too much for a game: 62% calmer now.
+- Tests: 925 in the engine plus one in its own process for the sea (includes GPU and physics agreeing on the islands to under a millimetre).

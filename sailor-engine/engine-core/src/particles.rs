@@ -6,7 +6,8 @@ use crate::fx::Rng;
 pub const MAX_PARTICLES: usize = 32768;
 #[repr(C)] #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable, PartialEq)]
 pub struct GpuP { pub pos: [f32; 3], pub age: f32, pub vel: [f32; 3], pub life: f32, pub kind: u32, pub size: f32, pub seed: f32, pub pad: f32 }
-#[derive(Copy, Clone, Debug, PartialEq, Eq)] #[repr(u32)] pub enum Kind { Fire = 0, Smoke = 1, Spark = 2, Dust = 3 }
+#[derive(Copy, Clone, Debug, PartialEq, Eq)] #[repr(u32)] pub enum Kind { Fire = 0, Smoke = 1, Spark = 2, Dust = 3, /// Water thrown up by a splash or a bow.
+    Spray = 4 }
 
 pub struct ParticleSystem { rng: Rng, cursor: usize, pending: Vec<(usize, GpuP)>, acc: [f32; 4], pub wind: Vec3, pub spawned: u64 }
 impl ParticleSystem {

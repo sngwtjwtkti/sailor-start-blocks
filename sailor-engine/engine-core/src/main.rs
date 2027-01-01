@@ -80,7 +80,7 @@ impl ApplicationHandler for App {
                 }
                 self.pump_host();
                 if let Some(r) = &mut self.renderer {
-                    if let Some(c) = self.sim.car { self.follow.chase(c.heading, dt as f32); } let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; let vel = if self.fx.driving { self.fx.car_velocity() } else { self.sim.player_velocity() }; self.follow.update_moving(focus, vel, dt as f32, &mut r.camera);
+                    self.follow.drive(&self.sim, dt as f32); let focus = match (self.fx.driving, self.fx.car_pos()) { (true, Some(c)) => c, _ => self.sim.player_pos() }; let vel = if self.fx.driving { self.fx.car_velocity() } else { self.sim.player_velocity() }; self.follow.update_moving(focus, vel, dt as f32, &mut r.camera);
                     self.talk.update(&self.sim, dt as f32, &mut r.camera); r.camera.eye += self.sim.shake_offset();
                     let t = self.clock.ticks as f32 * sim::STEP as f32; r.scene.time = t; r.scene.lights = self.sim.lights(t);
                     let mut items = self.sim.draw_list(); if self.fx.ragdolled() || self.fx.driving { items.retain(|d| d.mesh_id != 3); } items.extend(self.fx.items(&self.sim)); items.extend(terrain::scenery(&self.plants, t));
@@ -273,12 +273,12 @@ fn film(out: &str) {
     let every = (60 / fps.max(1)).max(1); let mut heading = 0.0f32; let mut focus = s.player_pos(); let mut n = 0;
     for tick in 0..((secs + skip) * 60.0) as u32 { let t = tick as f32 / 60.0;
         match &acts { Some(a) => { while a.get(next).is_some_and(|x| x.0 <= t) { match a[next].1.as_str() { "walk" => { dir = Vec2::new(0.0, 1.0); pace = 0.45; } "run" => { dir = Vec2::new(0.0, 1.0); pace = 1.0; } "stop" => dir = Vec2::ZERO, "jump" => s.input.jump_queued = true, "act" => s.pending_actions.push("action".into()),
-                    "left" => heading += 1.3, "right" => heading -= 1.3, "turn" => heading += std::f32::consts::PI, o => eprintln!("unknown act {o}") } next += 1; }
+                    "port" => dir.x = -1.0, "starboard" => dir.x = 1.0, "midships" => dir.x = 0.0, "left" => heading += 1.3, "right" => heading -= 1.3, "turn" => heading += std::f32::consts::PI, o => eprintln!("unknown act {o}") } next += 1; }
                 s.input.cam_yaw = heading; s.input.move_input = dir * pace; }
             None => bot.drive(&mut s) }
         s.step(); fx.step(&mut s, off.vfx(), Default::default());
         focus = focus.lerp(s.player_pos(), 0.2);
-        if let Some(c) = s.car { follow.chase(c.heading, 1.0 / 60.0); }
+        follow.drive(&s, 1.0 / 60.0);
         follow.update_moving(s.player_pos(), s.player_velocity(), 1.0 / 60.0, &mut cam); talk.update(&s, 1.0 / 60.0, &mut cam);
         if tick % every == 0 && t >= skip {
             if let Some(n) = &shot { let g = focus - glam::Vec3::Y * 0.9; cam.eye = g + glam::Vec3::new(n[1], n[2], n[0]); cam.target = g + glam::Vec3::Y * n[3]; cam.eye.y = cam.eye.y.max(terrain::height(cam.eye.x, cam.eye.z) + 0.3); }

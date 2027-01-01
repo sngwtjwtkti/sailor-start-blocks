@@ -49,7 +49,7 @@ pub const ACTION_BUDGET: u32 = 20_000;
 
 fn v3(a: [f32; 3]) -> Vec3 { Vec3::from_array(a) }
 /// Terrain height under a point (open worlds).
-fn ground(p: Vec3) -> f32 { crate::terrain::height(p.x, p.z) }
+fn ground(p: Vec3) -> f32 { let h = crate::terrain::height(p.x, p.z); if crate::terrain::is_sea() { h.max(crate::terrain::WATER_LEVEL) } else { h } } // at sea, heights are measured from the water
 fn flat(v: Vec3) -> Vec3 { Vec3::new(v.x, 0.0, v.z) }
 
 impl GameRuntime {
@@ -230,7 +230,7 @@ impl GameRuntime {
             sim.hide_base(e);
             for part in &t.parts { sim.attach_part(e, base, part); }
         }
-        if p.world.open { sim.stream(e); }
+        if p.world.open && p.world.sea.is_none() && self.elapsed <= 0.0 { sim.stream(e); } // far scenery sleeps; whatever is made during play, and everything at sea, stays awake
         self.peak = self.peak.max(self.ents.len());
         let cx = Cx { me: Some(who(e)), me_pos: pos, ..Default::default() };
         self.run(sim, &t.on_spawn, &cx, 1);
@@ -303,7 +303,7 @@ impl GameRuntime {
         use crate::gamescript::{Cmd, Thing, World};
         let Some(mut sc) = self.script.take() else { return }; if !sc.wants(hook) { self.script = Some(sc); return; }
         let names: std::collections::HashMap<EntityId, i64> = self.handles.iter().map(|(h, e)| (*e, *h)).collect(); let mut vars = self.vars.clone(); for k in ["score", "health", "time"] { vars.insert(k.into(), self.var(sim, k)); }
-        sc.see(World { things: self.ents.iter().map(|e| Thing { h: names.get(&e.id).copied().unwrap_or(((e.id.generation as i64) << 32 | e.id.index as i64) + 1), template: e.template.clone(), tags: e.tags.clone(), pos: self.ent_pos(sim, e), vel: sim.ecs.velocities.get(e.id).map_or(Vec3::ZERO, |v| v.linear), health: e.health.unwrap_or(0.0) }).collect(),
+        sc.see(World { things: self.ents.iter().map(|e| Thing { h: names.get(&e.id).copied().unwrap_or(((e.id.generation as i64) << 32 | e.id.index as i64) + 1), template: e.template.clone(), tags: e.tags.clone(), pos: self.ent_pos(sim, e), vel: sim.afloat.get(e.id).map(|a| Vec3::new(-a.yaw.sin(), 0.0, -a.yaw.cos()) * a.speed).unwrap_or_else(|| sim.ecs.velocities.get(e.id).map_or(Vec3::ZERO, |v| v.linear)), health: e.health.unwrap_or(0.0), facing: sim.afloat.get(e.id).map(|a| Vec3::new(-a.yaw.sin(), 0.0, -a.yaw.cos())).or_else(|| sim.ecs.transforms.get(e.id).map(|t| t.rotation * Vec3::NEG_Z)).unwrap_or(Vec3::NEG_Z) }).collect(),
             player: sim.player_pos(), player_vel: sim.player_velocity(), facing: sim.player_forward(), health: sim.health, grounded: sim.player.and_then(|p| sim.ecs.bodies.get(p)).is_some_and(|b| b.grounded()), time: self.elapsed, vars, half: self.p.world.half, seed: self.p.seed });
         let cmds = sc.call(hook, args); if let Some(e) = &sc.error { eprintln!("script stopped: {e}"); } self.script = Some(sc);
         for c in cmds { if self.status != Status::Playing { break; } match c {
@@ -312,6 +312,7 @@ impl GameRuntime {
             Cmd::Velocity(h, v) => if let Some(x) = self.resolve(h).and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear = v; }, Cmd::Push(h, v) => if let Some(x) = self.resolve(h).and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear += v; },
             Cmd::Place(h, p) => { let p = self.arena_clamp(p); if let Some(e) = self.resolve(h) { if let Some(t) = sim.ecs.transforms.get_mut(e) { t.position = p; } if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.hy = p.y; } } }
             Cmd::Walk(h, p, s) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.order = Some((p, s.clamp(0.0, 30.0))); } }, Cmd::Stop(h) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.order = Some((Vec3::ZERO, 0.0)); } },
+            Cmd::Puff(p, d, s) => sim.puff(p, d, s.clamp(0.1, 5.0)), Cmd::Splash(p, s) => sim.splash(p, s.clamp(0.1, 8.0)), Cmd::Sink(h) => if let Some(a) = self.resolve(h).and_then(|e| sim.afloat.get_mut(e)) { a.sinking.get_or_insert(0.0); },
             Cmd::Say(h, t, secs) => { let t = self.fmt(sim, &t); if let Some(l) = (if h == 0 { sim.player } else { self.resolve(h) }).and_then(|e| sim.actors.get_mut(e)) { l.features.say(&t, secs); } else { self.banner = Some((t, secs.unwrap_or(3.0))); } }
             Cmd::Mood(h, a, b) => if let Some(l) = (if h == 0 { sim.player } else { self.resolve(h) }).and_then(|e| sim.actors.get_mut(e)) { l.features.mood = [a.clamp(-1.0, 1.0), b.clamp(-1.0, 1.0)]; },
             Cmd::Play(h, n) => if let Some(l) = self.resolve(h).and_then(|e| sim.actors.get_mut(e)) { l.play(&n); }, Cmd::Color(h, c) => if let Some(r) = self.resolve(h).and_then(|e| sim.ecs.renderables.get_mut(e)) { r.color = [c[0], c[1], c[2], r.color[3]]; },
@@ -604,7 +605,7 @@ impl GameRuntime {
             if let Some(v) = sim.ecs.velocities.get_mut(id) { v.linear = vel; }
             if let Some(tr) = sim.ecs.transforms.get_mut(id) {
                 if let Some(sp) = set_pos { tr.position = sp; }
-                if keep_y { tr.position.y = if p.world.open { ground(tr.position) } else { 0.0 } + home_y + if t.bob != 0.0 { (age * 3.0 + self.ents[k].phase).sin() * t.bob } else { 0.0 }; }
+                if keep_y && sim.afloat.get(id).is_none() { tr.position.y = if p.world.open { ground(tr.position) } else { 0.0 } + home_y + if t.bob != 0.0 { (age * 3.0 + self.ents[k].phase).sin() * t.bob } else { 0.0 }; }
                 tr.position.x = tr.position.x.clamp(-hx + 0.5, hx - 0.5); tr.position.z = tr.position.z.clamp(-hz + 0.5, hz - 0.5);
                 if vel.length_squared() > 0.01 && !matches!(t.behavior, Behavior::Fall { .. }) { let ang = (-vel.x).atan2(-vel.z); tr.rotation = Quat::from_rotation_y(ang); }
             }
@@ -799,6 +800,13 @@ impl Bot {
         let mut dir = target.map(|q| { let d = flat(q - pos); if d.length() > 0.3 { d.normalize() } else { Vec3::ZERO } }).unwrap_or(Vec3::ZERO);
         for t in &bot.avoid { for q in g.positions(s, t) { let a = flat(pos - q); let d = a.length(); let r = if s.car.is_some() { 9.0 } else { 4.5 }; if d < r { dir += a.normalize_or(Vec3::X) * (r - d) / r * 2.5; } } }
         let dir = dir.clamp_length_max(1.0);
+        if let (Some(car), true) = (s.car, s.helm.is_some()) {
+            // Captain: close in, then hold the enemy on the beam and fire; give land a wide berth.
+            let mut want = car.heading; if let Some(q) = target { let d = flat(q - pos); let to = (-d.x).atan2(-d.z); let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                want = if d.length() > 95.0 { to } else { let (l, r) = (to + 1.45, to - 1.45); if wrap(l - car.heading).abs() < wrap(r - car.heading).abs() { l } else { r } }; let off = wrap(to - car.heading).abs(); if d.length() < 170.0 && (0.9..2.3).contains(&off) && n % 20 == 0 { s.pending_actions.push("action".into()); } }
+            let deep = |a: f32| (1..=6).all(|k| { let r = k as f32 * 22.0; crate::terrain::height(pos.x - a.sin() * r, pos.z - a.cos() * r) < crate::terrain::WATER_LEVEL - 4.0 }); if !deep(want) { for k in 1..=12 { let a = k as f32 * 0.26; if deep(want + a) { want += a; break; } if deep(want - a) { want -= a; break; } } }
+            let diff = (want - car.heading + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; s.input = Input { move_input: Vec2::new((-diff * 1.6).clamp(-1.0, 1.0), 1.0), ..Input::default() }; return;
+        }
         if let Some(car) = s.car {
             // Driving bot: turn toward the wanted direction, back out when pinned against something.
             let mut mv = Vec2::ZERO;

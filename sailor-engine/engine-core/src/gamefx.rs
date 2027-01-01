@@ -23,6 +23,8 @@ impl GameFx {
             GameEvent::Footstep => vfx.emit(Kind::Dust, feet, Vec3::Y, 0.8, (0.2, 0.6), (0.4, 0.8), (0.08, 0.18), 2),
             GameEvent::Jumped => vfx.dust_puff(feet, 0.8),
             GameEvent::Impact { at, speed } if speed > 3.5 => vfx.emit(Kind::Dust, Vec3::from(at) - Vec3::Y * 0.2, Vec3::Y, 1.0, (0.4, 1.6), (0.5, 1.1), (0.15, 0.35), (speed as u32).min(10)),
+            GameEvent::Shot { at, dir, size } => { let (p, d) = (Vec3::from(at), Vec3::from(dir)); vfx.emit(Kind::Smoke, p + d * size, d, 0.35, (3.0 * size, 9.0 * size), (1.6, 3.4), (0.45 * size, 0.9 * size), 26); vfx.emit(Kind::Fire, p, d, 0.25, (6.0 * size, 16.0 * size), (0.06, 0.16), (0.3 * size, 0.6 * size), 40); vfx.emit(Kind::Spark, p, d, 0.4, (8.0, 20.0), (0.2, 0.6), (0.03, 0.06), 20); }
+            GameEvent::Splash { at, size } => { let p = Vec3::from(at); vfx.emit(Kind::Spray, p, Vec3::Y, 0.22, (4.0 * size.sqrt(), 11.0 * size.sqrt()), (0.9, 1.7), (0.18 * size, 0.42 * size), 70); vfx.emit(Kind::Spray, p, Vec3::Y, 0.9, (2.0, 6.0), (0.5, 1.1), (0.10 * size, 0.25 * size), 50); }
             GameEvent::Blast { at, radius, fire: true } => { vfx.explosion(at.into(), (radius * 0.28).clamp(0.5, 3.0)); vfx.dust_puff(at.into(), radius * 0.3); }
             GameEvent::Blast { at, radius, fire: false } => { let p = Vec3::from(at); for k in 0..4 { vfx.emit(Kind::Dust, p + Vec3::new((k as f32 - 1.5) * radius * 0.3, (k % 2) as f32 * 0.5 - 0.3, 0.0), Vec3::Y, 1.4, (0.5, 2.2), (0.9, 2.0), (0.4, 0.9), 7); } }
             GameEvent::PickedUp { .. } => vfx.emit(Kind::Spark, pp + Vec3::Y * 0.3, Vec3::Y, 1.2, (2.0, 4.5), (0.4, 0.9), (0.05, 0.1), 18),
