@@ -70,6 +70,8 @@ impl TimeOfDay {
                 let noon_sky = lum(atmo::radiance(Vec3::Y, atmo::sun_direction(12.0, 172.0, 35.0))).max(1e-4);
                 let s = (lum(atmo::radiance(Vec3::Y, to_sun)) / noon_sky).clamp(0.0, 1.0).powf(0.35); // eyes adapt: dusk is dimmer, not black
                 let boost = 1.0 / (0.45 + 0.55 * to_sun.y.max(0.0));
+                // A camera white-balances for the scene: near the horizon keep the sun warm, but not so orange that soil turns blood red.
+                let wb = 0.8 * (1.0 - to_sun.y.clamp(0.0, 0.6) / 0.6); let t = t.lerp(Vec3::new(1.25, 1.0, 0.68) * lum(t), wb);
                 Mood { sun_dir: -to_sun, sun_color: [t.x * 4.2 * boost, t.y * 4.2 * boost, t.z * 4.2 * boost], ambient: s.max(0.06), sky: 1.0 }
             }
             Self::Night => Mood { sun_dir: Vec3::new(0.3, -1.0, 0.4), sun_color: [0.05, 0.08, 0.15], ambient: 0.06, sky: 0.05 },

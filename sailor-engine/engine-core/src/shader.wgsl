@@ -444,7 +444,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         let detail = dot(base, vec3<f32>(0.33)) * 1.6; // layer-0 luminance as micro detail
         let rock_n = t_noise(i.world.x * 1.3, i.world.z * 1.3 + i.world.y, 23u);
         var grass = vec3<f32>(0.11, 0.25, 0.05) * (0.8 + detail * 0.4);
-        var dirt = vec3<f32>(0.24, 0.15, 0.08) * (0.75 + t_noise(i.world.x * 2.0, i.world.z * 2.0, 29u) * 0.5);
+        var dirt = vec3<f32>(0.20, 0.155, 0.11) * (0.75 + t_noise(i.world.x * 2.0, i.world.z * 2.0, 29u) * 0.5);
         let rock = vec3<f32>(0.20, 0.19, 0.18) * (0.6 + rock_n * 0.8) * (0.45 + dot(ta, vec3<f32>(0.33)) * 1.3);
         let snow = vec3<f32>(0.85, 0.88, 0.93);
         // Height-based layer blending: each layer has a micro-height, so transitions break up (dirt pokes through grass, rock through snow) instead of cross-fading.
@@ -488,7 +488,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     // Degenerate/missing tangents (zero length, NaN) would produce NaN normals -> speckle; fall back to the geometric normal.
     let t_raw = i.tangent.xyz - n * dot(n, i.tangent.xyz); let t_len = length(t_raw);
     var normal_sample = normalize(textureSample(normal_map, material_sampler, uv, layer).xyz * 2.0 - vec3<f32>(1.0));
-    if (terrain && g.ground2.w > 0.5) { // the game's own ground: fine grit from multi-scale noise instead of the tiled floor texture, whose stripes read as ripples
+    if (terrain) { // any ground: fine grit from multi-scale noise instead of the tiled floor texture, whose stripes read as ripples
         let q = i.world.xz; let e = 0.02;
         let gx = grit(q + vec2<f32>(e, 0.0)) - grit(q - vec2<f32>(e, 0.0)); let gz = grit(q + vec2<f32>(0.0, e)) - grit(q - vec2<f32>(0.0, e));
         normal_sample = normalize(vec3<f32>(-gx * 0.28, -gz * 0.28, 1.0));

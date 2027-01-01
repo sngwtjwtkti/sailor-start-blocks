@@ -28,6 +28,8 @@ pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::M
 pub struct Moves { pub lock: crate::perspective::LockAxis, pub lock_at: f32, pub air_jumps: u32, pub dash_speed: f32, pub dash_secs: f32, pub dash_cooldown: f32, pub air_left: u32, pub dash_t: f32, pub dash_cd: f32, pub dash_dir: Vec2 }
 
 pub struct Sim {
+    /// The actor the player is drawn as (visual only: never part of the state hash).
+    pub actor: Option<std::sync::Arc<crate::actor::Actor>>,
     pub anim: Option<crate::animdata::Driver>, pub anim_pending: Vec<String>, pub tick_from: usize, pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
     pub brains: Storage<Brain>, pub pickups: Storage<Pickup>, pub triggers: Storage<Trigger>, pub chunks: Storage<ChunkCoord>,
     pub streamer: Streamer, pub score: u32, pub events: Vec<GameEvent>,
@@ -90,7 +92,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new() }
+            actor: None, footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -487,8 +489,9 @@ impl Sim {
                 // Physics proxy is a box; the mesh lives in metre-scale bind coordinates from its feet.
                 glam::Mat4::from_rotation_translation(t.rotation, t.position - Vec3::Y * 0.9)
             } else { t.model_matrix() };
-            let main = DrawItem { mesh_id: r.mesh_id, material_id: r.material_id, model, color: r.color,
+            let mut main = DrawItem { mesh_id: r.mesh_id, material_id: r.material_id, model, color: r.color,
                 skin: rig.map_or_else(Vec::new, |r| r.skin_matrices.clone()) };
+            if let (Some(a), Some(g), true) = (&self.actor, rig, self.player == Some(e)) { crate::actor::dress(a, g, &mut main); }
             let glow = crate::sdfmodel::lights_of(r.mesh_id).map(|(id, c)| DrawItem { mesh_id: id, material_id: crate::material::GLOW_MATERIAL, model, color: [c[0], c[1], c[2], r.color[3]], skin: vec![] });
             Some(std::iter::once(main).chain(glow).collect::<Vec<_>>())
         }).flatten().collect()

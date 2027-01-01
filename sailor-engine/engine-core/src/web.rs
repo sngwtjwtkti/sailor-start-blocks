@@ -16,11 +16,12 @@ pub struct Player {
     fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, keys: HashSet<String>, dash_held: bool, stick: Option<(f32, f32)>, frames: u32,
 }
 
-fn camera_mode(m: game::CameraMode) -> camera::Mode {
-    match m { game::CameraMode::Follow => camera::Mode::Follow, game::CameraMode::TopDown => camera::Mode::TopDown, game::CameraMode::Side => camera::Mode::Side, game::CameraMode::Isometric => camera::Mode::Isometric, game::CameraMode::FirstPerson => camera::Mode::FirstPerson }
-}
 
 /// Load a Sailor game and attach it to a canvas. Rejects with a JSON list of problems if the game is invalid.
+/// Hands the player an `.actor` file it fetched, before `start`. `name` is what the game calls it in `player.character`.
+#[wasm_bindgen]
+pub fn provide_actor(name: &str, bytes: &[u8]) -> Result<(), JsValue> { actor::provide(name, bytes).map(|_| ()).map_err(|e| JsValue::from_str(&e)) }
+
 #[wasm_bindgen]
 /// `overrides` is "KEY=VALUE;KEY=VALUE" engine settings that replace the phone-safe preset (for testing).
 pub async fn start(canvas: web_sys::HtmlCanvasElement, game_json: String, overrides: String) -> Result<Player, JsValue> {
@@ -30,10 +31,12 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, game_json: String, overri
     console_error_panic_hook::set_once();
     std::panic::set_hook(Box::new(|info| { report(&format!("PANIC: {info}")); }));
     let (s, project, _) = gamerules::load(&game_json).map_err(|issues| JsValue::from_str(&serde_json::to_string(&issues).unwrap_or_default()))?;
+    // The game's own models and its actor must be on the list before the renderer uploads meshes (this was missing: custom models never showed in the browser).
+    let plants = stage::set(&project, scenedir::DeviceClass::Phone);
     let renderer = renderer::Renderer::from_canvas(canvas).await.map_err(|e| JsValue::from_str(&e))?;
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
-    follow.set_mode(camera_mode(project.player.camera.mode), project.player.camera.distance);
-    Ok(Player { renderer, clock: sim::Clock::new(), sim: s, project, plants: terrain::scatter(), fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), dash_held: false, stick: None, frames: 0 })
+    stage::frame(&project, &mut follow);
+    Ok(Player { renderer, clock: sim::Clock::new(), sim: s, project, plants, fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), dash_held: false, stick: None, frames: 0 })
 }
 
 #[wasm_bindgen]

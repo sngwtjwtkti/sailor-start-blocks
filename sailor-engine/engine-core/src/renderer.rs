@@ -43,7 +43,7 @@ fn dqs_enabled() -> bool { crate::envx::var("SAILOR_SKINNING").as_deref() != Ok(
 pub const INSPECT_CREATURE_SEED: u32 = 3;
 pub fn surface_flags(mesh_id: u32, material_id: u32) -> u32 {
     let coat = match material_id { 2 => 20, 4 => 255, _ => 0 };
-    coat | if mesh_id == crate::terrain::CANOPY_MESH || material_id == material::GRASS_MATERIAL { 256 } else { 0 } | if mesh_id == HUMANOID_MESH || mesh_id == crate::character::CORNEA_MESH { HUMANOID_FLAG } else { 0 }
+    coat | if mesh_id == crate::terrain::CANOPY_MESH || material_id == material::GRASS_MATERIAL { 256 } else { 0 } | if mesh_id == HUMANOID_MESH || mesh_id == crate::character::CORNEA_MESH || crate::actor::is_actor_mesh(mesh_id) { HUMANOID_FLAG } else { 0 }
 }
 fn gpu_lights(lights: &[LocalLight]) -> ([f32; 4], [GpuLight; MAX_LIGHTS]) {
     let mut out = [GpuLight::default(); MAX_LIGHTS]; let n = lights.len().min(MAX_LIGHTS);

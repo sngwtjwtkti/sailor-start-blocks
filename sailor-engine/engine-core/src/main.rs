@@ -103,7 +103,7 @@ fn headless(path: &str) {
     let mut s = match std::env::args().skip_while(|a| a != "--load-scene").nth(1) {
         Some(f) => scene::SceneSpec::from_json(&std::fs::read_to_string(&f).expect("read scene")).and_then(|x| x.instantiate())
             .unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) }),
-        None => game_from_args().map(|g| { cam_spec = Some((g.1.player.camera, perspective::occluders(&g.1))); renderer::set_blur(g.1.player.camera.dof.unwrap_or(0.0), g.1.player.camera.motion_blur.unwrap_or(0.0)); renderer::set_models(sdfmodel::game_meshes(&g.1.models)); env_plants = scenedir::for_project(&g.1, scenedir::DeviceClass::from_env()); if let Some(e) = &g.1.environment { renderer::set_air(e.air); renderer::set_ground(e.ground.as_ref()); renderer::set_wild(e.plants); if e.ground.is_some() { renderer::set_forest_floor(0.0); } renderer::set_forest_floor(e.biome.floor()); environment::apply_time_of_day(e); } g.0 }).unwrap_or_else(sim::Sim::demo),
+        None => game_from_args().map(|g| { cam_spec = Some((g.1.player.camera, perspective::occluders(&g.1))); env_plants = Some(stage::set(&g.1, scenedir::DeviceClass::from_env())); g.0 }).unwrap_or_else(sim::Sim::demo),
     };
     let mut cam = camera::Camera::new(16.0 / 9.0);
     let mut follow = camera::FollowCamera::new(s.player_pos());
@@ -122,6 +122,9 @@ fn headless(path: &str) {
     // SAILOR_CAM="ex,ey,ez,tx,ty,tz" overrides the screenshot camera (used to inspect distant terrain).
     if let Ok(v) = std::env::var("SAILOR_CAM") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
         if n.len() == 6 { cam.eye = glam::Vec3::new(n[0], n[1], n[2]); cam.target = glam::Vec3::new(n[3], n[4], n[5]); } }
+    // SAILOR_SHOT="forward,side,up,look_up" (metres): frame the player from in front (+forward) or behind, whichever way they face.
+    if let Ok(v) = std::env::var("SAILOR_SHOT") { let n: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        if n.len() == 4 { let (g, f) = (s.player_pos() - glam::Vec3::Y * 0.9, s.player_forward()); let side = f.cross(glam::Vec3::Y).normalize_or_zero(); cam.eye = g + f * n[0] + side * n[1] + glam::Vec3::Y * n[2]; cam.target = g + glam::Vec3::Y * n[3]; } }
     if let Some(out) = std::env::args().skip_while(|a| a != "--save-scene").nth(1) {
         let mut spec = scene::SceneSpec::capture(&s);
         if let Some(f) = std::env::args().skip_while(|a| a != "--economy").nth(1) {
@@ -1054,9 +1057,8 @@ fn main() {
     let el = EventLoop::new().expect("event loop");
     let (first, project) = match game_from_args() { Some((s, p)) => (s, Some(p)), None => (sim::Sim::demo(), None) };
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
-    if let Some(p) = &project { follow.configure(&perspective::resolve(&p.player.camera), perspective::occluders(p)); renderer::set_blur(p.player.camera.dof.unwrap_or(0.0), p.player.camera.motion_blur.unwrap_or(0.0)); renderer::set_models(sdfmodel::game_meshes(&p.models)); }
-    let plants = project.as_ref().and_then(|p| scenedir::for_project(p, scenedir::DeviceClass::from_env())).unwrap_or_else(terrain::scatter);
-    if let Some(e) = project.as_ref().and_then(|p| p.environment.as_ref()) { renderer::set_air(e.air); renderer::set_ground(e.ground.as_ref()); renderer::set_wild(e.plants); if e.ground.is_some() { renderer::set_forest_floor(0.0); } renderer::set_forest_floor(e.biome.floor()); environment::apply_time_of_day(e); }
+    if let Some(p) = &project { stage::frame(p, &mut follow); }
+    let plants = project.as_ref().map_or_else(terrain::scatter, |p| stage::set(p, scenedir::DeviceClass::from_env()));
     let mut app = App { dash_held: false, window: None, renderer: None, clock: sim::Clock::new(), sim: first, project, plants,
         fx: gamefx::GameFx::new(), fx_edge: Default::default(), follow, keys: HashSet::new(), last: Instant::now(), mixer: audio::Mixer::new(audio::NullSink) };
     el.run_app(&mut app).expect("run");

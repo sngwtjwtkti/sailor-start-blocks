@@ -25,6 +25,8 @@ enum Why { Despawn, Expire, Death }
 /// What the HUD should show for a data-driven game.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct GameHud { pub lines: Vec<String>, pub objective: String, pub banner: String, pub sub: String, pub ended: bool, pub show_vitals: bool,
+    /// UI look the HUD is drawn in (uipack::look_ids); games that do not choose one get `clean`.
+    pub look: String,
     /// Shop screen to draw over the game (look id, view) while the shop is open.
     pub shop: Option<(String, crate::monetize::ShopView)> }
 
@@ -120,7 +122,7 @@ impl GameRuntime {
             Status::Playing => (self.banner.as_ref().map(|b| b.0.clone()).unwrap_or_default(), String::new(), false),
         };
         let shop = if self.shop_open { Some((p.ui.as_ref().map(|u| u.look.clone()).unwrap_or_else(|| "toon".into()), self.shop_view())) } else { None };
-        GameHud { lines, objective, banner, sub, ended, show_vitals: p.player.show_vitals, shop }
+        GameHud { lines, objective, banner, sub, ended, show_vitals: p.player.show_vitals, look: p.ui.as_ref().map_or_else(|| "clean".into(), |u| u.look.clone()), shop }
     }
 
     // ---------- monetization ----------
@@ -636,6 +638,7 @@ pub fn instantiate(p: Project) -> Sim {
     s.ecs.renderables.insert(pl, Renderable { mesh_id: 3, material_id: 3, color: [0.23, 0.55, 0.96, 1.0] });
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
     s.player = Some(pl);
+    s.actor = p.player.character.as_deref().and_then(|n| crate::actor::load(n).ok());
     s.health = p.player.health;
     if let Some(v) = &p.player.vehicle { s.make_car(v); }
     let mut rt = GameRuntime::new(p);

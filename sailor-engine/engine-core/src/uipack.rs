@@ -145,6 +145,25 @@ impl Look {
     }
 }
 
+/// The HUD every data-driven game gets: its counters, vitals, objective and banners, in the game's own look.
+pub fn game_hud(c: &mut Canvas, l: &Look, g: &crate::gamerules::GameHud, health: f32, stamina: f32) {
+    let f = font_pack(l.font); let sw = c.width(); let px = 20.0; let row = 30.0;
+    if !g.lines.is_empty() || g.show_vitals {
+        let wide = g.lines.iter().map(|t| f.width(t, px)).fold(0.0f32, f32::max); let bars = if g.show_vitals { 52.0 } else { 0.0 };
+        let (x, y, w) = (20.0, 20.0, (wide + 40.0).clamp(220.0, 520.0)); l.panel(c, x, y, w, 20.0 + bars + g.lines.len() as f32 * row);
+        if g.show_vitals {
+            c.icon(x + 14.0, y + 9.0, 24.0, "favorite", l.bad); l.bar(c, x + 46.0, y + 15.0, w - 66.0, 12.0, health, if health > 0.35 { l.good } else { l.bad });
+            c.icon(x + 14.0, y + 33.0, 24.0, "bolt", l.accent); l.bar(c, x + 46.0, y + 41.0, w - 66.0, 7.0, stamina, l.accent);
+        }
+        for (i, t) in g.lines.iter().enumerate() { l.tx(c, x + 18.0, y + 10.0 + bars + i as f32 * row, px, t, l.text, None, Align::Start); }
+    }
+    if !g.objective.is_empty() { Hud { look: l }.objective(c, &g.objective); }
+    if g.ended {
+        let w = (f.width(&g.banner, 56.0).max(f.width(&g.sub, 24.0)) + 120.0).min(sw - 40.0); let x = (sw - w) / 2.0; l.panel(c, x, 240.0, w, 180.0);
+        l.text_center(c, (x, 262.0, w, 80.0), 56.0, &g.banner, l.accent); l.text_center(c, (x, 350.0, w, 40.0), 24.0, &g.sub, l.text);
+    } else if !g.banner.is_empty() { let w = (f.width(&g.banner, 32.0) + 72.0).min(sw - 40.0); let x = (sw - w) / 2.0; l.panel(c, x, 92.0, w, 60.0); l.text_center(c, (x, 92.0, w, 60.0), 32.0, &g.banner, l.text); }
+}
+
 // ---------------------------------------------------------------- HUD library
 /// Ready-made HUD parts, each styled by the look. All take design-space coordinates.
 pub struct Hud<'a> { pub look: &'a Look }

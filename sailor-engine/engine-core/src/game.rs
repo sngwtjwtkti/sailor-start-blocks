@@ -109,6 +109,8 @@ pub struct PlayerSpec {
     #[serde(default)] pub dash: Option<DashSpec>,
     /// How the camera follows the player.
     #[serde(default)] pub camera: CameraSpec,
+    /// A game-ready actor to play as (`ava`...): realistic body, sewn clothes, hair and shoes, moved by the built-in animation. Absent = the built-in character.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub character: Option<String>,
     /// Drive a vehicle instead of walking: up/down = throttle/brake, left/right = steer, sprint = drift.
     #[serde(default)] pub vehicle: Option<VehicleSpec>,
 }
