@@ -512,8 +512,8 @@
  "apartments": {
   "asset": "modular_urban_apartments_facade",
   "tris": [
-   46000,
-   11000,
+   80000,
+   14000,
    1600
   ],
   "build": {
@@ -540,8 +540,8 @@
  "townhouse": {
   "asset": "modular_urban_apartments_facade",
   "tris": [
-   46000,
-   11000,
+   80000,
+   14000,
    1600
   ],
   "build": {
@@ -572,9 +572,9 @@
  "cottage": {
   "asset": "modular_urban_apartments_facade",
   "tris": [
-   24000,
-   6000,
-   1000
+   80000,
+   14000,
+   1600
   ],
   "build": {
    "wide": 3,
@@ -604,8 +604,8 @@
  "warehouse": {
   "asset": "modular_factory_facade",
   "tris": [
-   46000,
-   11000,
+   80000,
+   14000,
    1600
   ],
   "build": {
@@ -631,8 +631,8 @@
  "brick_block": {
   "asset": "modular_factory_facade",
   "tris": [
-   46000,
-   11000,
+   80000,
+   14000,
    1600
   ],
   "build": {

@@ -136,6 +136,7 @@ pub fn game_meshes(p: &crate::game::Project) -> Vec<(Vec<Vertex>, Vec<u32>)> {
     for n in cast(p) { match load(&n) { Ok(a) => { m.push((a.vertices.clone(), a.indices.clone())); names.push(n); } Err(e) => eprintln!("{e}; using the plain shape") } }
     COUNT.store(names.len() as u32, Ordering::Relaxed); *CAST.lock().unwrap() = names;
     let first = crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32; m.extend(crate::physworld::piece_meshes(p, first));
+    let first = crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32; m.extend(crate::gamecloth::slots(p, first));
     crate::prop::prepare(p, crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32); m
 }
 /// One RGBA picture pair for the texture array: colour (alpha cuts hair into strands) and surface normal.

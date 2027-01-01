@@ -119,6 +119,8 @@ pub struct PlayerSpec {
     #[serde(default)] pub air_jumps: u32,
     /// Dash burst (press X). Off when absent.
     #[serde(default)] pub dash: Option<DashSpec>,
+    /// A cape that hangs from the player's shoulders (needs `character`): `size` is its width and length, for example [0.62, 1.05].
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub cape: Option<crate::gamecloth::ClothSpec>,
     /// How the camera follows the player.
     #[serde(default)] pub camera: CameraSpec,
     /// A game-ready actor to play as (`ava`...): realistic body, sewn clothes, hair and shoes, moved by the built-in animation. Absent = the built-in character.
@@ -210,7 +212,7 @@ pub enum Physics { Static, Dynamic }
 
 impl Template {
     /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
-    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
+    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, cloth: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -231,6 +233,8 @@ pub struct Template {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub character: Option<String>,
     /// Draw a scanned real-world model: oil_barrel, crate, oak, covered_car... (list in prop.rs `BUILT_IN`). It collides as its own shape (`size` is ignored) and a placement's y is the ground under it.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub prop: Option<String>,
+    /// Simulated cloth: a flag (a pole is drawn down to the ground) or a curtain/banner. The placement is the top of the held edge, so y is its height above the ground.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub cloth: Option<crate::gamecloth::ClothSpec>,
     /// Size multiplier for `prop`, 0.1 to 10.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub scale: Option<f32>,
     /// What the surface is made of. Default: the plain look of the shape.
@@ -519,6 +523,8 @@ impl Project {
         if !inside(self.player.start) { v.push(Issue::err("player.start", "player must start inside the arena")); }
         if !(1.0..=100.0).contains(&self.player.health) { v.push(Issue::err("player.health", "health must be between 1 and 100")); }
         if let Some(a) = &self.animation { if let Err(es) = crate::animdata::build(a) { for e in es { let (path, msg) = e.split_once(": ").map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or(("animation".into(), e.clone())); v.push(Issue::err(path, msg)); } } }
+        let pieces = self.player.cape.is_some() as u32 + self.objects.iter().filter(|o| self.templates.get(&o.template).is_some_and(|t| t.cloth.is_some())).map(|o| o.count).sum::<u32>(); if pieces > crate::gamecloth::MAX_PIECES as u32 { v.push(Issue::err("objects", format!("{pieces} pieces of simulated cloth; the limit is {}", crate::gamecloth::MAX_PIECES))); }
+        if self.player.cape.is_some() && self.player.character.is_none() { v.push(Issue::err("player.cape", "a cape needs `player.character`")); }
         if self.player.air_jumps > 3 { v.push(Issue::err("player.air_jumps", "air_jumps must be 0 to 3")); }
         if let Some(d) = self.player.dash { if !(8.0..=40.0).contains(&d.speed) || !(0.05..=0.6).contains(&d.secs) || !(0.0..=5.0).contains(&d.cooldown) { v.push(Issue::err("player.dash", "dash needs speed 8..40, secs 0.05..0.6, cooldown 0..5")); } }
         if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
@@ -542,6 +548,7 @@ impl Project {
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
             if let Some(m) = &t.model { if !self.models.contains_key(m) { v.push(Issue::err(format!("{p}.model"), format!("unknown model '{m}'. Defined models: {}", names(self.models.keys())))); } }
+            if let Some(c) = &t.cloth { if c.size.iter().any(|s| !(0.2..=8.0).contains(s)) { v.push(Issue::err(format!("{p}.cloth.size"), "cloth width and height must be 0.2 to 8 metres")); } if c.kind == crate::gamecloth::Kind::Cape { v.push(Issue::err(format!("{p}.cloth.kind"), "capes belong on the player (`player.cape`); use flag or curtain here")); } }
             if let Some(n) = &t.prop { if let Err(e) = crate::prop::load(n) { v.push(Issue::err(format!("{p}.prop"), format!("{e}. Built-in props: {}", crate::prop::BUILT_IN.join(", ")))); } if t.scale.is_some_and(|s| !(0.1..=10.0).contains(&s)) { v.push(Issue::err(format!("{p}.scale"), "scale must be 0.1 to 10")); } if t.model.is_some() { v.push(Issue::err(format!("{p}.prop"), "use either prop or model, not both")); } }
             if let Some(n) = &t.character { if let Err(e) = crate::actor::load(n) { v.push(Issue::err(format!("{p}.character"), format!("{e}. Built-in actors: {}", crate::actor::BUILT_IN.join(", ")))); } }
             if !(fin(t.glow) && (0.0..=20.0).contains(&t.glow)) { v.push(Issue::err(format!("{p}.glow"), "glow must be 0 to 20")); }

@@ -149,6 +149,8 @@ def bake(name, r, a):
     for want in r['tris']:
         share = tris.copy(); share = np.minimum(tris, want * share ** 0.7 / (share ** 0.7).sum())
         if leafy.any() and not leafy.all(): share = np.where(leafy, want * 0.7 * tris / tris[leafy].sum(), want * 0.3 * tris ** 0.7 / (tris[~leafy] ** 0.7).sum())
+        if r.get('build'):                                            # walls are flat and need next to nothing; window frames and doors need all they have
+            flat = np.array([any(k in x[5]['name'].lower() for k in ('plaster', 'facade_brick')) and 'door' not in x[5]['name'].lower() for x in groups]); share = np.where(flat, np.minimum(tris, want * 0.12), np.minimum(tris, (want * 0.9) * tris / max(tris[~flat].sum(), 1)))
         rows, ts, o = [], [], 0
         for k, (P, N, U, Ti, al, _) in enumerate(groups):
             n = int(max(share[k], 24)); p, nn, u, t = (thin(P, N, U, Ti, n, rng) if al and not r.get('rigid') else simplify(P, N, U, Ti, n, 6.0 if r.get('build') else 1.0)); tg, sg = tangents(p, nn, u, t)

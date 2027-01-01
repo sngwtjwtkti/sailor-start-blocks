@@ -223,6 +223,8 @@ impl GameRuntime {
         let pv = match (&t.behavior, vel) { (Behavior::Projectile { .. }, Some(v)) => v, (Behavior::Projectile { velocity }, None) => v3(*velocity), _ => Vec3::ZERO };
         self.ents.push(Ent { id: e, template: name.to_string(), tags: t.tags.clone(), home: pos, age: 0.0, radius, hy: if p.world.open { pos.y - ground(pos) } else { pos.y }, health: t.health, life: t.lifetime,
             wp: 0, phase: self.rnd() * 6.28, goal: pos, regoal: 0.0, vel: pv, moves: t.physics.is_none(), throw_t: 1.0 + self.rnd() * 2.0, order: None });
+        if let Some(c) = &t.cloth { // `pos` is the top of the held edge
+            sim.hide_base(e); sim.hang(e, c.clone(), pos); if c.kind == crate::gamecloth::Kind::Flag { let floor = if p.world.open { ground(pos) } else { 0.0 }; let h = (pos.y - floor).max(0.1); sim.attach_part(e, 0.0, &crate::game::Part { shape: Shape::Box, size: [0.035, h * 0.5 + 0.06, 0.035], at: [-0.03, 0.06 - h * 0.5, 0.0], color: [0.55, 0.56, 0.58, 1.0], swing: 0.0 }); } }
         if !t.parts.is_empty() {
             let base = match t.shape { Shape::Sphere => t.size[0], Shape::Box => t.size[1] };
             sim.hide_base(e);
@@ -698,6 +700,7 @@ pub fn instantiate(p: Project) -> Sim {
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
     s.player = Some(pl);
     if let Some(l) = p.player.character.as_deref().and_then(|n| live(n, 0.9, 0)) { s.actors.insert(pl, l); }
+    if let (Some(c), true) = (&p.player.cape, s.actors.get(pl).is_some()) { let mut c = c.clone(); c.kind = crate::gamecloth::Kind::Cape; let at = s.ecs.transforms.get(pl).map_or(Vec3::ZERO, |t| t.position) + Vec3::Y * 0.55; s.hang(pl, c, at); }
     s.health = p.player.health;
     if let Some(v) = &p.player.vehicle { s.make_car(v); }
     let mut rt = GameRuntime::new(p);

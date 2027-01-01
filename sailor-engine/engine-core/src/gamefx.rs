@@ -20,7 +20,7 @@ impl GameFx {
     pub fn step(&mut self, sim: &mut Sim, vfx: &mut ParticleSystem, inp: FxInput) {
         self.tick += 1; let pp = sim.player_pos(); let feet = pp - Vec3::Y * 0.85;
         for e in sim.new_events().to_vec() { match e {
-            GameEvent::Footstep => vfx.emit(Kind::Dust, feet, Vec3::Y, 0.8, (0.3, 0.9), (0.5, 1.0), (0.15, 0.3), 3),
+            GameEvent::Footstep => vfx.emit(Kind::Dust, feet, Vec3::Y, 0.8, (0.2, 0.6), (0.4, 0.8), (0.08, 0.18), 2),
             GameEvent::Jumped => vfx.dust_puff(feet, 0.8),
             GameEvent::Impact { at, speed } if speed > 3.5 => vfx.emit(Kind::Dust, Vec3::from(at) - Vec3::Y * 0.2, Vec3::Y, 1.0, (0.4, 1.6), (0.5, 1.1), (0.15, 0.35), (speed as u32).min(10)),
             GameEvent::Blast { at, radius, fire: true } => { vfx.explosion(at.into(), (radius * 0.28).clamp(0.5, 3.0)); vfx.dust_puff(at.into(), radius * 0.3); }

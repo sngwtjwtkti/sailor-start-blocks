@@ -34,7 +34,8 @@ pub struct Sim {
     pub fence: Option<[f32; 2]>, /// Where a mesh's own origin sits relative to the body's centre (scanned props stand on the ground, bodies are centred).
     pub offsets: Storage<(String, Vec3)>, debris: Vec<(EntityId, f32)>, /// Explosions still glowing: where, how big, seconds old.
     flashes: Vec<(Vec3, f32, f32)>, /// People who have fallen and lie where physics left them, with seconds since.
-    dolls: Vec<(EntityId, crate::physworld::Doll, f32)>,
+    dolls: Vec<(EntityId, crate::physworld::Doll, f32)>, /// Simulated cloth and the entity that carries it.
+    pub cloths: Vec<(EntityId, crate::gamecloth::Cloth)>,
     /// Entities drawn as people: body, clothes and captured motion (visual only: never part of the state hash).
     pub actors: Storage<crate::actormotion::Live>,
     pub anim: Option<crate::animdata::Driver>, pub anim_pending: Vec<String>, pub tick_from: usize, pub moves: Moves, pub ecs: Ecs, pub gravity: f32, pub time_scale: f32, pub input: Input, pub player: Option<EntityId>, pub rigs: Storage<Rig>,
@@ -105,7 +106,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new() }
+            actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -347,6 +348,26 @@ impl Sim {
         for f in &mut self.flashes { f.2 += dt; } self.flashes.retain(|f| f.2 < 0.7);
         for i in from..self.events.len() { if let GameEvent::Blast { at, radius, fire: true } = self.events[i] { self.flashes.push((at.into(), radius, 0.0)); } }
         self.step_actors(dt, acted);
+        self.step_cloth(dt);
+    }
+    /// Hangs a piece of cloth on `e`. Flags and curtains hold on to `at`; a cape follows the shoulders of the person `e`.
+    pub fn hang(&mut self, e: EntityId, spec: crate::gamecloth::ClothSpec, at: Vec3) {
+        use crate::gamecloth::{Cloth, Kind}; let used: Vec<usize> = self.cloths.iter().map(|c| c.1.slot).collect(); let Some(slot) = (0..crate::gamecloth::MAX_PIECES).find(|i| !used.contains(i)) else { return }; let (w, h) = (spec.size[0], spec.size[1]);
+        let c = match spec.kind { Kind::Flag => Cloth::new(spec, slot, &|u, v| at + Vec3::new(u * w, -v * h, 0.02 * (u * 9.0).sin())), _ => Cloth::new(spec, slot, &|u, v| at + Vec3::new((u - 0.5) * w, -v * h, 0.02 * (u * 9.0).sin())) }; self.cloths.push((e, c));
+    }
+    fn step_cloth(&mut self, dt: f32) {
+        if self.cloths.is_empty() { return; } use crate::gamecloth::{Body, Kind}; let mut cloths = std::mem::take(&mut self.cloths); cloths.retain(|c| self.ecs.is_alive(c.0)); let open = self.open.is_some();
+        let ground = |x: f32, z: f32| if open { crate::terrain::height(x, z) } else { crate::terrain::height(x, z).max(crate::terrain::FLOOR) };
+        let people: Vec<Vec3> = self.ecs.entities().filter(|&e| self.player == Some(e) || self.actors.get(e).is_some() || self.brains.get(e).is_some()).filter_map(|e| self.ecs.transforms.get(e).map(|t| t.position)).collect();
+        for (e, c) in &mut cloths {
+            if c.spec.kind != Kind::Cape { if self.parked(*e) { continue; } let at = c.points()[0]; let near: Vec<Body> = people.iter().filter(|p| p.distance_squared(at) < 64.0).map(|p| Body { a: *p - Vec3::Y * 0.65, b: *p + Vec3::Y * 0.65, r: 0.27 }).collect(); c.step(dt, Vec3::new(5.2, 0.0, 2.2), &near, &ground); continue; }
+            let Some(l) = self.actors.get(*e) else { continue }; let (_, at) = l.bones_in_world(); let b = |n: &str| l.actor.bone(n).map_or(Vec3::ZERO, |i| at[i]);
+            let (sl, sr, neck, hip) = (b("upperarm_l"), b("upperarm_r"), b("neck_01"), b("pelvis")); let across = (sr - sl).normalize_or(Vec3::X); let up = (neck - hip).normalize_or(Vec3::Y); let back = { let k = across.cross(up); let f = l.forward(); if k.dot(f) > 0.0 { -k } else { k } }.normalize_or(Vec3::Z); let half = (c.spec.size[0] * 0.5).min(sl.distance(sr) * 0.52); let mid = (sl + sr) * 0.5;
+            c.hold(&|k| { let s = k * 2.0 - 1.0; mid + across * half * s + up * (0.055 * (1.0 - s * s) + 0.045) + back * (0.115 - 0.05 * s * s) });
+            let mut bodies = vec![Body { a: hip, b: neck - up * 0.10, r: 0.155 }]; for (p, q, r) in [("upperarm_l", "lowerarm_l", 0.06), ("upperarm_r", "lowerarm_r", 0.06), ("thigh_l", "calf_l", 0.095), ("thigh_r", "calf_r", 0.095), ("calf_l", "foot_l", 0.07), ("calf_r", "foot_r", 0.07)] { bodies.push(Body { a: b(p), b: b(q), r }); }
+            c.behind = Some((mid + back * 0.02, (back + up * 0.12).normalize_or(back))); c.step(dt, Vec3::new(1.6, 0.0, 0.7), &bodies, &ground);
+        }
+        self.cloths = cloths;
     }
     /// Physics owns it: it can fall, tumble and be pushed, and nobody is steering it.
     fn loose(&self, e: EntityId) -> bool { self.player != Some(e) && self.brains.get(e).is_none() && self.ecs.players.get(e).is_none() && matches!(self.ecs.bodies.get(e), Some(BodyType::Dynamic { .. })) && self.ecs.colliders.get(e).is_some() }
@@ -602,6 +623,7 @@ impl Sim {
     }
 
     pub fn draw_list(&self) -> Vec<DrawItem> {
+        let cloth: Vec<DrawItem> = self.cloths.iter().filter_map(|c| c.1.item()).collect();
         self.ecs.entities().filter(|&e| !self.parked(e) || (self.open.is_some() && self.actors.get(e).is_none())).filter_map(|e| {
             let r = self.ecs.renderables.get(e)?; let t = self.ecs.transforms.get(e)?;
             let rig = self.rigs.get(e);
@@ -615,7 +637,7 @@ impl Sim {
             if let Some(l) = self.actors.get(e) { if let Some(id) = crate::actor::mesh_of(&l.actor.name) { main = DrawItem { mesh_id: id, material_id: 1, model: l.model, color: [crate::actor::layer_of(id) as f32, 1.0, 1.0, 1.0], skin: l.palette.clone() }; return Some(vec![main]); } }
             let glow = crate::sdfmodel::lights_of(r.mesh_id).map(|(id, c)| DrawItem { mesh_id: id, material_id: crate::material::GLOW_MATERIAL, model, color: [c[0], c[1], c[2], r.color[3]], skin: vec![] });
             Some(std::iter::once(main).chain(glow).collect::<Vec<_>>())
-        }).flatten().collect()
+        }).flatten().chain(cloth).collect()
     }
     /// Dynamic accent lights for the frame: pulsing gold glow on each live coin, a cyan beacon over each trigger zone,
     /// and warm headlights plus a roof marker on the imported vehicle slot (mesh 4). Capped at lighting::MAX_LIGHTS.
