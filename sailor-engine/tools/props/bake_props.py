@@ -64,11 +64,11 @@ def reduce(p, attr, w, idx, want, err, _C=__import__('ctypes')):
     f.argtypes = [P, P, z, P, z, z, P, z, P, z, P, z, _C.c_float, _C.c_uint, P]; dst = np.zeros(len(idx), np.uint32); p = np.ascontiguousarray(p, np.float32); attr = np.ascontiguousarray(attr, np.float32); w = np.asarray(w, np.float32); idx = np.ascontiguousarray(idx)
     k = f(dst.ctypes.data, idx.ctypes.data, len(idx), p.ctypes.data, len(p), 12, attr.ctypes.data, attr.shape[1] * 4, w.ctypes.data, len(w), None, want * 3, err, 0, None); return dst[:k].copy()
 
-def simplify(p, n, u, t, want):
+def simplify(p, n, u, t, want, uvw=1.0):
     if len(t) <= want: return p, n, u, t
     p, n, u, t = compact(*weld(p, n, u, t)); idx = t.ravel().astype(np.uint32)
     for flags, err in ((0, 0.02), (0, 0.2), (0, 1.0)):
-        r = reduce(p, np.c_[n, u], [0.5, 0.5, 0.5, 1.0, 1.0], idx, want, err); k = len(r)
+        r = reduce(p, np.c_[n, u], [0.5, 0.5, 0.5, uvw, uvw], idx, want, err); k = len(r)
         if k <= want * 3.6: break
     if len(r) > want * 4.5: dst = np.zeros(len(idx), np.uint32); k = mo.simplify_sloppy(dst, r.copy(), np.ascontiguousarray(p), target_index_count=want * 3, target_error=1.0); r = dst[:k] if k > 30 else r
     return compact(p, n, u, r.reshape(-1, 3))
@@ -151,7 +151,7 @@ def bake(name, r, a):
         if leafy.any() and not leafy.all(): share = np.where(leafy, want * 0.7 * tris / tris[leafy].sum(), want * 0.3 * tris ** 0.7 / (tris[~leafy] ** 0.7).sum())
         rows, ts, o = [], [], 0
         for k, (P, N, U, Ti, al, _) in enumerate(groups):
-            n = int(max(share[k], 24)); p, nn, u, t = (thin(P, N, U, Ti, n, rng) if al and not r.get('rigid') else simplify(P, N, U, Ti, n)); tg, sg = tangents(p, nn, u, t)
+            n = int(max(share[k], 24)); p, nn, u, t = (thin(P, N, U, Ti, n, rng) if al and not r.get('rigid') else simplify(P, N, U, Ti, n, 6.0 if r.get('build') else 1.0)); tg, sg = tangents(p, nn, u, t)
             u = u - np.floor(u.min(0)); rec = np.zeros(len(p), V); rec['p'] = p; rec['n'] = np.clip(nn * 32767, -32767, 32767); rec['t'] = np.clip(tg * 32767, -32767, 32767); rec['s'] = sg; rec['m'] = k; rec['uv'] = u
             if r.get('wind'): h = np.clip(p[:, 1] / H, 0, 1); rec['w'] = np.clip((h ** 1.6 * 0.35 + (0.65 * np.clip(h * 2, 0, 1) if al else 0)) * 255 * r['wind'], 0, 255)
             rows.append(rec); ts.append(t + o); o += len(p)
@@ -167,7 +167,9 @@ def bake(name, r, a):
         surf = np.dstack([arm[:, :, 1], nr[:, :, 1], nr[:, :, 2]])   # BGR -> R = normal x, G = normal y, B = roughness
         q = [cv2.IMWRITE_JPEG_QUALITY, r.get('q', 86)]; blobs += [cv2.imencode('.jpg', x, q)[1].tobytes() for x in (col, surf, np.dstack([np.zeros_like(fourth), fourth, arm[:, :, 2]]))]
     hv = lods[0][0]['p']; hv = hv if len(hv) < 20000 else hv[rng.choice(len(hv), 20000, False)]; hull = hv[ConvexHull(hv).vertices]
-    while len(hull) > 28: dd = cKDTree(hull).query(hull, 2)[0][:, 1]; hull = np.delete(hull, dd.argmin(), 0)
+    dirs = np.array([[x, y, z] for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if (x, y, z) != (0, 0, 0)], float); dirs = np.r_[dirs, [[x, -6, z] for x in (-1, 1) for z in (-1, 1)]]; must = np.unique([np.argmax(hull @ d) for d in dirs])   # never lose an outermost point: things stand on them
+    hull = np.r_[hull[must], np.delete(hull, must, 0)]; m = len(must)
+    while len(hull) > max(28, m): dd = cKDTree(hull).query(hull, 2)[0][:, 1]; dd[:m] = 9e9; hull = np.delete(hull, dd.argmin(), 0)
     lo2, hi2 = lods[0][0]['p'].min(0), lods[0][0]['p'].max(0)
     hdr = json.dumps({'name': name, 'source': f"Poly Haven {r['asset']} (CC0)", 'lods': [{'verts': len(v), 'tris': len(t)} for v, t in lods], 'materials': [{'cut': x[4] is not None} for x in groups], 'lo': lo2.round(4).tolist(), 'hi': hi2.round(4).tolist(),
                       'hull': hull.round(4).tolist(), 'stem': float(stem * s) if stem else None, 'images': [len(b) for b in blobs]}).encode()

@@ -27,6 +27,8 @@ struct Globals {
     look: [f32; 4],
     /// Ground override: rgb (linear) + roughness; `ground2` = patch rgb + 1 when active (0 = the normal terrain splat).
     ground: [f32; 4], ground2: [f32; 4],
+    /// Flat-built places (roads, squares, house footprints) where no grass may grow: x, z, half x, half z; `look.z` of them are used.
+    paved: [[f32; 4]; MAX_PAVED],
 }
 #[repr(C)]
 #[derive(Copy, Clone, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -366,6 +368,14 @@ static GROUND: std::sync::Mutex<([f32; 4], [f32; 4])> = std::sync::Mutex::new(([
 pub fn set_ground(g: Option<&crate::environment::Ground>) {
     let lin = |c: [f32; 3]| [c[0].powf(2.2), c[1].powf(2.2), c[2].powf(2.2)];
     *GROUND.lock().unwrap() = match g { Some(g) => { let (a, b) = (lin(g.color), lin(g.patch)); ([a[0], a[1], a[2], g.rough], [b[0], b[1], b[2], 1.0 + g.scan.map(|s| { let l = material::MATERIALS[s.material() as usize].layer; if l >= material::SCAN_LAYER { (l - material::SCAN_LAYER) as f32 } else { 0.0 } }).unwrap_or(0.0)]) } None => ([0.0; 4], [0.0; 4]) };
+}
+pub const MAX_PAVED: usize = 32;
+static PAVED: std::sync::Mutex<Vec<[f32; 4]>> = std::sync::Mutex::new(Vec::new());
+pub fn set_paved(r: Vec<[f32; 4]>) { *PAVED.lock().unwrap() = r; }
+/// The paved rectangles nearest the camera, and how many.
+fn paved_near(eye: Vec3) -> ([[f32; 4]; MAX_PAVED], usize) {
+    let mut v = PAVED.lock().unwrap().clone(); let d = |r: &[f32; 4]| ((eye.x - r[0]).abs() - r[2]).max(0.0) + ((eye.z - r[1]).abs() - r[3]).max(0.0); if v.len() > MAX_PAVED { v.sort_by(|a, b| d(a).total_cmp(&d(b))); v.truncate(MAX_PAVED); }
+    let mut o = [[0.0; 4]; MAX_PAVED]; for (a, b) in o.iter_mut().zip(&v) { *a = *b; } (o, v.len())
 }
 fn ground_look() -> ([f32; 4], [f32; 4]) { *GROUND.lock().unwrap() }
 static FLOOR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -774,7 +784,7 @@ impl Scene {
         let (tw, th) = self.vp_size;
         let taa_on = taa_enabled() && !portrait; let (jx, jy) = if taa_on { taa_jitter(self.taa_frame, tw, th) } else { (0.0, 0.0) };
         let g = Globals { view_proj: (Mat4::from_translation(Vec3::new(jx, jy, 0.0)) * cam.view_proj()).to_cols_array_2d(), light_proj: light_proj.to_cols_array_2d(), sun_dir: sun.extend(0.0).into(),
-            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), crate::prop::ground_layer() as f32, 0.0, 0.0], ground: ground_look().0, ground2: ground_look().1 };
+            sun_color: [sun_color[0], sun_color[1], sun_color[2], 1.0], ambient: [mood.ambient, ep[0], ep[1], ep[2]], sky: [fog_rgb[0], fog_rgb[1], fog_rgb[2], self.time], eye: cam.eye.extend(air()).into(), light_count, lights, look: [forest_floor(), crate::prop::ground_layer() as f32, paved_near(cam.eye).1 as f32, 0.0], ground: ground_look().0, ground2: ground_look().1, paved: paved_near(cam.eye).0 };
         let pg = PostGlobals { inv_view_proj: cam.view_proj().inverse().to_cols_array_2d(), view_proj: cam.view_proj().to_cols_array_2d(),
             sun_dir: sun.extend(mood.sky).into(), eye: cam.eye.extend(self.time).into(), ao: { let mut a = ao_settings(); a[3] = (if portrait { 1.0 } else { 0.0 }) + 10.0 * quality_tier() as f32 + if taa_on { 100.0 } else { 0.0 } + if gi_enabled() && !portrait { 1000.0 } else { 0.0 }; a }, transport:transport_settings, prev_view_proj: self.post_prev_vp.to_cols_array_2d(), lens: [(cam.target - cam.eye).length().max(1.0), blur_strength().0, blur_strength().1, air()] };
         self.post_prev_vp = cam.view_proj();
@@ -1076,7 +1086,7 @@ mod tests {
     }
     #[test]
     fn gpu_layout_matches_shader_offsets() {
-        assert_eq!(std::mem::size_of::<Globals>(), 656);
+        assert_eq!(std::mem::size_of::<Globals>(), 656 + MAX_PAVED * 16);
         assert_eq!(std::mem::offset_of!(Globals, light_count), 208);
         assert_eq!(std::mem::offset_of!(Globals, lights), 224);
         assert_eq!(std::mem::size_of::<GpuLight>(), 48);

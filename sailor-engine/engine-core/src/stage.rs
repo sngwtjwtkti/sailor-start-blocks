@@ -11,7 +11,7 @@ pub fn set(p: &Project, class: scenedir::DeviceClass) -> Vec<Plant> {
         renderer::set_air(e.air); renderer::set_ground(e.ground.as_ref()); renderer::set_wild(e.plants);
         renderer::set_forest_floor(e.biome.floor()); environment::apply_time_of_day(e);
     }
-    open_world(p); if p.world.open { renderer::set_wild(p.environment.as_ref().is_none_or(|e| e.plants)); return vec![]; } // plants come with the terrain tiles
+    renderer::set_paved(paved(p)); open_world(p); if p.world.open { renderer::set_wild(p.environment.as_ref().is_none_or(|e| e.plants)); return vec![]; } // plants come with the terrain tiles
     let mut plants = scenedir::for_project(p, class).unwrap_or_else(terrain::scatter); plants.extend(ground_cover(p, class)); plants
 }
 /// Points the follow camera the way the game asks, with the obstacles it must see around.
@@ -50,4 +50,13 @@ pub fn open_world(p: &Project) {
     let mut clear: Vec<[f32; 3]> = p.objects.iter().flat_map(|o| (0..o.count).map(move |k| (o, k))).map(|(o, k)| [o.at[0] + o.spacing * k as f32, o.at[2], size(&o.template)]).collect();
     clear.extend(p.world.obstacles.iter().map(|o| [o.at[0], o.at[2], o.half[0].max(o.half[2]) + 1.0])); clear.push([p.player.start[0], p.player.start[2], 5.0]);
     let wild = p.environment.as_ref().is_none_or(|e| e.plants); crate::vegetation::set_open(clear, if wild { p.environment.as_ref().map_or(1.0, |e| e.density) } else { 0.0 }); crate::prop::set_biome(p.environment.as_ref().filter(|e| e.plants).map(|e| e.biome));
+}
+
+/// Everything solid the game laid on the ground, as rectangles: roads and squares, and the footprints of buildings and blocks.
+fn paved(p: &Project) -> Vec<[f32; 4]> {
+    let mut v: Vec<[f32; 4]> = p.world.obstacles.iter().map(|o| [o.at[0], o.at[2], o.half[0], o.half[2]]).collect();
+    for o in &p.objects { let Some(t) = p.templates.get(&o.template) else { continue }; if t.physics != Some(crate::game::Physics::Static) { continue; }
+        let s = match t.prop.as_deref().and_then(|n| crate::prop::load(n).ok()) { Some(q) => q.solid() * t.scale.unwrap_or(1.0), None => glam::Vec3::from_array(t.size) }; if s.x * s.z < 1.2 { continue; }
+        for k in 0..o.count { v.push([o.at[0] + o.spacing * k as f32, o.at[2], s.x, s.z]); } }
+    v
 }

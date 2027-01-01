@@ -4,7 +4,7 @@ struct Globals {
     ambient: vec4<f32>, sky: vec4<f32>, eye: vec4<f32>,
     light_count: vec4<f32>, lights: array<Light, 8>,
     look: vec4<f32>,
-    ground: vec4<f32>, ground2: vec4<f32>,
+    ground: vec4<f32>, ground2: vec4<f32>, paved: array<vec4<f32>, 32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var<storage, read> bones: array<mat4x4<f32>>;
@@ -107,6 +107,7 @@ fn gr(seed: u32, n: u32) -> f32 { return f32(gh(seed ^ (n * 0x9e3779b9u)) & 0xff
     let clip0 = g.view_proj * vec4<f32>(x, y, z, 1.0);
     if (abs(clip0.x) > clip0.w * 1.35 || abs(clip0.y) > clip0.w * 1.35 || clip0.w < 0.0) { return o; }
     if (g.ground2.w > 0.5 || gr(seed, 2u) > t_grass_weight(x, z) * (1.0 - 0.7 * g.look.x)) { return o; } // forest floors carry sparse grass
+    for (var k = 0; k < i32(g.look.z); k++) { let r = g.paved[k]; if (abs(x - r.x) < r.z && abs(z - r.y) < r.w) { return o; } }
     let grow = 1.0 + 0.9 * f32(level); let ang = gr(seed, 3u) * 6.2831853; let sa = sin(ang); let ca = cos(ang);
     let side = vec3<f32>(ca, 0.0, sa); let front = vec3<f32>(-sa, 0.0, ca);
     let tall = 0.45 + 0.9 * smoothstep(0.35, 0.7, t_noise(x * 0.21, z * 0.21, 151u)); let height = (0.16 + 0.34 * gr(seed, 4u)) * tall * (0.7 + 0.6 * gr(tuft, 5u)) * grow; let width = 0.019 * grow * grow * (0.7 + 0.6 * gr(seed, 5u)); let bend = (0.25 + 0.5 * gr(seed, 6u)) * height;

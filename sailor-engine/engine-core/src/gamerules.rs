@@ -1161,3 +1161,11 @@ mod open_world_tests {
         s.ecs.transforms.get_mut(p).unwrap().position = Vec3::new(t.0.x, t.0.y + 1.0, t.0.z + 2.5); for _ in 0..120 { s.input.move_input = Vec2::new(0.0, 1.0); s.input.cam_yaw = 0.0; s.step(); let q = s.player_pos(); assert!((q.x - t.0.x).hypot(q.z - t.0.z) > t.1 + 0.2, "inside the trunk"); }
     }
 }
+#[cfg(test)]
+mod town_tests {
+    use super::*;
+    #[test] fn loose_props_rest_on_the_street_not_in_it() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/games/old_town.json")).unwrap(); let mut s = load(&text).unwrap().0; for _ in 0..180 { s.step(); }
+        let g = s.game.as_ref().unwrap(); for n in ["car", "chair", "bin", "crate", "barrel"] { let t = &g.p.templates[n]; let half = dims(&g.p, t).1[1]; for e in g.ents.iter().filter(|e| e.template == n) { let p = g.ent_pos(&s, e); let gap = p.y - half - ground(p); eprintln!("{n} at {p}: {gap:.3} m above the terrain (half height {half:.2})"); assert!((-0.06..1.0).contains(&gap), "{n} sank: {gap}"); } }
+    }
+}

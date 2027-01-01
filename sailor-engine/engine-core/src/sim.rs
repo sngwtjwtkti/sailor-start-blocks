@@ -383,6 +383,8 @@ impl Sim {
         let mut p = self.phys.take().unwrap_or_default(); let mut w: Vec<Walker> = Vec::with_capacity(walkers.len()); let who: Vec<EntityId> = walkers.into_iter().map(|(e, k)| { w.push(k); e }).collect();
         if self.open.is_some() { p.terrain(self.ecs.transforms.get(self.player.unwrap_or(EntityId { index: u32::MAX, generation: 0 })).map_or(Vec3::ZERO, |t| t.position)); }
         p.step(dt, self.gravity, &mut items, &mut w);
+        // The ground is a thin sheet: whatever was squeezed through it is put back on top.
+        if self.open.is_some() { for it in items.iter_mut().filter(|i| i.loose) { let h = crate::terrain::height(it.pos.x, it.pos.z); if it.pos.y < h - 0.8 { let up = match it.col { Collider::Aabb { half_extents } => half_extents.y, Collider::Sphere { radius } => radius }; it.pos.y = h + up; it.vel = Vec3::ZERO; } } }
         for it in items.into_iter().filter(|i| i.loose) {
             if let Some(t) = self.ecs.transforms.get_mut(it.e) { t.position = it.pos; t.rotation = it.rot; } if let Some(v) = self.ecs.velocities.get_mut(it.e) { v.linear = it.vel; v.angular = it.ang; } self.ecs.bodies.insert(it.e, it.body);
             if it.pos.y < -60.0 { self.debris.push((it.e, 1e9)); }
