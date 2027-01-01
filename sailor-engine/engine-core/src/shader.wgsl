@@ -546,7 +546,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     var leaf = false;
     if (mode >= 200) { // scanned prop: its own photographed colour, relief, roughness and occlusion
         let code = i32(round(abs(i.tangent.w))); let at = mode - 200 + (code & 15) - 1; leaf = code >= 16; let t = textureSample(prop_map, material_sampler, i.uv, at); let s = textureSample(prop_surface, material_sampler, i.uv, at);
-        if (leaf) { let h = fract(52.9829189 * fract(dot(floor(i.clip.xy), vec2<f32>(0.06711056, 0.00583715)))); if (t.a < 0.3 + 0.25 * h) { discard; } }
+        if (leaf) { let h = fract(52.9829189 * fract(dot(floor(i.clip.xy), vec2<f32>(0.06711056, 0.00583715)))); if (t.a < 0.40 + 0.06 * h) { discard; } }
         base = t.rgb * pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); roughness = clamp(s.b, 0.08, 1.0); metallic = select(t.a, 0.0, leaf); orm = vec3<f32>(s.a, 1.0, 0.0);
         var gn = normalize(i.normal); if (leaf && !front) { gn = -gn; }
         let tg = i.tangent.xyz - gn * dot(gn, i.tangent.xyz); let tl = length(tg); n = gn;
@@ -610,10 +610,11 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let rdir = reflect(-v, n);
     var reflected = textureSampleLevel(sky_map, sky_sampler, rdir, roughness * 5.0).rgb;
     // Hemisphere ambient: a wall or a cheek sees half sky and half ground. The ground half is the light that really lands there (sun + sky) times the ground's own colour.
-    let sky_up = textureSampleLevel(sky_map, sky_sampler, vec3<f32>(0.0, 1.0, 0.0), 5.0).rgb;
+    let sky_raw = textureSampleLevel(sky_map, sky_sampler, vec3<f32>(0.0, 1.0, 0.0), 5.0).rgb; let sky_up = mix(sky_raw, vec3<f32>(dot(sky_raw, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.38);
     let soil = select(vec3<f32>(0.17, 0.16, 0.10), g.ground.rgb, g.ground2.w > 0.5);
     let bounce = soil * (sky_up + g.sun_color.rgb * max(-normalize(g.sun_dir.xyz).y, 0.0) * 0.6 / max(0.95 * g.ambient.x, 0.05) / 3.14159265);
-    var irradiance = mix(bounce, textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb, 0.5 + 0.5 * n.y);
+    let sky_here = textureSampleLevel(sky_map, sky_sampler, n, 5.0).rgb; // cameras balance shade part of the way back to neutral
+    var irradiance = mix(bounce, mix(sky_here, vec3<f32>(dot(sky_here, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.38), 0.5 + 0.5 * n.y);
     { let gix = gi_irradiance(i.world, n); irradiance = mix(irradiance, max(gix.rgb, irradiance * 0.6), gix.w * select(1.0, 0.0, water)); } // probes may only add occlusion down to 60% of sky/ground ambient: shaded faces never go black
     if (portrait) {
         // Forest set: green bounce from the foliage below, soft sunlit canopy above (mirrors the tonemap backdrop palette).

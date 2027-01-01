@@ -67,7 +67,7 @@ pub fn resolve(c: &CameraSpec) -> Resolved {
 /// Solid boxes (centre, half-extent) the camera must not sit behind: the arena walls and every authored obstacle.
 pub fn occluders(p: &Project) -> Vec<(Vec3, Vec3)> {
     let [hx, hz] = p.world.half; let mut v = vec![];
-    if p.world.walls { v.extend([(Vec3::new(0.0, 1.0, -hz), Vec3::new(hx, 1.0, 0.5)), (Vec3::new(0.0, 1.0, hz), Vec3::new(hx, 1.0, 0.5)), (Vec3::new(-hx, 1.0, 0.0), Vec3::new(0.5, 1.0, hz)), (Vec3::new(hx, 1.0, 0.0), Vec3::new(0.5, 1.0, hz))]); }
+    if p.world.walls && !p.world.open { v.extend([(Vec3::new(0.0, 1.0, -hz), Vec3::new(hx, 1.0, 0.5)), (Vec3::new(0.0, 1.0, hz), Vec3::new(hx, 1.0, 0.5)), (Vec3::new(-hx, 1.0, 0.0), Vec3::new(0.5, 1.0, hz)), (Vec3::new(hx, 1.0, 0.0), Vec3::new(0.5, 1.0, hz))]); }
     v.extend(p.world.obstacles.iter().map(|o| (Vec3::from_array(o.at), Vec3::from_array(o.half))));
     v
 }

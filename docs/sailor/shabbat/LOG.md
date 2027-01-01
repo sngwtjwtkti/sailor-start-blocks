@@ -65,3 +65,7 @@ Status words: **solved** = a game in `games/` uses it and a frame shows it. **wo
 - **Props (working):** 48 scanned real-world models and 3 sets of ground scans, all CC0 from Poly Haven (`tools/props`, `src/prop.rs`). In a game: `"prop": "oil_barrel"`. Three levels of detail, cut-out leaves with leaf-shaped shadows, wind, own collision hull. Landscapes now use scanned trees, shrubs, rocks and ground.
 - **Falling people (working):** anyone drawn as a person goes limp when killed and is moved by the physics world (`go_limp`).
 - Checks: 901 tests pass, 0 fail, 1 ignored; browser build compiles (not yet run in a real browser).
+- **Scripting (working):** `"script"` in a game file runs real code (Rhai, pure Rust, same in the browser), sandboxed, deterministic, errors name the line (`src/gamescript.rs`).
+- **Open worlds (working):** `"world": {"open": true, "half": [260, 260]}`: walk, physics and trees on real hills, up to 1 km from the centre and 3000 things. Trees are solid where you see them. Game: `games/old_town.json`, which the autoplayer finishes by itself.
+- **Buildings (working):** whole buildings assembled from scanned facade kits (apartments, townhouse, cottage, warehouse, brick block). Not enterable.
+- **Bugs fixed:** falling forever off arenas without walls; no stepping up kerbs; the engine built a 13-second character at start-up that games with actors never show.

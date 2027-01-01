@@ -22,6 +22,7 @@ pub mod ik;
 pub mod ragdoll_phys;
 pub mod fracture;
 pub mod physworld;
+pub mod gamescript;
 pub mod prop;
 pub mod vehicle;
 pub mod water;

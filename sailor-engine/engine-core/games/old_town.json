@@ -1,0 +1,756 @@
+{
+ "sailor": 1,
+ "name": "Old Town",
+ "description": "An open-world errand: a scanned town square, people on the street, woods and hills around it, five lost crates and a scripted mission.",
+ "seed": 5,
+ "world": {
+  "open": true,
+  "half": [
+   260,
+   260
+  ]
+ },
+ "player": {
+  "start": [
+   -1.5,
+   0,
+   2.2
+  ],
+  "speed": 5.2,
+  "character": "ava",
+  "camera": {
+   "distance": 5.0
+  }
+ },
+ "environment": {
+  "biome": "grove",
+  "mood": "morning",
+  "plants": true
+ },
+ "vars": {
+  "found": 0,
+  "asked": 0,
+  "home": 0,
+  "metres": 0
+ },
+ "templates": {
+  "apartments": {
+   "prop": "apartments",
+   "physics": "static"
+  },
+  "townhouse": {
+   "prop": "townhouse",
+   "physics": "static"
+  },
+  "brick_block": {
+   "prop": "brick_block",
+   "physics": "static"
+  },
+  "warehouse": {
+   "prop": "warehouse",
+   "physics": "static"
+  },
+  "cottage": {
+   "prop": "cottage",
+   "physics": "static"
+  },
+  "lamp": {
+   "prop": "street_lamp",
+   "physics": "static"
+  },
+  "bench": {
+   "prop": "street_bench",
+   "physics": "static"
+  },
+  "car": {
+   "prop": "covered_car",
+   "physics": "dynamic",
+   "body": {
+    "mass": 1200
+   }
+  },
+  "bin": {
+   "prop": "trash_can",
+   "physics": "dynamic",
+   "body": {
+    "mass": 15
+   }
+  },
+  "hydrant": {
+   "prop": "hydrant",
+   "physics": "static"
+  },
+  "planter": {
+   "prop": "planter",
+   "physics": "static"
+  },
+  "table": {
+   "prop": "picnic_table",
+   "physics": "static"
+  },
+  "statue": {
+   "prop": "statue",
+   "physics": "static",
+   "scale": 1.25
+  },
+  "chair": {
+   "prop": "plastic_chair",
+   "physics": "dynamic",
+   "body": {
+    "mass": 4
+   }
+  },
+  "box": {
+   "prop": "cardboard_box",
+   "physics": "dynamic",
+   "body": {
+    "mass": 3
+   }
+  },
+  "crate": {
+   "prop": "crate",
+   "physics": "dynamic",
+   "body": {
+    "mass": 20
+   },
+   "scale": 1.2
+  },
+  "barrel": {
+   "prop": "oil_barrel",
+   "physics": "dynamic",
+   "body": {
+    "mass": 35
+   }
+  },
+  "utility": {
+   "prop": "utility_box",
+   "physics": "static"
+  },
+  "tree": {
+   "prop": "round_tree",
+   "physics": "static",
+   "scale": 1.35
+  },
+  "barrier": {
+   "prop": "road_barrier",
+   "physics": "dynamic",
+   "body": {
+    "mass": 600
+   }
+  },
+  "street": {
+   "shape": "box",
+   "size": [
+    20,
+    0.03,
+    3.2
+   ],
+   "color": [
+    0.62,
+    0.62,
+    0.64,
+    1
+   ],
+   "surface": "asphalt",
+   "physics": "static"
+  },
+  "street2": {
+   "shape": "box",
+   "size": [
+    3.0,
+    0.03,
+    8.2
+   ],
+   "color": [
+    0.62,
+    0.62,
+    0.64,
+    1
+   ],
+   "surface": "asphalt",
+   "physics": "static"
+  },
+  "walk": {
+   "shape": "box",
+   "size": [
+    20,
+    0.07,
+    1.5
+   ],
+   "color": [
+    0.78,
+    0.76,
+    0.72,
+    1
+   ],
+   "surface": "paving",
+   "physics": "static"
+  },
+  "square": {
+   "shape": "box",
+   "size": [
+    7.5,
+    0.07,
+    5.0
+   ],
+   "color": [
+    0.78,
+    0.76,
+    0.72,
+    1
+   ],
+   "surface": "paving",
+   "physics": "static"
+  },
+  "parcel": {
+   "prop": "military_crate",
+   "tags": [
+    "parcel"
+   ],
+   "spin": 0.8,
+   "reach": 1.0
+  },
+  "walt": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "walt",
+   "tags": [
+    "walt"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 0.0001,
+    "points": [
+     [
+      3.2,
+      0.9,
+      5.4
+     ],
+     [
+      3.2,
+      0.9,
+      5.3
+     ]
+    ]
+   }
+  },
+  "mei": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "mei",
+   "tags": [
+    "neighbour"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 1.15,
+    "points": [
+     [
+      -14,
+      0.9,
+      -3.6
+     ],
+     [
+      14,
+      0.9,
+      -3.6
+     ]
+    ]
+   }
+  },
+  "leo": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "leo",
+   "tags": [
+    "neighbour"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 1.35,
+    "points": [
+     [
+      16,
+      0.9,
+      3.6
+     ],
+     [
+      -15,
+      0.9,
+      3.6
+     ]
+    ]
+   }
+  },
+  "nia": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "nia",
+   "tags": [
+    "neighbour"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 2.7,
+    "points": [
+     [
+      -17,
+      0.9,
+      4.1
+     ],
+     [
+      18,
+      0.9,
+      4.1
+     ],
+     [
+      18,
+      0.9,
+      -4.1
+     ],
+     [
+      -17,
+      0.9,
+      -4.1
+     ]
+    ]
+   }
+  }
+ },
+ "objects": [
+  {
+   "template": "street",
+   "at": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "template": "walk",
+   "at": [
+    0,
+    0,
+    -4.7
+   ]
+  },
+  {
+   "template": "walk",
+   "at": [
+    0,
+    0,
+    4.7
+   ]
+  },
+  {
+   "template": "square",
+   "at": [
+    0,
+    0,
+    11.2
+   ]
+  },
+  {
+   "template": "townhouse",
+   "at": [
+    -4.5,
+    0,
+    -11.2
+   ]
+  },
+  {
+   "template": "brick_block",
+   "at": [
+    7.6,
+    0,
+    -11.2
+   ]
+  },
+  {
+   "template": "apartments",
+   "at": [
+    -18,
+    0,
+    -13
+   ]
+  },
+  {
+   "template": "warehouse",
+   "at": [
+    24,
+    0,
+    -12.5
+   ]
+  },
+  {
+   "template": "cottage",
+   "at": [
+    -15,
+    0,
+    12.5
+   ]
+  },
+  {
+   "template": "lamp",
+   "at": [
+    -9.5,
+    0.07,
+    -3.6
+   ]
+  },
+  {
+   "template": "lamp",
+   "at": [
+    1.4,
+    0.07,
+    -3.6
+   ]
+  },
+  {
+   "template": "lamp",
+   "at": [
+    12.5,
+    0.07,
+    -3.6
+   ]
+  },
+  {
+   "template": "lamp",
+   "at": [
+    -4.5,
+    0.07,
+    3.6
+   ]
+  },
+  {
+   "template": "lamp",
+   "at": [
+    8.5,
+    0.07,
+    3.6
+   ]
+  },
+  {
+   "template": "bench",
+   "at": [
+    -7,
+    0.07,
+    -5.4
+   ]
+  },
+  {
+   "template": "bench",
+   "at": [
+    -2.5,
+    0.07,
+    13.5
+   ]
+  },
+  {
+   "template": "bench",
+   "at": [
+    3.2,
+    0.07,
+    13.5
+   ]
+  },
+  {
+   "template": "statue",
+   "at": [
+    0,
+    0.07,
+    10.6
+   ]
+  },
+  {
+   "template": "planter",
+   "at": [
+    -4.6,
+    0.07,
+    8.2
+   ]
+  },
+  {
+   "template": "planter",
+   "at": [
+    4.6,
+    0.07,
+    8.2
+   ]
+  },
+  {
+   "template": "table",
+   "at": [
+    5,
+    0.07,
+    12.2
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    -6.3,
+    0,
+    14.5
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    6.8,
+    0,
+    15
+   ]
+  },
+  {
+   "template": "car",
+   "at": [
+    9.3,
+    0.03,
+    -1.8
+   ]
+  },
+  {
+   "template": "hydrant",
+   "at": [
+    4,
+    0.07,
+    -3.7
+   ]
+  },
+  {
+   "template": "bin",
+   "at": [
+    -5.2,
+    0.07,
+    -5.4
+   ]
+  },
+  {
+   "template": "utility",
+   "at": [
+    13.9,
+    0.07,
+    -5.6
+   ]
+  },
+  {
+   "template": "chair",
+   "at": [
+    6.9,
+    0.07,
+    11
+   ]
+  },
+  {
+   "template": "chair",
+   "at": [
+    3.6,
+    0.07,
+    10.7
+   ]
+  },
+  {
+   "template": "crate",
+   "at": [
+    15.8,
+    0,
+    -8.4
+   ]
+  },
+  {
+   "template": "crate",
+   "at": [
+    15.8,
+    0.45,
+    -8.4
+   ]
+  },
+  {
+   "template": "barrel",
+   "at": [
+    16.9,
+    0,
+    -7.6
+   ]
+  },
+  {
+   "template": "barrel",
+   "at": [
+    17.5,
+    0,
+    -8.3
+   ]
+  },
+  {
+   "template": "box",
+   "at": [
+    -11.3,
+    0.07,
+    -5.5
+   ]
+  },
+  {
+   "template": "box",
+   "at": [
+    -11.3,
+    0.42,
+    -5.5
+   ]
+  },
+  {
+   "template": "walt",
+   "at": [
+    3.2,
+    0.97,
+    5.4
+   ]
+  },
+  {
+   "template": "mei",
+   "at": [
+    -14,
+    0.97,
+    -3.6
+   ]
+  },
+  {
+   "template": "leo",
+   "at": [
+    16,
+    0.97,
+    3.6
+   ]
+  },
+  {
+   "template": "nia",
+   "at": [
+    -17,
+    0.97,
+    4.1
+   ]
+  },
+  {
+   "template": "parcel",
+   "at": [
+    52,
+    0.35,
+    -18
+   ]
+  },
+  {
+   "template": "parcel",
+   "at": [
+    -46,
+    0.35,
+    -34
+   ]
+  },
+  {
+   "template": "parcel",
+   "at": [
+    -40,
+    0.35,
+    44
+   ]
+  },
+  {
+   "template": "parcel",
+   "at": [
+    14,
+    0.35,
+    62
+   ]
+  },
+  {
+   "template": "parcel",
+   "at": [
+    20,
+    0.35,
+    -58
+   ]
+  }
+ ],
+ "script": [
+  "// Old Town: Walt the caretaker has lost five supply crates in the hills.",
+  "fn start() { this.step = 0; message(\"FIND WALT IN THE SQUARE\", 4); }",
+  "fn tick(dt) {",
+  "  let me = player(); let w = nearest(\"walt\", me);",
+  "  if this.step == 0 && dist(me, pos(w)) < 2.6 {",
+  "    this.step = if get(\"found\") >= 5 { 2 } else { 1 }; set(\"asked\", 1); play(w, \"strike\"); message(\"WALT: FIVE OF MY CRATES ROLLED INTO THE HILLS. BRING THEM BACK!\", 5);",
+  "  }",
+  "  if this.step == 2 && dist(me, pos(w)) < 2.6 { set(\"home\", 1); win(\"THANK YOU! THE TOWN HAS ITS SUPPLIES\"); }",
+  "  // point the way: distance to the nearest crate",
+  "  let c = nearest(\"parcel\", me); set(\"metres\", if c == 0 { dist(me, pos(w)) } else { dist(me, pos(c)) });",
+  "}",
+  "fn on_touch(tag, thing) {",
+  "  if tag == \"parcel\" {",
+  "    remove(thing); sound(\"coin_sfx\"); set(\"found\", get(\"found\") + 1);",
+  "    if get(\"found\") >= 5 { this.step = 2; message(\"ALL FIVE! BACK TO WALT\", 4); } else { message(\"CRATE FOUND\", 2); }",
+  "  }",
+  "}"
+ ],
+ "hud": [
+  {
+   "text": "CRATES {found}/5"
+  },
+  {
+   "text": "NEAREST {metres} m"
+  }
+ ],
+ "objective": [
+  {
+   "text": "TALK TO WALT IN THE SQUARE",
+   "if": {
+    "test": "var",
+    "name": "asked",
+    "op": "==",
+    "value": 0
+   }
+  },
+  {
+   "text": "FIND THE LOST CRATES",
+   "if": {
+    "test": "var",
+    "name": "found",
+    "op": "<",
+    "value": 5
+   }
+  },
+  {
+   "text": "GO BACK TO WALT"
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "home",
+  "op": ">=",
+  "value": 1
+ },
+ "bot": {
+  "seek": [
+   "parcel",
+   "walt"
+  ],
+  "give_up": 240
+ },
+ "ui": {
+  "look": "clean"
+ }
+}

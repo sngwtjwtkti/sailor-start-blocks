@@ -91,6 +91,29 @@ def tangents(p, n, u, t):
 def pic(path, size, gray=False):
     i = cv2.imread(path, cv2.IMREAD_GRAYSCALE if gray else cv2.IMREAD_COLOR); return cv2.resize(i, (size, size), interpolation=cv2.INTER_AREA)
 
+def build(pieces, b):
+    """Assemble a whole building from a 3 m facade kit: {wide, deep, floors} in modules, `door` and `fronts` = the wall modules to cycle through. Outside is +z in the kit."""
+    kit = {}; [kit.setdefault(p[0], []).append(p) for p in pieces]; rng = np.random.default_rng(b.get('seed', 1)); out = []
+    lo = lambda n: np.min([p[2].min(0) for p in kit[n]], 0)
+    W, D, F = b['wide'], b['deep'], b['floors']; G = 0.75; sides = [(W, 0.0, np.array([-1.5 * W, 0, 1.5 * D])), (D, 90.0, np.array([1.5 * W, 0, 1.5 * D])), (W, 180.0, np.array([1.5 * W, 0, -1.5 * D])), (D, 270.0, np.array([-1.5 * W, 0, -1.5 * D]))]
+    def put(n, origin, x, y, side):
+        _, deg, c = side; t = np.radians(deg); R = np.array([[np.cos(t), 0, np.sin(t)], [0, 1, 0], [-np.sin(t), 0, np.cos(t)]])
+        for p in kit[n]: q = (p[2] - origin + [x, y, 0]) @ R.T + c; out.append((n, p[1], q.astype(np.float32), (p[3] @ R.T).astype(np.float32), p[4], p[5]))
+    for si, sd in enumerate(sides):
+        style = [b['fronts'][(k + si) % len(b['fronts'])] for k in range(sd[0])]
+        for k in range(sd[0]):
+            x = 3.0 * k; o = lo(b['base']); [put(b['base'], np.array([o[0], o[1], 0]), x, -0.74 * q, sd) for q in range(3)]   # foundations reach below ground, for slopes
+            for f in range(F):
+                y = G + 3.0 * f; lvl = min(f + 1, 3); door = f == 0 and si in b.get('doors', [0]) and k == sd[0] // 2
+                n = b['door'] if door else f"wall_window_{style[k]}_0{lvl}"; o = lo(n); og = np.array([o[0], round(o[1] / 4) * 4.0, 0]); put(n, og, x, y, sd); fill = n.replace('wall_', ''); put(fill, og, x, y, sd)
+                if f == 0 or f == F - 1: c = lo(b['band']); put(b['band'], np.array([c[0], c[1], 0]), x, y + 2.8, sd)
+            c = lo(b['crown']); put(b['crown'], np.array([c[0], c[1], 0]), x, G + 3.0 * F, sd)
+    glass = next(p[1] for p in pieces if p[1] == b['glass'])           # one dark pane behind every window of a side: rooms are not modelled
+    for si, (n, deg, c) in enumerate(sides):
+        w0, w1, y0, y1 = 0.3, 3.0 * n - 0.3, G, G + 3.0 * F - 0.1; kit['pane'] = [('pane', glass, np.float32([[w0, y0, 0], [w1, y0, 0], [w1, y1, 0], [w0, y1, 0]]), np.tile(np.float32([0, 0, 1]), (4, 1)), np.float32([[.1, .9], [.9, .9], [.9, .1], [.1, .1]]), np.uint32([[0, 1, 2], [0, 2, 3]]))]; put('pane', np.array([0, 0, 0.32]), 0, 0, (n, deg, c))
+    wall = next(p for p in kit[b['door']]); h = G + 3.0 * F + 0.05; w, d = 1.5 * W, 1.5 * D; rp = np.array([[-w, h, -d], [w, h, -d], [w, h, d], [-w, h, d]], np.float32); out.append(('roof', b.get('roof', wall[1]), rp, np.tile(np.float32([0, 1, 0]), (4, 1)), (rp[:, [0, 2]] / 3).astype(np.float32), np.uint32([[0, 2, 1], [0, 3, 2]])))
+    return out
+
 def bake_ground(name, r, a):
     """Four ground scans (grass, soil, rock, snow) as the materials of a tiny quad. Colour alpha holds the height, so layers meet stone by stone instead of cross-fading."""
     blobs, size = [], r.get('tex', 1024); q = [cv2.IMWRITE_JPEG_QUALITY, r.get('q', 88)]; src = []
@@ -108,9 +131,10 @@ def bake(name, r, a):
     res = r.get('res', '1k'); d, g, alpha = fetch(r['asset'], a.cache, res); pieces = load(d, g); rng = np.random.default_rng(7)
     if r.get('pick'): pieces = [p for p in pieces if any(k in p[0] for k in r['pick'])]
     if r.get('drop'): pieces = [p for p in pieces if not any(k in p[0] for k in r['drop'])]
+    if r.get('build'): pieces = build(pieces, r['build'])
     if a.list: print(r['asset'], sorted({(p[0], len(p[5])) for p in pieces})[:40]); return
     assert pieces, 'nothing picked'
-    allp = np.concatenate([p[2] for p in pieces]); lo, hi = allp.min(0), allp.max(0); c = (lo + hi) / 2; stem = None
+    allp = np.concatenate([p[2] for p in pieces]); lo, hi = allp.min(0), allp.max(0); lo[1] = 0.0 if r.get('build') else lo[1]; c = (lo + hi) / 2; stem = None
     if r.get('tree'): b = allp[allp[:, 1] < lo[1] + 0.06 * (hi[1] - lo[1])]; c[[0, 2]] = np.median(b[:, [0, 2]], 0); stem = float(np.percentile(np.linalg.norm(b[:, [0, 2]] - c[[0, 2]], axis=1), 60))
     s = r['height'] / (hi[1] - lo[1]) if 'height' in r else r.get('scale', 1.0); H = (hi[1] - lo[1]) * s; off = np.array([c[0], lo[1], c[2]], np.float32)
     mats = sorted({p[1] for p in pieces}); groups = []
@@ -118,7 +142,8 @@ def bake(name, r, a):
         P, N, U, Ti = merge([p for p in pieces if p[1] == m]); mt = g['materials'][m]; nm = mt['name'].lower(); al = None
         for k, f in alpha.items():
             if (k and k in nm) or (not k and len(alpha) == 1 and len(mats) == 1): al = f
-        if al is None and alpha and any(w in nm for w in ('lea', 'twig', 'foliage', 'flower', 'petal')): al = list(alpha.values())[0]
+        if r.get('build'): al = None                                 # window glass is drawn solid and shiny
+        elif al is None and alpha and any(w in nm for w in ('lea', 'twig', 'foliage', 'flower', 'petal')): al = list(alpha.values())[0]
         groups.append([(P - off) * s, N, U, Ti, al, mt])
     tris = np.array([len(x[3]) for x in groups], float); leafy = np.array([x[4] is not None for x in groups]); lods = []
     for want in r['tris']:

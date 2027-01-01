@@ -22,8 +22,8 @@ fn lin_depth(z: f32) -> f32 { return du.params.x * du.params.y / (du.params.y - 
         }
         case 1u: { // smoke: lit by sun and sky, darker toward the core
             size *= 1.0 + 3.2 * t;
-            let lit = g.sky.rgb * 0.55 + g.sun_color.rgb * 0.06; col = lit * mix(0.35, 1.0, t);
-            alpha = 0.30 * (1.0 - t) * smoothstep(0.0, 0.12, t);
+            let lit = g.sky.rgb * 0.55 + g.sun_color.rgb * 0.06; col = lit * mix(0.10, 0.75, smoothstep(0.0, 0.8, t));
+            alpha = 0.24 * (1.0 - t) * smoothstep(0.0, 0.12, t);
         }
         case 2u: { // spark: stretched along its screen-space velocity
             let v = vec2<f32>(dot(p.vel, r), dot(p.vel, u)); let sp = length(v); let d2 = select(vec2<f32>(1.0, 0.0), v / sp, sp > 1e-3);

@@ -53,14 +53,15 @@ pub struct Item { pub e: EntityId, pub pos: Vec3, pub rot: Quat, pub vel: Vec3, 
 /// A walking character, treated as an upright capsule. `solid` ones are stopped by heavy things; the rest only push.
 pub struct Walker { pub pos: Vec3, pub vel: Vec3, pub half: Vec3, pub mass: f32, pub solid: bool, pub grounded: bool }
 
-pub struct PhysWorld { w: PhysicsWorld, slots: BTreeMap<(u32, u32), Slot>, specs: HashMap<EntityId, BodySpec>, hulls: HashMap<EntityId, Vec<Vec3>>, pub impacts: Vec<Impact>, tick: u64, anchor: RigidBodyHandle }
+pub struct PhysWorld { w: PhysicsWorld, slots: BTreeMap<(u32, u32), Slot>, specs: HashMap<EntityId, BodySpec>, hulls: HashMap<EntityId, Vec<Vec3>>, pub impacts: Vec<Impact>, tick: u64, anchor: RigidBodyHandle, /// Terrain under the player in open worlds: where its tile is centred.
+    ground: Option<(Vec3, ColliderHandle)> }
 impl Default for PhysWorld { fn default() -> Self { Self::new() } }
 
 impl PhysWorld {
     pub fn new() -> Self {
         let mut w = PhysicsWorld::new(); w.integration_parameters.num_solver_iterations = 6;
         let anchor = w.insert_body(RigidBodyBuilder::fixed());
-        Self { w, slots: BTreeMap::new(), specs: HashMap::new(), hulls: HashMap::new(), impacts: vec![], tick: 0, anchor }
+        Self { w, slots: BTreeMap::new(), specs: HashMap::new(), hulls: HashMap::new(), impacts: vec![], tick: 0, anchor, ground: None }
     }
     pub fn specify(&mut self, e: EntityId, s: BodySpec) { self.specs.insert(e, s); }
     pub fn spec(&self, e: EntityId) -> Option<&BodySpec> { self.specs.get(&e) }
@@ -70,6 +71,13 @@ impl PhysWorld {
     pub fn count(&self) -> usize { self.slots.values().filter(|s| s.loose).count() }
     pub fn mass(&self, e: EntityId) -> Option<f32> { self.slots.get(&(e.index, e.generation)).and_then(|s| self.w.bodies.get(s.h)).map(|b| b.mass()) }
 
+    /// Keeps a tile of real terrain under `focus` (open worlds). It is rebuilt when the player nears its edge; things are only awake well inside it.
+    pub fn terrain(&mut self, focus: Vec3) {
+        const N: usize = 97; const CELL: f32 = 1.25; let size = (N - 1) as f32 * CELL; if self.ground.is_some_and(|(c, _)| (focus.x - c.x).abs().max((focus.z - c.z).abs()) < 12.0) { return; }
+        let c = Vec3::new((focus.x / CELL).round() * CELL, 0.0, (focus.z / CELL).round() * CELL); if let Some((_, h)) = self.ground.take() { self.w.remove_collider(h); }
+        let at = |i: usize, j: usize| crate::terrain::height(c.x - size * 0.5 + j as f32 * CELL, c.z - size * 0.5 + i as f32 * CELL); // rows run along z, columns along x
+        let hs = rapier3d::parry::utils::Array2::from_fn(N, N, at); let h = self.w.insert_collider(ColliderBuilder::heightfield(hs, Vector::new(size, 1.0, size)).translation(v(c)).friction(0.85), None); self.ground = Some((c, h));
+    }
     fn add(&mut self, it: &Item) -> Slot {
         let spec = self.specs.get(&it.e).cloned().unwrap_or_default();
         let (shape, vol) = match (self.hulls.get(&it.e), it.col) {

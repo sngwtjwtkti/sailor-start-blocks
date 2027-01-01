@@ -37,6 +37,10 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 { let t = ((x - e0) / (e1 - e0)).
 /// Moisture drives dirt/path patches; the shader evaluates the same function per pixel.
 pub fn moisture(x: f32, z: f32) -> f32 { noise(x * 0.07, z * 0.07, 7) * 0.65 + noise(x * 0.31, z * 0.31, 11) * 0.35 }
 
+/// Open worlds have no slab: people, things and physics stand on the terrain itself, wherever they are.
+static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_open(o: bool) { OPEN.store(o, std::sync::atomic::Ordering::Relaxed); }
+pub fn is_open() -> bool { OPEN.load(std::sync::atomic::Ordering::Relaxed) }
 /// Ground height: flat under the play floor, rolling hills and mountains outside, a lake basin to the east.
 pub fn height(x: f32, z: f32) -> f32 {
     let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035;

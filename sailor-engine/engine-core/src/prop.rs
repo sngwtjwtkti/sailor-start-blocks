@@ -43,7 +43,8 @@ pub fn provide(name: &str, bytes: &[u8]) -> Result<Arc<Prop>, String> { let p = 
 pub fn load(name: &str) -> Result<Arc<Prop>, String> { if let Some(p) = STORE.lock().unwrap().iter().find(|x| x.0 == name) { return Ok(p.1.clone()); } provide(name, &crate::actor::file(name, "prop")?) }
 pub const BUILT_IN: &[&str] = &["oak", "round_tree", "jacaranda", "quiver_tree", "fir", "pine", "bush", "low_bush", "wild_bush", "fern", "grass_clump", "weed", "daisy", "boulder", "desert_boulder", "mossy_rocks", "rock", "stump", "fallen_trunk", "oil_barrel", "fuel_barrel",
     "military_crate", "crate", "crate_slats", "cardboard_box", "plastic_crate", "road_barrier", "hydrant", "trash_can", "covered_car", "tyre", "bench", "street_bench", "picnic_table", "plastic_chair", "wood_table", "wood_chair", "planter", "gas_tank", "cement_bag", "statue", "horse_statue",
-    "fire_pit", "utility_box", "shutter", "wood_barrels", "street_lamp", "treasure_chest", "bucket"];
+    "fire_pit", "utility_box", "shutter", "wood_barrels", "street_lamp", "treasure_chest", "bucket",
+    "apartments", "townhouse", "cottage", "warehouse", "brick_block"];
 
 /// Plants of a landscape, by scatter kind (0 tree, 1 bush, 2 rock, 3 fern, 4 log, 5 ground cover): prop name and base scale.
 pub fn flora(b: Biome, kind: u8) -> &'static [(&'static str, f32)] {
@@ -63,6 +64,7 @@ static GROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(
 pub fn ground_layer() -> u32 { GROUND.load(std::sync::atomic::Ordering::Relaxed) }
 #[derive(Clone)] struct Slot { mesh: u32, name: String, p: Arc<Prop>, layer: u32 }
 static SLOTS: Mutex<Vec<Slot>> = Mutex::new(Vec::new()); static BIOME: Mutex<Option<Biome>> = Mutex::new(None);
+pub fn set_biome(b: Option<Biome>) { *BIOME.lock().unwrap() = b; }
 /// Loads the props a game draws and gives them mesh slots from `first`. Call once before the renderer is built (stage.rs does).
 pub fn prepare(p: &crate::game::Project, first: u32) {
     let mut names: Vec<String> = vec![]; let mut want = |n: &str| if !names.iter().any(|x| x == n) { names.push(n.into()) };
@@ -76,6 +78,8 @@ pub fn prepare(p: &crate::game::Project, first: u32) {
 /// (prop, first picture layer) in mesh-slot order.
 pub fn meshes() -> Vec<(Arc<Prop>, u32)> { SLOTS.lock().unwrap().iter().map(|s| (s.p.clone(), s.layer)).collect() }
 pub fn mesh_of(name: &str) -> Option<u32> { SLOTS.lock().unwrap().iter().find(|s| s.name == name).map(|s| s.mesh) }
+/// Which prop a scattered plant is, and its base scale: the same answer for the picture and for the physics.
+pub fn plant_name(kind: u8, pos: Vec3) -> Option<(&'static str, f32)> { let b = (*BIOME.lock().unwrap())?; let f = flora(b, kind); let pick = crate::terrain::hash((pos.x * 31.0) as i32, (pos.z * 17.0) as i32, 97); Some(f[((pick.clamp(0.0, 0.999) * f.len() as f32) as usize).min(f.len() - 1)]) }
 /// Mesh and scale for a scattered plant, or None when this game has no scanned plants (then the built-in ones are drawn).
 pub fn plant(kind: u8, pick: f32) -> Option<(u32, f32)> { let b = (*BIOME.lock().unwrap())?; let f = flora(b, kind); let (n, s) = f[((pick.clamp(0.0, 0.999) * f.len() as f32) as usize).min(f.len() - 1)]; Some((mesh_of(n)?, s)) }
 /// Colour (alpha = metal, or the cut-out mask) and surface (normal xy, roughness, occlusion) for every material, `size` square.
@@ -89,7 +93,7 @@ pub fn pictures(size: u32) -> Vec<crate::actor::Picture> {
 mod tests {
     use super::*;
     #[test] fn every_built_in_prop_loads_with_three_levels_and_sane_size() {
-        for n in BUILT_IN { let p = load(n).unwrap_or_else(|e| panic!("{n}: {e}")); assert_eq!(p.lods.len(), 3, "{n}"); assert!(p.lods[0].len() > p.lods[2].len(), "{n}: far level is lighter"); let s = p.size(); assert!(s.min_element() > 0.03 && s.max_element() < 40.0, "{n}: {s}"); assert!(p.lo.y.abs() < if p.cut { 0.25 } else { 0.05 }, "{n} stands on the ground: {}", p.lo.y); assert!(p.hull.len() >= 4, "{n}"); }
+        for n in BUILT_IN { let p = load(n).unwrap_or_else(|e| panic!("{n}: {e}")); assert_eq!(p.lods.len(), 3, "{n}"); assert!(p.lods[0].len() > p.lods[2].len(), "{n}: far level is lighter"); let s = p.size(); assert!(s.min_element() > 0.03 && s.max_element() < 60.0, "{n}: {s}"); assert!(p.lo.y.abs() < if p.size().y > 4.0 && p.stem.is_none() { 2.0 } else if p.cut { 0.25 } else { 0.05 }, "{n} stands on the ground: {}", p.lo.y); assert!(p.hull.len() >= 4, "{n}"); }
     }
     #[test] fn landscapes_only_name_props_that_exist() { for b in [Biome::Forest, Biome::Meadow, Biome::Rocky, Biome::Grove] { for k in 0..6 { for (n, s) in flora(b, k) { assert!(BUILT_IN.contains(n), "{n}"); assert!(*s > 0.0); } } } }
     #[test] fn broken_prop_files_are_refused() { let d = crate::actor::file("rock", "prop").unwrap(); assert!(Prop::parse(&d[..d.len() - 1]).is_err()); assert!(Prop::parse(b"SPRP").is_err()); assert!(Prop::parse(&d).is_ok()); }

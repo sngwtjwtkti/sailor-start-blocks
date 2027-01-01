@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const CONTRACT_VERSION: u32 = 1;
 pub const MAX_ENTITIES: usize = 400;
+/// Open worlds hold more, because only what is near the player is simulated.
+pub const MAX_OPEN_ENTITIES: usize = 3000;
+impl World { pub fn max_things(&self) -> usize { if self.open { MAX_OPEN_ENTITIES } else { MAX_ENTITIES } } }
 pub const MAX_RULES: usize = 300;
 
 fn d_true() -> bool { true }
@@ -31,6 +34,8 @@ pub struct Project {
     #[serde(default)] pub spawners: Vec<Spawner>,
     #[serde(default)] pub rules: Vec<Rule>,
     #[serde(default)] pub machines: BTreeMap<String, Machine>,
+    /// Real code for what rules cannot say: one string, or a list of lines. See gamescript.rs for the functions it can use.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub script: Option<Source>,
     /// End the game as a win the moment this becomes true.
     #[serde(default)] pub win_when: Option<Cond>,
     /// End the game as a loss the moment this becomes true.
@@ -61,6 +66,11 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub assets: Vec<crate::assetlib::AssetUse>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Source { Text(String), Lines(Vec<String>) }
+impl Source { pub fn text(&self) -> String { match self { Self::Text(t) => t.clone(), Self::Lines(l) => l.join("\n") } } }
+
 /// `look` is one of the ten built-in UI looks; `splash` shows the splash screen for `splash_seconds` (1..6) when the game starts.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -82,12 +92,14 @@ pub struct World {
     /// Half-size of the arena on x and z, in metres. Max 60.
     #[serde(default = "d_world_half")] pub half: [f32; 2],
     #[serde(default = "d_true")] pub walls: bool,
+    /// An open landscape of hills, woods and a lake instead of a flat arena: no walls, `half` up to 1000 m, up to 3000 things. Every y is measured from the ground at that spot.
+    #[serde(default)] pub open: bool,
     #[serde(default = "d_gravity")] pub gravity: f32,
     #[serde(default)] pub obstacles: Vec<Obstacle>,
 }
 fn d_world_half() -> [f32; 2] { [20.0, 20.0] }
 fn d_gravity() -> f32 { -20.0 }
-impl Default for World { fn default() -> Self { Self { half: d_world_half(), walls: true, gravity: d_gravity(), obstacles: vec![] } } }
+impl Default for World { fn default() -> Self { Self { half: d_world_half(), walls: true, open: false, gravity: d_gravity(), obstacles: vec![] } } }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -497,7 +509,8 @@ impl Project {
             for (k, t) in [("splash_title", &u.splash_title), ("splash_subtitle", &u.splash_subtitle)] { if t.as_ref().is_some_and(|t| t.chars().count() > 40) { v.push(Issue::err(format!("ui.{k}"), "up to 40 characters")); } }
         }
         let [hx, hz] = self.world.half;
-        if !(4.0..=60.0).contains(&hx) || !(4.0..=60.0).contains(&hz) { v.push(Issue::err("world.half", "arena half-size must be between 4 and 60 metres on both axes")); }
+        if self.world.open { if !(20.0..=1000.0).contains(&hx) || !(20.0..=1000.0).contains(&hz) { v.push(Issue::err("world.half", "an open world must be between 20 and 1000 metres from the centre to its edge, on both axes")); } }
+        else if !(4.0..=60.0).contains(&hx) || !(4.0..=60.0).contains(&hz) { v.push(Issue::err("world.half", "arena half-size must be between 4 and 60 metres on both axes")); }
         if !(-60.0..=-1.0).contains(&self.world.gravity) { v.push(Issue::err("world.gravity", "gravity must be a negative number between -60 and -1")); }
         for (i, o) in self.world.obstacles.iter().enumerate() {
             if o.half.iter().any(|h| !fin(*h) || *h <= 0.0) { v.push(Issue::err(format!("world.obstacles[{i}].half"), "half-sizes must be positive numbers")); }
@@ -557,7 +570,7 @@ impl Project {
             if o.count == 0 || o.count > 100 { v.push(Issue::err(format!("{p}.count"), "count must be 1 to 100")); }
             total += o.count as usize;
         }
-        if total > MAX_ENTITIES { v.push(Issue::err("objects", format!("{total} things placed; the limit is {MAX_ENTITIES}"))); }
+        if total > self.world.max_things() { v.push(Issue::err("objects", format!("{total} things placed; the limit is {}", self.world.max_things()))); }
         for (i, s) in self.spawners.iter().enumerate() {
             let p = format!("spawners[{i}]");
             if !self.templates.contains_key(&s.template) { v.push(Issue::err(format!("{p}.template"), format!("unknown template '{}'. Defined templates: {}", s.template, names(self.templates.keys())))); }
@@ -569,6 +582,7 @@ impl Project {
         }
         if self.rules.len() > MAX_RULES { v.push(Issue::err("rules", format!("{} rules; the limit is {MAX_RULES}", self.rules.len()))); }
         let mut win_path = self.win_when.is_some();
+        if let Some(s) = &self.script { let t = s.text(); match crate::gamescript::Script::new(&t, self.seed) { Ok(_) => win_path |= t.contains("win("), Err(e) => v.push(Issue::err("script", e)) } }
         let mut timers: BTreeSet<&str> = BTreeSet::new();
         let mut events: BTreeSet<String> = ["jump", "action", "action2", "dash"].iter().map(|s| s.to_string()).collect();
         let mut ends = false;

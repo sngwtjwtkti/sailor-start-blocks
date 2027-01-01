@@ -67,7 +67,7 @@ pub fn portrait_sun(eye: Vec3, target: Vec3) -> Vec3 {
 /// Everything the CPU builds for one terrain tile; produced on worker threads.
 pub struct BuiltTile { key: crate::terrain_lod::TileKey, tile: (Vec<Vertex>, Vec<u32>), grass: Option<(Vec<Vertex>, Vec<u32>)>, plants: Vec<crate::terrain::Plant> }
 fn build_tile(key: crate::terrain_lod::TileKey) -> BuiltTile {
-    BuiltTile { key, tile: crate::terrain_lod::tile_mesh(key), grass: if grass_gpu_enabled() { None } else { crate::vegetation::grass_mesh(key) }, plants: if WILD.load(std::sync::atomic::Ordering::Relaxed) { crate::vegetation::plants(key) } else { vec![] } }
+    BuiltTile { key, tile: crate::terrain_lod::tile_mesh(key), grass: if grass_gpu_enabled() { None } else { crate::vegetation::grass_mesh(key) }, plants: if WILD.load(std::sync::atomic::Ordering::Relaxed) { if crate::terrain::is_open() { crate::vegetation::open_plants(key) } else { crate::vegetation::plants(key) } } else { vec![] } }
 }
 fn spawn_tile_workers() -> (std::sync::mpsc::Sender<crate::terrain_lod::TileKey>, std::sync::mpsc::Receiver<BuiltTile>) {
     let (req_tx, req_rx) = std::sync::mpsc::channel(); let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -568,7 +568,7 @@ impl Scene {
             
             .into_iter().map(|m| (m, None)).collect();
         let params=crate::character::CharacterParams::selected();
-        let (character,cornea)=if lite() { lite_character() } else { crate::character::generate_controlled(&params,crate::character::Expression::selected(),&crate::facial_channels::Controls::default()) };
+        let (character,cornea)=if plain_people() { lite_character() } else { crate::character::generate_controlled(&params,crate::character::Expression::selected(),&crate::facial_channels::Controls::default()) };
         #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE character ready {:.2}s", t_start.elapsed().as_secs_f32()); }
         let facial_mesh=crate::character_face_rig::MeshRig::bake(&character,&params);
         let facial_glass=crate::character_face_rig::MeshRig::bake(&cornea,&params);
@@ -578,7 +578,7 @@ impl Scene {
         // Ids 5.. are world dressing (terrain::TERRAIN_MESH etc.).
         #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE world meshes next {:.2}s", t_start.elapsed().as_secs_f32()); }
         let stand_in = || wide(crate::mesh_gen::bevel_box(0.03));
-        let heavy = |f: &dyn Fn() -> (Vec<Vertex>, Vec<u32>)| if lite() { stand_in() } else { f() };
+        let heavy = |f: &dyn Fn() -> (Vec<Vertex>, Vec<u32>)| if plain_people() { stand_in() } else { f() };
         for m in [crate::terrain::terrain_mesh(), crate::terrain::trunk_mesh(), crate::terrain::canopy_mesh(), crate::terrain::water_mesh(), crate::terrain::rock_mesh(),
             heavy(&|| crate::mesh_gen::creature(INSPECT_CREATURE_SEED)), heavy(&|| crate::mesh_gen::vehicle_body()), heavy(&|| crate::mesh_gen::wheel()), heavy(&|| crate::mesh_gen::arch()),
             heavy(&|| crate::mesh_gen::vehicle_glass()), heavy(&|| crate::mesh_gen::creature(crate::mesh_gen::mythic_seed())), heavy(&|| crate::mesh_gen::vehicle_interior())] { sources.push((m, None)); }
@@ -731,7 +731,9 @@ impl Scene {
             near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap()); near.truncate(cap);
             for (_, k) in near { let (x0, z0) = k.origin(); self.grass_tiles.push([x0, z0, k.size(), gpu_blades(k.level, quality_tier())]); }
         }
-        let plants: Vec<crate::terrain::Plant> = show.iter().filter_map(|k| self.tile_plants.get(k)).flat_map(|p| p.iter().cloned()).collect();
+        let open = crate::terrain::is_open(); let reach = [620.0f32, 150.0, 260.0, 48.0, 110.0, 40.0]; // tree, bush, rock, fern, log, ground cover: past this they are a pixel or less
+        let seen = |p: &crate::terrain::Plant| !open || { let d = (p.pos.x - cam.eye.x).hypot(p.pos.z - cam.eye.z); d < reach[(p.kind as usize).min(5)] * (0.8 + 0.4 * p.tint) };
+        let plants: Vec<crate::terrain::Plant> = show.iter().filter_map(|k| self.tile_plants.get(k)).flat_map(|p| p.iter().filter(|p| seen(p)).cloned()).collect();
         let mut scenery = crate::terrain::scenery(&plants, self.time); scenery.drain(..2); // drop the fixed terrain + lake items
         out.extend(scenery);
         out
@@ -803,13 +805,14 @@ impl Scene {
         }).collect();
         self.stats = (items.len(), state.iter().filter(|s| s.is_some()).count(), state.iter().filter(|s| matches!(s, Some(l) if *l > 0)).count());
         // One instance run per (mesh, lod, submesh) so each imported material slot samples its own layer; translucent items get their own runs.
+        let mut of_mesh: Vec<Vec<usize>> = vec![vec![]; self.meshes.len()]; for (k, d) in items.iter().enumerate() { if state[k].is_some() { of_mesh[d.mesh_id as usize].push(k); } }
         for pass_glass in [false, true] { for (mi, mesh) in self.meshes.iter().enumerate() {
             let mut per_lod = vec![];
             for lod in 0..=mesh.lods.len() {
                 let mut per_sub = vec![];
                 for (_, layer) in &mesh.subs {
                     let start = raws.len() as u32;
-                    for (_, d) in items.iter().enumerate().filter(|(k, d)| d.mesh_id == mi as u32 && is_translucent(d) == pass_glass && state[*k] == Some(lod)) {
+                    for d in of_mesh[mi].iter().filter(|k| is_translucent(&items[**k]) == pass_glass && state[**k] == Some(lod)).map(|k| &items[*k]) {
                         let n = Mat4::from_mat3(glam::Mat3::from_mat4(d.model).inverse().transpose()).to_cols_array_2d();
                         let dqs = !d.skin.is_empty() && dqs_enabled();
                         let offset = if d.skin.is_empty() { 0 } else { let offset = palette.len() as u32;
@@ -923,6 +926,10 @@ impl Scene {
 }
 /// Light mode for browsers and phones: the studio character (1.4 M vertices, minutes to build) and the showcase meshes are replaced by small stand-ins.
 /// Always on in the wasm build; `SAILOR_LITE=1` turns it on natively so it can be tested here.
+/// True when every person in the running game is an actor: then the old studio character (minutes of mesh work) is never on screen and a stand-in fills its slot.
+static ACTORS_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_actors_only(y: bool) { ACTORS_ONLY.store(y, std::sync::atomic::Ordering::Relaxed); }
+fn plain_people() -> bool { lite() || ACTORS_ONLY.load(std::sync::atomic::Ordering::Relaxed) }
 pub fn lite() -> bool { cfg!(target_arch = "wasm32") || crate::envx::var("SAILOR_LITE").as_deref() == Ok("1") }
 fn lite_character() -> (crate::character::Assembly, crate::character::Assembly) {
     let (vertices, indices) = crate::mesh_gen::extract_humanoid_at(false, 0.045);

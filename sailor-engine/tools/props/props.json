@@ -508,5 +508,151 @@
    "rock_ground",
    "snow_02"
   ]
+ },
+ "apartments": {
+  "asset": "modular_urban_apartments_facade",
+  "tris": [
+   46000,
+   11000,
+   1600
+  ],
+  "build": {
+   "wide": 5,
+   "deep": 4,
+   "floors": 4,
+   "fronts": [
+    "centered_double",
+    "centered_large",
+    "centered_small"
+   ],
+   "door": "wall_door_centered_large_01",
+   "base": "base_standard_01",
+   "band": "cornice_standard_standard_01",
+   "crown": "crown_standard_standard_01",
+   "seed": 1,
+   "doors": [
+    0,
+    2
+   ],
+   "glass": 1
+  }
+ },
+ "townhouse": {
+  "asset": "modular_urban_apartments_facade",
+  "tris": [
+   46000,
+   11000,
+   1600
+  ],
+  "build": {
+   "wide": 3,
+   "deep": 3,
+   "floors": 3,
+   "fronts": [
+    "centered_small",
+    "centered_large"
+   ],
+   "door": "wall_door_centered_large_01",
+   "base": "base_standard_01",
+   "band": "cornice_standard_standard_01",
+   "crown": "crown_standard_standard_01",
+   "seed": 2,
+   "doors": [
+    0,
+    2
+   ],
+   "glass": 1
+  },
+  "tint": [
+   1.0,
+   0.93,
+   0.84
+  ]
+ },
+ "cottage": {
+  "asset": "modular_urban_apartments_facade",
+  "tris": [
+   24000,
+   6000,
+   1000
+  ],
+  "build": {
+   "wide": 3,
+   "deep": 2,
+   "floors": 1,
+   "fronts": [
+    "centered_double",
+    "centered_small"
+   ],
+   "door": "wall_door_centered_large_01",
+   "base": "base_standard_01",
+   "band": "cornice_standard_standard_01",
+   "crown": "crown_standard_standard_01",
+   "seed": 3,
+   "doors": [
+    0,
+    2
+   ],
+   "glass": 1
+  },
+  "tint": [
+   1.0,
+   0.97,
+   0.9
+  ]
+ },
+ "warehouse": {
+  "asset": "modular_factory_facade",
+  "tris": [
+   46000,
+   11000,
+   1600
+  ],
+  "build": {
+   "wide": 6,
+   "deep": 4,
+   "floors": 2,
+   "fronts": [
+    "centered_large",
+    "centered_medium"
+   ],
+   "door": "wall_door_centered_large_01",
+   "base": "base_standard_standard_01",
+   "band": "cornice02_standard_standard_01",
+   "crown": "crown_standard_standard_01",
+   "seed": 4,
+   "doors": [
+    0,
+    2
+   ],
+   "glass": 2
+  }
+ },
+ "brick_block": {
+  "asset": "modular_factory_facade",
+  "tris": [
+   46000,
+   11000,
+   1600
+  ],
+  "build": {
+   "wide": 4,
+   "deep": 3,
+   "floors": 3,
+   "fronts": [
+    "centered_double",
+    "centered_large"
+   ],
+   "door": "wall_door_centered_large_01",
+   "base": "base_standard_standard_01",
+   "band": "cornice02_standard_standard_01",
+   "crown": "crown_standard_standard_01",
+   "seed": 5,
+   "doors": [
+    0,
+    2
+   ],
+   "glass": 2
+  }
  }
 }

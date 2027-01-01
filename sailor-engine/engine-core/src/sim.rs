@@ -29,7 +29,9 @@ pub struct Moves { pub lock: crate::perspective::LockAxis, pub lock_at: f32, pub
 
 pub struct Sim {
     /// The one physical world: loose props, debris, fallen people. Created when the first loose thing appears.
-    pub phys: Option<Box<crate::physworld::PhysWorld>>, /// Where a mesh's own origin sits relative to the body's centre (scanned props stand on the ground, bodies are centred).
+    pub phys: Option<Box<crate::physworld::PhysWorld>>, /// Open world: half extents. Characters and loose things stand on the terrain.
+    pub open: Option<[f32; 2]>, /// Arenas without walls: the player stops here instead of walking off the edge of the floor.
+    pub fence: Option<[f32; 2]>, /// Where a mesh's own origin sits relative to the body's centre (scanned props stand on the ground, bodies are centred).
     pub offsets: Storage<(String, Vec3)>, debris: Vec<(EntityId, f32)>, /// Explosions still glowing: where, how big, seconds old.
     flashes: Vec<(Vec3, f32, f32)>, /// People who have fallen and lie where physics left them, with seconds since.
     dolls: Vec<(EntityId, crate::physworld::Doll, f32)>,
@@ -92,6 +94,8 @@ fn contact(pa: Vec3, ca: Collider, pb: Vec3, cb: Collider) -> Option<(Vec3, f32)
 
 const DOLL_SECONDS: f32 = 14.0;
 const MAX_DOLLS: usize = 12;
+/// Highest ledge a walking person climbs without jumping (metres).
+const STEP_UP: f32 = 0.36;
 const MAX_DEBRIS: usize = 180;
 const DEBRIS_SECONDS: f32 = 25.0;
 impl Sim {
@@ -101,7 +105,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new() }
+            actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -347,6 +351,21 @@ impl Sim {
     /// Physics owns it: it can fall, tumble and be pushed, and nobody is steering it.
     fn loose(&self, e: EntityId) -> bool { self.player != Some(e) && self.brains.get(e).is_none() && self.ecs.players.get(e).is_none() && matches!(self.ecs.bodies.get(e), Some(BodyType::Dynamic { .. })) && self.ecs.colliders.get(e).is_some() }
     pub fn physics(&mut self) -> &mut crate::physworld::PhysWorld { self.phys.get_or_insert_with(Default::default) }
+    /// Walkers follow the ground: lifted out of it, kept on it when a step leads downhill, stopped by tree trunks, rocks, deep water and the edge of the world.
+    fn stand_on_terrain(&mut self, ids: &[EntityId]) {
+        let Some([hx, hz]) = self.open else { return };
+        for &e in ids {
+            let me = self.player == Some(e); if !me && self.brains.get(e).is_none() { continue; } let Some(half) = self.ecs.colliders.get(e).map(|c| match c { Collider::Aabb { half_extents } => *half_extents, Collider::Sphere { radius } => Vec3::splat(*radius) }) else { continue };
+            let (Some(mut p), Some(mut v)) = (self.ecs.transforms.get(e).map(|t| t.position), self.ecs.velocities.get(e).map(|v| v.linear)) else { continue };
+            for (c, r) in crate::vegetation::trunks_near(p, 3.0) { let d = Vec3::new(p.x - c.x, 0.0, p.z - c.z); let l = d.length(); let min = r + half.x * 0.8; if l < min && p.y - half.y < c.y + 2.0 { let n = d.normalize_or(Vec3::X); p += n * (min - l); let into = v.dot(n); if into < 0.0 { v -= n * into; } } }
+            p.x = p.x.clamp(-hx, hx); p.z = p.z.clamp(-hz, hz);
+            let h = crate::terrain::height(p.x, p.z); let deep = crate::terrain::WATER_LEVEL - 1.1; if h < deep { let g = crate::terrain::normal(p.x, p.z); let out = Vec3::new(-g.x, 0.0, -g.z).normalize_or_zero(); p += out * 0.06; let into = v.dot(out); if into < 0.0 { v -= out * into; } }
+            let was = self.ecs.bodies.get(e).is_some_and(|b| b.grounded()); let feet = p.y - half.y; let mut stood = false;
+            if feet <= h { p.y = h + half.y; if v.y < 0.0 { v.y = 0.0; } stood = true; } else if v.y <= 0.0 && feet - h < 0.28 && (was || feet - h < 0.05) { p.y = h + half.y; v.y = 0.0; stood = true; }
+            if let Some(t) = self.ecs.transforms.get_mut(e) { t.position = p; } if let Some(x) = self.ecs.velocities.get_mut(e) { x.linear = v; }
+            if stood { if let Some(BodyType::Dynamic { grounded, .. }) = self.ecs.bodies.get_mut(e) { *grounded = true; } }
+        }
+    }
     fn step_physics(&mut self, dt: f32, ids: &[EntityId]) {
         use crate::physworld::{Item, Walker};
         if self.dolls.is_empty() && self.phys.is_none() && !ids.iter().any(|&e| self.loose(e)) { return; }
@@ -362,10 +381,11 @@ impl Sim {
             if let (Some(body), Some(col)) = (body, col) { items.push(Item { e, pos: t.position, rot: t.rotation, vel: v.linear, ang: v.angular, col, body, loose }); }
         }
         let mut p = self.phys.take().unwrap_or_default(); let mut w: Vec<Walker> = Vec::with_capacity(walkers.len()); let who: Vec<EntityId> = walkers.into_iter().map(|(e, k)| { w.push(k); e }).collect();
+        if self.open.is_some() { p.terrain(self.ecs.transforms.get(self.player.unwrap_or(EntityId { index: u32::MAX, generation: 0 })).map_or(Vec3::ZERO, |t| t.position)); }
         p.step(dt, self.gravity, &mut items, &mut w);
         for it in items.into_iter().filter(|i| i.loose) {
             if let Some(t) = self.ecs.transforms.get_mut(it.e) { t.position = it.pos; t.rotation = it.rot; } if let Some(v) = self.ecs.velocities.get_mut(it.e) { v.linear = it.vel; v.angular = it.ang; } self.ecs.bodies.insert(it.e, it.body);
-            if it.pos.y < -30.0 { self.debris.push((it.e, 1e9)); }
+            if it.pos.y < -60.0 { self.debris.push((it.e, 1e9)); }
         }
         for (e, k) in who.into_iter().zip(w) { if !k.solid { continue; } if let Some(t) = self.ecs.transforms.get_mut(e) { t.position = k.pos; } if let Some(v) = self.ecs.velocities.get_mut(e) { v.linear = k.vel; }
             if k.grounded { if let Some(BodyType::Dynamic { grounded, .. }) = self.ecs.bodies.get_mut(e) { *grounded = true; } } }
@@ -503,10 +523,12 @@ impl Sim {
             let Some(BodyType::Dynamic { mass, restitution, friction, .. }) = self.ecs.bodies.get(e).copied() else { continue };
             let (Some(c), Some(mut pos), Some(mut v)) = (self.ecs.colliders.get(e).copied(),
                 self.ecs.transforms.get(e).map(|t| t.position), self.ecs.velocities.get(e).map(|v| v.linear)) else { continue };
-            let mut grounded = false;
+            let mut grounded = false; let walks = self.car.is_none() && (self.player == Some(e) || self.brains.get(e).is_some());
             for _ in 0..2 {
                 for &(sp, sc) in &solids {
                     let Some((n, depth)) = contact(pos, c, sp, sc) else { continue };
+                    // People step up kerbs and stairs instead of walking into them.
+                    if walks && n.y.abs() < 0.5 { if let (Collider::Aabb { half_extents: me }, Collider::Aabb { half_extents: it }) = (c, sc) { let rise = (sp.y + it.y) - (pos.y - me.y); if rise > 0.0 && rise < STEP_UP && v.y <= 0.5 { pos.y += rise + 0.001; v.y = v.y.max(0.0); grounded = true; continue; } } }
                     pos += n * depth;
                     let vn = v.dot(n);
                     if vn < 0.0 {
@@ -518,10 +540,12 @@ impl Sim {
                     if n.y > 0.7 { grounded = true; }
                 }
             }
+            if let (Some([hx, hz]), true) = (self.fence, self.player == Some(e)) { pos.x = pos.x.clamp(-hx, hx); pos.z = pos.z.clamp(-hz, hz); }
             self.ecs.transforms.get_mut(e).unwrap().position = pos;
             self.ecs.velocities.get_mut(e).unwrap().linear = v;
             self.ecs.bodies.insert(e, BodyType::Dynamic { mass, restitution, friction, grounded });
         }
+        if self.open.is_some() { self.stand_on_terrain(&ids); }
         self.step_physics(dt, &ids);
         // Pickups and trigger zones react to the player.
         if let Some(pp) = self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.position) {
@@ -576,7 +600,7 @@ impl Sim {
     }
 
     pub fn draw_list(&self) -> Vec<DrawItem> {
-        self.ecs.entities().filter(|&e| !self.parked(e)).filter_map(|e| {
+        self.ecs.entities().filter(|&e| !self.parked(e) || (self.open.is_some() && self.actors.get(e).is_none())).filter_map(|e| {
             let r = self.ecs.renderables.get(e)?; let t = self.ecs.transforms.get(e)?;
             let rig = self.rigs.get(e);
             let model = if rig.is_some() {
