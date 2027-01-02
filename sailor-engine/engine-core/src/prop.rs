@@ -45,7 +45,7 @@ pub const BUILT_IN: &[&str] = &["oak", "round_tree", "jacaranda", "quiver_tree",
     "military_crate", "crate", "crate_slats", "cardboard_box", "plastic_crate", "road_barrier", "hydrant", "trash_can", "covered_car", "tyre", "bench", "street_bench", "picnic_table", "plastic_chair", "wood_table", "wood_chair", "planter", "gas_tank", "cement_bag", "statue", "horse_statue",
     "fire_pit", "utility_box", "shutter", "wood_barrels", "street_lamp", "treasure_chest", "bucket",
     "apartments", "townhouse", "cottage", "warehouse", "brick_block",
-    "ship", "galleon", "warship", "pinnace", "cliff", "cliff_tall", "sea_rock", "reef", "cannon", "fort_tower", "fort_wall", "pier", "lantern", "estoc", "saber", "katana", "mace", "war_hammer", "axe", "kite_shield", "gothic_statue", "bull_head"];
+    "ship", "galleon", "warship", "pinnace", "cliff", "cliff_tall", "sea_rock", "reef", "cannon", "fort_tower", "fort_wall", "pier", "lantern", "estoc", "saber", "katana", "mace", "war_hammer", "axe", "kite_shield", "bull_head"];
 
 /// Plants of a landscape, by scatter kind (0 tree, 1 bush, 2 rock, 3 fern, 4 log, 5 ground cover): prop name and base scale.
 pub fn flora(b: Biome, kind: u8) -> &'static [(&'static str, f32)] {

@@ -40,10 +40,12 @@ pub struct Fighter {
     pub who: EntityId, pub spec: FightSpec, pub doing: Move, pub t: f32, pub secs: f32, pub hit: f32, landed: bool, queued: bool,
     /// On guard, and for how long: a guard raised at the last moment parries.
     pub guard: bool, pub guard_t: f32, face: f32, slide: Vec3, rest: f32, turn: f32, think: f32, poise: f32, combo: u8, /// Opponents: cleared to attack by the group.
-    go: bool, pub engaged: f32,
+    go: bool, pub engaged: f32, /// The path of the blade through the last ticks of a swing: (near the guard, tip).
+    pub trail: Vec<(Vec3, Vec3)>, /// Opponents: share of health left, the same easing down after a blow, and seconds since the last blow.
+    pub vigour: [f32; 3],
 }
 impl Fighter {
-    pub fn new(who: EntityId, spec: FightSpec) -> Self { Self { who, spec, doing: Move::Free, t: 0.0, secs: 0.0, hit: 0.0, landed: true, queued: false, guard: false, guard_t: 0.0, face: 0.0, slide: Vec3::ZERO, rest: 0.8, turn: 1.0, think: 0.0, poise: 0.0, combo: 0, go: false, engaged: 0.0 } }
+    pub fn new(who: EntityId, spec: FightSpec) -> Self { Self { who, spec, doing: Move::Free, t: 0.0, secs: 0.0, hit: 0.0, landed: true, queued: false, guard: false, guard_t: 0.0, face: 0.0, slide: Vec3::ZERO, rest: 0.8, turn: 1.0, think: 0.0, poise: 0.0, combo: 0, go: false, engaged: 0.0, trail: vec![], vigour: [1.0, 1.0, 99.0] } }
     /// Mid-swing with the blow still to come, and the seconds until it lands.
     pub fn threat(&self) -> Option<f32> { matches!(self.doing, Move::Cut(_) | Move::Heavy).then(|| self.hit - self.t).filter(|x| *x > 0.0) }
     fn start(&mut self, sim: &mut Sim, m: Move) {
@@ -139,6 +141,9 @@ impl GameRuntime {
                 if let Some(e) = self.ents.iter_mut().find(|e| e.id == f.who) { e.steer = Some(walk + f.slide); }
             }
             if let Some(l) = sim.actors.get_mut(f.who) { l.aim = aim; l.guard = f.guard; if f.doing == Move::Roll { l.face(f.face); } }
+            // The blade's path, for the streak it leaves.
+            if matches!(f.doing, Move::Cut(_) | Move::Heavy) && f.t > f.hit - 0.24 && f.t < f.hit + 0.13 { if let Some(m) = sim.actors.get(f.who).and_then(|l| l.gear_places().into_iter().find(|g| g.0 != SHIELD.0)).and_then(|(n, m)| Some((m, crate::prop::load(&n).ok()?.hi.y))) { f.trail.push((m.0.transform_point3(Vec3::Y * m.1 * 0.45), m.0.transform_point3(Vec3::Y * m.1))); } if f.trail.len() > 12 { f.trail.remove(0); } } else if !f.trail.is_empty() { f.trail.remove(0); }
+            if !mine { let now = self.ents.iter().find(|e| e.id == f.who).and_then(|e| Some(e.health? / self.p.templates.get(&e.template)?.health?)).unwrap_or(1.0).clamp(0.0, 1.0); f.vigour[2] += dt; if now < f.vigour[0] - 1e-4 { f.vigour[2] = 0.0; } f.vigour[0] = now; if f.vigour[2] > 0.35 { f.vigour[1] += (now - f.vigour[1]) * (1.0 - (-7.0 * dt).exp()); } }
             // The moment the blade lands.
             if !f.landed && f.t >= f.hit { f.landed = true; let (reach, weight) = f.spec.stats(); let heavy = f.doing == Move::Heavy; let arc = match f.doing { Move::Heavy => 0.65, Move::Cut(2) => 1.35, _ => 1.1 }; let power = f.spec.damage * if heavy { 1.8 } else if f.doing == Move::Cut(2) { 1.35 } else { 1.0 }; sim.sound_cues.push(if heavy || weight > 1.2 { "swing heavy" } else { "swing" }.into());
                 let can = |p: Vec3| { let d = flat(p - pos); d.length() < reach + 0.3 && (d.length() < 0.7 || wrap(heading(d) - f.face).abs() < arc) && (p.y - pos.y).abs() < 1.8 };
@@ -167,4 +172,32 @@ impl GameRuntime {
         let p = self.p.clone(); let nav = self.nav.get_or_insert_with(|| crate::gamerules::walkable(&p));
         let d = flat(b - a); let path = nav.path(glam::Vec2::new(a.x, a.z), glam::Vec2::new(b.x, b.z)); let to = path.and_then(|w| w.into_iter().find(|w| (*w - glam::Vec2::new(a.x, a.z)).length() > 1.2)).map_or(d, |w| Vec3::new(w.x - a.x, 0.0, w.y - a.z)); to.normalize_or_zero()
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    /// A bare court with the player at the origin facing -Z and one opponent in front.
+    fn duel(skill: f32, gap: f32, others: usize) -> Sim {
+        let mut objects = vec![json!({ "template": "foe", "at": [0, 1, -gap] })]; for k in 0..others { objects.push(json!({ "template": "foe", "at": [(k as f32 + 1.0) * 2.0 - 3.0, 1, -4.5] })); }
+        let g = json!({ "sailor": 1, "name": "duel", "seed": 5, "world": { "half": [14, 14] }, "player": { "start": [0, 0, 0], "character": "leo", "fight": { "weapon": "estoc", "shield": true, "damage": 20 } },
+            "templates": { "foe": { "shape": "box", "size": [0.35, 0.9, 0.35], "character": "walt", "health": 400, "tags": ["enemy"], "fight": { "weapon": "saber", "damage": 10, "skill": skill }, "behavior": { "kind": "chase", "speed": 3, "sight": 60 } } },
+            "objects": objects, "win_when": { "test": "count", "tag": "enemy", "op": "==", "value": 0 } });
+        crate::gamerules::load(&g.to_string()).unwrap_or_else(|e| panic!("{e:?}")).0
+    }
+    fn foe(s: &Sim) -> Fighter { s.fighters.iter().find(|f| Some(f.who) != s.player).unwrap().clone() }
+    fn health(s: &Sim) -> f32 { let w = foe(s).who; s.game.as_ref().unwrap().ents.iter().find(|e| e.id == w).unwrap().health.unwrap() }
+    /// Runs until the opponent's next blow is `lead` seconds away.
+    fn until_blow(s: &mut Sim, lead: f32) { for _ in 0..3000 { s.step(); if foe(s).threat().is_some_and(|t| t <= lead) { return; } } panic!("no attack in 50 seconds"); }
+    #[test] fn every_weapon_exists_and_every_stroke_is_captured() { let m = crate::actormotion::load("human").unwrap(); for n in ["cut_a", "cut_b", "cut_c", "heavy"] { let c = m.clips.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("{n}")); let h = c.hit.unwrap(); assert!(h > 0.2 && h < c.secs - 0.2, "{n}: {h} of {}", c.secs); } for w in weapon_names() { assert!(crate::prop::load(w).is_ok(), "{w}"); } }
+    #[test] fn a_combo_runs_through_three_cuts_and_hurts() { let mut s = duel(0.0, 1.8, 0); let h0 = health(&s); let mut seen = vec![]; for i in 0..150 { if i % 8 == 0 { s.pending_actions.push("action".into()); } s.step(); let d = s.fighter(s.player.unwrap()).unwrap().doing; if seen.last() != Some(&d) { seen.push(d); } } assert!([0, 1, 2].iter().all(|k| seen.contains(&Move::Cut(*k))), "{seen:?}"); assert!(health(&s) < h0 - 40.0, "{h0} -> {}", health(&s)); }
+    #[test] fn a_cut_behind_your_back_misses() { let mut s = duel(0.0, 1.8, 0); let w = foe(&s).who; s.step(); s.pending_actions.push("action".into()); s.step(); let h0 = health(&s); s.ecs.transforms.get_mut(w).unwrap().position = Vec3::new(0.0, 1.0, 1.8); for _ in 0..40 { s.step(); s.ecs.transforms.get_mut(w).unwrap().position = Vec3::new(0.0, 1.0, s.player_pos().z + 1.8); } assert_eq!(health(&s), h0); }
+    #[test] fn a_held_guard_takes_most_of_a_blow_and_a_late_one_parries() {
+        let run = |from: f32, up: bool| { let mut s = duel(0.3, 2.0, 0); until_blow(&mut s, from); let h = s.health; let heavy = foe(&s).doing == Move::Heavy; let mut stun = 0.0f32; for _ in 0..30 { s.input.guard = up; s.step(); let f = foe(&s); if f.doing == Move::Stagger { stun = stun.max(f.secs); } } (h - s.health, stun, heavy) };
+        let (open, _, _) = run(0.3, false); assert!(open >= 9.0, "unguarded: {open}"); let (held, _, heavy) = run(0.3, true); assert!(held > 0.0 && held <= if heavy { 8.5 } else { 1.5 }, "guarded: {held}"); if !heavy { let (parry, stun, _) = run(0.1, true); assert_eq!(parry, 0.0); assert!(stun > 1.0, "the attacker reels: {stun}"); } }
+    #[test] fn a_roll_goes_under_the_blade() { let mut s = duel(0.3, 2.0, 0); until_blow(&mut s, 0.15); let h = s.health; let p = s.player_pos(); s.pending_actions.push("action2".into()); for _ in 0..40 { s.step(); } assert_eq!(s.health, h); assert!(flat(s.player_pos() - p).length() > 2.0, "rolled {}", s.player_pos() - p); }
+    #[test] fn they_take_turns_and_do_not_stand_in_each_other() { let mut s = duel(0.9, 3.0, 4); let mut worst = 0; let mut close = 0; for i in 0..1500 { s.step(); s.health = 100.0; let n = s.fighters.iter().filter(|f| Some(f.who) != s.player && matches!(f.doing, Move::Cut(_) | Move::Heavy)).count(); worst = worst.max(n); if i > 200 { let p: Vec<Vec3> = s.fighters.iter().filter(|f| Some(f.who) != s.player).map(|f| s.ecs.transforms.get(f.who).unwrap().position).collect(); for a in 0..p.len() { for b in 0..a { if p[a].distance(p[b]) < 0.6 { close += 1; } } } } } assert!((1..=2).contains(&worst), "{worst} attacked at once"); assert!(close < 60, "two bodies overlapped for {close} ticks"); }
+    #[test] fn the_dead_fall_and_drop_what_they_held() { let mut s = duel(0.0, 1.8, 0); let w = foe(&s).who; s.step(); let mut g = s.game.take().unwrap(); g.hit_from = Some(Vec3::ZERO); g.damage_ent(&mut s, w, 1000.0); s.game = Some(g); assert!(s.fighter(w).is_none()); for _ in 0..200 { s.step(); } let blade = s.ecs.entities().find(|e| s.offsets.get(*e).is_some_and(|o| o.0 == "saber")).expect("the sabre lies there"); let y = s.ecs.transforms.get(blade).unwrap().position.y; assert!(y < 0.25, "the sabre floats at {y}"); assert!(s.actors.get(w).unwrap().ankles.iter().all(|a| a.is_finite())); }
+    #[test] fn the_same_fight_twice_is_the_same_fight() { let run = || { let mut s = duel(0.7, 3.0, 2); for i in 0..600 { if i % 20 == 0 { s.pending_actions.push("action".into()); } s.input.guard = i % 90 > 60; s.step(); } (s.health.to_bits(), s.player_pos().to_array().map(f32::to_bits), health(&s).to_bits()) }; assert_eq!(run(), run()); }
 }

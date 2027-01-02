@@ -144,7 +144,7 @@ def bake(name, r, a):
         P, N, U, Ti = merge([p for p in pieces if p[1] == m]); mt = g['materials'][m]; nm = mt['name'].lower(); al = None
         for k, f in alpha.items():
             if (k and k in nm) or (not k and len(alpha) == 1 and len(mats) == 1): al = f
-        if r.get('build'): al = None                                 # window glass is drawn solid and shiny
+        if r.get('build') or r.get('solid'): al = None                                 # window glass is drawn solid and shiny
         elif al is None and alpha and any(w in nm for w in ('lea', 'twig', 'foliage', 'flower', 'petal')): al = list(alpha.values())[0]
         groups.append([(P - off) * s, N, U, Ti, al, mt])
     tris = np.array([len(x[3]) for x in groups], float); leafy = np.array([x[4] is not None for x in groups]); lods = []
@@ -163,6 +163,7 @@ def bake(name, r, a):
     size = r.get('tex', 1024); blobs = []
     for P, N, U, Ti, al, mt in groups:
         pb = mt['pbrMetallicRoughness']; im = lambda t: f"{d}/{g['images'][g['textures'][t['index']]['source']]['uri']}"; col = pic(im(pb['baseColorTexture']), size); arm = pic(im(pb['metallicRoughnessTexture']), size) if 'metallicRoughnessTexture' in pb else np.full((size, size, 3), (0, 180, 255), np.uint8)
+        if arm[:, :, 2].max() < 90 or np.percentile(arm[:, :, 2], 90) < 12: arm[:, :, 2] = 255   # some scans ship an empty occlusion channel: that would switch off all indirect light
         nr = pic(im(mt['normalTexture']), size) if 'normalTexture' in mt else np.full((size, size, 3), (255, 128, 128), np.uint8)
         if r.get('tint'): col = np.clip(col * np.array(r['tint'][::-1]), 0, 255).astype(np.uint8)
         fourth = arm[:, :, 0]                                       # metal, or the cut-out mask of leaves

@@ -31,8 +31,13 @@ pub struct Gear { pub prop: String, pub hand: usize, pub scale: f32, /// Height 
     pub shield: bool }
 impl Gear {
     fn place(&self, a: &Actor, rot: &[Quat], at: &[Vec3]) -> Option<Mat4> {
+        if self.shield { // strapped to the forearm, free to turn about the strap: it faces away from the arm and its point hangs down
+            let (hand, mid, _, along) = a.grip(self.hand)?; let fore = a.bone(if self.hand == 0 { "lowerarm_l" } else { "lowerarm_r" })?; let palm = (mid - (a.head(hand) + along * 0.09)).normalize_or(Vec3::X); let chest = rot[a.bone("spine_03")?] * Vec3::NEG_Z;
+            let arm = (at[hand] - at[fore]).normalize_or(Vec3::NEG_Y); let out = -(rot[fore] * palm) + chest * 0.9; let out = (out - arm * out.dot(arm)).normalize_or(chest); let down = (Vec3::Y * 1.6 + arm * 0.25).normalize(); let up = (down - out * down.dot(out)).normalize_or(Vec3::Y);
+            let q = Quat::from_mat3(&glam::Mat3::from_cols(up.cross(out), up, out)) * Quat::from_rotation_y(self.spin);
+            return Some(Mat4::from_rotation_translation(q, at[fore].lerp(at[hand], 0.66) + out * 0.085) * Mat4::from_scale(Vec3::splat(self.scale)) * Mat4::from_translation(Vec3::new(0.0, -self.grip, 0.0))); }
         let (hand, mid, out, along) = a.grip(self.hand)?;
-        let (bone, mid, up, face) = if self.shield { let fore = a.bone(if self.hand == 0 { "lowerarm_l" } else { "lowerarm_r" })?; let palm = (mid - (a.head(hand) + along * 0.09)).normalize_or(Vec3::X); (fore, a.head(fore).lerp(a.head(hand), 0.72) - palm * 0.085, out, -palm) } else { (hand, mid, (out + along * 0.42).normalize(), along) };
+        let (bone, up, face) = (hand, (out + along * 0.42).normalize(), along);
         let side = face.cross(up).normalize_or(Vec3::X); let face = up.cross(side); let basis = glam::Mat3::from_cols(side, up, -face.normalize()); let basis = if basis.determinant() < 0.0 { glam::Mat3::from_cols(-side, up, -face.normalize()) } else { basis };
         let q = Quat::from_mat3(&basis) * Quat::from_rotation_y(self.spin);
         Some(Mat4::from_rotation_translation(rot[bone] * q, at[bone] + rot[bone] * (mid - a.head(bone))) * Mat4::from_scale(Vec3::splat(self.scale)) * Mat4::from_translation(Vec3::new(0.0, -self.grip, 0.0)))

@@ -292,6 +292,7 @@ def main():
     def proxy(kind, name, slot, region, layer=3, tex=None, tint=None, rough=0.5, lift=0.0, gain=1.0):
         d0 = f'{a.assets}/{kind}/{name}'; p = fit(f'{d0}/{name}.mhclo', base); _, uv, t = read_obj(f'{d0}/{name}.obj')
         img = load_rgba(tex or sorted(glob.glob(f'{d0}/*diffuse.png') + [f for f in glob.glob(f'{d0}/*.png') if 'normal' not in f])[0]).copy(); img = cv2.resize(img, (1024, 1024), interpolation=cv2.INTER_AREA)
+        if kind == 'hair': from even_hair import even; img[:, :, :3] = even(img[:, :, :3], img[:, :, 3])
         if tint is not None:                                          # recolour by brightness: keeps every strand, changes the pigment
             l = img[:, :, :3].astype(float).mean(2); on = img[:, :, 3] > 60; l = l / max(l[on].mean(), 1); c = np.array([int(tint[i:i + 2], 16) for i in (1, 3, 5)]); img[:, :, :3] = np.clip(c * (0.35 + 0.65 * l)[:, :, None], 0, 255)
         if kind == 'eyes' and R.get('iris'): px = img[:, :, :3].astype(float); sat = smoothstep(0.12, 0.4, (px.max(2) - px.min(2)) / np.maximum(px.max(2), 1))[:, :, None]; img[:, :, :3] = np.clip(px * (1 - sat + sat * np.array(R['iris'])), 0, 255)

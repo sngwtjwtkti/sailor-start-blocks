@@ -146,6 +146,19 @@ impl Look {
 }
 
 /// The HUD every data-driven game gets: its counters, vitals, objective and banners, in the game's own look.
+fn on_screen(c: &Canvas, m: glam::Mat4, p: glam::Vec3) -> Option<(Vec2, f32)> { let q = m * p.extend(1.0); (q.w > 0.3).then(|| (Vec2::new((q.x / q.w * 0.5 + 0.5) * c.width(), (0.5 - q.y / q.w * 0.5) * 720.0), q.w)) }
+/// The streak a blade leaves: a smooth ribbon, bright at the newest edge, gone at the oldest.
+pub fn streak(c: &mut Canvas, m: glam::Mat4, t: &[(glam::Vec3, glam::Vec3)]) {
+    let n = t.len(); if n < 2 { return; } let at = |x: f32| { let i = (x.floor() as usize).min(n - 2); let f = x - i as f32; let (a, b, d, e) = (t[i.saturating_sub(1)], t[i], t[i + 1], t[(i + 2).min(n - 1)]); let g = |p0: glam::Vec3, p1: glam::Vec3, p2: glam::Vec3, p3: glam::Vec3| 0.5 * (2.0 * p1 + (p2 - p0) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f + (3.0 * p1 - p0 - 3.0 * p2 + p3) * f * f * f); (g(a.0, b.0, d.0, e.0), g(a.1, b.1, d.1, e.1)) };
+    let steps = (n - 1) * 5; let mut last: Option<[Vec2; 4]> = None;
+    for k in 0..=steps { let x = k as f32 / 5.0; let (a, b) = at(x); let Some(p) = (|| Some([on_screen(c, m, a)?.0, on_screen(c, m, a.lerp(b, 0.5))?.0, on_screen(c, m, a.lerp(b, 0.85))?.0, on_screen(c, m, b)?.0]))() else { last = None; continue }; let w = (k as f32 / steps as f32).powf(1.6);
+        if let Some(q) = last { for (j, al) in [(0usize, 0.06f32), (1, 0.24), (2, 0.62)] { let col = [1.0, 0.97, 0.90, al * w]; c.tri(q[j], q[j + 1], p[j + 1], col); c.tri(q[j], p[j + 1], p[j], col); } } last = Some(p); }
+}
+/// An opponent's health, hung over their head while the fight is fresh.
+pub fn foe_bar(c: &mut Canvas, m: glam::Mat4, at: glam::Vec3, v: [f32; 3]) {
+    let Some((p, w)) = on_screen(c, m, at) else { return }; if w > 22.0 || p.x < -60.0 || p.x > c.width() + 60.0 { return; } let fade = ((6.0 - v[2]) / 0.8).clamp(0.0, 1.0); let k = (6.0 / w).clamp(0.55, 1.25); let (bw, bh) = (92.0 * k, 7.0 * k); let (x, y) = (p.x - bw * 0.5, p.y - bh);
+    c.rrect(x - 2.0, y - 2.0, bw + 4.0, bh + 4.0, 3.0, [0.02, 0.02, 0.03, 0.72 * fade]); c.rect(x, y, bw * v[1].clamp(0.0, 1.0), bh, [0.98, 0.86, 0.62, 0.9 * fade]); c.rect(x, y, bw * v[0].clamp(0.0, 1.0), bh, [0.80, 0.13, 0.11, fade]); c.rect(x, y, bw * v[0].clamp(0.0, 1.0), bh * 0.35, [1.0, 0.55, 0.45, 0.35 * fade]);
+}
 /// A speech bubble over somebody's head: words wrapped to a comfortable width, a tail pointing at the speaker, kept inside the screen.
 pub fn speech(c: &mut Canvas, l: &Look, m: glam::Mat4, at: glam::Vec3, text: &str, show: f32) {
     let p = m * at.extend(1.0); if p.w < 0.3 || p.w > 30.0 || show <= 0.0 { return; } let (nx, ny) = (p.x / p.w, p.y / p.w); if nx.abs() > 1.15 || ny < -1.1 || ny > 1.6 { return; }

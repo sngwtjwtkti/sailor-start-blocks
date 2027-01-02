@@ -576,7 +576,7 @@ impl Project {
             if let Some(n) = &t.character { if let Err(e) = crate::actor::load(n) { v.push(Issue::err(format!("{p}.character"), format!("{e}. Built-in actors: {}", crate::actor::BUILT_IN.join(", ")))); } }
             if !(fin(t.glow) && (0.0..=20.0).contains(&t.glow)) { v.push(Issue::err(format!("{p}.glow"), "glow must be 0 to 20")); }
             if t.size.iter().any(|s| !fin(*s) || *s <= 0.0 || *s > 20.0) { v.push(Issue::err(format!("{p}.size"), "size must be positive numbers up to 20")); }
-            if t.tags.is_empty() && t.on_touch.is_empty() && t.behavior_is_static() && t.physics.is_none() { v.push(Issue::warn(&p, "has no tags, no on_touch and does nothing: nothing can refer to it")); }
+            if t.tags.is_empty() && t.cloth.is_none() && t.on_touch.is_empty() && t.behavior_is_static() && t.physics.is_none() { v.push(Issue::warn(&p, "has no tags, no on_touch and does nothing: nothing can refer to it")); }
             if t.parts.len() > 16 { v.push(Issue::err(format!("{p}.parts"), "at most 16 parts per template")); }
             for (pi, pt) in t.parts.iter().enumerate() { if pt.size.iter().chain(pt.at.iter()).any(|s| !fin(*s)) || pt.size.iter().any(|s| *s <= 0.0 || *s > 10.0) { v.push(Issue::err(format!("{p}.parts[{pi}]"), "part size must be positive numbers up to 10 and positions finite")); } }
             if let Some(th) = &t.throws {
@@ -596,7 +596,7 @@ impl Project {
         for (i, o) in self.objects.iter().enumerate() {
             let p = format!("objects[{i}]");
             if !self.templates.contains_key(&o.template) { v.push(Issue::err(format!("{p}.template"), format!("unknown template '{}'. Defined templates: {}", o.template, names(self.templates.keys())))); }
-            if !inside(o.at) { v.push(Issue::warn(format!("{p}.at"), "placed outside the arena")); }
+            if !inside(o.at) && self.templates.get(&o.template).is_none_or(|t| t.physics != Some(Physics::Static)) { v.push(Issue::warn(format!("{p}.at"), "placed outside the arena")); }
             if o.count == 0 || o.count > 100 { v.push(Issue::err(format!("{p}.count"), "count must be 1 to 100")); }
             total += o.count as usize;
         }

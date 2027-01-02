@@ -15,6 +15,8 @@ pub struct HudState {
     pub splash: Option<(String, String, String, f32, f32)>,
     /// What people are saying right now: just above the head, words, seconds since they started, seconds left.
     pub speech: Vec<(glam::Vec3, String, f32, f32)>,
+    /// Opponents: where their bar hangs, health left, health a moment ago, seconds since the last blow. And the streaks blades leave.
+    pub foes: Vec<(glam::Vec3, [f32; 3])>, pub trails: Vec<Vec<(glam::Vec3, glam::Vec3)>>,
     /// The camera this frame is seen through; without it nothing is pinned to the world.
     pub view: Option<glam::Mat4>,
 }
@@ -28,7 +30,8 @@ impl HudState {
             else if coins_left > 0 { format!("COLLECT COINS {coins_left} LEFT") }
             else if !zone_done { "REACH THE BLUE ZONE".into() } else { "ALL OBJECTIVES DONE".into() };
         let speech = s.ecs.entities().filter_map(|e| { let l = s.actors.get(e)?; let x = l.features.line.as_ref()?; Some((s.ecs.transforms.get(e)?.position + glam::Vec3::Y * (l.actor.eye_height() - l.foot + 0.24), x.text.clone(), x.t, x.secs - x.t)) }).collect();
-        Self { speech, view: None, score: s.score, active_chunks: s.streamer.active_count(), guards, health: s.health.clamp(0.0, MAX_HEALTH),
+        let foes = s.fighters.iter().filter(|f| Some(f.who) != s.player && f.vigour[2] < 6.0).filter_map(|f| { let l = s.actors.get(f.who)?; Some((s.ecs.transforms.get(f.who)?.position + glam::Vec3::Y * (l.actor.eye_height() - l.foot + 0.34), f.vigour)) }).collect(); let trails = s.fighters.iter().filter(|f| f.trail.len() > 1).map(|f| f.trail.clone()).collect();
+        Self { speech, foes, trails, view: None, score: s.score, active_chunks: s.streamer.active_count(), guards, health: s.health.clamp(0.0, MAX_HEALTH),
             stamina: s.stamina.clamp(0.0, MAX_STAMINA), coins_left, objective, game: s.game.as_ref().map(|g| g.hud(s)),
             splash: s.game.as_ref().and_then(|g| g.p.ui.as_ref().filter(|u| u.splash && g.elapsed < u.splash_seconds).map(|u| (u.look.clone(), u.splash_title.clone().unwrap_or_else(|| g.p.name.clone()), u.splash_subtitle.clone().unwrap_or_else(|| "Made with Sailor".into()), g.elapsed, u.splash_seconds))) }
     }
@@ -40,7 +43,7 @@ impl HudState {
     pub fn layout(&self, w: u32, h: u32) -> Vec<HudVertex> {
         let mut q = Quads { v: vec![], w: w.max(1) as f32, h: h.max(1) as f32, k: h.max(1) as f32 / 720.0 };
         let panel = [0.02, 0.03, 0.06, 0.62];
-        if let Some(g) = &self.game { let mut c = crate::widgets::Canvas::new(w, h); if let Some(m) = self.view { for (at, text, age, left) in &self.speech { crate::uipack::speech(&mut c, crate::uipack::look(&g.look), m, *at, text, (age / 0.15).min(left / 0.25).clamp(0.0, 1.0)); } } crate::uipack::game_hud(&mut c, crate::uipack::look(&g.look), g, self.health / MAX_HEALTH, self.stamina / MAX_STAMINA); q.v.extend(c.v);
+        if let Some(g) = &self.game { let mut c = crate::widgets::Canvas::new(w, h); if let Some(m) = self.view { for t in &self.trails { crate::uipack::streak(&mut c, m, t); } for (at, v) in &self.foes { crate::uipack::foe_bar(&mut c, m, *at, *v); } for (at, text, age, left) in &self.speech { crate::uipack::speech(&mut c, crate::uipack::look(&g.look), m, *at, text, (age / 0.15).min(left / 0.25).clamp(0.0, 1.0)); } } crate::uipack::game_hud(&mut c, crate::uipack::look(&g.look), g, self.health / MAX_HEALTH, self.stamina / MAX_STAMINA); q.v.extend(c.v);
             if let Some((look, title, sub, t, secs)) = &self.splash { let mut c = crate::widgets::Canvas::new(w, h); crate::uipack::splash(&mut c, crate::uipack::look(look), &crate::uipack::Splash { title: title.clone(), subtitle: sub.clone(), seconds: *secs }, *t); q.v.extend(c.v); }
             if let Some((look, view)) = self.game.as_ref().and_then(|g| g.shop.as_ref()) { let mut c = crate::widgets::Canvas::new(w, h); crate::monetize::draw_shop(&mut c, crate::uipack::look(look), view); q.v.extend(c.v); }
             return q.v; }

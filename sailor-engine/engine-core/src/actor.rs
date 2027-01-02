@@ -17,7 +17,8 @@ struct Header { name: String, bones: Vec<BoneDef>, verts: usize, tris: usize, pa
 
 #[derive(Clone, Debug)]
 pub struct Actor { pub name: String, pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pub parts: Vec<Part>, /// Encoded pictures by name: skin, skin_normal, outfit, outfit_normal, atlas, atlas_normal, atlas_alpha.
-    pub images: Vec<(String, Vec<u8>)>, root_of: Vec<Option<(usize, Vec3, f32)>>, names: Vec<String>, parent: Vec<Option<usize>>, head: Vec<Vec3>, curl: Vec<Quat>, hip: usize, thigh: [usize; 2], calf: [usize; 2], foot: [usize; 2], leg: f32, moves: Vec<(f32, Vec3)>, /// Eyelids, eyes, jaw, mouth corners and brows, if this file has them.
+    pub images: Vec<(String, Vec<u8>)>, root_of: Vec<Option<(usize, Vec3, f32)>>, names: Vec<String>, parent: Vec<Option<usize>>, head: Vec<Vec3>, curl: Vec<Quat>, /// Closed round a handle.
+    fist: Vec<Quat>, hip: usize, thigh: [usize; 2], calf: [usize; 2], foot: [usize; 2], leg: f32, moves: Vec<(f32, Vec3)>, /// Eyelids, eyes, jaw, mouth corners and brows, if this file has them.
     pub face: Option<crate::face::Bones> }
 
 /// Actors that ship with the engine.
@@ -58,16 +59,19 @@ impl Actor {
         let pair = |n: &str| Ok::<_, String>([at(&format!("{n}_l"))?, at(&format!("{n}_r"))?]); let (thigh, calf, foot) = (pair("thigh")?, pair("calf")?, pair("foot")?);
         let leg = head[thigh[0]].distance(head[calf[0]]) + head[calf[0]].distance(head[foot[0]]);
         // Relaxed hands: every finger joint bends a little toward the palm, more toward the little finger. The bend axis is the knuckle line.
-        let mut curl = vec![Quat::IDENTITY; names.len()];
+        let mut curl = vec![Quat::IDENTITY; names.len()]; let mut fist = curl.clone();
         for s in ["l", "r"] { if let (Ok(a), Ok(z), Ok(tip), Ok(th)) = (at(&format!("index_01_{s}")), at(&format!("pinky_01_{s}")), at(&format!("middle_02_{s}")), at(&format!("thumb_02_{s}"))) {
             let knuckles = (head[z] - head[a]).normalize_or(Vec3::Z); let along = (head[tip] - head[at(&format!("middle_01_{s}"))?]).normalize_or(Vec3::NEG_Y); let palm = { let n = knuckles.cross(along); if n.dot(tail[th] - head[a]) < 0.0 { -n } else { n } };
             let axis = along.cross(palm).normalize_or(Vec3::X);
             for (f, more) in [("index", 0.8f32), ("middle", 1.0), ("ring", 1.15), ("pinky", 1.3)] { for (j, deg) in [("01", 22.0f32), ("02", 30.0), ("03", 20.0)] { if let Ok(b) = at(&format!("{f}_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, (deg * more).to_radians()); } } }
-            for j in ["02", "03"] { if let Ok(b) = at(&format!("thumb_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, 0.22); } } } }
+            for j in ["02", "03"] { if let Ok(b) = at(&format!("thumb_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, 0.22); } }
+            for (k, c) in curl.iter().enumerate() { if names[k].ends_with(&format!("_{s}")) { fist[k] = Quat::from_scaled_axis(c.to_scaled_axis() * 2.9); } }
+            // The thumb goes the other way round the handle, across the fingers.
+            let handle = -knuckles; let way = { let d = (head[th] - head[a]).normalize_or(Vec3::X); if handle.cross(d).dot(along) < 0.0 { -handle } else { handle } }; for (j, r) in [("01", 0.25f32), ("02", 0.75), ("03", 0.85)] { if let Ok(b) = at(&format!("thumb_{j}_{s}")) { fist[b] = Quat::from_axis_angle(way, r); } } } }
         let ends = |b: &str| match &b[..b.len().saturating_sub(2)] { "upperarm" => Some(("lowerarm", 0.75f32)), "thigh" => Some(("calf", 0.8)), _ => None };
         let root_of = names.iter().map(|n| { let b = n.strip_suffix("_root")?; let (e, share) = ends(b)?; let i = at(b).ok()?; let c = at(&format!("{e}{}", &b[b.len() - 2..])).ok()?; Some((i, (head[c] - head[i]).try_normalize()?, share)) }).collect();
         let moves = h.bones.iter().map(|x| (x.turn, x.shift.into())).collect(); let face = crate::face::Bones::find(&|n| at(n).ok());
-        Ok(Self { moves, face, name: h.name, root_of, vertices, indices, parts: h.parts, images: { let mut o = po; h.images.into_iter().map(|x| { let d = b[o..o + x.bytes].to_vec(); o += x.bytes; (x.name, d) }).collect() }, parent: h.bones.iter().map(|x| x.parent).collect(), hip: at("pelvis")?, names, head, curl, thigh, calf, foot, leg })
+        Ok(Self { moves, face, name: h.name, root_of, vertices, indices, parts: h.parts, images: { let mut o = po; h.images.into_iter().map(|x| { let d = b[o..o + x.bytes].to_vec(); o += x.bytes; (x.name, d) }).collect() }, parent: h.bones.iter().map(|x| x.parent).collect(), hip: at("pelvis")?, names, head, curl, fist, thigh, calf, foot, leg })
     }
     /// A face bone's full move: turn about the left-right axis (radians) and shift (metres).
     pub fn face_move(&self, b: usize) -> (f32, Vec3) { self.moves[b] }
@@ -85,14 +89,14 @@ impl Actor {
     /// Spreads the captured bones' global rotations over the whole skeleton (fingers ride on the hand, relaxed). Also returns the pelvis rest position.
     pub fn global(&self, bones: &[String], q: &[Quat], grip: [f32; 2]) -> (Vec<Quat>, Vec3) {
         let mut rot = vec![Quat::IDENTITY; self.names.len()];
-        for i in 0..rot.len() { rot[i] = match bones.iter().position(|b| *b == self.names[i]) { Some(k) => q[k], None => { let g = if self.names[i].ends_with("_l") { grip[0] } else { grip[1] }; let c = self.curl[i]; self.parent[i].map_or(Quat::IDENTITY, |p| rot[p]) * if g > 0.0 && c != Quat::IDENTITY { Quat::from_scaled_axis(c.to_scaled_axis() * (1.0 + 1.9 * g)) } else { c } } }; }
+        for i in 0..rot.len() { rot[i] = match bones.iter().position(|b| *b == self.names[i]) { Some(k) => q[k], None => { let g = if self.names[i].ends_with("_l") { grip[0] } else { grip[1] }; let c = self.curl[i]; self.parent[i].map_or(Quat::IDENTITY, |p| rot[p]) * if g > 0.0 && c != Quat::IDENTITY { c.slerp(self.fist[i], g) } else if g > 0.0 { self.fist[i] } else { c } } }; }
         (rot, self.head[self.hip])
     }
     /// Where a handle sits in hand `k` (0 left, 1 right) in the rest pose: the hand bone, the middle of the grip, the way out past the thumb, and the way the knuckles point.
     pub fn grip(&self, k: usize) -> Option<(usize, Vec3, Vec3, Vec3)> {
         let s = ["l", "r"][k]; let h = |n: &str| self.bone(&format!("{n}_{s}")).map(|b| self.head[b]); let (hand, index, middle, tip, pinky, thumb) = (self.bone(&format!("hand_{s}"))?, h("index_01")?, h("middle_01")?, h("middle_02")?, h("pinky_01")?, h("thumb_03")?);
         let out = (index - pinky).normalize_or(Vec3::NEG_Z); let along = (tip - middle).normalize_or(Vec3::NEG_Y); let along = (along - out * along.dot(out)).normalize_or(Vec3::NEG_Y); let mut palm = out.cross(along); if palm.dot(thumb - index) < 0.0 { palm = -palm; }
-        Some((hand, (index + pinky) * 0.5 + palm * 0.030 + along * 0.012, out, along))
+        Some((hand, (index + pinky) * 0.5 + palm * 0.024 - along * 0.002, out, along))
     }
     /// Bone positions for these rotations, with the pelvis at `hip`.
     pub fn place(&self, rot: &[Quat], hip: Vec3) -> Vec<Vec3> {

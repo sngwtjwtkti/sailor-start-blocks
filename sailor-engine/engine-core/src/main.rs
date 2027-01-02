@@ -273,7 +273,7 @@ fn film(out: &str) {
     let every = (60 / fps.max(1)).max(1); let mut heading = 0.0f32; let mut focus = s.player_pos(); let mut n = 0;
     for tick in 0..((secs + skip) * 60.0) as u32 { let t = tick as f32 / 60.0;
         match &acts { Some(a) => { while a.get(next).is_some_and(|x| x.0 <= t) { match a[next].1.as_str() { "walk" => { dir = Vec2::new(0.0, 1.0); pace = 0.45; } "run" => { dir = Vec2::new(0.0, 1.0); pace = 1.0; } "stop" => dir = Vec2::ZERO, "jump" => s.input.jump_queued = true, "act" => s.pending_actions.push("action".into()),
-                    "port" => dir.x = -1.0, "starboard" => dir.x = 1.0, "midships" => dir.x = 0.0, "left" => heading += 1.3, "right" => heading -= 1.3, "turn" => heading += std::f32::consts::PI, o => eprintln!("unknown act {o}") } next += 1; }
+                    "roll" => s.pending_actions.push("action2".into()), "guard" => s.input.guard = true, "lower" => s.input.guard = false, "port" => dir.x = -1.0, "starboard" => dir.x = 1.0, "midships" => dir.x = 0.0, "left" => heading += 1.3, "right" => heading -= 1.3, "turn" => heading += std::f32::consts::PI, o => eprintln!("unknown act {o}") } next += 1; }
                 s.input.cam_yaw = heading; s.input.move_input = dir * pace; }
             None => bot.drive(&mut s) }
         s.step(); fx.step(&mut s, off.vfx(), Default::default());

@@ -780,7 +780,8 @@
    9000,
    2200,
    500
-  ]
+  ],
+  "solid": true
  },
  "saber": {
   "asset": "wooden_handle_saber",
@@ -812,7 +813,8 @@
    9000,
    2200,
    500
-  ]
+  ],
+  "solid": true
  },
  "axe": {
   "asset": "wooden_axe_02",
@@ -828,14 +830,6 @@
    9000,
    2200,
    500
-  ]
- },
- "gothic_statue": {
-  "asset": "gothic_statue",
-  "tris": [
-   16000,
-   3200,
-   640
   ]
  },
  "bull_head": {

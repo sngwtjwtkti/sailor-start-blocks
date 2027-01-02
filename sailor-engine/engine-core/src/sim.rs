@@ -181,7 +181,7 @@ impl Sim {
     pub fn despawn(&mut self, e: EntityId) -> bool {
         if let Some(i) = self.dolls.iter().position(|d| d.0 == e) { let d = self.dolls.remove(i); if let Some(p) = self.phys.as_mut() { p.bury(&d.1); } }
         if let Some(p) = self.phys.as_mut() { p.forget(e); }
-        self.afloat.remove(e); self.offsets.remove(e); self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
+        self.fires.retain(|f| f.0 != e); self.fighters.retain(|f| f.who != e); self.afloat.remove(e); self.offsets.remove(e); self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
         if self.player == Some(e) { self.player = None; }
         let kids: Vec<EntityId> = self.followers.iter().filter(|f| f.parent == e).map(|f| f.e).collect();
         self.followers.retain(|f| f.parent != e && f.e != e);
@@ -678,7 +678,7 @@ impl Sim {
             }
         }
         let eye = self.player_pos(); let mut near: Vec<(f32, Vec3, f32, f32)> = self.fires.iter().filter_map(|(e, k)| { let p = self.fire_at(*e)?; Some((p.distance(eye), p, *k, e.index as f32 * 2.4)) }).filter(|x| x.0 < 45.0).collect(); near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, p, k, s) in near.into_iter().take(6).rev() { let f = 0.82 + 0.10 * (t * 11.0 + s).sin() + 0.08 * (t * 23.7 + s * 3.0).sin(); out.insert(0, L::point(p + Vec3::new((t * 7.0 + s).sin() * 0.04, 0.45 * k.sqrt(), (t * 9.1 + s).cos() * 0.04), Vec3::new(1.0, 0.50, 0.16), 95.0 * k * f, 6.0 + 5.0 * k.sqrt())); }
+        for (_, p, k, s) in near.into_iter().take(6).rev() { let f = 0.82 + 0.10 * (t * 11.0 + s).sin() + 0.08 * (t * 23.7 + s * 3.0).sin(); out.insert(0, L::point(p + Vec3::new((t * 7.0 + s).sin() * 0.04, 0.95 * k.sqrt(), (t * 9.1 + s).cos() * 0.04), Vec3::new(1.0, 0.50, 0.16), 34.0 * k * f, 7.0 + 5.0 * k.sqrt())); }
         for (at, r, age) in self.flashes.iter().rev().take(3) { let k = (-age * 7.0).exp(); out.insert(0, L::point(*at + Vec3::Y * 0.8, Vec3::new(1.0, 0.55, 0.18), 420.0 * k, r * 3.0)); }
         out.truncate(crate::lighting::MAX_LIGHTS); out
     }
