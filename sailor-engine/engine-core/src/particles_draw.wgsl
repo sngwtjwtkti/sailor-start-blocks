@@ -70,7 +70,7 @@ fn flame(i: VOut) -> FOut {
     let kind = u32(i.soft.y + 0.5);
     if (kind == 0u || kind == 1u || kind >= 3u) { // break the disc up with noise so puffs read as turbulent, not as round sprites
         let an = i.seed * 6.2832; let q = mat2x2<f32>(cos(an), sin(an), -sin(an), cos(an)) * i.uv * 1.5 + vec2<f32>(i.seed * 61.0, i.seed * 23.0);
-        let n = puff_noise(q) * 0.55 + puff_noise(q * 2.3 + 7.1) * 0.3 + puff_noise(q * 5.1 + 3.7) * 0.15; a = smoothstep(0.30, 0.95, n * 0.75 + (1.0 - d2) * 0.62) * (1.0 - d2);
+        let n = puff_noise(q) * 0.55 + puff_noise(q * 2.3 + 7.1) * 0.3 + puff_noise(q * 5.1 + 3.7) * 0.15; a = smoothstep(0.30, 0.95, n * 0.75 + (1.0 - d2) * 0.62) * (1.0 - d2); if (kind == 0u) { a = pow(1.0 - d2, 1.6) * mix(0.45, 1.25, n); } // a fireball has no holes
     }
     // Soft particles: fade where the quad meets scene geometry.
     let z = textureLoad(scene_depth, vec2<i32>(i.pos.xy), 0);

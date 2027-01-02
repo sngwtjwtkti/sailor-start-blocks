@@ -332,6 +332,8 @@ fn main() {
         match renderer::screenshot(&out, 1280, 720, &camera::Camera::new(16.0 / 9.0), &[], &v, 0.0, &[]) { Ok(a) => println!("saved {out} using {a}"), Err(e) => { eprintln!("screenshot failed: {e}"); std::process::exit(1) } }
         return;
     }
+    // --files-needed <file>: the people, motions and props a page must fetch for this game, as JSON.
+    if let Some(path) = std::env::args().skip_while(|a| a != "--files-needed").nth(1) { println!("{}", engine_core::stage::files_needed(&std::fs::read_to_string(path).expect("game file"))); return; }
     if let Some(path) = std::env::args().skip_while(|a| a != "--validate-game").nth(1) {
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| { eprintln!("cannot read {path}: {e}"); std::process::exit(2) });
         let (ok, issues) = match game::Project::from_json(&text) { Ok((_, w)) => (true, w), Err(e) => (false, e) };

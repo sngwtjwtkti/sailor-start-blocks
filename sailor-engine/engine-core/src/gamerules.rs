@@ -835,7 +835,7 @@ impl Bot {
             if car.speed.abs() < 1.5 && n > 120 { if n % 120 < 50 { mv = Vec2::new(if n % 240 < 120 { 1.0 } else { -1.0 }, -1.0); } }
             s.input = Input { move_input: mv, cam_yaw: 0.0, ..Input::default() };
         } else {
-            s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, jump_queued: target.is_some_and(|q| q.y > pos.y + 0.9 || (flat(q - pos).length() < 4.5 && q.y > pos.y + 0.5)) && n % 20 == 0, ..Input::default() };
+            s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, jump_queued: target.is_some_and(|q| { let land = |p: Vec3| if s.open.is_some() { crate::terrain::height(p.x, p.z) } else { 0.0 }; let up = (q.y - land(q)) - (pos.y - land(pos)); /* a goal up a hill is walked to */ let d = flat(q - pos).length(); if s.open.is_some() { up > 2.6 && d < 7.0 } else { up > 0.9 || (d < 4.5 && up > 0.5) } }) && n % 20 == 0, ..Input::default() };
             if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
             if let (true, Some(me)) = (press, s.player.and_then(|p| s.fighter(p)).cloned()) { // swordplay: answer a coming blow with the guard or a roll, otherwise press on
                 let near: Vec<f32> = s.fighters.iter().filter(|f| f.who != me.who).filter(|f| s.ecs.transforms.get(f.who).is_some_and(|t| flat(t.position - pos).length() < 2.9)).filter_map(|f| f.threat()).collect(); let soon = near.iter().copied().fold(9.0f32, f32::min);
@@ -849,7 +849,7 @@ pub fn playtest(p: &Project, max_seconds: f32) -> Report {
     let limit = bot.bot.give_up.unwrap_or(max_seconds).min(max_seconds);
     for _ in 0..(limit / STEP as f32) as u64 {
         if s.game.as_ref().unwrap().status != Status::Playing { break; }
-        bot.drive(&mut s); s.step(); if s.tick % 300 == 0 && std::env::var_os("SAILOR_TRACE").is_some() { let g = s.game.as_ref().unwrap(); eprintln!("{:.0}s at {:.1} vars {:?} hp {}", g.elapsed, s.player_pos(), g.vars, s.health); }
+        bot.drive(&mut s); s.step(); if s.tick % 300 == 0 && std::env::var_os("SAILOR_TRACE").is_some() { let g = s.game.as_ref().unwrap(); eprintln!("{:.0}s at {:.1} vars {:?} hp {}", g.elapsed, s.player_pos(), g.vars, s.health); } if s.tick % 20 == 0 && std::env::var_os("SAILOR_HOVER").is_some() { let p = s.player_pos(); let v = s.player_velocity(); let c = p.y - 0.9 - if s.open.is_some() { crate::terrain::height(p.x, p.z) } else { 0.0 }; eprintln!("{} {:.1} clear {c:.2} vy {:.2} v {:.1}", s.tick, p, v.y, v.length()); }
     }
     let g = s.game.as_ref().unwrap();
     let never = g.rules_fired.iter().enumerate().filter(|(_, c)| **c == 0).map(|(i, _)| p.rules[i].id.clone().unwrap_or_else(|| format!("rules[{i}]"))).collect();
