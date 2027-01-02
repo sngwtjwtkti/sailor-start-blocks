@@ -113,12 +113,27 @@ pub struct Live {
     bend: Vec3, bend_v: Vec3,
     /// Things in the hands: (prop, hand 0 left / 1 right).
     pub gear: Vec<Gear>,
+    /// Free ends of the pendulums (Actor::swings) in the world, and how fast they move.
+    swings: Vec<(Vec3, Vec3, Vec3)>,
 }
 impl Live {
     pub fn new(actor: Arc<Actor>, foot: f32, seed: u32) -> Result<Self, String> {
         let set = load(actor.motion_name())?; if set.bones.iter().any(|b| actor.bone(b).is_none()) { return Err("the motion set does not fit this actor's skeleton".into()); }
         let n = actor.bones(); let r = (seed.wrapping_mul(2654435761) >> 8) as f32 / (1u32 << 24) as f32; // people do not breathe in unison
-        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, old: None, aim: None, guard: false, armed: false, stance: [0.0; 2], twist: 0.0, back: false, bend: Vec3::ZERO, bend_v: Vec3::ZERO, gear: vec![], lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2], rot: vec![Quat::IDENTITY; n], at: vec![Vec3::ZERO; n], held: false, features: crate::face::Face::new(seed.wrapping_add(11)), look: None, attend: false })
+        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, old: None, aim: None, guard: false, armed: false, stance: [0.0; 2], twist: 0.0, back: false, bend: Vec3::ZERO, bend_v: Vec3::ZERO, gear: vec![], swings: vec![], lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2], rot: vec![Quat::IDENTITY; n], at: vec![Vec3::ZERO; n], held: false, features: crate::face::Face::new(seed.wrapping_add(11)), look: None, attend: false })
+    }
+    /// Long hair, beards and skirts lag behind the body, swing past it and settle, each on one damped pendulum. Hair never swings into the neck.
+    fn hang(&mut self, a: &Actor, rot: &mut [Quat], at: &mut [Vec3], yaw: Quat, feet: Vec3, dt: f32) {
+        if self.swings.len() != a.swings.len() { self.swings = vec![(Vec3::NAN, Vec3::ZERO, Vec3::ZERO); a.swings.len()]; }
+        for (k, (b, rest)) in a.swings.iter().enumerate() { let Some(p) = a.parent_of(*b) else { continue }; let name = a.bone_name(*b); let (hair, hem) = (name.starts_with("swing_hair"), name.starts_with("swing_hem")); let long = rest.length();
+            let pivot = at[p] + rot[p] * (a.head(*b) - a.head(p)); let hung = rot[p] * *rest; let hung = (hung * 0.75 + rest.length() * Vec3::NEG_Y * 0.25).normalize_or(Vec3::NEG_Y) * long; let (pw, want) = (feet + yaw * pivot, feet + yaw * (pivot + hung));
+            let (mut tip, mut v, mut was) = self.swings[k]; if !tip.is_finite() || tip.distance(want) > 1.2 { (tip, v, was) = (want, Vec3::ZERO, want); } let carried = (want - was) / dt.max(1e-4) * 0.72; // the rest is the air it moves through
+            let w2 = (if hem { 95.0 } else { 60.0 }) * (0.25 / long).clamp(0.5, 2.0); let damp = 2.0 * if hem { 0.45 } else { 0.30 } * w2.sqrt(); let n = (dt * 120.0).ceil().clamp(1.0, 8.0); let h = dt / n;
+            for _ in 0..n as usize { v += ((want - tip) * w2 - (v - carried) * damp) * h; v = v.clamp_length_max(9.0); tip += v * h; tip = pw + (tip - pw).normalize_or(Vec3::NEG_Y) * long; }
+            let mut d = yaw.inverse() * (tip - pw); let out = Vec3::new(rest.x, 0.0, rest.z).normalize_or(Vec3::Z); // away from the body
+            if hair || hem { let low = hung.dot(out) - if hem { 0.03 } else { 0.005 }; let o = d.dot(out); if o < low { d += out * (low - o); } }
+            let (u, r) = (d.normalize_or(Vec3::NEG_Y), hung.normalize_or(Vec3::NEG_Y)); let turn = Quat::from_rotation_arc(r, u); let (ax, ang) = turn.to_axis_angle(); let turn = Quat::from_axis_angle(ax, ang.min(0.85));
+            self.swings[k] = (tip, v, want); rot[*b] = (turn * Quat::from_rotation_arc((rot[p] * *rest).normalize_or(Vec3::NEG_Y), r) * rot[p]).normalize(); at[*b] = pivot; }
     }
     /// Plays a one-shot clip (`strike`, `wait`...) over the current movement. Unknown names are ignored.
     pub fn play(&mut self, name: &str) { if let Some(i) = self.set.clips.iter().position(|c| c.name == name && !c.gait) { self.old = self.action; self.action = Some((i, 0.0)); } }
@@ -216,7 +231,7 @@ impl Live {
         self.settle += (need.clamp(-0.4, 0.0) * on_floor - self.settle) * ease(20.0, dt); at = a.place(&rot, base + Vec3::Y * self.settle);
         for k in 0..2 { a.solve_leg(&mut rot, &at, k, goal[k]); } at = a.place(&rot, base + Vec3::Y * self.settle); let _ = hip;
         for k in 0..2 { self.ankles[k] = to_world(at[a.foot(k)]); }
-        self.features.pose(&a, &mut rot, &mut at); self.palette = a.skin(&rot, &at); (self.rot, self.at) = (rot, at); self.model = Mat4::from_rotation_translation(yaw, feet);
+        self.features.pose(&a, &mut rot, &mut at); self.hang(&a, &mut rot, &mut at, yaw, feet, dt); self.palette = a.skin(&rot, &at); (self.rot, self.at) = (rot, at); self.model = Mat4::from_rotation_translation(yaw, feet);
     }
 }
 
@@ -249,6 +264,9 @@ mod tests {
         let b = p.iter().filter(|q| q.y > h * 0.74 && q.y < h * 0.84); let (lo, hi) = b.fold((9.0f32, -9.0f32), |(l, h), q| (l.min(q.x), h.max(q.x))); let rest = a.vertices.iter().filter(|v| v.pos[1] > h * 0.80 && v.pos[1] < h * 0.84).map(|v| v.pos[0]).fold(0.0, f32::max); println!("{name}: shoulders {:.3} of height {h:.2} (rest half {:.3})", (hi - lo) / h, rest / h); (hi - lo) / h
     }
     #[test] fn shoulders_are_as_wide_as_real_ones() { for n in crate::actor::BUILT_IN { let s = shoulder_share(n); assert!((0.235..0.30).contains(&s), "{n}: {s}"); } } // people measure 0.25 to 0.28 without a jacket
+    #[test] fn hair_and_hems_lag_behind_then_come_to_rest() { for n in ["ava", "bjorn", "monk"] { let a = crate::actor::load(n).unwrap(); assert!(!a.swings.is_empty(), "{n} has nothing that swings"); let mut l = Live::new(a.clone(), 0.9, 1).unwrap(); let mut x = 0.0f32; let mut most = 0.0f32; let mut end = 0.0f32;
+        for i in 0..420 { let v = if i < 120 { 0.0 } else if i < 210 { 4.5 } else { 0.0 }; x += v * DT; l.step(DT, Vec3::new(0.0, 0.9, -x), false, &flat); let off = a.swings.iter().map(|(b, r)| { let p = a.parent_of(*b).unwrap(); (l.rot[*b] * *r).angle_between(l.rot[p] * *r) }).fold(0.0, f32::max); if (120..260).contains(&i) { most = most.max(off); } end = off; }
+        assert!(most > 0.10 && most < 1.3, "{n}: swung {most} rad"); assert!(end < 0.35, "{n}: still hangs {end} rad off"); } }
     #[test] fn broken_motion_files_are_refused() { assert!(MotionSet::parse(b"SMOT").is_err()); let d = crate::actor::file("human", "motion").unwrap(); assert!(MotionSet::parse(&d[..d.len() - 3]).is_err()); assert!(MotionSet::parse(&d).is_ok()); }
     #[test] fn the_same_path_gives_the_same_pose() { let run = || { let mut l = live(); for i in 0..200 { l.step(DT, Vec3::new((i as f32 * 0.02).sin(), 0.9, -(i as f32) * 0.03), false, &flat); } l.palette.iter().flat_map(|m| m.to_cols_array()).map(f32::to_bits).collect::<Vec<_>>() }; assert_eq!(run(), run()); }
 }

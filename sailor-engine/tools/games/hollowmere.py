@@ -17,7 +17,7 @@ T.update(fire=S('fire_pit', burns=1.5), bigfire=S('fire_pit', burns=2.8, scale=1
 still = lambda who, tag, x, z, **k: dict(shape='box', size=[.35, .9, .35], character=who, tags=[tag], behavior=dict(kind='patrol', speed=0.0001, points=[[x, .9, z], [x, .9, z + .1]]), **k)
 T.update(monk=still('monk', 'monk', 1.9, 1.2), freya=still('freya', 'freya', 2.2, -9.6), walker=dict(shape='box', size=[.35, .9, .35], character='sten', tags=['villager'], behavior=dict(kind='patrol', speed=1.1, points=[[-8, .9, 4], [8, .9, 6], [9, .9, -6], [-8, .9, -6]])))
 foe = lambda who, w, hp, dmg, sk, sh=False: dict(shape='box', size=[.35, .9, .35], character=who, health=hp, tags=['raider'], fight=dict(weapon=w, damage=dmg, skill=sk, shield=sh), behavior=dict(kind='chase', speed=2.9, sight=17))
-T.update(axeman=foe('ulf', 'axe', 70, 11, .35), maceman=foe('sten', 'mace', 75, 11, .45, True), chief=foe('hakon', 'war_hammer', 150, 15, .75))
+T.update(axeman=foe('ulf', 'axe', 75, 13, .6), maceman=foe('sten', 'mace', 80, 13, .7, True), chief=foe('hakon', 'war_hammer', 160, 18, .95))
 # the village
 P('fire', 0, 0); [P('stump', x, z) for x, z in ((-2.3, .9), (-1.6, -2.2), (1.2, -2.5))]; P('log', -3.9, 2.9, turn=90); P('monk', 1.9, 1.2, .97); P('freya', 2.2, -9.6, .97); P('walker', -8, 4, .97)
 [P('torch', x, z, .75) for x, z in ((-2.3, -10.8), (2.9, -10.8), (-5.5, 19), (5.5, 19), (-9.5, -9.5))]; P('barrels', -10.6, 2.2, turn=90); P('barrels', 11.6, -7.8); P('slats', 11.2, 1.8); P('crate', 10.4, 2.9, .1, count=2, spacing=1.1); P('bucket', -10.9, 5.6); P('lantern', -11.2, .6); P('lantern', 10.9, 9.4); P('table', -5.2, -7.5, turn=90); P('chair', -6.3, -7.3, turn=90); P('bucket', 4.4, 3.8); P('barrels', 5.9, -11.2)
@@ -55,5 +55,5 @@ G = dict(sailor=1, name='Hollowmere', description='A village by a lake at dusk. 
          environment=dict(biome='grove', mood='dusk', plants=True, air=1.5), sound=dict(music='adventure', ambience=1),
          player=dict(start=[1.2, 0, 24], speed=4.4, health=100, character='bjorn', camera=dict(distance=4.6, pitch=12), fight=dict(weapon='estoc', shield=True, damage=24)), vars=dict(asked=0, fallen=0, chest=0, home=0, metres=0), templates=T, objects=O, script=SCRIPT, win_when=dict(test='var', name='home', op='>=', value=1),
          objective=[dict(text='SPEAK WITH THE MONK AT THE FIRE', **{'if': dict(test='var', name='asked', op='==', value=0)}), dict(text='FOLLOW THE TORCHES TO THE OLD TOWER', **{'if': dict(test='var', name='fallen', op='<', value=4)}), dict(text='TAKE THE CHEST', **{'if': dict(test='var', name='chest', op='==', value=0)}), dict(text='BRING IT BACK TO THE MONK')],
-         hud=[dict(text='{metres} m'), dict(text='RAIDERS {fallen}/4')], bot=dict(seek=['goal'], fight=['raider'], give_up=300), ui=dict(look='clean'))
+         hud=[dict(text='{metres} m'), dict(text='RAIDERS {fallen}/4')], bot=dict(seek=['goal'], fight=['raider'], give_up=300), ui=dict(look='fantasy'))
 json.dump(G, open(OUT, 'w'), indent=1); print(len(O), 'things,', len(T), 'templates')

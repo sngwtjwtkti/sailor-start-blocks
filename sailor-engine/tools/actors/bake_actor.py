@@ -189,7 +189,22 @@ def main():
             w[:, k] = np.clip(np.where(np.linalg.norm(D, axis=1) > 2e-5, v, 0), 0, 1)
         return w / np.maximum(w.sum(1, keepdims=True), 1)
     Fw = face_weights(base, lambda n: FD[n]); W = np.c_[W / np.maximum(W.sum(1, keepdims=True), 1e-9) * (1 - Fw.sum(1, keepdims=True)), Fw]
-    names = names + list(FB); ix = {n: i for i, n in enumerate(names)}; heads = np.r_[heads, [v[0] for v in FB.values()]]; tails = np.r_[tails, [v[0] for v in FB.values()]]
+    FS = slice(len(names), len(names) + len(FB)); names = names + list(FB); ix = {n: i for i, n in enumerate(names)}; heads = np.r_[heads, [v[0] for v in FB.values()]]; tails = np.r_[tails, [v[0] for v in FB.values()]]
+    # Things that swing: long hair, a beard, a skirt. Each bone is a pendulum the engine lets hang from its parent (name: parent, pivot, free end).
+    hc = heads[ix['head']] + [0, 0, 0.02]; rear = base[used][base[used, 1] > chin][:, 2].min(); SW = {}; hk = R.get('hair', {}).get('name', '')
+    if hk[:4] == 'long' or hk[:3] == 'bob':
+        drop = 0.30 if hk[:4] == 'long' else 0.13
+        SW.update(swing_hair_back=('head', np.array([0, chin + 0.035, rear + 0.02]), np.array([0, chin + 0.035 - drop, rear - 0.01])), swing_hair_l=('head', np.array([0.075, chin + 0.035, hc[2]]), np.array([0.09, chin + 0.035 - drop, hc[2]])), swing_hair_r=('head', np.array([-0.075, chin + 0.035, hc[2]]), np.array([-0.09, chin + 0.035 - drop, hc[2]])))
+    if R.get('beard', {}).get('length', 0) > 0.045: c0 = FB['jaw'][0]; front = base[used][np.abs(base[used, 1] - chin) < 0.05][:, 2].max(); SW['swing_beard'] = ('jaw', np.array([0, chin - 0.005, front - 0.03]), np.array([0, chin - 0.015 - R['beard']['length'], front - 0.01]))
+    if any(l.get('loose') for l in R.get('layers', [])):
+        hip = heads[ix['pelvis']]; lo_y = hip[1] - (0.85 if max(l.get('loose', 0) for l in R['layers']) > 30 else 0.30)
+        for n, d in (('f', (0, 1)), ('b', (0, -1)), ('l', (1, 0)), ('r', (-1, 0))): SW['swing_hem_' + n] = ('pelvis', np.array([d[0] * 0.13, hip[1] + 0.06, hip[2] + d[1] * 0.10]), np.array([d[0] * 0.19, lo_y, hip[2] + d[1] * 0.16]))
+    W = np.c_[W, np.zeros((len(W), len(SW)))]; names += list(SW); ix = {n: i for i, n in enumerate(names)}
+    if SW: heads = np.r_[heads, [v[1] for v in SW.values()]]; tails = np.r_[tails, [v[2] for v in SW.values()]]
+    def share_out(w, p, bones, amount, keep):                         # hand `amount` of every weight to the nearest of these pendulums, by direction
+        v = p[:, [0, 2]] - heads[[ix[b] for b in bones]][:, [0, 2]].mean(0) * [0, 1]; v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6); d = np.stack([np.clip(v @ (q / max(np.linalg.norm(q), 1e-6)), 0, 1) ** 2 for q in [heads[ix[b]][[0, 2]] - heads[[ix[x] for x in bones]][:, [0, 2]].mean(0) * [0, 1] for b in bones]], 1); d /= np.maximum(d.sum(1, keepdims=True), 1e-6); a = (amount * (d.sum(1) > 0.5))[:, None]; w = w * (1 - a) if not keep else w
+        for k, b in enumerate(bones): w[:, ix[b]] += a[:, 0] * d[:, k]
+        return w
     bt = tris[:, :, 0]; body_n = normals(base, bt); tree = cKDTree(base[used])
     L = coo_matrix((np.ones(len(bt) * 6), (np.r_[bt[:, 0], bt[:, 1], bt[:, 2], bt[:, 1], bt[:, 2], bt[:, 0]], np.r_[bt[:, 1], bt[:, 2], bt[:, 0], bt[:, 0], bt[:, 1], bt[:, 2]])), shape=(len(allv),) * 2).tocsr()
     # Helper bones: the root of an arm or thigh follows only part of the swing and none of the twist, as a real shoulder and hip do.
@@ -260,6 +275,7 @@ def main():
             for _ in range(loose): w = w * (1 - 0.8 * low) + 0.8 * low * (A @ w) / dg
             lr = smoothstep(-0.16, 0.16, p[:, 0]); f = smoothstep(0.30, 0.0, np.abs(p[:, 0])) * low[:, 0]
             for b in ('thigh', 'calf'): tot = w[:, ix[b + '_l']] + w[:, ix[b + '_r']]; w[:, ix[b + '_l']] = w[:, ix[b + '_l']] * (1 - f) + tot * lr * f; w[:, ix[b + '_r']] = w[:, ix[b + '_r']] * (1 - f) + tot * (1 - lr) * f
+        if loose and 'swing_hem_f' in ix: top, low = heads[ix['swing_hem_f']][1], tails[ix['swing_hem_f']][1]; w = share_out(w, p, ['swing_hem_f', 'swing_hem_b', 'swing_hem_l', 'swing_hem_r'], smoothstep(top, low, p[:, 1]) * (0.18 if R.get('long_robe') else 0.45) * (np.abs(p[:, 0]) < 0.30), False)
         p2, u2, t2, src = split_uv(p, uv, t); slot = slot_fn(d0)
         if region == SHOE:                                            # a sock inside a trouser leg is never seen: drop it instead of letting it poke through
             legs = [x for x in cover_p] + ([fit(glob.glob(f"{kit('clothes', o)}/*.mhclo")[0], base) for o in ([R['outfit']] if R.get('outfit') else []) + [l['name'] for l in R.get('layers', []) if l.get('legs')]])
@@ -293,6 +309,7 @@ def main():
 
     # Body: whatever is well inside a garment is removed, so cloth can never be poked through; skin next to an edge tucks in under it.
     hid = removed.copy(); tuck = base.copy()
+    if R.get('long_robe'): hid |= (base[:, 1] < heads[ix['pelvis']][1] + 0.05) & (np.abs(base[:, 0]) < 0.30)   # legs nobody sees must not cut through the cloth
     if cover_p:
         cp, ok = np.concatenate(cover_p), np.concatenate(cover_ok); dist, i = cKDTree(cp).query(base[used]); hid[used] |= (dist < 0.06) & ok[i]
         near = np.zeros(len(allv)); near[used] = 1 - smoothstep(0.012, 0.03, dist); tuck = base - body_n * (0.009 * near)[:, None]
@@ -332,13 +349,15 @@ def main():
         if kind == 'eyes': jw = np.zeros((len(p2), len(names))); jw[np.arange(len(p2)), np.where(p2[:, 0] > 0, ix['eye_l'], ix['eye_r'])] = 1; jw = pack(jw)
         elif kind != 'hair':                                          # brows, lashes and teeth go exactly where the skin they are bound to goes
             p0 = fit(f'{d0}/{name}.mhclo', base); moved = {id(D): fit(f'{d0}/{name}.mhclo', base + D) - p0 for D in FD.values()}; fw = face_weights(p0, lambda n: moved[id(FD[n])])[src]
-            jw = np.zeros((len(p2), len(names))); jw[:, -len(FB):] = fw; jw[:, ix['head']] = 1 - fw.sum(1); jw = pack(jw)
+            jw = np.zeros((len(p2), len(names))); jw[:, FS] = fw; jw[:, ix['head']] = 1 - fw.sum(1); jw = pack(jw)
         if kind == 'hair':                                            # long hair below the skull follows the neck and upper back
             w = np.zeros((len(p2), len(names))); k = smoothstep(chin - 0.16, chin + 0.01, p2[:, 1]); w[:, ix['head']] = k; w[:, ix['spine_03']] = (1 - k) * 0.6; w[:, ix['neck_01']] = (1 - k) * 0.4; jw = pack(w)
         out.add(kind, p2, vn[src], region, np.c_[place(u2, sl), np.full(len(p2), rough), np.ones(len(p2))], jw, t2, layer)
     # Hair: grown strand by strand (groom.py) through the volume of a CC0 hair shape.
     import groom; rng = np.random.default_rng(11); RB = {'eyebrows': 8}; H = R.get('hair')
-    def card_weights(p2, long): return rigid(len(p2), 'head') if not long else pack(np.stack([(k := smoothstep(chin - 0.16, chin + 0.01, p2[:, 1])) * (i == ix['head']) + (1 - k) * (0.6 * (i == ix['spine_03']) + 0.4 * (i == ix['neck_01'])) for i in range(len(names))], 1))
+    def card_weights(p2, long):
+        if long and 'swing_hair_back' in ix: k = smoothstep(heads[ix['swing_hair_back']][1] - 0.10, heads[ix['swing_hair_back']][1] + 0.005, p2[:, 1]); w = np.zeros((len(p2), len(names))); w[:, ix['head']] = 1; return pack(share_out(w, p2, ['swing_hair_back', 'swing_hair_l', 'swing_hair_r'], 1 - k, False))
+        return rigid(len(p2), 'head') if not long else pack(np.stack([(k := smoothstep(chin - 0.16, chin + 0.01, p2[:, 1])) * (i == ix['head']) + (1 - k) * (0.6 * (i == ix['spine_03']) + 0.4 * (i == ix['neck_01'])) for i in range(len(names))], 1))
     if H:
         d0 = f"{a.assets}/hair/{H['name']}"; hp = fit(f"{d0}/{H['name']}.mhclo", base); _, huv, ht = read_obj(f"{d0}/{H['name']}.obj"); img = load_rgba(sorted(glob.glob(f'{d0}/*diffuse.png') + [f for f in glob.glob(f'{d0}/*.png') if 'normal' not in f])[0]); centre = heads[ix['head']] + [0, 0.10, 0.02]
         hn = normals(hp, ht[:, :, 0]); o = hp - centre; hn[(hn * o).sum(1) < 0] *= -1; _, nb = cKDTree(hp).query(hp, 20)
@@ -359,13 +378,15 @@ def main():
             out.add('undercoat', q, hn[s3], HAIR, np.c_[place(u3, sl), np.full(len(q), 0.6), np.full(len(q), 0.45)], card_weights(q, True), t3, 3)
     if R.get('beard'):                                                # grown from the jaw, as thick as asked, moved by the jaw below it
         B = R['beard']; path, nn, wd, rb = groom.beard(bp, bn, t2, heads[ix['eye_l']][1], mouth - 0.047, B, rng); put(groom.strips(512, B['tint'], rng, 9, 1.2), 1536, 1536, 512); c, n, u, tt, v, who = groom.ribbon(path, nn, wd, rng.integers(0, groom.STRIPS, len(path)).astype(float), rng, roll=0.45); ao = np.interp(v, [0, 0.4, 1], [0.45, 0.85, 1.0])
-        jw = np.zeros((len(c), len(names))); jw[:] = bw[rb][who]; RB['beard'] = path.shape[1] * 2; out.add('beard', c, n, HAIR, np.c_[np.array([0.75, 0.75]) + (u * 0.996 + 0.002) * 0.25, np.full(len(c), 0.5), ao], pack(jw), tt, 3)
+        jw = np.zeros((len(c), len(names))); jw[:] = bw[rb][who]
+        if 'swing_beard' in ix: k = np.clip(v * 1.15 - 0.15, 0, 1) * smoothstep(mouth - 0.01, mouth - 0.045, c[:, 1]) * 0.9; jw = jw * (1 - k)[:, None]; jw[:, ix['swing_beard']] += k
+        RB['beard'] = path.shape[1] * 2; out.add('beard', c, n, HAIR, np.c_[np.array([0.75, 0.75]) + (u * 0.996 + 0.002) * 0.25, np.full(len(c), 0.5), ao], pack(jw), tt, 3)
         SC.append((bp, buv, t2, cKDTree(path[:, 0]).query(bp)[0], B['tint']))
     # Eyebrows: single hairs, moved by the same bindings as the skin below them.
     d0 = f"{a.assets}/eyebrows/{R['brows']}"; clo = f"{d0}/{R['brows']}.mhclo"; p0 = fit(clo, base); _, uv, t = read_obj(f"{d0}/{R['brows']}.obj"); al = load_rgba(sorted(f for f in glob.glob(f'{d0}/*.png') if 'normal' not in f)[0])[:, :, 3]; vn = normals(p0, t[:, :, 0]); vn[vn[:, 2] < 0] *= -1; p3, u3, t3, s3 = split_uv(p0, uv, t)
     path, nn, wd, (bf, bb) = groom.brows(p3, vn[s3], u3, t3, al, rng, R.get('brow_hairs', 520)); put(groom.strips(512, R.get('brow_color', '#2a1e16'), rng, 7, 0.5), 1024, 1024, 512); c, n, u, tt, v, who = groom.ribbon(path, nn, wd, rng.integers(0, groom.STRIPS, len(path)).astype(float), rng, roll=0.3)
     bm = np.zeros(skin_img.shape[:2], np.float32); _, bi = cKDTree(bp).query(path[:, :3].reshape(-1, 3)); bxy = np.c_[buv[bi, 0], 1 - buv[bi, 1]] * skin_img.shape[0]; np.add.at(bm, (bxy[:, 1].astype(int).clip(0, bm.shape[0] - 1), bxy[:, 0].astype(int).clip(0, bm.shape[1] - 1)), 1.0); bm = cv2.GaussianBlur(bm, (0, 0), 3.2); bm = np.clip(bm / max(np.percentile(bm[bm > 1e-3], 85), 1e-6), 0, 1)[:, :, None] * 0.55; skin_img = np.clip(skin_img * (1 - bm) + np.array([int(R.get('brow_color', '#2a1e16')[i:i + 2], 16) for i in (1, 3, 5)]) * bm, 0, 255).astype(np.uint8)
-    moved = {id(D): fit(clo, base + D) - p0 for D in FD.values()}; fw = (face_weights(p0, lambda n: moved[id(FD[n])])[s3][t3[bf]] * bb[:, :, None]).sum(1)[who]; jw = np.zeros((len(c), len(names))); jw[:, -len(FB):] = fw; jw[:, ix['head']] = 1 - fw.sum(1)
+    moved = {id(D): fit(clo, base + D) - p0 for D in FD.values()}; fw = (face_weights(p0, lambda n: moved[id(FD[n])])[s3][t3[bf]] * bb[:, :, None]).sum(1)[who]; jw = np.zeros((len(c), len(names))); jw[:, FS] = fw; jw[:, ix['head']] = 1 - fw.sum(1)
     out.add('eyebrows', c, n, HAIR, np.c_[np.array([0.5, 0.5]) + (u * 0.996 + 0.002) * 0.25, np.full(len(c), 0.7), np.ones(len(c))], pack(jw), tt, 3)
     proxy('eyelashes', R.get('lashes', 'eyelashes01'), (1536, 1024, 512), CLOTH, tint='#15100d', rough=0.7, gain=1.2)
     proxy('eyes', 'high-poly', (0, 1024, 1024), CLOTH, tex=f"{a.assets}/eyes/materials/{R['eyes']}.png", rough=0.12)
@@ -388,7 +409,7 @@ def main():
     rec['p'] = P; rec['n'] = np.clip(N * 32767, -32767, 32767); rec['r'] = Rg; rec['l'] = Ly; rec['c'] = np.clip(C * 32767, -32767, 32767); rec['j'] = J; rec['w'] = wq
     jpg = lambda i, q=92: cv2.imencode('.jpg', i[:, :, ::-1] if i.ndim == 3 else i, [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes()
     used_l = set(Ly.tolist()); imgs = [('skin', jpg(skin_img)), ('skin_normal', jpg(skin_nrm, 88))] + ([('outfit', jpg(outfit_img)), ('outfit_normal', jpg(outfit_nrm, 88))] if outfit_img is not None else []) + [('atlas', jpg(atlas[:, :, :3])), ('atlas_normal', jpg(atlas_n, 88)), ('atlas_alpha', jpg(atlas[:, :, 3], 88))]
-    hdr = json.dumps({'images': [{'name': n, 'bytes': len(b)} for n, b in imgs], 'name': R['name'], 'license': 'body, hair, eyes, shoes: CC0 (MakeHuman/MPFB2); garments: Sailor catalog', 'bones': [{'name': n, 'parent': ix.get(rig[n].get('parent') or '', None) if n in rig else ix['head'], 'head': heads[i].round(6).tolist(), 'tail': tails[i].round(6).tolist(), **({} if n in rig else {'turn': round(-FB[n][1], 5), 'shift': (FB[n][2] * turn).round(6).tolist()})} for i, n in enumerate(names)] + [{'name': b + '_root', 'parent': ix[rig[b]['parent']], 'head': heads[ix[b]].round(6).tolist(), 'tail': tails[ix[b]].round(6).tolist()} for b in HELP],
+    hdr = json.dumps({'images': [{'name': n, 'bytes': len(b)} for n, b in imgs], 'name': R['name'], 'license': 'body, hair, eyes, shoes: CC0 (MakeHuman/MPFB2); garments: Sailor catalog', 'bones': [{'name': n, 'parent': ix.get(rig[n].get('parent') or '', None) if n in rig else ix[SW[n][0]] if n in SW else ix['head'], 'head': heads[i].round(6).tolist(), 'tail': tails[i].round(6).tolist(), **({} if n in rig or n in SW else {'turn': round(-FB[n][1], 5), 'shift': (FB[n][2] * turn).round(6).tolist()})} for i, n in enumerate(names)] + [{'name': b + '_root', 'parent': ix[rig[b]['parent']], 'head': heads[ix[b]].round(6).tolist(), 'tail': tails[ix[b]].round(6).tolist()} for b in HELP],
                       'verts': len(P), 'tris': len(T), 'parts': out.parts}).encode()
     open(a.out, 'wb').write(b'SACT' + struct.pack('<II', 2, len(hdr)) + hdr + rec.tobytes() + T.astype('<u4').tobytes() + b''.join(b for _, b in imgs))
     print(json.dumps({'parts': out.parts, 'verts': len(P), 'tris': len(T), 'hidden_body_verts': int(hid[used].sum()), 'sole_mm': round(sole * 1000, 1)}))

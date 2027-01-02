@@ -664,5 +664,8 @@
    "enemy"
   ],
   "give_up": 240
+ },
+ "ui": {
+  "look": "fantasy"
  }
 }

@@ -694,14 +694,14 @@
     0.35
    ],
    "character": "ulf",
-   "health": 70,
+   "health": 75,
    "tags": [
     "raider"
    ],
    "fight": {
     "weapon": "axe",
-    "damage": 11,
-    "skill": 0.35,
+    "damage": 13,
+    "skill": 0.6,
     "shield": false
    },
    "behavior": {
@@ -718,14 +718,14 @@
     0.35
    ],
    "character": "sten",
-   "health": 75,
+   "health": 80,
    "tags": [
     "raider"
    ],
    "fight": {
     "weapon": "mace",
-    "damage": 11,
-    "skill": 0.45,
+    "damage": 13,
+    "skill": 0.7,
     "shield": true
    },
    "behavior": {
@@ -742,14 +742,14 @@
     0.35
    ],
    "character": "hakon",
-   "health": 150,
+   "health": 160,
    "tags": [
     "raider"
    ],
    "fight": {
     "weapon": "war_hammer",
-    "damage": 15,
-    "skill": 0.75,
+    "damage": 18,
+    "skill": 0.95,
     "shield": false
    },
    "behavior": {
@@ -1499,6 +1499,6 @@
   "give_up": 300
  },
  "ui": {
-  "look": "clean"
+  "look": "fantasy"
  }
 }

@@ -65,7 +65,7 @@ impl TimeOfDay {
     fn clear_mood(self) -> Mood {
         match self {
             Self::Day => Mood { sun_dir: Vec3::new(-0.4, -1.0, -0.3), sun_color: [3.8, 3.5, 3.0], ambient: 1.0, sky: 1.0 },
-            Self::Dusk => Mood { sun_dir: Vec3::new(-0.8, -0.22, -0.5), sun_color: [2.6, 1.2, 0.45], ambient: 0.45, sky: 0.45 },
+            Self::Dusk => Mood { sun_dir: Vec3::new(-0.8, -0.22, -0.5), sun_color: [2.5, 1.42, 0.78], ambient: 0.54, sky: 0.45 },
             Self::Hour(h) => {
                 use crate::atmosphere as atmo; let to_sun = atmo::sun_direction(h, 172.0, 35.0); let t = atmo::sun_transmittance(to_sun);
                 let lum = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
