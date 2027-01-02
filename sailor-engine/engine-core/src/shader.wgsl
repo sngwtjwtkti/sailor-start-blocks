@@ -39,6 +39,7 @@ fn gi_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
 @group(1) @binding(14) var actor_normal: texture_2d_array<f32>;
 @group(1) @binding(15) var prop_map: texture_2d_array<f32>; // alpha = metal, or the leaf mask
 @group(1) @binding(16) var prop_surface: texture_2d_array<f32>; // normal xy, roughness, occlusion
+@group(1) @binding(17) var lamp_depth: texture_depth_2d_array; // six faces for each of the nearest lamps
 @group(1) @binding(5) var shadow_sampler: sampler_comparison;
 @group(1) @binding(6) var sky_map: texture_cube<f32>;
 @group(1) @binding(7) var sky_sampler: sampler;
@@ -206,6 +207,18 @@ fn sample_cascade(ci: i32, world0: vec3<f32>, ndl: f32, nrm: vec3<f32>) -> f32 {
     }
     return result / 12.0;
 }
+/// Shadow of a lamp or a fire, in every direction: `lamp` = (slot + 1, near), faces in the order +X -X +Y -Y +Z -Z (renderer::lamp_faces).
+fn lamp_shadow(lamp: vec2<f32>, at: vec3<f32>, reach: f32, world: vec3<f32>, nrm: vec3<f32>) -> f32 {
+    let d0 = distance(world, at); let v = world + nrm * (0.014 + 0.006 * d0) - at; let a = abs(v); var face = 0; var ma = a.x; var q = vec2<f32>(0.0);
+    if (a.x >= a.y && a.x >= a.z) { face = select(1, 0, v.x > 0.0); q = vec2<f32>(select(-v.z, v.z, v.x > 0.0), v.y); }
+    else if (a.y >= a.z) { face = select(3, 2, v.y > 0.0); ma = a.y; q = vec2<f32>(select(-v.x, v.x, v.y > 0.0), v.z); }
+    else { face = select(5, 4, v.z > 0.0); ma = a.z; q = vec2<f32>(select(v.x, -v.x, v.z > 0.0), v.y); }
+    let near = lamp.y; if (ma <= near) { return 1.0; } let m = ma - 0.012 - 0.008 * ma; let z = reach / (reach - near) * (1.0 - near / max(m, near)); let uv = q / ma * LAMP_ZOOM * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5); let layer = i32(lamp.x - 0.5) * 6 + face;
+    let ang = 6.2831853 * fract(52.9829189 * fract(dot(world.xz * 91.7 + world.y * 47.3 + g.look.w * 5.588, vec2<f32>(0.06711056, 0.00583715)))); let cs = cos(ang); let sn = sin(ang); let soft = (1.3 + 1.8 * smoothstep(1.0, 9.0, d0)) / 512.0; var r = 0.0;
+    for (var k = 0; k < 8; k++) { let d = SHADOW_DISC[k]; r += textureSampleCompareLevel(lamp_depth, shadow_sampler, uv + vec2<f32>(d.x * cs - d.y * sn, d.x * sn + d.y * cs) * soft, layer, z); }
+    return r / 8.0;
+}
+const LAMP_ZOOM: f32 = 0.94896; // faces see 93 degrees, so soft edges never fall off a face
 // Cascaded sun shadow: pick by distance from the eye, blend into the next cascade near each split, fade out past the last.
 fn visibility(world: vec3<f32>, ndl: f32, nrm: vec3<f32>) -> f32 {
     let d = length(world - g.eye.xyz); var ci = 0;
@@ -646,7 +659,8 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
     for (var li = 0u; li < u32(g.light_count.x); li++) {
         let lt = g.lights[li]; let d = lt.pos_radius.xyz - i.world; let dist = length(d); let ll = d / max(dist, 0.0001);
-        let reach = lt.color_intensity.w * light_falloff(dist, lt.pos_radius.w) * spot_factor(dot(-ll, lt.dir_cone.xyz), lt.dir_cone.w);
+        var reach = lt.color_intensity.w * light_falloff(dist, lt.pos_radius.w) * spot_factor(dot(-ll, lt.dir_cone.xyz), lt.dir_cone.w);
+        if (reach > 0.0 && lt.dir_cone.w < -1.5 && lt.dir_cone.x > 0.5) { reach *= lamp_shadow(lt.dir_cone.xy, lt.pos_radius.xyz, lt.pos_radius.w, i.world, normalize(i.normal) * select(-1.0, 1.0, front)); }
         if (reach > 0.0) {
             var local = shade(n, v, ll, base, roughness, metallic, f0, coat);
             if (skin) { local = skin_light(n,v,ll,base,roughness,curvature); }
