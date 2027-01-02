@@ -22,13 +22,14 @@ pub const FIXED_PAN: f32 = 0.2;
 /// How the camera frames the player. Fixed modes lock the yaw so controls stay world-aligned.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub enum Mode { #[default] Follow, TopDown, Side, Isometric, FirstPerson, Fixed }
-pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, raise: f32, glance: f32, clear: f32, close: Option<(f32, f32)>, hands: f32, /// Swing behind the walker by itself.
+pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, raise: f32, glance: f32, clear: f32, /// Share of the wished distance that walls leave free.
+    room: f32, close: Option<(f32, f32)>, hands: f32, /// Swing behind the walker by itself.
     pub assist: bool, pub mode: Mode,
     /// Lens and occlusion settings from the game's perspective (see perspective.rs).
     pub ortho: bool, pub fov: f32, pub fixed_eye: Option<Vec3>, pub pull_in: bool, pub fade: bool, pub obstacles: Vec<(Vec3, Vec3)> }
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 impl FollowCamera {
-    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, raise: 0.0, glance: 0.0, clear: 1.0, close: None, hands: 0.0, assist: false, mode: Mode::Follow,
+    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, raise: 0.0, glance: 0.0, clear: 1.0, room: 1.0, close: None, hands: 0.0, assist: false, mode: Mode::Follow,
         ortho: false, fov: 55f32.to_radians(), fixed_eye: None, pull_in: false, fade: false, obstacles: vec![] } }
     /// Switch mode; `distance` overrides the mode's default (metres).
     pub fn set_mode(&mut self, mode: Mode, distance: Option<f32>) {
@@ -94,7 +95,10 @@ impl FollowCamera {
         if self.pull_in && !self.ortho {
             let d0 = self.distance.max(1e-3); let mut d = d0;
             for (c, h) in &self.obstacles { if let Some(t) = crate::camrig::ray_aabb(self.focus, off, *c, *h, d0) { d = d.min((t - 0.25).max(0.3)); } }
-            cam.eye = self.focus + off * d;
+            // In at once, out again gently. Close up it slides over the shoulder instead of staring into the back of a head.
+            let k = d / d0; self.room = if k < self.room { k } else { self.room + (k - self.room) * (1.0 - (-2.5 * dt).exp()) }; let d = d0 * self.room;
+            let near = (1.0 - d / 1.7).clamp(0.0, 1.0) * smoothstep(1.9, 2.4, d0); let right = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin()); let mut slide = right * 0.62 * near; for (c, h) in &self.obstacles { if let Some(t) = crate::camrig::ray_aabb(self.focus + off * d, right, *c, *h, 0.9) { slide = slide.clamp_length_max((t - 0.25).max(0.0)); } }
+            cam.eye = self.focus + off * d + slide + Vec3::Y * 0.38 * near; cam.target = self.focus + slide * 0.8 + Vec3::Y * 0.25 * near;
         }
     }
     /// Lens: field of view, and the orthographic height that frames the same area at the focus distance.

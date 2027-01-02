@@ -35,7 +35,7 @@ impl Gear {
         if self.hang { let (hand, mid, _, _) = a.grip(self.hand)?; let chest = rot[a.bone("spine_03")?] * Vec3::NEG_Z; return Some(Mat4::from_rotation_translation(Quat::from_rotation_y((-chest.x).atan2(-chest.z)), at[hand] + rot[hand] * (mid - a.head(hand))) * Mat4::from_scale(Vec3::splat(self.scale)) * Mat4::from_translation(Vec3::new(0.0, -self.grip, 0.0))); }
         if self.shield { // strapped to the forearm, free to turn about the strap: it faces away from the arm and its point hangs down
             let (hand, mid, _, along) = a.grip(self.hand)?; let fore = a.bone(if self.hand == 0 { "lowerarm_l" } else { "lowerarm_r" })?; let palm = (mid - (a.head(hand) + along * 0.09)).normalize_or(Vec3::X); let chest = rot[a.bone("spine_03")?] * Vec3::NEG_Z;
-            let arm = (at[hand] - at[fore]).normalize_or(Vec3::NEG_Y); let out = -(rot[fore] * palm) + chest * 0.9; let out = (out - arm * out.dot(arm)).normalize_or(chest); let down = (Vec3::Y * 1.6 + arm * 0.25).normalize(); let up = (down - out * down.dot(out)).normalize_or(Vec3::Y);
+            let arm = (at[hand] - at[fore]).normalize_or(Vec3::NEG_Y); let out = -(rot[fore] * palm) + chest * 2.2; let out = (out - arm * out.dot(arm)).normalize_or(chest); let down = (Vec3::Y * 1.6 + arm * 0.25).normalize(); let up = (down - out * down.dot(out)).normalize_or(Vec3::Y);
             let q = Quat::from_mat3(&glam::Mat3::from_cols(up.cross(out), up, out)) * Quat::from_rotation_y(self.spin);
             return Some(Mat4::from_rotation_translation(q, at[fore].lerp(at[hand], 0.66) + out * 0.085) * Mat4::from_scale(Vec3::splat(self.scale)) * Mat4::from_translation(Vec3::new(0.0, -self.grip, 0.0))); }
         let (hand, mid, out, along) = a.grip(self.hand)?;
@@ -171,6 +171,10 @@ impl Live {
         // --- ready and guard: the whole body when standing, mostly the arms while stepping
         for (k, n) in ["ready", "guard"].iter().enumerate() { let w = self.stance[k]; if w < 0.01 { continue; } if let Some(c) = set.clips.iter().find(|c| c.name == *n) { let (f, _) = c.sample(self.idle * (set.clips[set.idle].secs / c.secs).round()); let legs = w * (1.0 - go);
             for (b, name) in set.bones.iter().enumerate() { pose.rot[b] = pose.rot[b].slerp(f.rot[b], if lower(name) { legs } else { w * (1.0 - 0.35 * go * (1.0 - k as f32)) }); } pose.pelvis = pose.pelvis.lerp(f.pelvis, legs); } }
+
+        // --- a shield is carried across the body, its face to the enemy; the guard raises it
+        if let Some(g) = self.gear.iter().find(|g| g.shield) { let w = (self.stance[0] * (1.0 - self.stance[1])).clamp(0.0, 1.0) * 0.9; if w > 0.01 { let (u, l, h) = if g.hand == 1 { ("upperarm_r", "lowerarm_r", "hand_r") } else { ("upperarm_l", "lowerarm_l", "hand_l") }; let s = if g.hand == 1 { 1.0 } else { -1.0 }; let a = self.actor.clone(); let head = |b: &str| a.bone(b).map(|b| a.head(b)).unwrap_or_default(); let breath = (self.idle * std::f32::consts::TAU).sin() * 0.02;
+            for (b, name) in set.bones.iter().enumerate() { let (rest, want) = if name == u { (head(l) - head(u), Vec3::new(0.80 * s, -0.66, -0.36 + breath)) } else if name == l || name == h { (head(h) - head(l), Vec3::new(-0.72 * s, 0.05 + breath, -0.66)) } else { continue }; pose.rot[b] = pose.rot[b].slerp(Quat::from_rotation_arc(rest.normalize_or(Vec3::NEG_Y), want.normalize()), w); } } }
 
         // --- jump and landing
         let vy = self.vel.y; if airborne { if self.air <= 0.0 { self.air_v0 = vy.max(2.5); } self.land = 0.0; } else { self.land += dt; }

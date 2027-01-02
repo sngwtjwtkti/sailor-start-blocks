@@ -521,7 +521,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         if (skin && pic == 0) { n=normalize(n+micro*(0.25+g.ambient.w*0.5)); }
         if (pic > 0) {
             let at = i32(round(i.color.r)) + pic - 1; let t = textureSampleGrad(actor_map, material_sampler, i.tangent.xy, at, pic_dx * 0.7, pic_dy * 0.7);
-            if (pic == 3) { if (cut_away(t.a, 0.5, i.clip.xy)) { discard; } }
+            if (pic == 3) { if (cut_away(t.a, select(0.5, mix(0.5, 0.24, smoothstep(1.5, 6.0, distance(i.world, g.eye.xyz))), hair), i.clip.xy)) { discard; } } // far strands are thinner than a pixel: count them generously, or hair goes see-through
             base = t.rgb; roughness = clamp(i.tangent.z, 0.07, 1.0); metallic = 0.0; orm = vec3<f32>(i.tangent.w, 1.0, 0.0);
             let gn = normalize(i.normal); let face = select(-gn, gn, front || hair); let det = pic_dx.x * pic_dy.y - pic_dx.y * pic_dy.x; let sgn = select(-1.0, 1.0, det >= 0.0);
             var tu = (pos_dx * pic_dy.y - pos_dy * pic_dx.y) * sgn; var tv = (pos_dy * pic_dx.x - pos_dx * pic_dy.x) * sgn; tu -= gn * dot(tu, gn); tv -= gn * dot(tv, gn);

@@ -147,7 +147,7 @@ Everything here is optional and plain games do not need it. **For anything meant
 
 ### People
 `character` on the player or on a template draws a dressed person who walks, runs, jumps, blinks, looks at whoever is near and falls for real when killed.
-Actors: AVA, MEI, NIA (women), LEO, VICTOR, KOFI, WALT (men; Walt is older), written in lower case. Give a template person `"shape":"box","size":[0.35,0.9,0.35]` and place it at y = 0.9. Comfortable speeds: walk 1.2, jog 2.7, run 4.2.
+Actors: AVA, MEI, NIA (women), LEO, VICTOR, KOFI, WALT (men; Walt is older) in modern clothes; `bjorn`, `ulf`, `hakon` (bearded men in chain mail), `freya` (a woman in chain mail), `monk` (hooded robe, grey beard). Names are written in lower case. Give a template person `"shape":"box","size":[0.35,0.9,0.35]` and place it at y = 0.9. Comfortable speeds: walk 1.2, jog 2.7, run 4.2.
 `player.cape`: `{"kind":"cape","size":[0.62,1.0],"color":[r,g,b],"weight":1.2}`. `player.camera`: `distance`, `pitch` (degrees looking down; 24 default, 10 is cinematic).
 
 ### Scanned things: `prop`
@@ -170,6 +170,8 @@ Draw the floor plan in characters; the engine builds walls with thickness, doorw
 ```json
 { "at": [0, 0.05, 0], "cell": 1.25, "height": 3.2, "plan": ["####W####", "#...#...#", "W...D...W", "#...#...#", "##D###W##"], "wall": "plaster", "color": [0.3, 0.4, 0.36], "outside": "brick", "floor": "planks", "trim": [0.26, 0.15, 0.09], "panels": true, "beams": true }
 ```
+Outside it gets a pitched roof of single slates, a chimney, dormers on big houses (some lit at night), corner stones, lintels and a plinth. `"covering"`: `slate` (default), `clay`, `shingle` or `flat`.
+
 The middle of the plan is at `at`; the character in row r, column c stands at x = at.x + (c - (columns - 1) / 2) * cell, z = at.z + (r - (rows - 1) / 2) * cell. Openings need wall on both sides, and every floor cell must be closed in. Furnish it with props (sofa, bookshelf, gothic_bed, dining_table...) about 0.3 m from the walls with `turn`, hang `portrait` and `mirror` at y 1.5 and `chandelier` by its own height under the ceiling, and keep a metre of free floor in front of every doorway. Light every room with a `lamp` or give the player `"holds": "lantern"`. In a house use `camera.distance` 3 to 3.5.
 
 ### Light and fire

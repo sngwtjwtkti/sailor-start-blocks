@@ -1,0 +1,73 @@
+{
+ "name": "bjorn",
+ "body": {
+  "macrodetails/caucasian-male-young": 1.0,
+  "macrodetails/universal-male-young-averagemuscle-averageweight": 1.0,
+  "torso/measure-shoulder-dist-decr": 0.2
+ },
+ "skin": "young_caucasian_male",
+ "shoes": [
+  {
+   "name": "rehmanpolanski_viking_boots"
+  }
+ ],
+ "hair": {
+  "name": "short01",
+  "tint": "#5f4630",
+  "comb": "back"
+ },
+ "brows": "eyebrow012",
+ "brow_color": "#4a3422",
+ "eyes": "blue_eye",
+ "face": {
+  "expression/units/caucasian/mouth-corner-puller": 0.28,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.45,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.45,
+  "eyes/l-eye-height2-incr": 0.3,
+  "eyes/r-eye-height2-incr": 0.3,
+  "mouth/mouth-angles-up": 0.25,
+  "chin/chin-bones-incr": 0.35,
+  "chin/chin-prominent-incr": 0.2,
+  "nose/nose-volume-decr": 0.2,
+  "cheek/l-cheek-bones-incr": 0.3,
+  "cheek/r-cheek-bones-incr": 0.3,
+  "head/head-square": 0.3,
+  "chin/chin-cleft-incr": 0.3,
+  "nose/nose-hump-incr": 0.2
+ },
+ "height": 1.86,
+ "layers": [
+  {
+   "name": "rehmanpolanski_viking_pants",
+   "slot": [
+    0,
+    0.7,
+    0.5,
+    0.3
+   ],
+   "legs": true,
+   "lift": 0.001,
+   "gain": 1.0,
+   "tint": "#d8cfc4"
+  },
+  {
+   "name": "rehmanpolanski_viking_tunic",
+   "slot": [
+    0,
+    0,
+    1,
+    0.7
+   ],
+   "lift": 0.003,
+   "loose": 12,
+   "tint": "#ffffff",
+   "gain": 1.35,
+   "relief": 1.1,
+   "rough": 0.62
+  }
+ ],
+ "beard": {
+  "tint": "#6a4a30",
+  "length": 0.06
+ }
+}
