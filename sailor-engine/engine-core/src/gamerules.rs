@@ -707,7 +707,7 @@ pub fn instantiate(p: Project) -> Sim {
     for o in &p.world.obstacles { s.spawn_box(v3(o.at) + Vec3::Y * if p.world.open { ground(v3(o.at)) } else { 0.0 }, v3(o.half), BodyType::Static, o.color); }
     for b in crate::building::pieces(&p) { let e = s.spawn_box(b.at, b.half, BodyType::Static, b.color); if let Some(r) = s.ecs.renderables.get_mut(e) { r.material_id = b.surface.material(); } if !b.solid { s.ecs.colliders.remove(e); s.ecs.bodies.remove(e); } }
     let st = p.player.start;
-    let pl = s.spawn_box(Vec3::new(st[0], st[1].max(0.0) + 0.95 + if p.world.open { ground(v3(st)) } else { 0.0 }, st[2]), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
+    let pl = s.spawn_box(Vec3::new(st[0], st[1].max(0.0) + 0.95 + if p.world.open { ground(v3(st)) } else { 0.0 }, st[2]), { let r = if p.player.character.is_some() { 0.3 } else { 0.4 }; Vec3::new(r, 0.9, r) }, BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
     s.ecs.players.insert(pl, PlayerController { move_speed: p.player.speed, jump_speed: p.player.jump });
     s.anim = p.animation.as_ref().and_then(|a| crate::animdata::build(a).ok());
     s.moves = crate::sim::Moves { air_jumps: p.player.air_jumps, dash_speed: p.player.dash.map_or(0.0, |d| d.speed), dash_secs: p.player.dash.map_or(0.0, |d| d.secs), dash_cooldown: p.player.dash.map_or(0.0, |d| d.cooldown),
@@ -717,7 +717,7 @@ pub fn instantiate(p: Project) -> Sim {
     s.player = Some(pl);
     if let Some(l) = p.player.character.as_deref().and_then(|n| live(n, 0.9, 0)) { s.actors.insert(pl, l); }
     if let Some(f) = &p.player.fight { crate::combat::arm(&mut s, pl, f); }
-    if let Some((n, l)) = p.player.holds.as_ref().zip(s.actors.get_mut(pl)) { let (h, k) = crate::prop::load(n).map_or((0.5, 1.0), |q| (q.hi.y, 0.46 / q.size().y)); l.gear = vec![crate::actormotion::Gear { prop: n.clone(), hand: 1, scale: k, grip: h * 0.97, spin: 0.0, shield: false, hang: true }]; s.lamps.push((pl, 0.42, WARM)); }
+    if let Some((n, l)) = p.player.holds.as_ref().zip(s.actors.get_mut(pl)) { let (h, k) = crate::prop::load(n).map_or((0.5, 1.0), |q| (q.hi.y, 0.46 / q.size().y)); l.gear = vec![crate::actormotion::Gear { prop: n.clone(), hand: 1, scale: k, grip: h * 0.97, spin: 0.0, shield: false, hang: true }]; s.lamps.push((pl, 0.70, WARM)); }
     if let (Some(c), true) = (&p.player.cape, s.actors.get(pl).is_some()) { let mut c = c.clone(); c.kind = crate::gamecloth::Kind::Cape; let at = s.ecs.transforms.get(pl).map_or(Vec3::ZERO, |t| t.position) + Vec3::Y * 0.55; s.hang(pl, c, at); }
     s.health = p.player.health;
     if let Some(v) = &p.player.vehicle { s.make_car(v); }
@@ -793,11 +793,11 @@ pub fn shop_test(p: &Project) -> ShopReport {
 /// Walls that people walk around: ground-level obstacles only (raised platforms are jumped onto, not avoided).
 pub(crate) fn walkable(p: &Project) -> crate::nav::NavGrid {
    let (hx, hz) = (p.world.half[0].ceil() as i32, p.world.half[1].ceil() as i32);
-            let fine = if p.world.houses.is_empty() { 1 } else { 2 }; let mut g = crate::nav::NavGrid::new(hx * 2 * fine, hz * 2 * fine, 1.0 / fine as f32, Vec2::new(-(hx as f32), -(hz as f32)));
-            for b in crate::building::pieces(p) { let floor = b.half.y < 0.2 && b.half.x.min(b.half.z) > 0.5; if b.solid && !floor && b.at.y - b.half.y < 1.5 + if p.world.open { ground(b.at) } else { 0.0 } { g.add_box(b.at, b.half, 0.42); } }
+            let fine = if p.world.houses.is_empty() { 1 } else { 4 }; let mut g = crate::nav::NavGrid::new(hx * 2 * fine, hz * 2 * fine, 1.0 / fine as f32, Vec2::new(-(hx as f32), -(hz as f32)));
+            for b in crate::building::pieces(p) { let floor = b.half.y < 0.2 && b.half.x.min(b.half.z) > 0.5; if b.solid && !floor && b.at.y - b.half.y < 1.5 + if p.world.open { ground(b.at) } else { 0.0 } { g.add_box(b.at, b.half, 0.36); } }
             for o in &p.world.obstacles { if o.at[1] - o.half[2 - 1] < 1.2 { g.add_box(v3(o.at), v3(o.half), 0.5); } }
             // Solid things the game placed: buildings, benches, parked cars. Kerbs and roads (under knee height) are walked over.
-            for o in &p.objects { let Some(t) = p.templates.get(&o.template) else { continue }; let h = v3(o.turned(dims(p, t).1)); if t.physics.is_none() || h.y * 2.0 < 0.5 || !matches!(t.behavior, Behavior::Static) { continue; } for k in 0..o.count { g.add_box(v3(o.at) + Vec3::new(o.spacing * k as f32, h.y, 0.0), h, 0.55); } } g
+            for o in &p.objects { let Some(t) = p.templates.get(&o.template) else { continue }; let h = v3(o.turned(dims(p, t).1)); if t.physics.is_none() || h.y * 2.0 < 0.5 || !matches!(t.behavior, Behavior::Static) { continue; } for k in 0..o.count { g.add_box(v3(o.at) + Vec3::new(o.spacing * k as f32, h.y, 0.0), h, if p.world.houses.is_empty() { 0.55 } else { 0.36 }); } } g
 }
 pub struct Bot { nav: crate::nav::NavGrid, bot: crate::game::BotSpec, n: u64 }
 impl Bot {
@@ -812,7 +812,7 @@ impl Bot {
         if target.is_none() { for t in &bot.seek { if let Some((_, q)) = nearest(std::slice::from_ref(t)) { target = Some(q); break; } } }
         if target.is_none() { target = bot.goal.map(v3); }
         if target.is_none() && s.car.is_some() { target = Some(Vec3::new(0.0, pos.y, 0.0)); }
-        if s.car.is_none() { if let Some(q) = target { if let Some(path) = self.nav.path(Vec2::new(pos.x, pos.z), Vec2::new(q.x, q.z)) { if let Some(w) = path.iter().find(|w| (**w - Vec2::new(pos.x, pos.z)).length() > 1.2) { target = Some(Vec3::new(w.x, q.y, w.y)); } } } }
+        if s.car.is_none() { if let Some(q) = target { if let Some(path) = self.nav.path(self.nav.beside(Vec2::new(pos.x, pos.z), 1.0), self.nav.beside(Vec2::new(q.x, q.z), 1.8)) { if let Some(w) = path.iter().find(|w| (**w - Vec2::new(pos.x, pos.z)).length() > self.nav.cell * 1.2) { target = Some(Vec3::new(w.x, q.y, w.y)); } } } }
         let mut dir = target.map(|q| { let d = flat(q - pos); if d.length() > 0.3 { d.normalize() } else { Vec3::ZERO } }).unwrap_or(Vec3::ZERO);
         for t in &bot.avoid { for q in g.positions(s, t) { let a = flat(pos - q); let d = a.length(); let r = if s.car.is_some() { 9.0 } else { 4.5 }; if d < r { dir += a.normalize_or(Vec3::X) * (r - d) / r * 2.5; } } }
         let dir = dir.clamp_length_max(1.0);
@@ -844,6 +844,7 @@ impl Bot {
 }
 pub fn playtest(p: &Project, max_seconds: f32) -> Report {
     let mut s = instantiate(p.clone()); let mut bot = Bot::new(p);
+    if std::env::var_os("SAILOR_MAP").is_some() { let g = &bot.nav; for y in 0..g.h { eprintln!("{}", (0..g.w).map(|x| if g.is_blocked(x, y) { '#' } else { '.' }).collect::<String>()); } }
     let limit = bot.bot.give_up.unwrap_or(max_seconds).min(max_seconds);
     for _ in 0..(limit / STEP as f32) as u64 {
         if s.game.as_ref().unwrap().status != Status::Playing { break; }

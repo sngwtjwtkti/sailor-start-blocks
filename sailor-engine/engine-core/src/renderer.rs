@@ -1185,7 +1185,7 @@ mod post_tests {
     #[test] fn surfaces_get_clearcoat_and_foliage_flags() {
         assert_eq!(surface_flags(4, 4) & 255, 255); assert!(surface_flags(2, 2) & 255 > 0);
         assert_eq!(surface_flags(0, 0), 0); assert_eq!(surface_flags(crate::terrain::CANOPY_MESH, 0), 256);
-        let (n, l) = gpu_lights(&[LocalLight::point(Vec3::ONE, Vec3::X, 2.0, 3.0); 12]); assert_eq!(n[0], 8.0); assert_eq!(l[7].pos_radius, [1.0, 1.0, 1.0, 3.0]);
+        let (n, l) = gpu_lights(&[LocalLight::point(Vec3::ONE, Vec3::X, 2.0, 3.0); MAX_LIGHTS + 4]); assert_eq!(n[0], MAX_LIGHTS as f32); assert_eq!(l[MAX_LIGHTS - 1].pos_radius, [1.0, 1.0, 1.0, 3.0]);
     }
     #[test] fn sky_is_finite_and_brighter_at_sun() {
         let sun = Vec3::new(-0.4, -1.0, -0.3);
@@ -1239,5 +1239,17 @@ mod hardware_tests {
     }
     #[test] fn hardware_verification_accepts_physical_gpu_adapters() {
         for t in [wgpu::DeviceType::DiscreteGpu,wgpu::DeviceType::IntegratedGpu] { assert!(verify_hardware(t).is_ok()); }
+    }
+}
+
+#[cfg(test)]
+mod lamp_tests {
+    use super::*;
+    /// The shader works out face and place by hand; this is the same sum, checked against the pictures' own matrices.
+    #[test] fn the_shader_looks_up_lamp_shadows_where_the_pictures_drew_them() {
+        let (at, near, reach) = (Vec3::new(3.0, 2.5, -7.0), lamp_near(14.0), 14.0f32); let m = lamp_faces(at, near, reach); let src = include_str!("shader.wgsl"); assert!(src.contains(&format!("const LAMP_ZOOM: f32 = {LAMP_ZOOM:?}")));
+        for k in 0..500 { let (a, b) = (k as f32 * 2.39996, 1.0 - 2.0 * (k as f32 + 0.5) / 500.0); let r = (1.0 - b * b).sqrt(); let v = Vec3::new(r * a.cos(), b, r * a.sin()) * (1.0 + (k % 9) as f32); let w = v.abs();
+            let (face, ma, q) = if w.x >= w.y && w.x >= w.z { (if v.x > 0.0 { 0 } else { 1 }, w.x, (if v.x > 0.0 { v.z } else { -v.z }, v.y)) } else if w.y >= w.z { (if v.y > 0.0 { 2 } else { 3 }, w.y, (if v.y > 0.0 { v.x } else { -v.x }, v.z)) } else { (if v.z > 0.0 { 4 } else { 5 }, w.z, (if v.z > 0.0 { -v.x } else { v.x }, v.y)) };
+            let c = m[face] * (at + v).extend(1.0); let p = c.truncate() / c.w; assert!((p.x - q.0 / ma * LAMP_ZOOM).abs() < 1e-3 && (p.y - q.1 / ma * LAMP_ZOOM).abs() < 1e-3, "face {face} {v}: {p} {q:?}"); assert!((p.z - reach / (reach - near) * (1.0 - near / ma)).abs() < 1e-3); }
     }
 }

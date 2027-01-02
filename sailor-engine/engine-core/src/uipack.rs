@@ -152,7 +152,7 @@ pub fn streak(c: &mut Canvas, m: glam::Mat4, t: &[(glam::Vec3, glam::Vec3)]) {
     let n = t.len(); if n < 2 { return; } let at = |x: f32| { let i = (x.floor() as usize).min(n - 2); let f = x - i as f32; let (a, b, d, e) = (t[i.saturating_sub(1)], t[i], t[i + 1], t[(i + 2).min(n - 1)]); let g = |p0: glam::Vec3, p1: glam::Vec3, p2: glam::Vec3, p3: glam::Vec3| 0.5 * (2.0 * p1 + (p2 - p0) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f + (3.0 * p1 - p0 - 3.0 * p2 + p3) * f * f * f); (g(a.0, b.0, d.0, e.0), g(a.1, b.1, d.1, e.1)) };
     let steps = (n - 1) * 5; let mut last: Option<[Vec2; 4]> = None;
     for k in 0..=steps { let x = k as f32 / 5.0; let (a, b) = at(x); let Some(p) = (|| Some([on_screen(c, m, a)?.0, on_screen(c, m, a.lerp(b, 0.5))?.0, on_screen(c, m, a.lerp(b, 0.85))?.0, on_screen(c, m, b)?.0]))() else { last = None; continue }; let w = (k as f32 / steps as f32).powf(1.6);
-        if let Some(q) = last { for (j, al) in [(0usize, 0.06f32), (1, 0.24), (2, 0.62)] { let col = [1.0, 0.97, 0.90, al * w]; c.tri(q[j], q[j + 1], p[j + 1], col); c.tri(q[j], p[j + 1], p[j], col); } } last = Some(p); }
+        if let Some(q) = last { for (j, al) in [(0usize, 0.02f32), (1, 0.12), (2, 0.34)] { let col = [1.0, 0.97, 0.90, al * w]; c.tri(q[j], q[j + 1], p[j + 1], col); c.tri(q[j], p[j + 1], p[j], col); } } last = Some(p); }
 }
 /// An opponent's health, hung over their head while the fight is fresh.
 pub fn foe_bar(c: &mut Canvas, m: glam::Mat4, at: glam::Vec3, v: [f32; 3]) {

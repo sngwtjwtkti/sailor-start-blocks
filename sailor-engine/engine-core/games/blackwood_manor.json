@@ -228,18 +228,18 @@
   "hearth": {
    "shape": "box",
    "size": [
-    0.05,
-    0.05,
-    0.05
+    0.02,
+    0.02,
+    0.02
    ],
-   "burns": 0.35,
+   "lamp": 0.5,
    "tags": [
-    "hearth"
+    "flame"
    ],
    "color": [
-    0.1,
-    0.05,
-    0.03,
+    1.0,
+    0.42,
+    0.12,
     1
    ]
   },
@@ -317,7 +317,7 @@
   "lantern_post": {
    "prop": "street_lamp",
    "physics": "static",
-   "lamp": 0.8
+   "lamp": 0.45
   },
   "gate": {
    "prop": "iron_gate",
@@ -593,8 +593,8 @@
   {
    "template": "hearth",
    "at": [
-    8.35,
-    0.43,
+    8.3,
+    0.63,
     1.1
    ]
   },
@@ -609,26 +609,26 @@
   {
    "template": "armchair",
    "at": [
-    4.2,
+    4.3,
     0.08,
-    3.4
+    5.2
    ],
-   "turn": 70
+   "turn": 120
   },
   {
    "template": "low_table",
    "at": [
-    6.3,
+    6.5,
     0.08,
-    3.1
+    3.3
    ]
   },
   {
    "template": "chess",
    "at": [
-    6.3,
+    6.5,
     0.64,
-    3.1
+    3.3
    ]
   },
   {
@@ -642,7 +642,7 @@
   {
    "template": "picture",
    "at": [
-    5.6,
+    3.9,
     1.73,
     -0.5
    ]
@@ -650,7 +650,7 @@
   {
    "template": "shelf",
    "at": [
-    4.4,
+    7.4,
     0.08,
     6.42
    ],
@@ -772,9 +772,9 @@
   {
    "template": "page",
    "at": [
-    7.4,
+    7.9,
     0.98,
-    3.2
+    4.6
    ]
   },
   {
@@ -951,7 +951,7 @@
   "  if tag == \"page\" {",
   "    remove(thing); this.step += 1; set(\"pages\", this.step); sound(\"chime\"); say(0, this.lines[this.step - 1], 5);",
   "    if this.step == 1 { make(\"figure\", vec(0, 1, -5.6)); thunder(0.9); }",
-  "    if this.step == 3 { for l in things(\"flame\") { light(l, 0.0); } for h in things(\"hearth\") { burn(h, 0.0); } thunder(1.5); message(\"THE LIGHTS GO OUT\", 3); make(\"figure\", vec(0, 1, 5.2)); }",
+  "    if this.step == 3 { for l in things(\"flame\") { light(l, 0.0); } thunder(1.5); message(\"THE LIGHTS GO OUT\", 3); make(\"figure\", vec(0, 1, 5.2)); }",
   "    if this.step == 4 { message(\"RUN. THE FRONT DOOR.\", 4); set(\"run\", 1); thunder(1.5); }",
   "  }",
   "}"
@@ -993,6 +993,6 @@
   "give_up": 200
  },
  "ui": {
-  "look": "noir"
+  "look": "horror"
  }
 }

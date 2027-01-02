@@ -22,11 +22,13 @@ pub const FIXED_PAN: f32 = 0.2;
 /// How the camera frames the player. Fixed modes lock the yaw so controls stay world-aligned.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub enum Mode { #[default] Follow, TopDown, Side, Isometric, FirstPerson, Fixed }
-pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, raise: f32, glance: f32, clear: f32, close: Option<(f32, f32)>, pub mode: Mode,
+pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, raise: f32, glance: f32, clear: f32, close: Option<(f32, f32)>, hands: f32, /// Swing behind the walker by itself.
+    pub assist: bool, pub mode: Mode,
     /// Lens and occlusion settings from the game's perspective (see perspective.rs).
     pub ortho: bool, pub fov: f32, pub fixed_eye: Option<Vec3>, pub pull_in: bool, pub fade: bool, pub obstacles: Vec<(Vec3, Vec3)> }
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 impl FollowCamera {
-    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, raise: 0.0, glance: 0.0, clear: 1.0, close: None, mode: Mode::Follow,
+    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, raise: 0.0, glance: 0.0, clear: 1.0, close: None, hands: 0.0, assist: false, mode: Mode::Follow,
         ortho: false, fov: 55f32.to_radians(), fixed_eye: None, pull_in: false, fade: false, obstacles: vec![] } }
     /// Switch mode; `distance` overrides the mode's default (metres).
     pub fn set_mode(&mut self, mode: Mode, distance: Option<f32>) {
@@ -41,6 +43,7 @@ impl FollowCamera {
         // A duel: the camera drops behind the shoulder and swings until the opponent stands in the picture too.
         if let Some(f) = s.player.and_then(|p| s.fighter(p)) { if self.mode == Mode::Follow { let k = f.engaged; self.raise = -0.15 * k; if self.close.is_none() { self.close = Some((self.distance, self.pitch)); } let (d, p) = self.close.unwrap_or((6.0, 0.4)); self.distance = d + (d.min(3.9) - d) * k; self.pitch = p + (0.26 - p) * k;
             if let Some((_, at)) = s.rival() { let to = at - s.player_pos(); let want = (-to.x).atan2(-to.z); let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; let off = wrap(want - self.yaw); let side = if off < 0.0 { -1.0 } else { 1.0 }; let a = off.abs(); let close = 1.0 - ((to.length() - 2.5) / 4.0).clamp(0.0, 1.0); let (lo, hi) = (0.55 * close, 0.55 + 0.25 * close); let fix = if a > hi { side * (a - hi) } else if a < lo { side * (a - lo) } else { 0.0 }; self.yaw += fix * (1.0 - (-2.4 * dt).exp()); } } return; }
+        if s.car.is_none() { self.trail(s.player_velocity(), dt); }
         let Some(c) = s.car else { return }; let Some(h) = s.helm else { return self.chase(c.heading, dt) }; let size = s.afloat.get(h).map_or(12.0, |a| a.half.x);
         self.raise = size * 0.42; self.pitch = 0.17; let me = s.player_pos(); let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         let foe = s.ecs.entities().filter(|&e| e != h).filter_map(|e| { let a = s.afloat.get(e)?; if a.half.x < 7.0 || a.sinking.is_some_and(|t| t > 4.0) { return None; } Some(s.ecs.transforms.get(e)?.position - me) }).filter(|d| d.length() < 190.0).min_by(|a, b| a.length().total_cmp(&b.length()));
@@ -51,6 +54,11 @@ impl FollowCamera {
         let mut d = (heading - self.yaw) % std::f32::consts::TAU; if d > std::f32::consts::PI { d -= std::f32::consts::TAU; } if d < -std::f32::consts::PI { d += std::f32::consts::TAU; }
         self.yaw += d * (3.5 * dt).min(1.0);
     }
+    /// The player looks around: radians right and down, from a mouse, a finger or a stick.
+    pub fn look(&mut self, right: f32, down: f32) { if !self.turnable() || !(right.is_finite() && down.is_finite()) { return; } self.yaw -= right; self.pitch = (self.pitch + down).clamp(if self.mode == Mode::FirstPerson { -1.2 } else { 0.03 }, 1.2); self.hands = 2.5; }
+    /// When nobody is steering it, the camera swings round behind whoever walks, unhurried and never while standing.
+    pub fn trail(&mut self, velocity: Vec3, dt: f32) { self.hands = (self.hands - dt).max(0.0); let v = Vec3::new(velocity.x, 0.0, velocity.z); if !self.assist || self.mode != Mode::Follow || self.hands > 0.0 || v.length() < 0.8 { return; }
+        let d = ((-v.x).atan2(-v.z) - self.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; let back = smoothstep(2.9, 2.3, d.abs()); self.yaw += d.clamp(-1.3, 1.3) * back.max(0.12) * (1.0 - (-1.5 * dt).exp()); }
     pub fn turnable(&self) -> bool { matches!(self.mode, Mode::Follow | Mode::FirstPerson) }
     /// Follow with feel: the camera leads the motion a little, pulls back and widens the lens with speed (a sense of velocity).
     pub fn update_moving(&mut self, target: Vec3, velocity: Vec3, dt: f32, cam: &mut Camera) {

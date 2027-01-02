@@ -102,3 +102,23 @@ Every Sailor game was silent. `src/sound.rs` now makes all sound from scratch (n
 Checked: four tests (left is left, far is late and dull, a hundred explosions never clip, every effect is clean), recordings of three games inspected as spectrograms, and a real Chrome run that fed the speakers 20 buffers. Nobody has listened to it yet: levels and taste still need a human ear.
 
 People's spoken lines are read out with the browser's own voices. That part has not been heard either.
+
+## Sword fighting (`src/combat.rs`, game `iron_court`)
+
+Captured swordplay from the CMU database (three chained cuts, an overhead blow, guard, ready stance, dodge roll), eight scanned CC0 weapons and a shield held in a closed fist. Guard, parry, stagger, hit-stop, blade streaks, opponents' health bars, and people who fall with physics and drop their weapon. Opponents circle and at most two attack at once. Legs step sideways and backwards while the chest stays on the enemy. Eight tests; the autoplayer wins three rounds in about 30 s.
+
+Found on the way: three scanned props (shield, street bench, trash can) had an empty occlusion channel, so all indirect light on them was multiplied by zero. Hair pictures had light painted in, different per half of the head, which showed as a seam: evened out.
+
+## Weather, lamps, lightning (game `lamplighter`)
+
+`environment.rain` and `clouds`: streaks with depth, soaked surfaces, puddles that mirror the scene, rings from drops, closed sky, sound. Lamps and fires light the scene; the nearest four cast shadows in all six directions. Scanned buildings have lit windows at night. Storms bring lightning that throws shadows through windows, with thunder after it.
+
+## Houses (`src/building.rs`, game `blackwood_manor`)
+
+A floor plan typed as characters becomes a solid house with thick walls, framed doors and windows, panelling, beams, floor and ceiling. 27 pieces of scanned furniture. A lantern the player carries. The autoplayer walks the whole house and gets out.
+
+## Also
+
+Mouse and touch look; a camera that swings in behind whoever walks. `has_tag` replaces `is`, which scripts could never call (reserved word). The project contract covers all of this, and tests check that its example runs and that every prop, actor, weapon and script function it names exists. Every shipped game is won by the autoplayer in one test.
+
+Not verified: any real graphics card, phone or Safari; nobody has listened to the sound.

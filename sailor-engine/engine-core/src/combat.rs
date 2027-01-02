@@ -170,7 +170,7 @@ impl GameRuntime {
     /// Direction to walk to get from `a` to `b` around whatever stands in between.
     fn nav_to(&mut self, a: Vec3, b: Vec3) -> Vec3 {
         let p = self.p.clone(); let nav = self.nav.get_or_insert_with(|| crate::gamerules::walkable(&p));
-        let d = flat(b - a); let path = nav.path(glam::Vec2::new(a.x, a.z), glam::Vec2::new(b.x, b.z)); let to = path.and_then(|w| w.into_iter().find(|w| (*w - glam::Vec2::new(a.x, a.z)).length() > 1.2)).map_or(d, |w| Vec3::new(w.x - a.x, 0.0, w.y - a.z)); to.normalize_or_zero()
+        let d = flat(b - a); let path = nav.path(nav.beside(glam::Vec2::new(a.x, a.z), 1.0), nav.beside(glam::Vec2::new(b.x, b.z), 1.8)); let to = path.and_then(|w| w.into_iter().find(|w| (*w - glam::Vec2::new(a.x, a.z)).length() > nav.cell * 1.2)).map_or(d, |w| Vec3::new(w.x - a.x, 0.0, w.y - a.z)); to.normalize_or_zero()
     }
 }
 

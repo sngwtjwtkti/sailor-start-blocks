@@ -152,7 +152,7 @@ Actors: AVA, MEI, NIA (women), LEO, VICTOR, KOFI, WALT (men; Walt is older), wri
 
 ### Scanned things: `prop`
 `"prop":"oak"` draws and collides as the real object; its `at.y` is the ground under it. `scale` resizes it. `turn` on a placement turns it (0, 90, 180, 270 for walls).
-Props: oak, round_tree, jacaranda, quiver_tree, fir, pine, bush, low_bush, wild_bush, fern, grass_clump, weed, daisy, boulder, desert_boulder, mossy_rocks, rock, stump, fallen_trunk, oil_barrel, fuel_barrel, military_crate, crate, crate_slats, cardboard_box, plastic_crate, road_barrier, hydrant, trash_can, covered_car, tyre, bench, street_bench, picnic_table, plastic_chair, wood_table, wood_chair, planter, gas_tank, cement_bag, statue, horse_statue, fire_pit, utility_box, shutter, wood_barrels, street_lamp, treasure_chest, bucket, apartments, townhouse, cottage, warehouse, brick_block, ship, galleon, warship, pinnace, cliff, cliff_tall, sea_rock, reef, cannon, fort_tower, fort_wall, pier, lantern, estoc, saber, katana, mace, war_hammer, axe, kite_shield, bull_head.
+Props: oak, round_tree, jacaranda, quiver_tree, fir, pine, bush, low_bush, wild_bush, fern, grass_clump, weed, daisy, boulder, desert_boulder, mossy_rocks, rock, stump, fallen_trunk, oil_barrel, fuel_barrel, military_crate, crate, crate_slats, cardboard_box, plastic_crate, road_barrier, hydrant, trash_can, covered_car, tyre, bench, street_bench, picnic_table, plastic_chair, wood_table, wood_chair, planter, gas_tank, cement_bag, statue, horse_statue, fire_pit, utility_box, shutter, wood_barrels, street_lamp, treasure_chest, bucket, apartments, townhouse, cottage, warehouse, brick_block, ship, galleon, warship, pinnace, cliff, cliff_tall, sea_rock, reef, cannon, fort_tower, fort_wall, pier, lantern, estoc, saber, katana, mace, war_hammer, axe, kite_shield, bull_head, sofa, armchair, gothic_bed, gothic_cabinet, gothic_table, gothic_commode, chandelier, candles, grandfather_clock, portrait, picture, bookshelf, dining_table, dining_chair, oil_lamp, mirror, books, house_plant, console_table, marble_bust, vase, chess_set, stove, rocking_chair, wall_sconce, lion_head, iron_gate.
 Surfaces for built boxes (`surface`): asphalt, paving, brick, plaster, tile, gravel, marble, planks, stone, concrete, wood, metal.
 
 ### Physics
@@ -165,8 +165,15 @@ Surfaces for built boxes (`surface`): asphalt, paving, brick, plaster, tile, gra
 `world.open: true` with `half` up to 2000 gives hills, forests and a far horizon; y in placements is then height above the ground. `world.sea: 1` (with `open`; 0 = glassy, 1 = rough) makes an ocean with islands; `player.vehicle: {"kind":"ship","prop":"galleon","draft":2.6}` sails it and `floats` on a template makes it ride the waves.
 `environment`: `biome` (forest, meadow, rocky, grove), `mood` (dawn, morning, noon, golden_hour, dusk, night), `plants`, `air` (haze 0 to 4), `clouds` 0 to 1, `rain` 0 to 1. Rain darkens and wets every surface, makes puddles that mirror the scene, closes the sky and is heard. At night scanned buildings have lit windows.
 
+### Houses you can walk into: `world.houses`
+Draw the floor plan in characters; the engine builds walls with thickness, doorways, framed windows, skirting, floor, ceiling and beams, makes it solid, keeps the rain out and the inside dark. `#` wall, `W` window, `D` doorway, space = outside, anything else = floor.
+```json
+{ "at": [0, 0.05, 0], "cell": 1.25, "height": 3.2, "plan": ["####W####", "#...#...#", "W...D...W", "#...#...#", "##D###W##"], "wall": "plaster", "color": [0.3, 0.4, 0.36], "outside": "brick", "floor": "planks", "trim": [0.26, 0.15, 0.09], "panels": true, "beams": true }
+```
+The middle of the plan is at `at`; the character in row r, column c stands at x = at.x + (c - (columns - 1) / 2) * cell, z = at.z + (r - (rows - 1) / 2) * cell. Openings need wall on both sides, and every floor cell must be closed in. Furnish it with props (sofa, bookshelf, gothic_bed, dining_table...) about 0.3 m from the walls with `turn`, hang `portrait` and `mirror` at y 1.5 and `chandelier` by its own height under the ceiling, and keep a metre of free floor in front of every doorway. Light every room with a `lamp` or give the player `"holds": "lantern"`. In a house use `camera.distance` 3 to 3.5.
+
 ### Light and fire
-`lamp` (1 = street lamp, 0.3 = table lamp) lights the surroundings from near the top of the thing; `burns` (0.3 torch, 1 camp fire, 3 bonfire) adds flames, smoke and flickering light. The nearest twelve lamps and six fires are lit at once. Use them with `dusk` and `night`.
+`lamp` (1 = street lamp, 0.3 = table lamp) lights the surroundings from near the top of the thing; `burns` (0.3 torch, 1 camp fire, 3 bonfire) adds flames, smoke and flickering light. The nearest twelve lamps and six fires are lit at once. Use them with `dusk` and `night`. The four lights nearest the player cast real shadows. Storms (`rain` above 0.7 at night) bring their own lightning.
 
 ### Fighting: `fight`
 `{"weapon":"estoc","shield":true,"damage":18,"skill":0.5}` on the player gives captured sword fighting: F cuts (three chain into a combo), C held is the guard (raised at the last moment it parries and the attacker reels), G rolls under a blow.
@@ -178,7 +185,7 @@ Effects, footsteps and ambience are automatic. `sound: {"music":"none"|"calm"|"a
 ### Scripts: `script`
 Rhai code, a string or a list of lines, for what rules cannot say. Hooks: `start()`, `tick(dt)`, `on_event(name)`, `on_touch(tag, thing)`, `on_death(tag, pos)`. Keep state in `this.name`.
 Read: `player() player_velocity() facing() health() on_ground() time() get(var) things(tag) nearest(tag, pos) count(tag) pos(h) velocity(h) heading(h) health_of(h) alive(h) has_tag(h, tag) dist(a, b) rand(a, b) lerp(a, b, t) vec(x, y, z)`.
-Do: `set(var, n) make(template, pos) remove(h) damage(h, n) push(h, v) set_velocity(h, v) place(h, pos) walk_to(h, pos, speed) stop(h) play(h, clip) say(h, text) mood(h, smile, brow) color(h, r, g, b) tag(h, t) untag(h, t) light(h, power) burn(h, power) explode(pos, radius, push, damage) puff(pos, dir, size) splash(pos, size) message(text, seconds) sound(name) shake(a) hurt(n) heal(n) teleport(pos) push_player(v) emit(event) goto_state(machine, state) win(text) lose(text)`.
+Do: `set(var, n) make(template, pos) remove(h) damage(h, n) push(h, v) set_velocity(h, v) place(h, pos) walk_to(h, pos, speed) stop(h) play(h, clip) say(h, text) mood(h, smile, brow) color(h, r, g, b) tag(h, t) untag(h, t) light(h, power) burn(h, power) thunder(strength) explode(pos, radius, push, damage) puff(pos, dir, size) splash(pos, size) message(text, seconds) sound(name) shake(a) hurt(n) heal(n) teleport(pos) push_player(v) emit(event) goto_state(machine, state) win(text) lose(text)`.
 `say` puts a speech bubble over the speaker, moves their lips and frames the two of them over the shoulder.
 
 ### A whole game in this style

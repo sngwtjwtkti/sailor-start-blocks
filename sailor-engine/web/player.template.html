@@ -63,6 +63,11 @@ let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sai
     addEventListener("keydown",e=>{p.key(e.code,true);if(["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code))e.preventDefault()});
     addEventListener("keyup",e=>p.key(e.code,false));
     const touch=matchMedia("(pointer:coarse)").matches; if(touch){$("stick").style.display="block";$("acts").style.display="flex"}
+    // Look around: click the game and move the mouse (Esc lets go), or drag a finger anywhere that is not a button.
+    {let lid=null,lx=0,ly=0;const speed=0.0026;cv.addEventListener("mousedown",()=>{if(!touch&&document.pointerLockElement!==cv)try{const r=cv.requestPointerLock();r&&r.catch&&r.catch(()=>{})}catch(_){}});
+     addEventListener("mousemove",e=>{if(document.pointerLockElement===cv||e.buttons&1&&e.target===cv)p.look(e.movementX*speed,e.movementY*speed)});
+     cv.addEventListener("pointerdown",e=>{if(e.pointerType==="touch"&&lid===null){lid=e.pointerId;lx=e.clientX;ly=e.clientY}});addEventListener("pointermove",e=>{if(e.pointerId===lid){p.look((e.clientX-lx)*0.006,(e.clientY-ly)*0.005);lx=e.clientX;ly=e.clientY}});
+     for(const k of ["pointerup","pointercancel"])addEventListener(k,e=>{if(e.pointerId===lid)lid=null})}
     const st=$("stick"),kn=$("knob");let sid=null;
     const mv=(e)=>{const r=st.getBoundingClientRect(),cx=r.left+70,cy=r.top+70;let dx=(e.clientX-cx)/60,dy=(e.clientY-cy)/60;const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}kn.style.left=50+dx*50+"px";kn.style.top=50+dy*50+"px";p.set_stick(dx,-dy)};
     st.addEventListener("pointerdown",e=>{sid=e.pointerId;st.setPointerCapture(sid);mv(e)});st.addEventListener("pointermove",e=>{if(e.pointerId===sid)mv(e)});

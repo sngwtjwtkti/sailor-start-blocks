@@ -65,6 +65,8 @@ impl Player {
             }
         } else { self.keys.remove(code); }
     }
+    /// Mouse or finger look, in radians.
+    pub fn look(&mut self, right: f32, down: f32) { self.follow.look(right, down); }
     /// Touch stick: x right, y forward, both -1..1. Pass NaN to release.
     pub fn set_stick(&mut self, x: f32, y: f32) { self.stick = if x.is_finite() && y.is_finite() { Some((x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0))) } else { None }; }
     pub fn action(&mut self) { self.sim.pending_actions.push("action".into()); }
