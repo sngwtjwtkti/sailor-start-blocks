@@ -23,7 +23,7 @@ pub struct Actor { pub name: String, pub vertices: Vec<Vertex>, pub indices: Vec
     pub face: Option<crate::face::Bones> }
 
 /// Actors that ship with the engine.
-pub const BUILT_IN: [&str; 12] = ["ava", "victor", "kofi", "mei", "walt", "nia", "leo", "bjorn", "freya", "ulf", "hakon", "monk"];
+pub const BUILT_IN: [&str; 13] = ["ava", "victor", "kofi", "mei", "walt", "nia", "leo", "bjorn", "freya", "ulf", "hakon", "sten", "monk"];
 const STRIDE: usize = 36;
 /// uv.y marker for surfaces that read the actor's pictures: TEXTURED + 1 = skin, + 2 = outfit, + 3 = atlas. tangent = (u, v, roughness, occlusion).
 pub const TEXTURED: f32 = 4.0;

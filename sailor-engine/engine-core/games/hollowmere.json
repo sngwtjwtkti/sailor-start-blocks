@@ -1,0 +1,1504 @@
+{
+ "sailor": 1,
+ "name": "Hollowmere",
+ "description": "A village by a lake at dusk. Raiders took the winter chest: follow the torches, fight them at the old tower, and bring it home.",
+ "seed": 12,
+ "world": {
+  "half": [
+   240,
+   240
+  ],
+  "open": true,
+  "walls": false,
+  "houses": [
+   {
+    "at": [
+     0,
+     0.12,
+     -15.5
+    ],
+    "cell": 1.25,
+    "height": 3.4,
+    "plan": [
+     "###W###W###W###",
+     "#.............#",
+     "W.............W",
+     "#.............#",
+     "#.............#",
+     "###W###D###W###"
+    ],
+    "wall": "plaster",
+    "color": [
+     0.84,
+     0.78,
+     0.66
+    ],
+    "outside": "plaster",
+    "outside_color": [
+     0.9,
+     0.82,
+     0.66
+    ],
+    "floor": "planks",
+    "floor_color": [
+     0.62,
+     0.5,
+     0.38
+    ],
+    "trim": [
+     0.2,
+     0.125,
+     0.08
+    ],
+    "timber": true,
+    "beams": true,
+    "covering": "shingle"
+   },
+   {
+    "at": [
+     -16.5,
+     0.12,
+     -2
+    ],
+    "cell": 1.25,
+    "height": 2.9,
+    "plan": [
+     "###W###",
+     "#.....#",
+     "W.....#",
+     "#.....D",
+     "W.....#",
+     "#.....#",
+     "###W###"
+    ],
+    "wall": "plaster",
+    "color": [
+     0.84,
+     0.78,
+     0.66
+    ],
+    "outside": "plaster",
+    "outside_color": [
+     0.93,
+     0.87,
+     0.75
+    ],
+    "floor": "planks",
+    "floor_color": [
+     0.62,
+     0.5,
+     0.38
+    ],
+    "trim": [
+     0.2,
+     0.125,
+     0.08
+    ],
+    "timber": true,
+    "beams": true,
+    "covering": "thatch"
+   },
+   {
+    "at": [
+     16,
+     0.12,
+     -3
+    ],
+    "cell": 1.25,
+    "height": 2.9,
+    "plan": [
+     "##W###",
+     "#....#",
+     "#....W",
+     "D....#",
+     "#....W",
+     "##W###"
+    ],
+    "wall": "plaster",
+    "color": [
+     0.84,
+     0.78,
+     0.66
+    ],
+    "outside": "plaster",
+    "outside_color": [
+     0.86,
+     0.72,
+     0.55
+    ],
+    "floor": "planks",
+    "floor_color": [
+     0.62,
+     0.5,
+     0.38
+    ],
+    "trim": [
+     0.2,
+     0.125,
+     0.08
+    ],
+    "timber": true,
+    "beams": true,
+    "covering": "thatch"
+   },
+   {
+    "at": [
+     -15.5,
+     0.12,
+     13
+    ],
+    "cell": 1.25,
+    "height": 2.9,
+    "plan": [
+     "##W####",
+     "#.....#",
+     "W.....D",
+     "#.....#",
+     "##W####"
+    ],
+    "wall": "plaster",
+    "color": [
+     0.84,
+     0.78,
+     0.66
+    ],
+    "outside": "plaster",
+    "outside_color": [
+     0.88,
+     0.84,
+     0.78
+    ],
+    "floor": "planks",
+    "floor_color": [
+     0.62,
+     0.5,
+     0.38
+    ],
+    "trim": [
+     0.2,
+     0.125,
+     0.08
+    ],
+    "timber": true,
+    "beams": true,
+    "covering": "thatch"
+   },
+   {
+    "at": [
+     14.5,
+     0.12,
+     12.5
+    ],
+    "cell": 1.25,
+    "height": 2.9,
+    "plan": [
+     "###W##",
+     "#....#",
+     "W....#",
+     "D....W",
+     "#....#",
+     "##W###"
+    ],
+    "wall": "plaster",
+    "color": [
+     0.84,
+     0.78,
+     0.66
+    ],
+    "outside": "plaster",
+    "outside_color": [
+     0.84,
+     0.74,
+     0.58
+    ],
+    "floor": "planks",
+    "floor_color": [
+     0.62,
+     0.5,
+     0.38
+    ],
+    "trim": [
+     0.2,
+     0.125,
+     0.08
+    ],
+    "timber": true,
+    "beams": true,
+    "covering": "shingle"
+   }
+  ],
+  "flat": [
+   [
+    -34,
+    -80,
+    13
+   ]
+  ],
+  "paths": [
+   {
+    "width": 3.4,
+    "points": [
+     [
+      0,
+      62
+     ],
+     [
+      2,
+      40
+     ],
+     [
+      0,
+      22
+     ],
+     [
+      0,
+      6
+     ]
+    ]
+   },
+   {
+    "width": 3.0,
+    "points": [
+     [
+      -2,
+      -3
+     ],
+     [
+      -8.6,
+      -8
+     ],
+     [
+      -10.2,
+      -24
+     ],
+     [
+      -16,
+      -38
+     ],
+     [
+      -26,
+      -52
+     ],
+     [
+      -29,
+      -66
+     ],
+     [
+      -34,
+      -74
+     ]
+    ]
+   },
+   {
+    "width": 1.9,
+    "points": [
+     [
+      3,
+      1
+     ],
+     [
+      10,
+      3.6
+     ],
+     [
+      19,
+      4.4
+     ]
+    ]
+   },
+   {
+    "width": 1.6,
+    "points": [
+     [
+      0,
+      -3
+     ],
+     [
+      0,
+      -11.5
+     ]
+    ]
+   },
+   {
+    "width": 1.5,
+    "points": [
+     [
+      -3,
+      1
+     ],
+     [
+      -11.8,
+      -1.0
+     ]
+    ]
+   },
+   {
+    "width": 1.5,
+    "points": [
+     [
+      -3,
+      4
+     ],
+     [
+      -10.5,
+      12.8
+     ]
+    ]
+   }
+  ]
+ },
+ "environment": {
+  "biome": "grove",
+  "mood": "dusk",
+  "plants": true,
+  "air": 1.5
+ },
+ "sound": {
+  "music": "adventure",
+  "ambience": 1
+ },
+ "player": {
+  "start": [
+   1.2,
+   0,
+   24
+  ],
+  "speed": 4.4,
+  "health": 100,
+  "character": "bjorn",
+  "camera": {
+   "distance": 4.6,
+   "pitch": 12
+  },
+  "fight": {
+   "weapon": "estoc",
+   "shield": true,
+   "damage": 24
+  }
+ },
+ "vars": {
+  "asked": 0,
+  "fallen": 0,
+  "chest": 0,
+  "home": 0,
+  "metres": 0
+ },
+ "templates": {
+  "fire": {
+   "prop": "fire_pit",
+   "physics": "static",
+   "burns": 1.5
+  },
+  "bigfire": {
+   "prop": "fire_pit",
+   "physics": "static",
+   "burns": 2.8,
+   "scale": 1.3
+  },
+  "torch": {
+   "shape": "box",
+   "size": [
+    0.045,
+    0.75,
+    0.045
+   ],
+   "surface": "wood",
+   "color": [
+    0.35,
+    0.24,
+    0.16,
+    1
+   ],
+   "physics": "static",
+   "burns": 0.35
+  },
+  "lantern": {
+   "prop": "lantern",
+   "physics": "static",
+   "lamp": 0.35,
+   "scale": 1.1
+  },
+  "barrels": {
+   "prop": "wood_barrels",
+   "physics": "static"
+  },
+  "slats": {
+   "prop": "crate_slats",
+   "physics": "static"
+  },
+  "bucket": {
+   "prop": "bucket",
+   "physics": "static"
+  },
+  "stump": {
+   "prop": "stump",
+   "physics": "static"
+  },
+  "log": {
+   "prop": "fallen_trunk",
+   "physics": "static"
+  },
+  "table": {
+   "prop": "wood_table",
+   "physics": "static"
+  },
+  "chair": {
+   "prop": "wood_chair",
+   "physics": "static"
+  },
+  "bench": {
+   "prop": "dining_table",
+   "physics": "static"
+  },
+  "seat": {
+   "prop": "dining_chair",
+   "physics": "static"
+  },
+  "shelf": {
+   "prop": "bookshelf",
+   "physics": "static"
+  },
+  "candles": {
+   "prop": "candles",
+   "physics": "static",
+   "lamp": 0.28
+  },
+  "chandelier": {
+   "prop": "chandelier",
+   "physics": "static",
+   "lamp": 0.6
+  },
+  "bed": {
+   "prop": "gothic_bed",
+   "physics": "static"
+  },
+  "cabinet": {
+   "prop": "gothic_cabinet",
+   "physics": "static"
+  },
+  "stove": {
+   "prop": "stove",
+   "physics": "static",
+   "lamp": 0.3
+  },
+  "rocker": {
+   "prop": "rocking_chair",
+   "physics": "static"
+  },
+  "statue": {
+   "prop": "horse_statue",
+   "physics": "static"
+  },
+  "pier": {
+   "prop": "pier",
+   "physics": "static"
+  },
+  "tower": {
+   "prop": "fort_tower",
+   "physics": "static",
+   "scale": 0.8
+  },
+  "rocks": {
+   "prop": "mossy_rocks",
+   "physics": "static"
+  },
+  "boulder": {
+   "prop": "boulder",
+   "physics": "static"
+  },
+  "crate": {
+   "prop": "crate",
+   "physics": "dynamic",
+   "body": {
+    "mass": 16,
+    "breaks": {
+     "pieces": 12,
+     "at_speed": 6
+    }
+   }
+  },
+  "barrel": {
+   "prop": "wood_barrels",
+   "physics": "static"
+  },
+  "banner": {
+   "shape": "box",
+   "size": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "cloth": {
+    "kind": "curtain",
+    "size": [
+     0.9,
+     1.7
+    ],
+    "color": [
+     0.45,
+     0.06,
+     0.05
+    ],
+    "weight": 1
+   }
+  },
+  "pennant": {
+   "shape": "box",
+   "size": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "cloth": {
+    "kind": "flag",
+    "size": [
+     1.5,
+     0.9
+    ],
+    "color": [
+     0.12,
+     0.12,
+     0.14
+    ],
+    "stripe": [
+     0.5,
+     0.08,
+     0.06
+    ],
+    "weight": 1
+   }
+  },
+  "pole": {
+   "shape": "box",
+   "size": [
+    0.05,
+    2.6,
+    0.05
+   ],
+   "surface": "wood",
+   "color": [
+    0.4,
+    0.3,
+    0.2,
+    1
+   ],
+   "physics": "static"
+  },
+  "chest": {
+   "prop": "treasure_chest",
+   "tags": [
+    "chest"
+   ],
+   "reach": 1.3,
+   "lamp": 0.25
+  },
+  "monk": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "monk",
+   "tags": [
+    "monk"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 0.0001,
+    "points": [
+     [
+      1.9,
+      0.9,
+      1.2
+     ],
+     [
+      1.9,
+      0.9,
+      1.3
+     ]
+    ]
+   }
+  },
+  "freya": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "freya",
+   "tags": [
+    "freya"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 0.0001,
+    "points": [
+     [
+      2.2,
+      0.9,
+      -9.6
+     ],
+     [
+      2.2,
+      0.9,
+      -9.5
+     ]
+    ]
+   }
+  },
+  "walker": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "sten",
+   "tags": [
+    "villager"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 1.1,
+    "points": [
+     [
+      -8,
+      0.9,
+      4
+     ],
+     [
+      8,
+      0.9,
+      6
+     ],
+     [
+      9,
+      0.9,
+      -6
+     ],
+     [
+      -8,
+      0.9,
+      -6
+     ]
+    ]
+   }
+  },
+  "axeman": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "ulf",
+   "health": 70,
+   "tags": [
+    "raider"
+   ],
+   "fight": {
+    "weapon": "axe",
+    "damage": 11,
+    "skill": 0.35,
+    "shield": false
+   },
+   "behavior": {
+    "kind": "chase",
+    "speed": 2.9,
+    "sight": 17
+   }
+  },
+  "maceman": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "sten",
+   "health": 75,
+   "tags": [
+    "raider"
+   ],
+   "fight": {
+    "weapon": "mace",
+    "damage": 11,
+    "skill": 0.45,
+    "shield": true
+   },
+   "behavior": {
+    "kind": "chase",
+    "speed": 2.9,
+    "sight": 17
+   }
+  },
+  "chief": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "hakon",
+   "health": 150,
+   "tags": [
+    "raider"
+   ],
+   "fight": {
+    "weapon": "war_hammer",
+    "damage": 15,
+    "skill": 0.75,
+    "shield": false
+   },
+   "behavior": {
+    "kind": "chase",
+    "speed": 2.9,
+    "sight": 17
+   }
+  }
+ },
+ "objects": [
+  {
+   "template": "fire",
+   "at": [
+    0,
+    0.0,
+    0
+   ]
+  },
+  {
+   "template": "stump",
+   "at": [
+    -2.3,
+    0.0,
+    0.9
+   ]
+  },
+  {
+   "template": "stump",
+   "at": [
+    -1.6,
+    0.0,
+    -2.2
+   ]
+  },
+  {
+   "template": "stump",
+   "at": [
+    1.2,
+    0.0,
+    -2.5
+   ]
+  },
+  {
+   "template": "log",
+   "at": [
+    -3.9,
+    0.0,
+    2.9
+   ],
+   "turn": 90
+  },
+  {
+   "template": "monk",
+   "at": [
+    1.9,
+    0.97,
+    1.2
+   ]
+  },
+  {
+   "template": "freya",
+   "at": [
+    2.2,
+    0.97,
+    -9.6
+   ]
+  },
+  {
+   "template": "walker",
+   "at": [
+    -8,
+    0.97,
+    4
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -2.3,
+    0.75,
+    -10.8
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    2.9,
+    0.75,
+    -10.8
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -5.5,
+    0.75,
+    19
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    5.5,
+    0.75,
+    19
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -9.5,
+    0.75,
+    -9.5
+   ]
+  },
+  {
+   "template": "barrels",
+   "at": [
+    -10.6,
+    0.0,
+    2.2
+   ],
+   "turn": 90
+  },
+  {
+   "template": "barrels",
+   "at": [
+    11.6,
+    0.0,
+    -7.8
+   ]
+  },
+  {
+   "template": "slats",
+   "at": [
+    11.2,
+    0.0,
+    1.8
+   ]
+  },
+  {
+   "template": "crate",
+   "at": [
+    10.4,
+    0.1,
+    2.9
+   ],
+   "count": 2,
+   "spacing": 1.1
+  },
+  {
+   "template": "bucket",
+   "at": [
+    -10.9,
+    0.0,
+    5.6
+   ]
+  },
+  {
+   "template": "lantern",
+   "at": [
+    -11.2,
+    0.0,
+    0.6
+   ]
+  },
+  {
+   "template": "lantern",
+   "at": [
+    10.9,
+    0.0,
+    9.4
+   ]
+  },
+  {
+   "template": "table",
+   "at": [
+    -5.2,
+    0.0,
+    -7.5
+   ],
+   "turn": 90
+  },
+  {
+   "template": "chair",
+   "at": [
+    -6.3,
+    0.0,
+    -7.3
+   ],
+   "turn": 90
+  },
+  {
+   "template": "bucket",
+   "at": [
+    4.4,
+    0.0,
+    3.8
+   ]
+  },
+  {
+   "template": "barrels",
+   "at": [
+    5.9,
+    0.0,
+    -11.2
+   ]
+  },
+  {
+   "template": "banner",
+   "at": [
+    -4.6,
+    3.0,
+    -11.55
+   ]
+  },
+  {
+   "template": "banner",
+   "at": [
+    4.6,
+    3.0,
+    -11.55
+   ]
+  },
+  {
+   "template": "bench",
+   "at": [
+    -3.5,
+    0.17,
+    -15.6
+   ],
+   "turn": 90
+  },
+  {
+   "template": "bench",
+   "at": [
+    3.5,
+    0.17,
+    -15.6
+   ],
+   "turn": 90
+  },
+  {
+   "template": "seat",
+   "at": [
+    -4.35,
+    0.17,
+    -16.4
+   ],
+   "turn": 90
+  },
+  {
+   "template": "seat",
+   "at": [
+    -4.35,
+    0.17,
+    -14.9
+   ],
+   "turn": 90
+  },
+  {
+   "template": "seat",
+   "at": [
+    -2.65,
+    0.17,
+    -16.4
+   ],
+   "turn": 270
+  },
+  {
+   "template": "seat",
+   "at": [
+    -2.65,
+    0.17,
+    -14.9
+   ],
+   "turn": 270
+  },
+  {
+   "template": "seat",
+   "at": [
+    2.65,
+    0.17,
+    -16.4
+   ],
+   "turn": 90
+  },
+  {
+   "template": "seat",
+   "at": [
+    2.65,
+    0.17,
+    -14.9
+   ],
+   "turn": 90
+  },
+  {
+   "template": "seat",
+   "at": [
+    4.35,
+    0.17,
+    -16.4
+   ],
+   "turn": 270
+  },
+  {
+   "template": "seat",
+   "at": [
+    4.35,
+    0.17,
+    -14.9
+   ],
+   "turn": 270
+  },
+  {
+   "template": "candles",
+   "at": [
+    -3.5,
+    0.95,
+    -15.6
+   ]
+  },
+  {
+   "template": "candles",
+   "at": [
+    3.5,
+    0.95,
+    -15.6
+   ]
+  },
+  {
+   "template": "shelf",
+   "at": [
+    -7.6,
+    0.17,
+    -18
+   ]
+  },
+  {
+   "template": "cabinet",
+   "at": [
+    7.2,
+    0.17,
+    -18
+   ]
+  },
+  {
+   "template": "stove",
+   "at": [
+    0,
+    0.17,
+    -18
+   ]
+  },
+  {
+   "template": "bed",
+   "at": [
+    -17.6,
+    0.17,
+    -4.3
+   ],
+   "turn": 90
+  },
+  {
+   "template": "table",
+   "at": [
+    -18.2,
+    0.17,
+    0.6
+   ]
+  },
+  {
+   "template": "candles",
+   "at": [
+    -18.2,
+    0.92,
+    0.6
+   ]
+  },
+  {
+   "template": "bed",
+   "at": [
+    17.2,
+    0.17,
+    -4.9
+   ],
+   "turn": 270
+  },
+  {
+   "template": "rocker",
+   "at": [
+    16.6,
+    0.17,
+    -0.9
+   ],
+   "turn": 180
+  },
+  {
+   "template": "lantern",
+   "at": [
+    17.4,
+    0.17,
+    -1.0
+   ]
+  },
+  {
+   "template": "table",
+   "at": [
+    -17,
+    0.17,
+    12.2
+   ]
+  },
+  {
+   "template": "candles",
+   "at": [
+    -17,
+    0.92,
+    12.2
+   ]
+  },
+  {
+   "template": "shelf",
+   "at": [
+    15.9,
+    0.17,
+    10
+   ]
+  },
+  {
+   "template": "lantern",
+   "at": [
+    13.5,
+    0.17,
+    14.2
+   ]
+  },
+  {
+   "template": "pier",
+   "at": [
+    20.5,
+    0.2,
+    4.5
+   ],
+   "turn": 90
+  },
+  {
+   "template": "lantern",
+   "at": [
+    18.6,
+    0.0,
+    3.4
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -10.6,
+    0.75,
+    -25
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -15.2,
+    0.75,
+    -36
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -24.4,
+    0.75,
+    -49
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -27,
+    0.75,
+    -62
+   ]
+  },
+  {
+   "template": "bigfire",
+   "at": [
+    -34,
+    0.0,
+    -80
+   ]
+  },
+  {
+   "template": "tower",
+   "at": [
+    -42,
+    -0.3,
+    -91
+   ]
+  },
+  {
+   "template": "chest",
+   "at": [
+    -35.4,
+    0.02,
+    -86.2
+   ]
+  },
+  {
+   "template": "stump",
+   "at": [
+    -36.6,
+    0.0,
+    -79
+   ]
+  },
+  {
+   "template": "stump",
+   "at": [
+    -31.5,
+    0.0,
+    -79.4
+   ]
+  },
+  {
+   "template": "stump",
+   "at": [
+    -33,
+    0.0,
+    -82.7
+   ]
+  },
+  {
+   "template": "log",
+   "at": [
+    -29.4,
+    0.0,
+    -83.2
+   ],
+   "turn": 90
+  },
+  {
+   "template": "slats",
+   "at": [
+    -27.7,
+    0.0,
+    -78.5
+   ]
+  },
+  {
+   "template": "crate",
+   "at": [
+    -28.8,
+    0.1,
+    -76.6
+   ],
+   "count": 3,
+   "spacing": 1.05
+  },
+  {
+   "template": "barrels",
+   "at": [
+    -40,
+    0.0,
+    -76.5
+   ]
+  },
+  {
+   "template": "boulder",
+   "at": [
+    -25,
+    0.0,
+    -87
+   ]
+  },
+  {
+   "template": "rocks",
+   "at": [
+    -43.5,
+    0.0,
+    -76
+   ]
+  },
+  {
+   "template": "pole",
+   "at": [
+    -38.5,
+    2.6,
+    -73.5
+   ]
+  },
+  {
+   "template": "pole",
+   "at": [
+    -29.5,
+    2.6,
+    -73.5
+   ]
+  },
+  {
+   "template": "pennant",
+   "at": [
+    -38.5,
+    5.1,
+    -73.5
+   ]
+  },
+  {
+   "template": "pennant",
+   "at": [
+    -29.5,
+    5.1,
+    -73.5
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -37,
+    0.75,
+    -70.5
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -31,
+    0.75,
+    -70.5
+   ]
+  },
+  {
+   "template": "torch",
+   "at": [
+    -37.2,
+    0.75,
+    -86.6
+   ]
+  },
+  {
+   "template": "axeman",
+   "at": [
+    -35.8,
+    0.97,
+    -76.8
+   ]
+  },
+  {
+   "template": "maceman",
+   "at": [
+    -31.4,
+    0.97,
+    -78
+   ]
+  },
+  {
+   "template": "axeman",
+   "at": [
+    -30.8,
+    0.97,
+    -83.2
+   ]
+  },
+  {
+   "template": "chief",
+   "at": [
+    -35.2,
+    0.97,
+    -84.2
+   ]
+  }
+ ],
+ "script": [
+  "// Hollowmere: the village chest is gone, and winter is coming.",
+  "fn start() { this.step = 0; tag(nearest(\"monk\", player()), \"goal\"); message(\"HOLLOWMERE\", 3); }",
+  "fn tick(dt) {",
+  "  let me = player(); let m = nearest(\"monk\", me); let f = nearest(\"freya\", me);",
+  "  if this.step == 0 && dist(me, pos(m)) < 2.7 {",
+  "    this.step = 1; set(\"asked\", 1); untag(m, \"goal\"); tag(nearest(\"chest\", me), \"goal\"); mood(m, -0.5, 0.6); say(m, \"Bjorn. They came last night and took the winter chest. Follow the torches north, to the old tower. Bring it home.\");",
+  "  }",
+  "  if this.step == 1 && dist(me, vec(-34, 0, -80)) < 24 { this.step = 2; message(\"THE RAIDERS' CAMP\", 3); sound(\"alert\"); }",
+  "  if this.step == 3 && dist(me, pos(m)) < 2.9 {",
+  "    this.step = 4; mood(m, 1.0, 0.2); mood(f, 1.0, 0.2); say(m, \"The chest! We will live to see the spring. Sit down by the fire, friend.\"); set(\"home\", 1); win(\"HOLLOWMERE WILL SEE THE SPRING\");",
+  "  }",
+  "  let goal = if this.step == 0 { pos(m) } else if this.step == 3 { pos(m) } else { vec(-34, 0, -80) }; set(\"metres\", dist(me, goal));",
+  "}",
+  "fn on_death(tag, pos) { if tag == \"raider\" { set(\"fallen\", get(\"fallen\") + 1); if get(\"fallen\") >= 4 { message(\"TAKE THE CHEST\", 3); } } }",
+  "fn on_touch(tag, thing) {",
+  "  if tag == \"chest\" && this.step < 3 && get(\"fallen\") >= 4 { remove(thing); this.step = 3; tag(nearest(\"monk\", player()), \"goal\"); set(\"chest\", 1); sound(\"coin\"); message(\"BRING IT HOME\", 3); }",
+  "}"
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "home",
+  "op": ">=",
+  "value": 1
+ },
+ "objective": [
+  {
+   "text": "SPEAK WITH THE MONK AT THE FIRE",
+   "if": {
+    "test": "var",
+    "name": "asked",
+    "op": "==",
+    "value": 0
+   }
+  },
+  {
+   "text": "FOLLOW THE TORCHES TO THE OLD TOWER",
+   "if": {
+    "test": "var",
+    "name": "fallen",
+    "op": "<",
+    "value": 4
+   }
+  },
+  {
+   "text": "TAKE THE CHEST",
+   "if": {
+    "test": "var",
+    "name": "chest",
+    "op": "==",
+    "value": 0
+   }
+  },
+  {
+   "text": "BRING IT BACK TO THE MONK"
+  }
+ ],
+ "hud": [
+  {
+   "text": "{metres} m"
+  },
+  {
+   "text": "RAIDERS {fallen}/4"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "goal"
+  ],
+  "fight": [
+   "raider"
+  ],
+  "give_up": 300
+ },
+ "ui": {
+  "look": "clean"
+ }
+}

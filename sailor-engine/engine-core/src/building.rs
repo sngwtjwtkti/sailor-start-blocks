@@ -32,7 +32,9 @@ pub struct HouseSpec {
     #[serde(default)] pub beams: bool,
     /// Without a roof the sky, the sun and the rain come in.
     #[serde(default = "d_true")] pub roof: bool,
-    /// What the pitched roof is covered with (`slate`, `clay`, `shingle`), or `flat`.
+    /// Timber framing on the outside: posts, rails and braces with the wall filled in between.
+    #[serde(default)] pub timber: bool,
+    /// What the pitched roof is covered with (`slate`, `clay`, `shingle`, `thatch`), or `flat`.
     #[serde(default)] pub covering: crate::roof::RoofStyle,
 }
 fn d_cell() -> f32 { 1.25 } fn d_height() -> f32 { 3.0 } fn d_wall() -> Surface { Surface::Plaster } fn d_wall_colour() -> [f32; 3] { [0.86, 0.82, 0.74] } fn d_outside() -> Surface { Surface::Brick } fn d_outside_colour() -> [f32; 3] { [0.95, 0.9, 0.86] }

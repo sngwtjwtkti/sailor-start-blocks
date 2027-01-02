@@ -134,3 +134,13 @@ Slates, clay tiles or shingles laid one by one, ridge, gables, gutters, dormers 
 - Lumpy skin came from relief guessed from broad colour changes: now only fine detail, plus pores computed near the camera.
 - Hands rested in the fanned-out modelling pose: fingers now lie together.
 - 190k triangles near, under half in the middle distance, under a fifth far away.
+
+## Hollowmere: everything in one game (`games/hollowmere.json`, `tools/games/hollowmere.py`)
+
+An open-world village at dusk with five houses, a quest given in conversation, a torch-lit path through the woods, a raider camp under a ruined tower, four fights and the way home. The autoplayer finishes it in about 55 s. What it needed:
+
+- Six medieval people (`bjorn`, `freya`, `ulf`, `hakon`, `sten`, `monk`) in CC0 chain mail, boots and a robe, with grown beards. Files whose own header named another licence than the pack page were left out.
+- `world.flat` and `world.paths`: land that levels itself under houses and camps, and worn paths nothing grows on, the same on CPU and GPU.
+- `timber` houses and `thatch` roofs.
+- Fire as standing sheets of flame instead of glowing puffs; thin smoke lit from below at night.
+- Shields carried across the body; a camera that slides over the shoulder near a wall.

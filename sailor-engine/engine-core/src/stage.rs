@@ -48,7 +48,7 @@ pub fn files_needed(game_json: &str) -> String {
 /// Tells the terrain, the plants and the physics that this game is an open world (or is not), and where nothing may grow. Called for every game that starts, drawn or not,
 /// so a playtest on a server bumps into the same trees the player sees.
 pub fn open_world(p: &Project) {
-    terrain::set_sea(p.world.sea.filter(|_| p.world.open)); terrain::set_open(p.world.open); if !p.world.open { return; }
+    terrain::set_sea(p.world.sea.filter(|_| p.world.open)); terrain::set_open(p.world.open); { let (pads, paths) = if p.world.open && p.world.sea.is_none() { p.world.land() } else { (vec![], vec![]) }; terrain::set_land(&pads, paths); } if !p.world.open { return; }
     let size = |n: &str| p.templates.get(n).map_or(1.5, |t| t.prop.as_deref().and_then(|q| crate::prop::load(q).ok()).map_or(t.size[0].max(t.size[2]), |q| { let s = q.solid() * t.scale.unwrap_or(1.0); s.x.max(s.z) }) + 0.8);
     let mut clear: Vec<[f32; 3]> = p.objects.iter().flat_map(|o| (0..o.count).map(move |k| (o, k))).map(|(o, k)| [o.at[0] + o.spacing * k as f32, o.at[2], size(&o.template)]).collect();
     clear.extend(p.world.obstacles.iter().map(|o| [o.at[0], o.at[2], o.half[0].max(o.half[2]) + 1.0])); clear.extend(p.world.houses.iter().flat_map(|h| h.rooms()).map(|(a, b)| [(a.x + b.x) * 0.5, (a.z + b.z) * 0.5, a.distance(b) * 0.5 + 1.0])); clear.push([p.player.start[0], p.player.start[2], 5.0]);

@@ -102,10 +102,26 @@ pub struct World {
     #[serde(default)] pub obstacles: Vec<Obstacle>,
     /// Houses you can walk into, drawn as floor plans (building.rs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub houses: Vec<crate::building::HouseSpec>,
+    /// Open worlds: places (x, z, radius) where the land is level, for a camp or a yard. Houses level their own ground.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub flat: Vec<[f32; 3]>,
+    /// Open worlds: paths worn into the grass, as points to walk through.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub paths: Vec<PathSpec>,
 }
 fn d_world_half() -> [f32; 2] { [20.0, 20.0] }
 fn d_gravity() -> f32 { -20.0 }
-impl Default for World { fn default() -> Self { Self { half: d_world_half(), walls: true, open: false, sea: None, gravity: d_gravity(), obstacles: vec![], houses: vec![] } } }
+impl Default for World { fn default() -> Self { Self { half: d_world_half(), walls: true, open: false, sea: None, gravity: d_gravity(), obstacles: vec![], houses: vec![], flat: vec![], paths: vec![] } } }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathSpec { pub points: Vec<[f32; 2]>, /// Metres across.
+    #[serde(default = "d_path")] pub width: f32 }
+fn d_path() -> f32 { 2.2 }
+impl World {
+    /// (level places, path pieces as x0, z0, x1, z1, half width). Corners are rounded off, so a few points make a path that bends like a real one.
+    pub fn land(&self) -> (Vec<[f32; 3]>, Vec<[f32; 5]>) {
+        let mut pads = self.flat.clone(); for h in &self.houses { let r = h.rooms(); if r.is_empty() { continue; } let (a, b) = r.iter().fold((glam::Vec3::MAX, glam::Vec3::MIN), |m, x| (m.0.min(x.0), m.1.max(x.1))); pads.push([h.at[0], h.at[2], a.distance(b) * 0.5 + 1.5]); }
+        let mut v = vec![]; for p in &self.paths { let mut q = p.points.clone(); for _ in 0..2 { if q.len() < 3 || q.len() > 40 { break; } let mut o = vec![q[0]]; for w in q.windows(2) { let m = |t: f32| [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]; o.push(m(0.25)); o.push(m(0.75)); } o.push(*q.last().unwrap()); q = o; } for w in q.windows(2) { v.push([w[0][0], w[0][1], w[1][0], w[1][1], p.width * 0.5]); } } v.truncate(96); (pads, v)
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -549,6 +565,9 @@ impl Project {
             if o.half.iter().any(|h| !fin(*h) || *h <= 0.0) { v.push(Issue::err(format!("world.obstacles[{i}].half"), "half-sizes must be positive numbers")); }
         }
         for (i, h) in self.world.houses.iter().enumerate() { for m in h.issues() { v.push(Issue::err(format!("world.houses[{i}]"), m)); } } if self.world.houses.len() > 12 { v.push(Issue::err("world.houses", "at most 12 houses")); }
+        if !self.world.open && !(self.world.flat.is_empty() && self.world.paths.is_empty()) { v.push(Issue::err("world.paths", "`flat` and `paths` shape the land of an open world; set `open` to true")); }
+        if self.world.flat.len() > 12 || self.world.flat.iter().any(|p| !p.iter().all(|x| x.is_finite()) || !(2.0..=60.0).contains(&p[2])) { v.push(Issue::err("world.flat", "at most 12 places of [x, z, radius], radius 2 to 60")); }
+        if self.world.paths.len() > 6 || self.world.paths.iter().any(|p| !(2..=12).contains(&p.points.len()) || !(0.6..=8.0).contains(&p.width) || !p.points.iter().flatten().all(|x| x.is_finite())) { v.push(Issue::err("world.paths", "at most 6 paths of 2 to 12 points, 0.6 to 8 m wide")); }
         let inside = |p: [f32; 3]| p[0].abs() <= hx && p[2].abs() <= hz && fin(p[1]);
         if !inside(self.player.start) { v.push(Issue::err("player.start", "player must start inside the arena")); }
         if !(1.0..=100.0).contains(&self.player.health) { v.push(Issue::err("player.health", "health must be between 1 and 100")); }

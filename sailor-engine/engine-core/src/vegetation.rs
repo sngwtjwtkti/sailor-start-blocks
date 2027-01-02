@@ -17,7 +17,7 @@ fn tile_seed(k: TileKey) -> u32 { hash((k.x as u32).wrapping_mul(73856093) ^ (k.
 /// How strongly grass grows at (x, z): the terrain's grass weight, zero under water and on steep ground.
 pub fn grass_weight(x: f32, z: f32) -> f32 {
     let h = terrain::height(x, z); if h < terrain::WATER_LEVEL + 0.35 { return 0.0; }
-    let slope = 1.0 - terrain::normal(x, z).y; terrain::splat_weights(h, slope, terrain::moisture(x, z))[0]
+    let slope = 1.0 - terrain::normal(x, z).y; terrain::splat_weights(h, slope, terrain::moisture(x, z))[0] * (1.0 - terrain::wear(x, z))
 }
 
 pub fn grass_mesh(k: TileKey) -> Option<(Vec<Vertex>, Vec<u32>)> {
@@ -147,6 +147,7 @@ const CELL: f32 = 4.0;
 fn cell(i: i32, j: i32) -> Option<terrain::Plant> {
     let seed = hash((i as u32).wrapping_mul(2246822519) ^ (j as u32).wrapping_mul(3266489917) ^ 0x2b1d_9a77); let (x, z) = ((i as f32 + rnd(seed, 1)) * CELL, (j as f32 + rnd(seed, 2)) * CELL);
     let h = terrain::height(x, z); if h < terrain::WATER_LEVEL + 0.35 { return None; } let w = terrain::splat_weights(h, 1.0 - terrain::normal(x, z).y, terrain::moisture(x, z));
+    if terrain::tended(x, z) { return None; }
     // Woods and clearings: two octaves of very broad noise decide where the forest stands.
     let d = f32::from_bits(WOODS.load(std::sync::atomic::Ordering::Relaxed)); let wood = terrain::noise(x * 0.013, z * 0.013, 301) * 0.7 + terrain::noise(x * 0.045, z * 0.045, 303) * 0.3; let forest = ((wood - 0.42) * 5.0).clamp(0.0, 1.0); let roll = rnd(seed, 3);
     let kind = if w[2] > 0.5 || w[3] > 0.5 { if roll < 0.14 { 2 } else { return None } } else { let tree = (0.02 + 0.34 * forest) * d * w[0].max(0.15); let bush = (0.03 + 0.10 * forest) * d; if roll < tree { 0 } else if roll < tree + bush { 1 } else if roll < tree + bush + 0.05 * forest { 4 } else if roll < tree + bush + 0.05 * forest + 0.012 { 2 } else if roll < tree + bush + 0.08 + 0.12 * forest { 3 } else { return None } };

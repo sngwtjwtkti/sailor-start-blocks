@@ -147,7 +147,7 @@ Everything here is optional and plain games do not need it. **For anything meant
 
 ### People
 `character` on the player or on a template draws a dressed person who walks, runs, jumps, blinks, looks at whoever is near and falls for real when killed.
-Actors: AVA, MEI, NIA (women), LEO, VICTOR, KOFI, WALT (men; Walt is older) in modern clothes; BJORN, ULF, HAKON (bearded men in chain mail), FREYA (a woman in chain mail), MONK (hooded robe, grey beard). Names are written in lower case. Give a template person `"shape":"box","size":[0.35,0.9,0.35]` and place it at y = 0.9. Comfortable speeds: walk 1.2, jog 2.7, run 4.2.
+Actors: AVA, MEI, NIA (women), LEO, VICTOR, KOFI, WALT (men; Walt is older) in modern clothes; BJORN, ULF, HAKON, STEN (bearded men in chain mail; Sten is older), FREYA (a woman in chain mail), MONK (hooded robe, grey beard). Names are written in lower case. Give a template person `"shape":"box","size":[0.35,0.9,0.35]` and place it at y = 0.9. Comfortable speeds: walk 1.2, jog 2.7, run 4.2.
 `player.cape`: `{"kind":"cape","size":[0.62,1.0],"color":[r,g,b],"weight":1.2}`. `player.camera`: `distance`, `pitch` (degrees looking down; 24 default, 10 is cinematic).
 
 ### Scanned things: `prop`
@@ -162,7 +162,7 @@ Surfaces for built boxes (`surface`): asphalt, paving, brick, plaster, tile, gra
 `cloth` on a template: `{"kind":"flag"|"curtain","size":[w,h],"color":[..],"stripe":[..],"weight":1}`. `at` is the top of the held edge. `curtain` also makes banners and awnings.
 
 ### Worlds
-`world.open: true` with `half` up to 2000 gives hills, forests and a far horizon; y in placements is then height above the ground. `world.sea: 1` (with `open`; 0 = glassy, 1 = rough) makes an ocean with islands; `player.vehicle: {"kind":"ship","prop":"galleon","draft":2.6}` sails it and `floats` on a template makes it ride the waves.
+`world.open: true` with `half` up to 2000 gives hills, forests and a far horizon; y in placements is then height above the ground. The first 22 m around the middle are level. `world.flat: [[x, z, radius]]` levels ground anywhere else, for a camp or a yard; houses level their own. `world.paths: [{"points":[[0,20],[4,-10],[30,-60]],"width":2.5}]` wears a path through grass and woods. `world.sea: 1` (with `open`; 0 = glassy, 1 = rough) makes an ocean with islands; `player.vehicle: {"kind":"ship","prop":"galleon","draft":2.6}` sails it and `floats` on a template makes it ride the waves.
 `environment`: `biome` (forest, meadow, rocky, grove), `mood` (dawn, morning, noon, golden_hour, dusk, night), `plants`, `air` (haze 0 to 4), `clouds` 0 to 1, `rain` 0 to 1. Rain darkens and wets every surface, makes puddles that mirror the scene, closes the sky and is heard. At night scanned buildings have lit windows.
 
 ### Houses you can walk into: `world.houses`
@@ -170,7 +170,7 @@ Draw the floor plan in characters; the engine builds walls with thickness, doorw
 ```json
 { "at": [0, 0.05, 0], "cell": 1.25, "height": 3.2, "plan": ["####W####", "#...#...#", "W...D...W", "#...#...#", "##D###W##"], "wall": "plaster", "color": [0.3, 0.4, 0.36], "outside": "brick", "floor": "planks", "trim": [0.26, 0.15, 0.09], "panels": true, "beams": true }
 ```
-Outside it gets a pitched roof of single slates, a chimney, dormers on big houses (some lit at night), corner stones, lintels and a plinth. `"covering"`: `slate` (default), `clay`, `shingle` or `flat`.
+Outside it gets a pitched roof of single slates, a chimney, dormers on big houses (some lit at night), corner stones, lintels and a plinth. `"covering"`: `slate` (default), `clay`, `shingle`, `thatch` or `flat`. `"timber": true` with `"outside": "plaster"` makes a half-timbered house: oak posts, rails and braces. Timber with thatch or shingles is a medieval village.
 
 The middle of the plan is at `at`; the character in row r, column c stands at x = at.x + (c - (columns - 1) / 2) * cell, z = at.z + (r - (rows - 1) / 2) * cell. Openings need wall on both sides, and every floor cell must be closed in. Furnish it with props (sofa, bookshelf, gothic_bed, dining_table...) about 0.3 m from the walls with `turn`, hang `portrait` and `mirror` at y 1.5 and `chandelier` by its own height under the ceiling, and keep a metre of free floor in front of every doorway. Light every room with a `lamp` or give the player `"holds": "lantern"`. In a house use `camera.distance` 3 to 3.5.
 

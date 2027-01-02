@@ -276,6 +276,8 @@ fn t_sea(x: f32, z: f32) -> f32 {
     let land = fbm * 7.0 + 3.0 + 21.0 * t_noise(x * 0.012, z * 0.012, 19u) * m; let bed = -8.0 + fbm * 2.0; return bed + (land - bed) * m;
 }
 /// Mirror of terrain::height (parity-tested on a real compute adapter).
+fn own_land(h: f32, x: f32, z: f32) -> f32 { return h; }
+fn path_wear(p: vec2<f32>) -> f32 { return 0.0; }
 fn t_height(x: f32, z: f32) -> f32 {
     if (SEA) { return t_sea(x, z); }
     var fbm = 0.0; var amp = 1.0; var f = 0.035;
@@ -284,13 +286,13 @@ fn t_height(x: f32, z: f32) -> f32 {
     let mountains = smoothstep(55.0, 85.0, edge) * 9.0 * t_noise(x * 0.02, z * 0.02, 19u);
     let ld = length(vec2<f32>(x - 34.0, z - 6.0)) / 15.0; let basin = 3.2 * (1.0 - smoothstep(0.0, 1.0, ld));
     let hills = (fbm * 7.0 + 1.6) * ramp + mountains;
-    return -0.15 + hills * smoothstep(0.7, 1.3, ld) - basin;
+    return own_land(-0.15 + hills * smoothstep(0.7, 1.3, ld) - basin, x, z);
 }
 /// Mirror of vegetation::grass_weight.
 fn t_grass_weight(x: f32, z: f32) -> f32 {
     let h = t_height(x, z); if (h < WATER_LEVEL + 0.35) { return 0.0; }
     let e = 0.25; let n = normalize(vec3<f32>(t_height(x - e, z) - t_height(x + e, z), 2.0 * e, t_height(x, z - e) - t_height(x, z + e)));
-    return splat_weights(h, 1.0 - n.y, moisture(vec2<f32>(x, z))).x;
+    return splat_weights(h, 1.0 - n.y, moisture(vec2<f32>(x, z))).x * (1.0 - path_wear(vec2<f32>(x, z)));
 }
 fn wave_grad(p: vec2<f32>, t: f32, d: vec2<f32>, k: f32, a: f32, w: f32) -> vec2<f32> { return a * k * d * cos(k * dot(d, p) + w * t); }
 fn wave_h(p: vec2<f32>, t: f32, d: vec2<f32>, k: f32, a: f32, w: f32) -> f32 { return a * sin(k * dot(d, p) + w * t); }
@@ -544,7 +546,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         base = mix(base, min(base * 1.4 + vec3<f32>(0.03), vec3<f32>(1.0)), edge * 0.7); roughness = clamp(roughness - 0.22 * edge, 0.07, 1.0);
     }
     if (terrain) {
-        let w_lin = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz));
+        var w_lin = splat_weights(i.world.y, 1.0 - n.y, moisture(i.world.xz)); w_lin = mix(w_lin, vec4<f32>(0.0, 1.0, 0.0, 0.0), path_wear(i.world.xz));
         let detail = dot(base, vec3<f32>(0.33)) * 1.6; // layer-0 luminance as micro detail
         let rock_n = t_noise(i.world.x * 1.3, i.world.z * 1.3 + i.world.y, 23u);
         var grass = vec3<f32>(0.11, 0.25, 0.05) * (0.8 + detail * 0.4);

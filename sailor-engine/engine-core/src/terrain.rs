@@ -47,7 +47,7 @@ pub fn set_sea(waves: Option<f32>) { SEA.store(waves.is_some(), std::sync::atomi
 pub fn is_sea() -> bool { SEA.load(std::sync::atomic::Ordering::Relaxed) }
 pub fn waves() -> f32 { f32::from_bits(WAVES.load(std::sync::atomic::Ordering::Relaxed)) }
 /// The shader text for the world being played: the sea's seabed and islands are switched on inside it.
-pub fn shader_text() -> String { let s = crate::environment::weathered(include_str!("shader.wgsl")); if is_sea() { s.replace("const SEA: bool = false;", "const SEA: bool = true;") } else { s } }
+pub fn shader_text() -> String { let s = land_text(crate::environment::weathered(include_str!("shader.wgsl"))); if is_sea() { s.replace("const SEA: bool = false;", "const SEA: bool = true;") } else { s } }
 /// Seabed and islands: open water where the journey starts, then islands a few hundred metres apart with beaches, hills and rocky tops.
 pub fn sea_height(x: f32, z: f32) -> f32 {
     let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035; for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
@@ -55,8 +55,34 @@ pub fn sea_height(x: f32, z: f32) -> f32 {
     let m = smoothstep(0.60, 0.78, noise((wx * 0.8 + wz * 0.6) * 0.0052 + 3.7, (wz * 0.8 - wx * 0.6) * 0.0052 + 1.3, 31)) * smoothstep(80.0, 170.0, (x * x + z * z).sqrt());
     let land = fbm * 7.0 + 3.0 + 21.0 * noise(x * 0.012, z * 0.012, 19) * m; let bed = -8.0 + fbm * 2.0; bed + (land - bed) * m
 }
+/// What a game did to the land: level ground (x, z, radius, height) under buildings and camps, and worn paths (x0, z0, x1, z1, half width).
+static LAND: std::sync::RwLock<(Vec<[f32; 4]>, Vec<[f32; 5]>)> = std::sync::RwLock::new((Vec::new(), Vec::new()));
+static SHAPED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const PAD_EDGE: f32 = 11.0;
+/// Levels the land at these places (x, z, radius) and wears these paths into it. Call before anything asks for a height.
+pub fn set_land(pads: &[[f32; 3]], paths: Vec<[f32; 5]>) {
+    { let mut l = LAND.write().unwrap_or_else(|e| e.into_inner()); *l = (vec![], vec![]); } SHAPED.store(0, std::sync::atomic::Ordering::Relaxed);
+    let p: Vec<[f32; 4]> = pads.iter().map(|p| [p[0], p[1], p[2], wild_height(p[0], p[1]).max(WATER_LEVEL + 0.7)]).collect(); let n = (!p.is_empty()) as u32 | ((!paths.is_empty()) as u32) << 1; *LAND.write().unwrap_or_else(|e| e.into_inner()) = (p, paths); SHAPED.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+fn level(h: f32, x: f32, z: f32, pads: &[[f32; 4]]) -> f32 { let mut h = h; for p in pads { let k = 1.0 - smoothstep(p[2], p[2] + PAD_EDGE, ((x - p[0]).powi(2) + (z - p[1]).powi(2)).sqrt()); h += (p[3] - h) * k; } h }
+/// 0 off the path, 1 where feet have worn the grass away.
+pub fn wear(x: f32, z: f32) -> f32 {
+    if SHAPED.load(std::sync::atomic::Ordering::Relaxed) & 2 == 0 { return 0.0; } let l = LAND.read().unwrap_or_else(|e| e.into_inner()); let wob = (noise(x * 0.9, z * 0.9, 173) - 0.5) * 0.8 + (noise(x * 0.17, z * 0.17, 179) - 0.5) * 0.9;
+    l.1.iter().map(|s| { let (ax, az, bx, bz) = (s[0], s[1], s[2] - s[0], s[3] - s[1]); let t = (((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz).max(1e-4)).clamp(0.0, 1.0); let d = ((x - ax - bx * t).powi(2) + (z - az - bz * t).powi(2)).sqrt(); 1.0 - smoothstep(s[4] - 0.45, s[4] + 0.45, d + wob) }).fold(0.0, f32::max)
+}
+/// On or beside a path, or on levelled ground: nobody lets a tree grow there.
+pub fn tended(x: f32, z: f32) -> bool { if SHAPED.load(std::sync::atomic::Ordering::Relaxed) == 0 { return false; } wear(x, z) > 0.0 || [(1.3, 0.0), (-1.3, 0.0), (0.0, 1.3), (0.0, -1.3)].iter().any(|(a, b)| wear(x + a, z + b) > 0.3) || LAND.read().unwrap_or_else(|e| e.into_inner()).0.iter().any(|p| (x - p[0]).hypot(z - p[1]) < p[2]) }
+fn land_text(s: String) -> String {
+    let l = LAND.read().unwrap_or_else(|e| e.into_inner()); let mut s = s;
+    if !l.0.is_empty() { let list = l.0.iter().map(|p| format!("vec4<f32>({:?}, {:?}, {:?}, {:?})", p[0], p[1], p[2], p[3])).collect::<Vec<_>>().join(", ");
+        s = s.replacen("fn own_land(h: f32, x: f32, z: f32) -> f32 { return h; }", &format!("fn own_land(h0: f32, x: f32, z: f32) -> f32 {{ var h = h0; var pads = array<vec4<f32>, {n}>({list}); for (var i = 0; i < {n}; i++) {{ let p = pads[i]; h += (p.w - h) * (1.0 - smoothstep(p.z, p.z + {PAD_EDGE:?}, distance(vec2<f32>(x, z), p.xy))); }} return h; }}", n = l.0.len()), 1); }
+    if !l.1.is_empty() { let n = l.1.len(); let a = l.1.iter().map(|p| format!("vec4<f32>({:?}, {:?}, {:?}, {:?})", p[0], p[1], p[2] - p[0], p[3] - p[1])).collect::<Vec<_>>().join(", "); let w = l.1.iter().map(|p| format!("{:?}", p[4])).collect::<Vec<_>>().join(", ");
+        s = s.replacen("fn path_wear(p: vec2<f32>) -> f32 { return 0.0; }", &format!("fn path_wear(p: vec2<f32>) -> f32 {{ var segs = array<vec4<f32>, {n}>({a}); var wide = array<f32, {n}>({w}); if (p.x < {x0:?} || p.x > {x1:?} || p.y < {z0:?} || p.y > {z1:?}) {{ return 0.0; }} let wob = (t_noise(p.x * 0.9, p.y * 0.9, 173u) - 0.5) * 0.8 + (t_noise(p.x * 0.17, p.y * 0.17, 179u) - 0.5) * 0.9; var k = 0.0; for (var i = 0; i < {n}; i++) {{ let s = segs[i]; let t = clamp(dot(p - s.xy, s.zw) / max(dot(s.zw, s.zw), 1e-4), 0.0, 1.0); k = max(k, 1.0 - smoothstep(wide[i] - 0.45, wide[i] + 0.45, distance(p, s.xy + s.zw * t) + wob)); }} return k; }}", x0 = l.1.iter().fold(f32::MAX, |m, p| m.min(p[0].min(p[2]) - p[4] - 2.0)), x1 = l.1.iter().fold(f32::MIN, |m, p| m.max(p[0].max(p[2]) + p[4] + 2.0)), z0 = l.1.iter().fold(f32::MAX, |m, p| m.min(p[1].min(p[3]) - p[4] - 2.0)), z1 = l.1.iter().fold(f32::MIN, |m, p| m.max(p[1].max(p[3]) + p[4] + 2.0))), 1); } s
+}
+/// Ground height, with whatever the game levelled.
+pub fn height(x: f32, z: f32) -> f32 { let h = wild_height(x, z); if SHAPED.load(std::sync::atomic::Ordering::Relaxed) & 1 == 0 { return h; } level(h, x, z, &LAND.read().unwrap_or_else(|e| e.into_inner()).0) }
 /// Ground height: flat under the play floor, rolling hills and mountains outside, a lake basin to the east.
-pub fn height(x: f32, z: f32) -> f32 {
+fn wild_height(x: f32, z: f32) -> f32 {
     if is_sea() { return sea_height(x, z); }
     let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035;
     for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }

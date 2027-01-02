@@ -7,7 +7,8 @@ pub const MAX_PARTICLES: usize = 32768;
 #[repr(C)] #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable, PartialEq)]
 pub struct GpuP { pub pos: [f32; 3], pub age: f32, pub vel: [f32; 3], pub life: f32, pub kind: u32, pub size: f32, pub seed: f32, pub pad: f32 }
 #[derive(Copy, Clone, Debug, PartialEq, Eq)] #[repr(u32)] pub enum Kind { Fire = 0, Smoke = 1, Spark = 2, Dust = 3, /// Water thrown up by a splash or a bow.
-    Spray = 4 }
+    Spray = 4, /// A standing sheet of fire; `size` is its height.
+    Flame = 5 }
 
 pub struct ParticleSystem { rng: Rng, cursor: usize, pending: Vec<(usize, GpuP)>, acc: [f32; 4], pub wind: Vec3, pub spawned: u64 }
 impl ParticleSystem {
@@ -18,7 +19,7 @@ impl ParticleSystem {
         for _ in 0..n {
             let (ang, r) = (self.rng.next() * std::f32::consts::TAU, self.rng.next().sqrt() * spread);
             let v = (d + (a * ang.cos() + b * ang.sin()) * r).normalize() * self.rng.range(speed.0, speed.1);
-            let jitter = Vec3::new(self.rng.range(-1.0, 1.0), self.rng.range(-0.2, 0.2), self.rng.range(-1.0, 1.0)) * 0.12;
+            let jitter = Vec3::new(self.rng.range(-1.0, 1.0), self.rng.range(-0.2, 0.2), self.rng.range(-1.0, 1.0)) * if kind == Kind::Flame { 0.0 } else { 0.12 };
             let p = GpuP { pos: (pos + jitter).into(), age: 0.0, vel: v.into(), life: self.rng.range(life.0, life.1), kind: kind as u32, size: self.rng.range(size.0, size.1), seed: self.rng.next(), pad: 0.0 };
             self.pending.push((self.cursor, p)); self.cursor = (self.cursor + 1) % MAX_PARTICLES; self.spawned += 1;
         }
