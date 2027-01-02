@@ -144,3 +144,11 @@ An open-world village at dusk with five houses, a quest given in conversation, a
 - `timber` houses and `thatch` roofs.
 - Fire as standing sheets of flame instead of glowing puffs; thin smoke lit from below at night.
 - Shields carried across the body; a camera that slides over the shoulder near a wall.
+
+## Movement, light and the browser (2 January, morning)
+
+- Long hair, beards and robe hems hang from small pendulums, so they swing and settle.
+- Soft halos round lamps and fires; chandeliers are lit by their own candles.
+- Each shadow cascade draws only what can reach it, and people cast a simpler version of themselves.
+- The autoplayer hopped at every slope, which also flipped capes; it now jumps only for real obstacles, and stands still while someone speaks to it.
+- Sailor Arcade: six games on one private page (`web/build_site.py`). Checked in Chrome with a software graphics driver only.

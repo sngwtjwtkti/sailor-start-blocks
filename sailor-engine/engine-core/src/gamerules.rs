@@ -816,6 +816,9 @@ impl Bot {
         if s.car.is_none() { if let Some(q) = target { if let Some(path) = self.nav.path(self.nav.beside(Vec2::new(pos.x, pos.z), 1.0), self.nav.beside(Vec2::new(q.x, q.z), 1.8)) { if let Some(w) = path.iter().find(|w| (**w - Vec2::new(pos.x, pos.z)).length() > self.nav.cell * 1.2) { target = Some(Vec3::new(w.x, q.y, w.y)); } } } }
         let mut dir = target.map(|q| { let d = flat(q - pos); if d.length() > 0.3 { d.normalize() } else { Vec3::ZERO } }).unwrap_or(Vec3::ZERO);
         for t in &bot.avoid { for q in g.positions(s, t) { let a = flat(pos - q); let d = a.length(); let r = if s.car.is_some() { 9.0 } else { 4.5 }; if d < r { dir += a.normalize_or(Vec3::X) * (r - d) / r * 2.5; } } }
+        // Someone is talking to us: stand and hear them out, unless there is a fight on.
+        let spoken_to = s.car.is_none() && !press && nearest(&bot.fight).is_none_or(|(d, _)| d > 14.0) && s.ecs.entities().any(|e| Some(e) != s.player && s.actors.get(e).is_some_and(|l| l.features.line.as_ref().is_some_and(|x| x.t < x.secs)) && s.ecs.transforms.get(e).is_some_and(|t| flat(t.position - pos).length() < 3.6));
+        if spoken_to { dir = Vec3::ZERO; }
         let dir = dir.clamp_length_max(1.0);
         if let (Some(car), true) = (s.car, s.helm.is_some()) {
             // Captain: close in, then hold the enemy on the beam and fire; give land a wide berth.

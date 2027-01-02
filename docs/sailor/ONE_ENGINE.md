@@ -16,21 +16,24 @@ Unlike the 6 December gap audit, everything here was measured by building and ru
 
 Green tests hid it: each island passes its own tests, and no test asked whether a game could use the island. That script is now the number to watch.
 
-## State of each system
+## State of each system (updated 2 January 2027, after the Shabbat work)
 
-| System | What exists | Why players do not see it | State |
-| --- | --- | --- | --- |
-| Characters | Rigged CC0 body, hair, eyes, brows | Lived only in the `--drape` / `--hero-render` lab renderer | **Connected**: `player.character` |
-| Clothes | 19 gate-passed sewn garments | Same | **Connected** for one outfit, skinned to the body; no live cloth motion yet |
-| HUD and UI | 10 looks, real fonts, icon set | HUD drew a 3x5 pixel font for every game | **Connected**: HUD uses the game's look, default `clean` |
-| Browser | Player shell | Skipped the game's models, environment, light and plants | **Connected** in code via `stage.rs`; not yet run in a browser |
-| Rigging | Control rig, articulation, retopology (about 9,500 lines) | Nothing in the game path imports them | Island |
-| Animation | Motion synthesis, mocap import | Games use a procedural 17-joint walk | Island; the actor is driven by the 17-joint rig |
-| Physics | Rapier, used for ragdoll, rubble and the car effect | The game world uses its own box and sphere solver | Half connected |
-| Simulation | Fluid, fracture, fibre cloth | Effects only, not available from game data; `cloth.rs` has no caller | Half connected |
-| World building | Terrain, biomes, scene composer | A game world is capped at 60 m half-size and 400 entities | Connected, too small |
-| Props and assets | Shape recipes, 15 library assets, glTF import | A game file cannot reference a glTF model | Half connected |
-| Scripting | Luau host | The game format has no script field | Island |
+"In a game" means a file in `games/` uses it and a frame from that game shows it.
+
+| System | In a game today | Still missing |
+| --- | --- | --- |
+| Characters | 13 rigged, dressed people with grown hair, beards and brows, three distances of detail | Faces read as game faces, not photographs; one body base; no generator for a new face from a sentence |
+| Clothes | Skinned outfits, modern and medieval; capes, flags, banners, hems, hair and beards move | Shirts and trousers are skinned, not simulated; the sewn jacket still fails its gate |
+| Rigging | 68 bones and swing bones on every person | `rig`, `articulate` and `retopo` (about 7,100 lines) still feed no game |
+| Animation | Captured walking, running, turning, talking and swordplay with blending and planted feet | No climbing, swimming, riding or crouching; no clip made from text |
+| Physics | One Rapier world for loose things, ropes, hinges, breakables; cars; ships on waves | Characters use their own controller |
+| Worlds | Open land up to 4 km across, forests, towns, paths, houses with interiors, weather, sea | Built whole at the start, not streamed; no rivers or caves |
+| Props | 105 scanned or modelled pieces with colliders | A new prop needs a library model or a bake; no prop from text in a game |
+| Scripting | Sandboxed Rhai scripts in five shipped games | No debugger |
+| HUD and UI | Ten looks, conversations, health bars, prompts | No menus, inventory or map |
+| Browser | Six games in real Chrome with a software graphics driver | Never run on a real graphics card, a phone or Safari; too heavy for most phones |
+
+`tools/engine_reach.py` on 2 January: 15,078 of 37,556 non-test lines (40%) can be reached by a running game. The other 60% is still unused code. The goal of 80% is not met.
 
 ## What changed in this branch
 
@@ -56,10 +59,9 @@ Green tests hid it: each island passes its own tests, and no test asked whether 
 
 **Rule from now on:** work counts as done only when a game in `games/` uses it and a frame from that game shows it.
 
-## Known visual faults today
+## Known visual faults today (2 January 2027)
 
-- Soil still goes too red at golden hour, and skin in shade is too orange.
-- The face looks stern; brows are too angular.
-- Trousers are loose; the actor's fingers do not move.
-- Trees are stylised blobs next to a realistic person.
-- No real GPU or phone has run any of this. All frames are software Vulkan, so there are no performance numbers for the 237,000-triangle actor, which needs lower-detail versions before phones.
+- Close up, skin lacks the fine colour variation of a photograph, and mouths stay stiff while talking.
+- Medieval fighters wear the same tights and mail in different colours.
+- Fallen people can rest in stiff poses.
+- No real GPU or phone has run any of this. All frames come from software Vulkan, so there are no frame rate numbers.
