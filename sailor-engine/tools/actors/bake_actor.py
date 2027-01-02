@@ -67,11 +67,12 @@ def load_rgba(path):
     if i.shape[2] == 3: i = np.dstack([i, np.full(i.shape[:2], 255, np.uint8)])
     return i[:, :, [2, 1, 0, 3]]
 
-def subdivide(attrs, t, edge):
+def subdivide(attrs, t, edge, fixed=None):
     """Split the longest edges until every edge of `attrs[0]` is under `edge`; attributes interpolate linearly."""
     for _ in range(9):
         p = attrs[0]; e = np.stack([np.linalg.norm(p[t[:, k]] - p[t[:, (k + 1) % 3]], axis=1) for k in range(3)], 1)
         split = {}; E = np.sort(np.stack([t, np.roll(t, -1, 1)], 2), 2); long = e > edge
+        if fixed is not None: long &= ~np.isin(E[:, :, 0].astype(np.int64) * 10 ** 7 + E[:, :, 1], fixed)     # edges shared with a mesh that is not being split
         if not long.any(): break
         keys = E[long]; uniq, inv = np.unique(keys, axis=0, return_inverse=True); base = len(p); inv = inv.reshape(-1)
         mid = np.full(e.shape, -1); mid[long] = base + inv
@@ -91,9 +92,9 @@ def split_uv(pos, vt, tris):
     u, inv = np.unique(tris.reshape(-1, 2), axis=0, return_inverse=True)
     return pos[u[:, 0]], vt[u[:, 1]], inv.reshape(-1, 3), u[:, 0]
 
-def bump(img, strength):
+def bump(img, strength, broad=6):
     """Fine relief from a photograph: pores, weave and creases are darker than their surroundings."""
-    l = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32); h = cv2.GaussianBlur(l, (0, 0), 0.8) - cv2.GaussianBlur(l, (0, 0), 6); h = np.clip(h, -18, 18) / 18
+    l = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32); h = cv2.GaussianBlur(l, (0, 0), 0.8) - cv2.GaussianBlur(l, (0, 0), broad); h = np.clip(h, -18, 18) / 18
     gx = cv2.Sobel(h, cv2.CV_32F, 1, 0, ksize=3) * strength; gy = cv2.Sobel(h, cv2.CV_32F, 0, 1, ksize=3) * strength; n = np.dstack([-gx, gy, np.ones_like(gx)]); n /= np.linalg.norm(n, axis=2, keepdims=True); return ((n * 0.5 + 0.5) * 255).round().astype(np.uint8)
 
 class Out:
@@ -277,9 +278,11 @@ def main():
     keep = ~hid[bt].all(1); bp, buv, t2, src = split_uv(tuck, vt, tris[keep]); bn = body_n[src]
     lips = sample(np.dstack([cv2.imread(f'{M}/textures/mpfb_lips.jpg', 0)] * 3), buv)[:, 0] / 255
     attrs = [bp, bn, buv, W[src], (0.50 - 0.18 * lips)[:, None]]; face = (bp[t2][:, :, 1].min(1) > neck - 0.03)
-    fa, ft = subdivide([x for x in attrs], t2[face], 0.0045)        # a denser face, rounded off along its normals (Phong tessellation)
+    ekey = lambda q: np.sort(np.concatenate([q[:, [0, 1]], q[:, [1, 2]], q[:, [2, 0]]]), 1).astype(np.int64) @ np.array([10 ** 7, 1]); shared = np.intersect1d(ekey(t2[face]), ekey(t2[~face]))
+    fa, ft = subdivide([x for x in attrs], t2[face], 0.0045, shared)        # a denser face, rounded off along its normals (Phong tessellation)
     n0 = len(bp); nn = fa[1] / np.linalg.norm(fa[1], axis=1, keepdims=True); ht = cKDTree(bp); dd, ii = ht.query(fa[0][n0:], 3); pr = np.stack([fa[0][n0:] - ((fa[0][n0:] - bp[ii[:, k]]) * bn[ii[:, k]]).sum(1)[:, None] * bn[ii[:, k]] for k in range(3)], 0); wq = 1 / (dd.T + 1e-3) ** 2
-    fa[0][n0:] += 0.35 * ((pr * wq[:, :, None]).sum(0) / wq.sum(0)[:, None] - fa[0][n0:]); bp, bn, buv, bw, rg = fa; bn = nn; t2 = np.concatenate([t2[~face], ft])
+    ek = np.sort(np.concatenate([ft[:, [0, 1]], ft[:, [1, 2]], ft[:, [2, 0]]]), 1); eu, ec = np.unique(ek, axis=0, return_counts=True); inner = np.ones(len(fa[0])); inner[np.unique(eu[ec == 1])] = 0; inner = inner[n0:, None]     # the border to the coarser neck stays on its straight edges, or slits open there
+    fa[0][n0:] += 0.35 * inner * ((pr * wq[:, :, None]).sum(0) / wq.sum(0)[:, None] - fa[0][n0:]); bp, bn, buv, bw, rg = fa; bn = nn; t2 = np.concatenate([t2[~face], ft])
     out.add('body', bp, bn, SKIN, np.c_[place(buv, None), rg, np.ones(len(bp))], pack(bw), t2, 1)
     # only the skin that is still on the body is kept in the picture
     m = np.zeros(skin_img.shape[:2], np.uint8); S = skin_img.shape[0]; cv2.fillPoly(m, list((np.c_[buv[:, 0], 1 - buv[:, 1]][t2] * S).astype(np.int32)), 255); m = cv2.dilate(m, np.ones((25, 25), np.uint8)); skin_img = np.where(m[:, :, None] > 0, skin_img, skin_img[m > 0].mean(0).astype(np.uint8))
@@ -287,7 +290,7 @@ def main():
     isl = np.zeros_like(m); cv2.fillPoly(isl, list((np.c_[buv[:, 0], 1 - buv[:, 1]][t2] * S).astype(np.int32)), 255); rim = cv2.dilate(255 - isl, np.ones((25, 25), np.uint8)) > 0
     med = cv2.medianBlur(skin_img, 31); fleck = rim & (skin_img.astype(int).sum(2) < med.astype(int).sum(2) - 60) & (med.astype(int).sum(2) > 330); fleck = cv2.dilate(fleck.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0; skin_img = np.where(fleck[:, :, None], med, skin_img)
     if R.get('skin_tint'): skin_img = np.clip(skin_img * np.array(R['skin_tint']), 0, 255).astype(np.uint8)
-    skin_nrm = bump(skin_img, 0.16)
+    skin_nrm = bump(skin_img, 0.10, 2.6); SC = []
 
     def proxy(kind, name, slot, region, layer=3, tex=None, tint=None, rough=0.5, lift=0.0, gain=1.0):
         d0 = f'{a.assets}/{kind}/{name}'; p = fit(f'{d0}/{name}.mhclo', base); _, uv, t = read_obj(f'{d0}/{name}.obj')
@@ -311,13 +314,44 @@ def main():
         if kind == 'hair':                                            # long hair below the skull follows the neck and upper back
             w = np.zeros((len(p2), len(names))); k = smoothstep(chin - 0.16, chin + 0.01, p2[:, 1]); w[:, ix['head']] = k; w[:, ix['spine_03']] = (1 - k) * 0.6; w[:, ix['neck_01']] = (1 - k) * 0.4; jw = pack(w)
         out.add(kind, p2, vn[src], region, np.c_[place(u2, sl), np.full(len(p2), rough), np.ones(len(p2))], jw, t2, layer)
-    if R.get('hair'): proxy('hair', R['hair']['name'], (0, 0, 1024), HAIR, tint=R['hair'].get('tint'), rough=0.42, gain=1.15)
-    proxy('eyebrows', R['brows'], (1024, 1024, 512), CLOTH, tint=R.get('brow_color'), rough=0.8, lift=0.0006, gain=1.3)
+    # Hair: grown strand by strand (groom.py) through the volume of a CC0 hair shape.
+    import groom; rng = np.random.default_rng(11); RB = {'eyebrows': 8}; H = R.get('hair')
+    def card_weights(p2, long): return rigid(len(p2), 'head') if not long else pack(np.stack([(k := smoothstep(chin - 0.16, chin + 0.01, p2[:, 1])) * (i == ix['head']) + (1 - k) * (0.6 * (i == ix['spine_03']) + 0.4 * (i == ix['neck_01'])) for i in range(len(names))], 1))
+    if H:
+        d0 = f"{a.assets}/hair/{H['name']}"; hp = fit(f"{d0}/{H['name']}.mhclo", base); _, huv, ht = read_obj(f"{d0}/{H['name']}.obj"); img = load_rgba(sorted(glob.glob(f'{d0}/*diffuse.png') + [f for f in glob.glob(f'{d0}/*.png') if 'normal' not in f])[0]); centre = heads[ix['head']] + [0, 0.10, 0.02]
+        hn = normals(hp, ht[:, :, 0]); o = hp - centre; hn[(hn * o).sum(1) < 0] *= -1; _, nb = cKDTree(hp).query(hp, 20)
+        for _ in range(2): hn = groom.unit(hn[nb].mean(1))
+        kind = H.get('cut') or {'short04': 'crop', 'afro01': 'afro'}.get(H['name']) or ('long' if H['name'][:4] in ('long', 'bob0', 'bob') or H['name'][:3] == 'bob' else 'short'); put(groom.strips(1024, H['tint'], rng), 0, 0, 1024)
+        p3, u3, t3, s3 = split_uv(hp, huv, ht); hm = (bp[:, 1] > chin - 0.02)
+        if kind == 'long':
+            bob = H['name'][:3] == 'bob'; path, nn, wd, f = groom.traced(p3, hn[s3], u3, t3, img[:, :, 3], H.get('count', 2600 if not bob else 2400), 11 if not bob else 8, rng, 0.0062, 0.010); ao = 0.6 + 0.4 * np.clip(f * 2.5, 0, 1); near = p3[p3[:, 1] > heads[ix['eye_l']][1] + 0.03]; SC.append((bp, buv, t2, np.where(bp[:, 1] > heads[ix['eye_l']][1] + 0.05, np.clip(cKDTree(near).query(bp)[0] - 0.006, 0, 1), 1.0)))
+        else:
+            vol = groom.volume(p3, u3, t3, img[:, :, 3]); ts = t2[hm[t2].all(1)]; path, nn, wd, thick = groom.short(bp, bn, ts, vol, centre, kind, rng, heads[ix['eye_l']][1], H.get('comb', 'side')); ao = np.broadcast_to(np.interp(np.linspace(0, 1, path.shape[1]), [0, 0.5, 1], [0.35, 0.8, 1.0]), path.shape[:2])
+            # the scalp under it takes the colour of the roots, so no skin shows between strands
+            root = cKDTree(path[:, 0]).query(bp)[0]; SC.append((bp, buv, t2, root))
+        c, n, u, tt, v, who = groom.ribbon(path, nn, wd, rng.integers(0, groom.STRIPS, len(path)).astype(float), rng, 0.0 if kind != 'crop' else 0.3, 1.0); u = np.c_[u[:, 0], u[:, 1]] * 0.996 + 0.002
+        RB['hair'] = path.shape[1] * 2; out.add('hair', c, n, HAIR, np.c_[u * 0.5, np.full(len(c), 0.42), np.repeat(ao.reshape(-1), 2)], card_weights(c, kind == 'long'), tt, 3)
+        if kind == 'long':                                            # the old shell stays underneath, dark, as the mass of hair one sees between strands
+            put(np.dstack([np.full((64, 64, 3), [int(int(H['tint'][i:i + 2], 16) * 0.55) for i in (1, 3, 5)], np.uint8), np.full((64, 64), 255, np.uint8)]), 2048 - 64, 1024, 64) if False else None
+            al = cv2.resize(img[:, :, 3], (512, 512), interpolation=cv2.INTER_AREA); sh = np.dstack([np.full((512, 512, 3), [int(int(H['tint'][i:i + 2], 16) * 0.5) for i in (1, 3, 5)], np.uint8), al]); sl = put(sh, 1536, 1536, 512); q = p3 - hn[s3] * 0.0035
+            out.add('undercoat', q, hn[s3], HAIR, np.c_[place(u3, sl), np.full(len(q), 0.6), np.full(len(q), 0.45)], card_weights(q, True), t3, 3)
+    # Eyebrows: single hairs, moved by the same bindings as the skin below them.
+    d0 = f"{a.assets}/eyebrows/{R['brows']}"; clo = f"{d0}/{R['brows']}.mhclo"; p0 = fit(clo, base); _, uv, t = read_obj(f"{d0}/{R['brows']}.obj"); al = load_rgba(sorted(f for f in glob.glob(f'{d0}/*.png') if 'normal' not in f)[0])[:, :, 3]; vn = normals(p0, t[:, :, 0]); vn[vn[:, 2] < 0] *= -1; p3, u3, t3, s3 = split_uv(p0, uv, t)
+    path, nn, wd, (bf, bb) = groom.brows(p3, vn[s3], u3, t3, al, rng, R.get('brow_hairs', 520)); put(groom.strips(512, R.get('brow_color', '#2a1e16'), rng, 7, 0.5), 1024, 1024, 512); c, n, u, tt, v, who = groom.ribbon(path, nn, wd, rng.integers(0, groom.STRIPS, len(path)).astype(float), rng, roll=0.3)
+    bm = np.zeros(skin_img.shape[:2], np.float32); _, bi = cKDTree(bp).query(path[:, :3].reshape(-1, 3)); bxy = np.c_[buv[bi, 0], 1 - buv[bi, 1]] * skin_img.shape[0]; np.add.at(bm, (bxy[:, 1].astype(int).clip(0, bm.shape[0] - 1), bxy[:, 0].astype(int).clip(0, bm.shape[1] - 1)), 1.0); bm = cv2.GaussianBlur(bm, (0, 0), 3.2); bm = np.clip(bm / max(np.percentile(bm[bm > 1e-3], 85), 1e-6), 0, 1)[:, :, None] * 0.55; skin_img = np.clip(skin_img * (1 - bm) + np.array([int(R.get('brow_color', '#2a1e16')[i:i + 2], 16) for i in (1, 3, 5)]) * bm, 0, 255).astype(np.uint8)
+    moved = {id(D): fit(clo, base + D) - p0 for D in FD.values()}; fw = (face_weights(p0, lambda n: moved[id(FD[n])])[s3][t3[bf]] * bb[:, :, None]).sum(1)[who]; jw = np.zeros((len(c), len(names))); jw[:, -len(FB):] = fw; jw[:, ix['head']] = 1 - fw.sum(1)
+    out.add('eyebrows', c, n, HAIR, np.c_[np.array([0.5, 0.5]) + (u * 0.996 + 0.002) * 0.25, np.full(len(c), 0.7), np.ones(len(c))], pack(jw), tt, 3)
     proxy('eyelashes', R.get('lashes', 'eyelashes01'), (1536, 1024, 512), CLOTH, tint='#15100d', rough=0.7, gain=1.2)
     proxy('eyes', 'high-poly', (0, 1024, 1024), CLOTH, tex=f"{a.assets}/eyes/materials/{R['eyes']}.png", rough=0.12)
     proxy('teeth', 'teeth_base', (1024, 1536, 512), CLOTH, rough=0.25)
+    for (q, quv, qt, root) in SC:                                     # paint the scalp
+        S = skin_img.shape[0]; m = np.zeros((S, S), np.float32); w = 1 - smoothstep(0.003, 0.010, root); xy = np.c_[quv[:, 0], 1 - quv[:, 1]] * S
+        for k in np.flatnonzero(w[qt].max(1) > 0.02): cv2.fillConvexPoly(m, xy[qt[k]].round().astype(np.int32), float(w[qt[k]].mean()))
+        m = cv2.GaussianBlur(m, (0, 0), 5)[:, :, None] * 0.92; c = np.array([int(H['tint'][i:i + 2], 16) for i in (1, 3, 5)]) * 0.6; skin_img = np.clip(skin_img * (1 - m) + c * m, 0, 255).astype(np.uint8)
     R['_sole'] = sole
 
+    for q in out.parts:
+        if q['name'] in ('hair', 'eyebrows') and q['name'] in RB: q['ribbon'] = RB[q['name']]
     out.regroup(split_twist, n_bones)
     P, N, C = np.concatenate(out.P), np.concatenate(out.N), np.concatenate(out.C); Rg, J, Wt, T = np.concatenate(out.R), np.concatenate(out.J), np.concatenate(out.W), np.concatenate(out.T)
     sole = R.get('_sole', 0.0); P[:, 1] += sole; heads[:, 1] += sole; tails[:, 1] += sole

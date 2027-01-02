@@ -17,7 +17,7 @@
  ],
  "hair": {
   "name": "long01",
-  "tint": "#5a3820"
+  "tint": "#5f4431"
  },
  "brows": "eyebrow006",
  "brow_color": "#4a3324",
@@ -84,5 +84,6 @@
    ],
    "color": "#e6ddcc"
   }
- ]
+ ],
+ "brow_hairs": 260
 }

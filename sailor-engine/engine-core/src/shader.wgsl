@@ -321,14 +321,14 @@ fn micro_hash(c: vec3<i32>, seed: u32) -> f32 {
     var h = (bitcast<u32>(c.x)*374761393u) ^ (bitcast<u32>(c.y)*668265263u) ^ (bitcast<u32>(c.z)*2246822519u) ^ seed;
     h = (h ^ (h >> 13u))*1274126177u; return f32(h & 65535u)/65535.0;
 }
-fn micro_relief(p: vec3<f32>, lips: bool) -> f32 {
-    if (lips) { return -0.000018*pow(0.5+0.5*sin(p.x*18000.0+sin(p.y*1600.0)*0.7),8.0); }
-    let q=p*2200.0; let c=vec3<i32>(floor(q)); var nearest=4.0;
+fn micro_slope(p: vec3<f32>, lips: bool) -> vec3<f32> { // how the surface height changes per metre: pores about half a millimetre apart, creases on the lips
+    if (lips) { let a = p.x*18000.0+sin(p.y*1600.0)*0.7; return vec3<f32>(-0.000018*8.0*pow(0.5+0.5*sin(a),7.0)*0.5*cos(a)*18000.0, 0.0, 0.0); }
+    let q=p*2200.0; let c=vec3<i32>(floor(q)); var nearest=4.0; var to=vec3<f32>(0.0);
     for (var x=-1; x<=1; x++) { for (var y=-1; y<=1; y++) { for (var z=-1; z<=1; z++) {
-        let a=c+vec3<i32>(x,y,z); let centre=vec3<f32>(a)+vec3<f32>(micro_hash(a,31u),micro_hash(a,47u),micro_hash(a,59u));
-        nearest=min(nearest,dot(q-centre,q-centre));
+        let a=c+vec3<i32>(x,y,z); let d=q-(vec3<f32>(a)+vec3<f32>(micro_hash(a,31u),micro_hash(a,47u),micro_hash(a,59u)));
+        if (dot(d,d)<nearest) { nearest=dot(d,d); to=d; }
     } } }
-    return -0.000012*exp(-nearest*24.0);
+    return to*(0.000016*40.0*2200.0*exp(-nearest*20.0));
 }
 // Energy-normalized longitudinal R/TT/TRT fibre approximation with separate azimuth lobes and pigment absorption.
 // This is a real-time cylinder model, not measured multiple scattering or a path-traced Marschner BSDF.
@@ -345,7 +345,8 @@ fn hair_spec(n: vec3<f32>, tangent: vec3<f32>, l: vec3<f32>, v: vec3<f32>, base:
     let absorption = -log(max(base,vec3<f32>(0.002)));
     let f = 0.046 + 0.954 * pow(1.0-sqrt(max((1.0+az)*0.5,0.0)),5.0);
     let visibility = sqrt(max(1.0-sl*sl,0.0));
-    return (vec3<f32>(r*f) + exp(-absorption*0.65)*tt*(1.0-f)*(1.0-f) + exp(-absorption*1.4)*trt*f*(1.0-f)*(1.0-f)) * visibility * 0.18;
+    let own = base / max(max(base.r, max(base.g, base.b)), 0.02); // neighbouring strands catch and tint part of the mirror light
+    return (mix(vec3<f32>(1.0), own, 0.45)*(r*f) + exp(-absorption*0.65)*tt*(1.0-f)*(1.0-f) + exp(-absorption*1.4)*trt*f*(1.0-f)*(1.0-f)) * visibility * 0.12;
 }
 // Pre-integrated curved-surface diffusion, CPU-authored RGB profile in material layer 13.
 const SKIN_LUT_LAYER: i32 = 17;
@@ -436,10 +437,11 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let scan_on = world_tri && dl >= 18;
     let fine_mix = select(0.0, 1.0, scan_on);
     // Uniform derivative evaluation avoids derivative-uniformity violations across material boundaries.
-    let mh=micro_relief(i.obj,region==13);
-    let wx=dpdx(i.world); let wy=dpdy(i.world); let hx=dpdx(mh); let hy=dpdy(mh);
-    let r1=cross(wy,n); let r2=cross(n,wx); let det=dot(wx,r1);
-    let micro_n=normalize(n-(hx*r1+hy*r2)/select(0.000001,det,abs(det)>0.000001));
+    let wx=dpdx(i.world); let wy=dpdy(i.world); let ox=dpdx(i.obj); let oy=dpdy(i.obj); var micro=vec3<f32>(0.0);
+    if (humanoid && (region==0 || region==13)) { // pores, only where a pixel is small enough to hold them
+        let seen=1.0-smoothstep(0.00016,0.00065,max(length(ox),length(oy)));
+        if (seen>0.0) { let sl=micro_slope(i.obj,region==13); let r1=cross(wy,n); let r2=cross(n,wx); let det=dot(wx,r1); if (abs(det)>1e-12) { micro=-(dot(sl,ox)*r1+dot(sl,oy)*r2)/det*seen; let ml=length(micro); micro*=min(1.0,0.5/max(ml,1e-5)); } }
+    }
     var skin = false; var hair = false; var cornea = false;
     if (humanoid) {
         let tint = array<vec3<f32>, 5>(vec3<f32>(0.11, 0.06, 0.035), vec3<f32>(1.0), pow(i.color.rgb, vec3<f32>(2.2)), vec3<f32>(0.10, 0.12, 0.17), vec3<f32>(0.07, 0.055, 0.05));
@@ -516,7 +518,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         if (region == 8) { skin=false; base=vec3<f32>(0.65,0.51,0.30); roughness=0.48; metallic=0.15; }
         if (region == 9) { skin=false; base=vec3<f32>(0.055,0.012,0.009); roughness=0.7; n=normalize(i.normal); }
         if (region >= 10 && region <= 12) { skin=false; base=i.tangent.xyz; roughness=i.tangent.w; metallic=0.0; orm=vec3<f32>(1.0); n=normalize(i.normal); }
-        if (skin && pic == 0) { n=normalize(mix(n,micro_n,0.25+g.ambient.w*0.5)); }
+        if (skin && pic == 0) { n=normalize(n+micro*(0.25+g.ambient.w*0.5)); }
         if (pic > 0) {
             let at = i32(round(i.color.r)) + pic - 1; let t = textureSampleGrad(actor_map, material_sampler, i.tangent.xy, at, pic_dx * 0.7, pic_dy * 0.7);
             if (pic == 3) { if (cut_away(t.a, 0.5, i.clip.xy)) { discard; } }
@@ -525,7 +527,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
             var tu = (pos_dx * pic_dy.y - pos_dy * pic_dx.y) * sgn; var tv = (pos_dy * pic_dx.x - pos_dx * pic_dy.x) * sgn; tu -= gn * dot(tu, gn); tv -= gn * dot(tv, gn);
             let lu = length(tu); let lv = length(tv); n = face;
             if (lu > 1e-9 && lv > 1e-9) { let m = textureSampleGrad(actor_normal, material_sampler, i.tangent.xy, at, pic_dx * 0.7, pic_dy * 0.7).xyz * 2.0 - 1.0; n = normalize(tu / lu * m.x - tv / lv * m.y + face * max(m.z, 0.2)); strand = tv / lv; }
-            if (hair) { n = face; }
+            if (hair) { n = face; } if (skin) { n = normalize(n + micro * 0.8); }
         }
     }
     if (world_tri) {
@@ -643,7 +645,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     let sun_vis = visibility(i.world + normalize(i.normal) * 0.04, ndl, normalize(i.normal));
     var direct = shade(n, v, l, base, roughness, metallic, f0, coat);
     if (skin) { direct = skin_light(n,v,l,base,roughness,curvature); }
-    if (hair) { direct = base * sqrt(max(1.0-pow(dot(normalize(strand),l),2.0),0.0)) * 0.12 / 3.14159265; }
+    if (hair) { direct = base * sqrt(max(1.0-pow(dot(normalize(strand),l),2.0),0.0)) * 0.30 / 3.14159265; }
     var c = direct * g.sun_color.rgb * sun_vis;
     var diffuse_irradiance=vec3<f32>(0.0);
     let thickness=select(skin_thickness(i.obj,region),4.0,pic>0);
@@ -656,7 +658,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     if (leaf) { c += base * select(vec3<f32>(1.0, 0.93, 0.80), vec3<f32>(1.15, 1.25, 0.55), base.g > base.r) * max(dot(-n, l), 0.0) * 0.42 * g.sun_color.rgb * sun_vis / 3.14159265; } // light through the blade
     // Leaves transmit sunlight when backlit and catch a rim along their silhouettes.
     if (hair) {
-        c += hair_spec(n, strand, l, v, base, g.ambient.w) * g.sun_color.rgb * sun_vis;
+        c += hair_spec(n, strand, l, v, base, g.ambient.w) * g.sun_color.rgb * sun_vis * orm.r;
     }
     // Optical highlights use the actual specular BRDF, not artificial painted/boosted catchlights.
     if (foliage) { c += base * g.sun_color.rgb * foliage_rim(dot(-v, l), ndv) * mix(0.35, 1.0, sun_vis); }
@@ -667,7 +669,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         if (reach > 0.0) {
             var local = shade(n, v, ll, base, roughness, metallic, f0, coat);
             if (skin) { local = skin_light(n,v,ll,base,roughness,curvature); }
-            if (hair) { local = base * sqrt(max(1.0-pow(dot(normalize(strand),ll),2.0),0.0)) * 0.12 / 3.14159265; }
+            if (hair) { local = base * sqrt(max(1.0-pow(dot(normalize(strand),ll),2.0),0.0)) * 0.30 / 3.14159265; }
             c += local * lt.color_intensity.rgb * reach;
             if(skin){diffuse_irradiance+=vec3<f32>(0.972)*max(dot(n,ll),0.0)/3.14159265*lt.color_intensity.rgb*reach;}
             if (hair) { c += hair_spec(n, strand, ll, v, base, g.ambient.w) * lt.color_intensity.rgb * reach; }

@@ -9,7 +9,8 @@ use std::sync::{atomic::{AtomicU32, Ordering}, Arc, Mutex};
 struct BoneDef { name: String, parent: Option<usize>, head: [f32; 3], tail: [f32; 3], /// Face bones only: the full turn about the left-right axis, and the full shift.
     #[serde(default)] turn: f32, #[serde(default)] shift: [f32; 3] }
 #[derive(Clone, Debug, serde::Deserialize)]
-pub struct Part { pub name: String, pub verts: usize, pub tris: usize }
+pub struct Part { pub name: String, pub verts: usize, pub tris: usize, /// Hair: vertices per ribbon.
+    #[serde(default)] pub ribbon: usize }
 #[derive(Clone, Debug, serde::Deserialize)]
 struct Image { name: String, bytes: usize }
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -66,12 +67,23 @@ impl Actor {
             for (f, more) in [("index", 0.8f32), ("middle", 1.0), ("ring", 1.15), ("pinky", 1.3)] { for (j, deg) in [("01", 22.0f32), ("02", 30.0), ("03", 20.0)] { if let Ok(b) = at(&format!("{f}_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, (deg * more).to_radians()); } } }
             for j in ["02", "03"] { if let Ok(b) = at(&format!("thumb_{j}_{s}")) { curl[b] = Quat::from_axis_angle(axis, 0.22); } }
             for (k, c) in curl.iter().enumerate() { if names[k].ends_with(&format!("_{s}")) { fist[k] = Quat::from_scaled_axis(c.to_scaled_axis() * 2.9); } }
+            // The body is modelled with its fingers fanned out. At rest they lie almost side by side, and the thumb hangs next to the index finger.
+            for f in ["index", "ring", "pinky"] { if let (Ok(b), Ok(n)) = (at(&format!("{f}_01_{s}")), at(&format!("{f}_02_{s}"))) { let d = head[n] - head[b]; let flat = (d - palm * d.dot(palm)).normalize_or(along); let close = Quat::IDENTITY.slerp(Quat::from_rotation_arc(flat, along), 0.72); curl[b] *= close; fist[b] *= close; } }
+            if let (Ok(b), Ok(n)) = (at(&format!("thumb_01_{s}")), at(&format!("thumb_02_{s}"))) { let d = (head[n] - head[b]).normalize_or(along); curl[b] = Quat::IDENTITY.slerp(Quat::from_rotation_arc(d, (along * 0.9 + palm * 0.35 + d * 0.3).normalize_or(along)), 0.62); }
             // The thumb goes the other way round the handle, across the fingers.
             let handle = -knuckles; let way = { let d = (head[th] - head[a]).normalize_or(Vec3::X); if handle.cross(d).dot(along) < 0.0 { -handle } else { handle } }; for (j, r) in [("01", 0.25f32), ("02", 0.75), ("03", 0.85)] { if let Ok(b) = at(&format!("thumb_{j}_{s}")) { fist[b] = Quat::from_axis_angle(way, r); } } } }
         let ends = |b: &str| match &b[..b.len().saturating_sub(2)] { "upperarm" => Some(("lowerarm", 0.75f32)), "thigh" => Some(("calf", 0.8)), _ => None };
         let root_of = names.iter().map(|n| { let b = n.strip_suffix("_root")?; let (e, share) = ends(b)?; let i = at(b).ok()?; let c = at(&format!("{e}{}", &b[b.len() - 2..])).ok()?; Some((i, (head[c] - head[i]).try_normalize()?, share)) }).collect();
         let moves = h.bones.iter().map(|x| (x.turn, x.shift.into())).collect(); let face = crate::face::Bones::find(&|n| at(n).ok());
         Ok(Self { moves, face, name: h.name, root_of, vertices, indices, parts: h.parts, images: { let mut o = po; h.images.into_iter().map(|x| { let d = b[o..o + x.bytes].to_vec(); o += x.bytes; (x.name, d) }).collect() }, parent: h.bones.iter().map(|x| x.parent).collect(), hip: at("pelvis")?, names, head, curl, fist, thigh, calf, foot, leg })
+    }
+    pub fn level(&self, l: usize) -> Vec<u32> {
+        let pos: Vec<[f32; 3]> = self.vertices.iter().map(|v| v.pos).collect(); let (mut vo, mut to, mut out) = (0u32, 0usize, vec![]);
+        for p in &self.parts { let tri = &self.indices[to..to + p.tris * 3]; let fine = matches!(p.name.as_str(), "teeth" | "eyelashes"); // behind closed lips, finer than a pixel
+            if p.ribbon > 0 { let keep = if l == 1 { 2 } else { 4 }; out.extend(tri.chunks_exact(3).filter(|t| (t[0] - vo) as usize / p.ribbon % keep == 0).flatten().copied()); }
+            else if !(fine && l == 2) { out.extend(crate::cull::cluster_lod(&pos, tri, if p.name == "eyes" { 0.002 } else if l == 1 { 0.008 } else { 0.022 })); }
+            vo += p.verts as u32; to += p.tris * 3; }
+        out
     }
     /// A face bone's full move: turn about the left-right axis (radians) and shift (metres).
     pub fn face_move(&self, b: usize) -> (f32, Vec3) { self.moves[b] }
@@ -156,6 +168,8 @@ pub fn game_meshes(p: &crate::game::Project) -> Vec<(Vec<Vertex>, Vec<u32>)> {
     let first = crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32; m.extend(crate::gamecloth::slots(p, first));
     crate::prop::prepare(p, crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32); m
 }
+/// Simpler versions of an actor for the middle distance and for far away: joined-up skin and cloth, and every second or fourth ribbon of hair.
+pub fn lods_of(mesh: u32) -> Option<Vec<Vec<u32>>> { if !is_actor_mesh(mesh) { return None; } let n = CAST.lock().unwrap().get((mesh - FIRST.load(Ordering::Relaxed)) as usize)?.clone(); load(&n).ok().map(|a| vec![a.level(1), a.level(2)]) }
 /// One RGBA picture pair for the texture array: colour (alpha cuts hair into strands) and surface normal.
 pub struct Picture { pub albedo: Vec<u8>, pub normal: Vec<u8> }
 /// Every picture of every actor in the game, LAYERS per actor in cast order: whose, and which.
@@ -176,6 +190,8 @@ pub fn mesh_of(name: &str) -> Option<u32> { CAST.lock().unwrap().iter().position
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn far_away_people_are_simpler_but_whole() { for n in ["ava", "victor", "nia"] { let a = load(n).unwrap(); let (full, near, far) = (a.indices.len(), a.level(1), a.level(2)); assert!(near.len() * 2 < full && far.len() * 5 < full, "{n}: {full} {} {}", near.len(), far.len());
+        for l in [near, far] { let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN); for i in l { let p = Vec3::from(a.vertices[i as usize].pos); lo = lo.min(p); hi = hi.max(p); } let all = a.vertices.iter().fold((Vec3::MAX, Vec3::MIN), |m, v| (m.0.min(v.pos.into()), m.1.max(v.pos.into()))); assert!((lo - all.0).abs().max_element() < 0.03 && (hi - all.1).abs().max_element() < 0.03, "{n}: {lo} {hi} {all:?}"); } } }
     fn ava() -> Arc<Actor> { load("ava").expect("the built-in actor loads") }
     #[test] fn the_actor_is_a_dressed_person() {
         let a = ava(); let (lo, hi) = a.vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), v| (l.min(v.pos.into()), h.max(v.pos.into())));

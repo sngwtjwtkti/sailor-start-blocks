@@ -35,5 +35,10 @@
   "cheek/r-cheek-volume-incr": 0.3,
   "eyebrows/eyebrows-trans-up": 0.3
  },
- "height": 1.76
+ "height": 1.76,
+ "iris": [
+  0.7,
+  0.72,
+  0.75
+ ]
 }

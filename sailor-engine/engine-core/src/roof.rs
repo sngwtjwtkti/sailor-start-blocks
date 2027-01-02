@@ -103,10 +103,13 @@ fn finish(h: &HouseSpec, m: [Mesh; LOOKS]) -> Vec<Part> { m.into_iter().zip(look
 fn speck() -> (Vec<Vertex>, Vec<u32>) { let mut m = Mesh::default(); m.quad([Vec3::Y * -50.0, Vec3::new(1e-4, -50.0, 0.0), Vec3::new(1e-4, -50.0, 1e-4), Vec3::new(0.0, -50.0, 1e-4)]); (m.v, m.i) }
 
 /// The meshes of every roof in the game, `LOOKS` per house.
-pub fn meshes(p: &Project) -> Vec<(Vec<Vertex>, Vec<u32>)> { let night = p.environment.as_ref().is_some_and(|e| crate::environment::nightness(e) > 0.3); p.world.houses.iter().enumerate().flat_map(|(k, h)| parts(h, k as i32 + 1, night)).map(|x| x.mesh).collect() }
+pub fn meshes(p: &Project) -> Vec<(Vec<Vertex>, Vec<u32>)> { *RANGE.lock().unwrap() = (first_mesh(p), (p.world.houses.len() * LOOKS) as u32); let night = p.environment.as_ref().is_some_and(|e| crate::environment::nightness(e) > 0.3); p.world.houses.iter().enumerate().flat_map(|(k, h)| parts(h, k as i32 + 1, night)).map(|x| x.mesh).collect() }
 /// Things to put in the world for them: where the land lifts them to, and how they are drawn.
 pub fn things(p: &Project) -> Vec<(f32, crate::ecs::Renderable)> { let first = first_mesh(p); p.world.houses.iter().enumerate().flat_map(|(k, h)| { let lift = if p.world.open { crate::terrain::height(h.at[0], h.at[2]) } else { 0.0 };
     looks(h).into_iter().enumerate().map(move |(j, (s, color, glow))| (lift, crate::ecs::Renderable { mesh_id: first + (k * LOOKS + j) as u32, material_id: if glow { crate::material::GLOW_MATERIAL } else { s.material() }, color })) }).collect() }
+static RANGE: std::sync::Mutex<(u32, u32)> = std::sync::Mutex::new((0, 0));
+/// Roofs are never simplified: merging neighbouring slates would leave holes.
+pub fn is_roof(mesh: u32) -> bool { let (a, n) = *RANGE.lock().unwrap(); mesh >= a && mesh < a + n }
 /// Number of the first roof mesh: roofs follow the game's shape recipes, so the number depends on the project alone.
 pub fn first_mesh(p: &Project) -> u32 { crate::sdfmodel::FIRST_MODEL_MESH + 2 * p.models.len() as u32 }
 

@@ -574,7 +574,7 @@ impl Scene {
         for m in [crate::mesh_gen::fern(), crate::mesh_gen::log()] { sources.push((m, None)); }
         // Ids 20.. are the game's own shape recipes (sdfmodel::FIRST_MODEL_MESH), in name order; terrain tiles take the slots after them.
         for m in std::mem::take(&mut *MODELS.lock().unwrap()) { sources.push((m, None)); }
-        let meshes = sources.into_iter().map(|((v, i), subs)| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = build_lods(&device, &v, &i, &subs, &bound); Mesh {
+        let meshes = sources.into_iter().enumerate().map(|(k, ((v, i), subs))| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = match crate::actor::lods_of(k as u32) { Some(l) => l.into_iter().map(|x| { let n = x.len() as u32; (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("actor level"), contents: bytemuck::cast_slice(&x), usage: wgpu::BufferUsages::INDEX }), vec![0..n]) }).collect(), None if crate::roof::is_roof(k as u32) => vec![], None => build_lods(&device, &v, &i, &subs, &bound) }; Mesh {
             cut: false, bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
             subs,
@@ -794,7 +794,8 @@ impl Scene {
         let main_fr = crate::cull::Frustum::from_view_proj(&cam.view_proj()); let cascade_fr: Vec<_> = cascade_mats.iter().map(crate::cull::Frustum::from_view_proj).collect();
         let state: Vec<Option<usize>> = items.iter().map(|d| {
             let Some(m) = self.meshes.get(d.mesh_id as usize) else { return None };
-            if !d.skin.is_empty() { return Some(0); } // skinned bodies animate outside their bind-pose bound
+            if !d.skin.is_empty() { // skinned bodies animate outside their bind-pose bound: always drawn, simpler with distance
+                if m.lods.is_empty() { return Some(0); } let at = (d.model * d.skin[0]).transform_point3(Vec3::Y); let far = at.distance(cam.eye) * (cam.fov_y * 0.5).tan() / 0.41; return Some((if far < 5.5 { 0 } else if far < 15.0 { 1 } else { 2 }).min(m.lods.len())); }
             let wb = m.bound.transformed(&d.model);
             if !(main_fr.sphere_visible(&wb) || cascade_fr.iter().any(|f| f.sphere_visible(&wb)) || self.lamp_slots.iter().flatten().any(|(p, r)| p.distance(wb.centre) < r + wb.radius)) { return None; }
             if m.cut { let r = wb.radius / wb.centre.distance(cam.eye).max(0.01); return Some((if r > 0.17 { 0 } else if r > 0.05 { 1 } else { 2 }).min(m.lods.len())); } // leaves thin out visibly, so plants change level on their own schedule

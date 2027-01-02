@@ -13,7 +13,8 @@
  ],
  "hair": {
   "name": "short02",
-  "tint": "#4a3a2e"
+  "tint": "#4a3a2e",
+  "comb": "back"
  },
  "brows": "eyebrow012",
  "brow_color": "#3a2c22",
@@ -34,5 +35,10 @@
   "chin/chin-cleft-incr": 0.3,
   "nose/nose-hump-incr": 0.2
  },
- "height": 1.82
+ "height": 1.82,
+ "iris": [
+  0.62,
+  0.68,
+  0.72
+ ]
 }

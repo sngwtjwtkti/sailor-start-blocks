@@ -122,3 +122,15 @@ A floor plan typed as characters becomes a solid house with thick walls, framed 
 Mouse and touch look; a camera that swings in behind whoever walks. `has_tag` replaces `is`, which scripts could never call (reserved word). The project contract covers all of this, and tests check that its example runs and that every prop, actor, weapon and script function it names exists. Every shipped game is won by the autoplayer in one test.
 
 Not verified: any real graphics card, phone or Safari; nobody has listened to the sound.
+
+## Roofs, stonework (`src/roof.rs`)
+
+Slates, clay tiles or shingles laid one by one, ridge, gables, gutters, dormers with lit attic windows at night, chimneys, corner stones, plinth, lintels. One mesh per look and house.
+
+## People, second pass (`tools/actors/groom.py`, all seven actors re-baked)
+
+- Hair was a textured shell. Now 2,400 to 6,500 ribbons of painted strands are rooted on the scalp behind a proper hairline and combed through the volume of the CC0 hair shape. Eyebrows are single hairs with shade under them.
+- The dark specks on necks were slits between the fine face mesh and the coarse neck: closed by not splitting shared edges.
+- Lumpy skin came from relief guessed from broad colour changes: now only fine detail, plus pores computed near the camera.
+- Hands rested in the fanned-out modelling pose: fingers now lie together.
+- 190k triangles near, under half in the middle distance, under a fifth far away.

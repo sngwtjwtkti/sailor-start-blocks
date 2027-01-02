@@ -33,5 +33,10 @@
   "head/head-oval": 0.3,
   "chin/chin-jaw-drop-decr": 0.2
  },
- "height": 1.79
+ "height": 1.79,
+ "iris": [
+  0.7,
+  0.68,
+  0.6
+ ]
 }
