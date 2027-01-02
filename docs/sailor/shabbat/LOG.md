@@ -1,6 +1,10 @@
 # Shabbat log
 
-(Final summary for Dave goes here at the end.)
+## Summary, 1 to 2 January 2027
+
+Six games now run on one engine with real characters, houses, weather, physics, scripts and captured motion: Hollowmere, Iron Court, Blackwood Manor, Lamplighter, Old Town and High Seas. All shipped games are won by the autoplayer and the full test suite passes. The state of each system, and what is missing, is in `docs/sailor/ONE_ENGINE.md`.
+
+Not verified: any real graphics card, phone or Safari. Nobody has listened to the sound. 60% of the engine's code still feeds no game.
 
 ## Starting state — Fri 4 Dec 2026 ~16:00 Asia/Jerusalem
 - Cloth switched to libuipc (Apache-2.0 GPU IPC) on Modal via `sailor-cloth` workflow. Outfit trousers+shirt+open jacket drapes clean (renders: gpu-results `cloth-6`).
