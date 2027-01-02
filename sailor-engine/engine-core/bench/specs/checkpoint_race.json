@@ -1,0 +1,120 @@
+{
+ "sailor": 1,
+ "name": "Checkpoint Dash",
+ "description": "Drive through three glowing gates before time runs out.",
+ "world": {
+  "half": [
+   30,
+   50
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   20
+  ],
+  "vehicle": {
+   "kind": "sportscar",
+   "max_speed": 20
+  },
+  "camera": {
+   "mode": "follow",
+   "distance": 8
+  }
+ },
+ "vars": {
+  "gates": 0
+ },
+ "templates": {
+  "gate": {
+   "shape": "box",
+   "size": [
+    2.5,
+    0.15,
+    2.5
+   ],
+   "color": [
+    0.2,
+    0.9,
+    0.5,
+    1
+   ],
+   "tags": [
+    "gate"
+   ],
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "gates",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 100
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "gate",
+   "at": [
+    -12,
+    0.15,
+    -14
+   ]
+  },
+  {
+   "template": "gate",
+   "at": [
+    12,
+    0.15,
+    -28
+   ]
+  },
+  {
+   "template": "gate",
+   "at": [
+    -10,
+    0.15,
+    -44
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "gates",
+  "op": ">=",
+  "value": 3
+ },
+ "time_limit": 45,
+ "hud": [
+  {
+   "text": "GATES {gates}/3"
+  },
+  {
+   "text": "TIME {time}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "DRIVE THROUGH THE GATES"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "gate"
+  ]
+ }
+}

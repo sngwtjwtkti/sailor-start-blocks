@@ -34,7 +34,7 @@ const CENTRE: Vec3 = Vec3::new(0.0, 0.11, 0.005);
 pub enum CharacterStyle { Stylized, Realistic }
 impl CharacterStyle {
     pub fn parse(s: &str) -> Option<Self> { match s { "stylized" => Some(Self::Stylized), "realistic" => Some(Self::Realistic), _ => None } }
-    pub fn selected() -> Self { std::env::var("SAILOR_CHARACTER_STYLE").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Stylized) }
+    pub fn selected() -> Self { crate::envx::var("SAILOR_CHARACTER_STYLE").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Stylized) }
     pub fn params(self) -> CharacterParams { match self { Self::Stylized => CharacterParams::STYLIZED, Self::Realistic => CharacterParams::REALISTIC } }
 }
 
@@ -88,7 +88,7 @@ impl CharacterParams {
     }
     /// SAILOR_CHARACTER_SEED selects a generated character; otherwise the selected style preset.
     pub fn selected() -> Self {
-        std::env::var("SAILOR_CHARACTER_SEED").ok().and_then(|s| s.parse().ok()).map(Self::from_seed).unwrap_or_else(|| CharacterStyle::selected().params())
+        crate::envx::var("SAILOR_CHARACTER_SEED").ok().and_then(|s| s.parse().ok()).map(Self::from_seed).unwrap_or_else(|| CharacterStyle::selected().params())
     }
 }
 
@@ -118,7 +118,7 @@ impl Expression {
         }
         Ok(e)
     }
-    pub fn selected() -> Self { std::env::var("SAILOR_EXPRESSION").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
+    pub fn selected() -> Self { crate::envx::var("SAILOR_EXPRESSION").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
     pub fn weights(&self) -> [f32; 3] { [self.blink, self.smile, self.brow_raise] }
     pub fn single(k: usize) -> Self { let mut w = [0.0; 3]; w[k] = 1.0; Self { blink: w[0], smile: w[1], brow_raise: w[2] } }
     pub fn is_neutral(&self) -> bool { self.weights().iter().all(|w| *w == 0.0) }
@@ -147,7 +147,7 @@ impl FacePose {
         }
         Ok(f)
     }
-    pub fn selected() -> Self { std::env::var("SAILOR_FACE_POSE").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
+    pub fn selected() -> Self { crate::envx::var("SAILOR_FACE_POSE").ok().and_then(|s| Self::parse(&s).ok()).unwrap_or_default() }
     /// Local rotations of the face joints (all pivots were placed by `face_joints`).
     pub fn apply(&self, rot: &mut [glam::Quat]) {
         use glam::Quat;
@@ -487,6 +487,28 @@ pub struct Part { pub name: String, pub joint: u32, pub pivot: [f32; 3], pub fir
 #[derive(Default)]
 pub struct Assembly { pub vertices: Vec<Vertex>, pub indices: Vec<u32>, pigment: f32, pub parts: Vec<Part> }
 impl Assembly {
+    /// Compact binary form (little-endian) so a generated character can ship pre-built to platforms that cannot afford to generate it.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut o = Vec::new(); let u = |o: &mut Vec<u8>, v: u32| o.extend(v.to_le_bytes());
+        o.extend(b"SAS1"); u(&mut o, self.vertices.len() as u32); u(&mut o, self.indices.len() as u32); o.extend(self.pigment.to_le_bytes()); u(&mut o, self.parts.len() as u32);
+        o.extend(bytemuck::cast_slice::<Vertex, u8>(&self.vertices)); o.extend(bytemuck::cast_slice::<u32, u8>(&self.indices));
+        for p in &self.parts { u(&mut o, p.name.len() as u32); o.extend(p.name.as_bytes()); u(&mut o, p.joint); for c in p.pivot { o.extend(c.to_le_bytes()); }
+            for v in [p.first_vertex, p.vertex_count, p.first_index, p.index_count] { u(&mut o, v); } }
+        o
+    }
+    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+        if b.get(..4)? != b"SAS1" { return None; }
+        let mut at = 4usize; let mut u = |n: usize| -> Option<&[u8]> { let s = b.get(at..at + n)?; at += n; Some(s) };
+        let rd = |s: &[u8]| u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+        let (nv, ni) = (rd(u(4)?) as usize, rd(u(4)?) as usize); let pigment = f32::from_bits(rd(u(4)?)); let np = rd(u(4)?) as usize;
+        let vertices: Vec<Vertex> = u(nv * std::mem::size_of::<Vertex>())?.chunks_exact(std::mem::size_of::<Vertex>()).map(bytemuck::pod_read_unaligned).collect();
+        let indices: Vec<u32> = u(ni * 4)?.chunks_exact(4).map(rd).collect();
+        let mut parts = Vec::with_capacity(np);
+        for _ in 0..np { let n = rd(u(4)?) as usize; let name = String::from_utf8(u(n)?.to_vec()).ok()?; let joint = rd(u(4)?);
+            let pivot = [f32::from_bits(rd(u(4)?)), f32::from_bits(rd(u(4)?)), f32::from_bits(rd(u(4)?))];
+            parts.push(Part { name, joint, pivot, first_vertex: rd(u(4)?), vertex_count: rd(u(4)?), first_index: rd(u(4)?), index_count: rd(u(4)?) }); }
+        Some(Self { vertices, indices, pigment, parts })
+    }
     /// Starts a new part; everything added until the next `part` call belongs to it.
     pub(crate) fn part(&mut self, name: &str, joint: u32, pivot: Vec3) {
         self.close_part();
@@ -621,10 +643,10 @@ fn star_surface(f: &(impl Fn(Vec3) -> f32 + Sync), rings: u32, sides: u32) -> (V
     for y in 1..rings { let th = PI * y as f32 / rings as f32; for x in 0..sides { let ph = TAU * x as f32 / sides as f32;
         dirs.push(Vec3::new(th.sin() * ph.sin(), th.cos(), th.sin() * ph.cos())); } }
     dirs.push(-Vec3::Y);
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16);
+    let threads = crate::par::parallelism().clamp(1, 16);
     let chunk = dirs.len().div_ceil(threads);
     let mut out = vec![(Vec3::ZERO, Vec3::ZERO); dirs.len()];
-    std::thread::scope(|s| {
+    crate::par::scope(|s| {
         for (ds, os) in dirs.chunks(chunk).zip(out.chunks_mut(chunk)) {
             s.spawn(move || for (d, o) in ds.iter().zip(os.iter_mut()) {
                 let p = CENTRE + *d * Head::march(f, CENTRE, *d, 0.34); *o = (p, Head::normal(f, p));
@@ -637,8 +659,8 @@ fn star_surface(f: &(impl Fn(Vec3) -> f32 + Sync), rings: u32, sides: u32) -> (V
 /// Maps `f` over `xs` on every core, keeping order.
 pub(crate) fn par_map<T: Sync, R: Send + Default + Clone>(xs: &[T], f: &(impl Fn(&T) -> R + Sync)) -> Vec<R> where T: Copy {
     let mut out = vec![R::default(); xs.len()]; if xs.is_empty() { return out; }
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16); let chunk = xs.len().div_ceil(threads).max(1);
-    std::thread::scope(|s| { for (a, b) in xs.chunks(chunk).zip(out.chunks_mut(chunk)) { s.spawn(move || for (x, o) in a.iter().zip(b.iter_mut()) { *o = f(x); }); } });
+    let threads = crate::par::parallelism().clamp(1, 16); let chunk = xs.len().div_ceil(threads).max(1);
+    crate::par::scope(|s| { for (a, b) in xs.chunks(chunk).zip(out.chunks_mut(chunk)) { s.spawn(move || for (x, o) in a.iter().zip(b.iter_mut()) { *o = f(x); }); } });
     out
 }
 fn bezier(a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: f32) -> Vec3 { let u = 1.0 - t; a*u*u*u + b*3.0*u*u*t + c*3.0*u*t*t + d*t*t*t }
@@ -941,7 +963,7 @@ fn write_loop_maps(vs: &[Vertex], uvs: &[(f32, f32)], w: u32, hgt: u32, dir: &st
     crate::skin_micro::write_maps(dir,&positions,&lip_flags,w,hgt)
 }
 /// Strand budget: `SAILOR_HAIR_STRANDS` scales quality (default 9,000 fibres).
-pub fn strand_count() -> u32 { std::env::var("SAILOR_HAIR_STRANDS").ok().and_then(|s| s.parse().ok()).unwrap_or(9000).clamp(0, 40_000) }
+pub fn strand_count() -> u32 { crate::envx::var("SAILOR_HAIR_STRANDS").ok().and_then(|s| s.parse().ok()).unwrap_or(9000).clamp(0, 40_000) }
 fn hash01(i: u32) -> f32 { let mut x = i.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B; x ^= x >> 15; x = x.wrapping_mul(0x2C1B_3C6D); x ^= x >> 12; (x & 0xFFFF) as f32 / 65535.0 }
 /// Roots of the hair: scalp points where the sculpted style has real thickness, spread evenly over the head.
 fn strand_roots(h: &Head, count: u32) -> Vec<(Vec3, f32)> {
@@ -950,8 +972,8 @@ fn strand_roots(h: &Head, count: u32) -> Vec<(Vec3, f32)> {
     let dirs: Vec<Vec3> = (0..n).map(|i| { let y = 1.0 - 2.0 * (i as f32 + 0.5) / n as f32; let r = (1.0 - y * y).max(0.0).sqrt(); let a = golden * i as f32;
         Vec3::new(r * a.sin(), y, r * a.cos()) }).filter(|d| d.y > -0.45).collect();
     let mut found: Vec<Option<(Vec3, f32)>> = vec![None; dirs.len()];
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16); let chunk = dirs.len().div_ceil(threads).max(1);
-    std::thread::scope(|s| { for (ds, os) in dirs.chunks(chunk).zip(found.chunks_mut(chunk)) { let (skin, outer) = (&skin, &outer);
+    let threads = crate::par::parallelism().clamp(1, 16); let chunk = dirs.len().div_ceil(threads).max(1);
+    crate::par::scope(|s| { for (ds, os) in dirs.chunks(chunk).zip(found.chunks_mut(chunk)) { let (skin, outer) = (&skin, &outer);
         s.spawn(move || for (d, o) in ds.iter().zip(os.iter_mut()) {
             let ts = Head::march(skin, CENTRE, *d, 0.34); let th = Head::march(outer, CENTRE, *d, 0.34) - ts;
             if th > 0.004 { *o = Some((CENTRE + *d * ts, th)); }
@@ -1084,7 +1106,7 @@ pub fn generate_controlled(p: &CharacterParams, expr: Expression, controls: &cra
     let mut glass = Assembly::default();
     // Skin: sculpted SDF head sampled as a continuous surface with analytic normals.
     let neutral = Head::new(*p); let skin = |q: Vec3| neutral.sdf(q);
-    let cage_head = std::env::var("SAILOR_HEAD_TOPOLOGY").map_or(true, |v| v != "star");
+    let cage_head = crate::envx::var("SAILOR_HEAD_TOPOLOGY").map_or(true, |v| v != "star");
     let (mut pts, mut nrm, cage_tris) = if cage_head { let (a, b, c) = cage_surface(&neutral, expr); (a, b, Some(c)) }
         else { let (a, b) = star_surface(&skin, HEAD_RINGS, HEAD_SIDES); (a, b, None) };
     if !expr.is_neutral() && cage_tris.is_none() {

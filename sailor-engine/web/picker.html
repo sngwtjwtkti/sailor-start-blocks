@@ -1,0 +1,28 @@
+<style>
+#pick{position:fixed;inset:0;overflow-y:auto;background:#0d0b0a;color:#f3e9d8;font:16px/1.5 "Alegreya Sans",system-ui,sans-serif;z-index:6;touch-action:pan-y;-webkit-user-select:auto;user-select:auto}
+#pick h1,#pick h2{font-family:Cinzel,Georgia,serif;font-weight:700;line-height:1.05;margin:0}
+#pick .hero{position:relative;min-height:72vh;display:flex;align-items:flex-end;background:#0d0b0a center 30%/cover;padding:24px}
+#pick .hero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0d0b0a00 35%,#0d0b0ad0 78%,#0d0b0a)}
+#pick .hero>div{position:relative;max-width:640px}
+#pick h1{font-size:clamp(36px,6vw,58px)}#pick h2{font-size:24px}
+#pick p{margin:8px 0 0;color:#d8ccb8;max-width:60ch}
+#pick button{font:700 17px Cinzel,Georgia,serif;min-height:48px;padding:0 26px;margin-top:16px;border:0;border-radius:4px;background:#e9a23b;color:#1a0f04;cursor:pointer}
+#pick button:hover{background:#ffbe5c}#pick button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#pick .more{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px 20px;padding:20px 24px 40px;max-width:1500px;margin:auto}
+#pick .more img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;border-radius:4px;margin-bottom:12px}
+#pick .keys{padding:0 24px 60px;max-width:1500px;margin:auto;color:#bfb29c}#pick .keys b{color:#f3e9d8}
+#nogpu{background:#7c1d12;color:#fff;padding:14px 24px}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Alegreya+Sans:wght@400;700&display=swap">
+<main id="pick">
+<div id="nogpu" hidden>This browser has no WebGPU, which the games need. Open this page on a computer in Chrome or Edge.</div>
+<section class="hero" style="background-image:url(c/hollowmere.jpg)"><div><h1>Hollowmere</h1><p>Raiders took the village's winter chest. Speak with the monk, follow the torches to the old tower, and bring it home before the snow.</p><button data-play="hollowmere">Play Hollowmere</button></div></section>
+<section class="more">
+<article><img src="c/iron_court.jpg" alt="Two swordsmen in a fortress courtyard"><h2>Iron Court</h2><p>Three rounds of sword fighting. Raise your guard at the last moment to parry.</p><button data-play="iron_court">Play</button></article>
+<article><img src="c/blackwood_manor.jpg" alt="A manor in a storm, one attic window lit"><h2>Blackwood Manor</h2><p>A storm, an open door, four torn pages, and a lantern.</p><button data-play="blackwood_manor">Play</button></article>
+<article><img src="c/lamplighter.jpg" alt="A wet street at night under lamplight"><h2>The Lamplighter</h2><p>The town has gone dark in the rain. Light it again, lamp by lamp.</p><button data-play="lamplighter">Play</button></article>
+<article><img src="c/old_town.jpg" alt="A cobbled town square in the morning"><h2>Old Town</h2><p>Walt has lost five supply crates in the hills.</p><button data-play="old_town">Play</button></article>
+<article><img src="c/high_seas.jpg" alt="Sailing ships on a rough sea"><h2>High Seas</h2><p>Take a galleon out among the islands and sink the hunters.</p><button data-play="high_seas">Play</button></article>
+</section>
+<section class="keys"><p><b>Keyboard and mouse:</b> WASD to move, mouse to look (click first, Esc to let go), Space to jump. In a fight: left click or F to strike, right click or C to guard, G to roll.</p><p>Each game downloads 35 to 95 MB the first time. Best on a computer with a graphics card, in Chrome or Edge.</p></section>
+</main>

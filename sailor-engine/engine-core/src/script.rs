@@ -1,7 +1,9 @@
 //! Sandboxed Luau scripting host. Scripts never touch the world directly: they read a snapshot table and
 //! queue commands that the sim applies after the hook returns. That keeps runs deterministic and replayable.
 use crate::telemetry::Channel;
+#[cfg(not(target_arch = "wasm32"))]
 use mlua::{prelude::*, VmState};
+#[cfg(not(target_arch = "wasm32"))]
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +21,7 @@ pub struct Snapshot { pub tick: u64, pub player: [f32; 3], pub score: u32, pub h
 
 pub const HOOK_BUDGET: u32 = 50_000;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct ScriptHost {
     lua: Lua,
     queue: Rc<RefCell<Vec<Command>>>,
@@ -26,6 +29,7 @@ pub struct ScriptHost {
     pub errors: Vec<String>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl ScriptHost {
     pub fn new(source: &str, seed: u64) -> Result<Self, String> {
         let lua = Lua::new();
@@ -87,6 +91,15 @@ impl ScriptHost {
         if let Err(e) = run() { if self.errors.len() < 50 { self.errors.push(format!("{hook}: {e}")); } self.queue.borrow_mut().clear(); }
         std::mem::take(&mut *self.queue.borrow_mut())
     }
+}
+
+/// Browser build: scripts are stored but not run (the Luau VM is native-only).
+#[cfg(target_arch = "wasm32")]
+pub struct ScriptHost { pub errors: Vec<String> }
+#[cfg(target_arch = "wasm32")]
+impl ScriptHost {
+    pub fn new(_source: &str, _seed: u64) -> Result<Self, String> { Err("scripts do not run in the browser build".into()) }
+    pub fn call(&mut self, _hook: &str, _snap: &Snapshot, _arg: Option<&str>) -> Vec<Command> { Vec::new() }
 }
 
 #[cfg(test)]

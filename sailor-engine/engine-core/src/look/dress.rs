@@ -176,7 +176,7 @@ pub fn dress(f: &Forged, style: &StyleProfile) -> Scene {
             let dir = (*rn * 0.3 + Vec3::NEG_Y * 0.5 + Vec3::new(sgn * if front { 0.95 } else { 0.1 }, 0.0, if front { -0.05 } else { 0.35 })).normalize();
             let len = hair_len * (if front { 0.32 } else { 1.0 }) * (0.85 + 0.3 * hash_u((sd * 17.0) as u64 + 2));
             let side = { let s = rn.cross(Vec3::Y); if s.length() < 0.25 { Vec3::X } else { s.normalize() } };
-            if std::env::var("SAILOR_LOOK_NOHAIR").is_err() { bag.lock(*rp - *rn * hr * 0.03, dir, len, 11, kids, hr * 0.10, if long { 0.55 } else { 0.2 }, hr * 0.0075, sd, mat::HAIR, side, true); }
+            if crate::envx::var("SAILOR_LOOK_NOHAIR").is_err() { bag.lock(*rp - *rn * hr * 0.03, dir, len, 11, kids, hr * 0.10, if long { 0.55 } else { 0.2 }, hr * 0.0075, sd, mat::HAIR, side, true); }
             strand_budget += kids;
         }
         // ---- clothing ----

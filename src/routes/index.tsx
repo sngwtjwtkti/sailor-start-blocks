@@ -21,7 +21,7 @@ export const Route = createFileRoute("/")({
         const { gameHost, serveByHost } = await import("@/lib/serve-game.server");
         const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
         const target = gameHost(host);
-        if (target) return serveByHost(target.slug, target.domain);
+        if (target) return serveByHost(target.slug, target.domain, request);
         // Inject PostHog analytics config into the static page.
         const phKey = process.env["POSTHOG_API_KEY"] ?? "";
         const phHost = (process.env["POSTHOG_REGION"] ?? "us") === "us" ? "https://us.i.posthog.com" : "https://eu.i.posthog.com";

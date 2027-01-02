@@ -1,0 +1,166 @@
+{
+ "sailor": 1,
+ "name": "Bumper Cars",
+ "description": "Ram 5 bumper cars before they bump you out.",
+ "world": {
+  "half": [
+   20,
+   20
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   10
+  ],
+  "vehicle": {
+   "kind": "taxi",
+   "color": [
+    0.9,
+    0.3,
+    0.7,
+    1
+   ]
+  }
+ },
+ "vars": {
+  "smashed": 0
+ },
+ "templates": {
+  "bumper": {
+   "shape": "box",
+   "size": [
+    1,
+    0.6,
+    1.7
+   ],
+   "color": [
+    0.2,
+    0.7,
+    0.9,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "bumper"
+   ],
+   "health": 1,
+   "behavior": {
+    "kind": "chase",
+    "speed": 4.5,
+    "sight": 60
+   }
+  }
+ },
+ "spawners": [
+  {
+   "template": "bumper",
+   "every": 3,
+   "min": [
+    -17,
+    0.6,
+    -17
+   ],
+   "max": [
+    17,
+    0.6,
+    -8
+   ],
+   "max_alive": 3,
+   "total": 8,
+   "avoid_player": 10
+  }
+ ],
+ "rules": [
+  {
+   "id": "ram_enemy",
+   "when": {
+    "on": "every",
+    "seconds": 0.1
+   },
+   "if": {
+    "test": "all",
+    "of": [
+     {
+      "test": "near",
+      "tag": "enemy",
+      "within": 2.6
+     },
+     {
+      "test": "speed",
+      "op": ">",
+      "value": 4
+     }
+    ]
+   },
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 2.6,
+     "amount": 10
+    }
+   ]
+  },
+  {
+   "id": "cnt_bumper",
+   "when": {
+    "on": "removed",
+    "tag": "bumper"
+   },
+   "do": [
+    {
+     "act": "add",
+     "var": "smashed",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 50
+    }
+   ]
+  },
+  {
+   "id": "bump",
+   "when": {
+    "on": "every",
+    "seconds": 1
+   },
+   "if": {
+    "test": "near",
+    "tag": "enemy",
+    "within": 2.2
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 7
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "smashed",
+  "op": ">=",
+  "value": 5
+ },
+ "hud": [
+  {
+   "text": "SMASHED {smashed}/5"
+  }
+ ],
+ "objective": [
+  {
+   "text": "RAM THE BUMPER CARS"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "bumper"
+  ],
+  "give_up": 120
+ }
+}

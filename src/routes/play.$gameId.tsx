@@ -12,7 +12,7 @@ export const Route = createFileRoute("/play/$gameId")({
   ] }),
   server: {
     handlers: {
-      GET: async ({ params }) => {
+      GET: async ({ params, request }) => {
         const { notFound, serveGame } = await import("@/lib/serve-game.server");
         const id = params.gameId;
         if (!/^[0-9a-f-]{36}$/i.test(id)) return notFound();
@@ -20,7 +20,7 @@ export const Route = createFileRoute("/play/$gameId")({
         const { data } = await supabaseAdmin.rpc("public_game_bundle" as never, { _game: id } as never);
         const row = (data as unknown as { title: string; bundle_path: string }[] | null)?.[0];
         if (!row) return notFound();
-        return serveGame(id, row.bundle_path, true);
+        return serveGame(id, row.bundle_path, true, request);
       },
     },
   },

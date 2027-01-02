@@ -1,0 +1,139 @@
+{
+ "sailor": 1,
+ "name": "Slime Swarm",
+ "description": "Hold out 50 seconds while slimes pile in.",
+ "world": {
+  "half": [
+   18,
+   18
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 6.5
+ },
+ "templates": {
+  "slime": {
+   "shape": "sphere",
+   "size": [
+    0.6,
+    0.6,
+    0.6
+   ],
+   "color": [
+    0.3,
+    0.85,
+    0.35,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "slime"
+   ],
+   "health": 15,
+   "behavior": {
+    "kind": "chase",
+    "speed": 2.4,
+    "sight": 60
+   }
+  }
+ },
+ "spawners": [
+  {
+   "template": "slime",
+   "every": 1.8,
+   "min": [
+    -16,
+    0.6,
+    -16
+   ],
+   "max": [
+    16,
+    0.6,
+    16
+   ],
+   "max_alive": 5,
+   "avoid_player": 10
+  }
+ ],
+ "rules": [
+  {
+   "id": "swing",
+   "when": {
+    "on": "event",
+    "name": "action"
+   },
+   "cooldown": 0.3,
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 3,
+     "amount": 15
+    }
+   ]
+  },
+  {
+   "id": "heal",
+   "when": {
+    "on": "removed",
+    "tag": "slime"
+   },
+   "do": [
+    {
+     "act": "heal_player",
+     "amount": 6
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 20
+    }
+   ]
+  },
+  {
+   "id": "bite",
+   "when": {
+    "on": "every",
+    "seconds": 1
+   },
+   "if": {
+    "test": "near",
+    "tag": "enemy",
+    "within": 1.7
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 4
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "time",
+  "op": ">=",
+  "value": 50
+ },
+ "hud": [
+  {
+   "text": "SURVIVE {time}/50"
+  }
+ ],
+ "objective": [
+  {
+   "text": "PRESS F TO SWING"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "enemy"
+  ],
+  "give_up": 90
+ }
+}

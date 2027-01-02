@@ -1,0 +1,20 @@
+{ "sailor": 1, "name": "Monkey Road Rage", "description": "Drive your car into the monkeys. They pelt you with bananas. Four banana hits and you lose.", "seed": 21,
+  "world": { "half": [26, 26] }, "player": { "start": [0, 0, 18], "speed": 12, "health": 100, "jump": 0 },
+  "vars": { "squashed": 0, "banana_hits": 0 },
+  "templates": {
+    "monkey": { "shape": "box", "size": [0.5, 0.6, 0.5], "color": [0.45, 0.28, 0.12, 1], "tags": ["monkey"], "health": 1,
+      "behavior": { "kind": "wander", "speed": 3.5, "radius": 18 },
+      "on_death": [ { "act": "add", "var": "score", "value": 12 }, { "act": "add", "var": "squashed", "value": 1 }, { "act": "cue", "channel": "sound", "name": "pop" }, { "act": "shake", "amount": 0.3 } ] },
+    "banana": { "shape": "box", "size": [0.12, 0.12, 0.4], "color": [1, 0.9, 0.1, 1], "tags": ["banana"], "behavior": { "kind": "fall", "speed": 9 }, "lifetime": 4 } },
+  "objects": [ { "template": "monkey", "at": [-14, 0.6, -10], "count": 1 } ],
+  "spawners": [
+    { "template": "monkey", "every": 1.5, "min": [-22, 0.6, -22], "max": [22, 0.6, 4], "max_alive": 7, "total": 30 },
+    { "template": "banana", "every": 2.6, "min": [-22, 14, -22], "max": [22, 14, 22], "max_alive": 3 } ],
+  "rules": [
+    { "id": "run_over", "when": { "on": "touch", "a": "player", "b": "tag:monkey" }, "do": [ { "act": "damage", "target": "other", "amount": 5 } ] },
+    { "id": "banana_hit", "when": { "on": "touch", "a": "player", "b": "tag:banana" }, "do": [ { "act": "damage_player", "amount": 25 }, { "act": "add", "var": "banana_hits", "value": 1 }, { "act": "despawn", "target": "other" }, { "act": "shake", "amount": 0.5 }, { "act": "message", "text": "BANANA HIT!", "seconds": 1 } ] },
+    { "id": "aimed_banana", "when": { "on": "every", "seconds": 3.2 }, "do": [ { "act": "spawn", "template": "banana", "pos": { "ring": [0, 3] } } ] } ],
+  "win_when": { "test": "var", "name": "squashed", "op": ">=", "value": 12 },
+  "lose_when": { "test": "var", "name": "banana_hits", "op": ">=", "value": 4 },
+  "hud": [ { "text": "MONKEYS SQUASHED {squashed}/12" }, { "text": "BANANA HITS {banana_hits}/4" } ], "objective": [ { "text": "DRIVE INTO THE MONKEYS - DODGE THE BANANAS" } ],
+  "bot": { "seek": ["monkey"], "avoid": ["banana"], "give_up": 120 } }

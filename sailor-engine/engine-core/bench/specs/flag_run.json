@@ -1,0 +1,212 @@
+{
+ "sailor": 1,
+ "name": "Flag Run",
+ "description": "Take the flag to the blue base. Guards chase you.",
+ "world": {
+  "half": [
+   18,
+   18
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   12
+  ],
+  "speed": 7.5
+ },
+ "vars": {
+  "has": 0
+ },
+ "templates": {
+  "flag": {
+   "shape": "box",
+   "size": [
+    0.2,
+    1.2,
+    0.2
+   ],
+   "color": [
+    1,
+    0.2,
+    0.2,
+    1
+   ],
+   "tags": [
+    "flag"
+   ],
+   "on_touch": [
+    {
+     "act": "set",
+     "var": "has",
+     "value": 1
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    },
+    {
+     "act": "message",
+     "text": "GOT THE FLAG",
+     "seconds": 2
+    }
+   ]
+  },
+  "base": {
+   "shape": "box",
+   "size": [
+    2,
+    0.1,
+    2
+   ],
+   "color": [
+    0.2,
+    0.4,
+    1,
+    1
+   ],
+   "tags": [
+    "home"
+   ]
+  },
+  "guard": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.9,
+    0.5
+   ],
+   "color": [
+    0.8,
+    0.2,
+    0.2,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "guard"
+   ],
+   "behavior": {
+    "kind": "chase",
+    "speed": 3,
+    "sight": 9,
+    "patrol": [
+     [
+      -8,
+      0.9,
+      -6
+     ],
+     [
+      8,
+      0.9,
+      -6
+     ]
+    ]
+   }
+  }
+ },
+ "objects": [
+  {
+   "template": "flag",
+   "at": [
+    0,
+    0.6,
+    -14
+   ]
+  },
+  {
+   "template": "base",
+   "at": [
+    0,
+    0.1,
+    14
+   ]
+  },
+  {
+   "template": "guard",
+   "at": [
+    -8,
+    0.9,
+    -6
+   ]
+  },
+  {
+   "template": "guard",
+   "at": [
+    8,
+    0.9,
+    -6
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "cap",
+   "when": {
+    "on": "touch",
+    "a": "player",
+    "b": "tag:home"
+   },
+   "if": {
+    "test": "var",
+    "name": "has",
+    "op": ">=",
+    "value": 1
+   },
+   "do": [
+    {
+     "act": "add",
+     "var": "score",
+     "value": 300
+    },
+    {
+     "act": "win",
+     "message": "CAPTURED!"
+    }
+   ]
+  },
+  {
+   "id": "hurt",
+   "when": {
+    "on": "every",
+    "seconds": 0.6
+   },
+   "if": {
+    "test": "near",
+    "tag": "enemy",
+    "within": 1.6
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 12
+    }
+   ]
+  }
+ ],
+ "time_limit": 80,
+ "objective": [
+  {
+   "text": "GRAB THE FLAG",
+   "if": {
+    "test": "var",
+    "name": "has",
+    "op": "==",
+    "value": 0
+   }
+  },
+  {
+   "text": "RETURN TO THE BLUE BASE"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "flag",
+   "home"
+  ],
+  "avoid": [
+   "guard"
+  ]
+ }
+}

@@ -12,10 +12,10 @@ export const Route = createFileRoute("/g/$slug")({
   ] }),
   server: {
     handlers: {
-      GET: async ({ params }) => {
+      GET: async ({ params, request }) => {
         const { notFound, serveByHost } = await import("@/lib/serve-game.server");
         if (!/^[a-z0-9-]{3,40}$/i.test(params.slug)) return notFound();
-        return serveByHost(params.slug, null);
+        return serveByHost(params.slug, null, request);
       },
     },
   },

@@ -1,0 +1,145 @@
+{
+ "sailor": 1,
+ "name": "Sheep Rescue",
+ "description": "Touch loose sheep to send them to the green pen.",
+ "world": {
+  "half": [
+   16,
+   16
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   12
+  ],
+  "speed": 7
+ },
+ "vars": {
+  "penned": 0
+ },
+ "templates": {
+  "sheep": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.4,
+    0.6
+   ],
+   "color": [
+    0.95,
+    0.95,
+    0.9,
+    1
+   ],
+   "tags": [
+    "sheep"
+   ],
+   "behavior": {
+    "kind": "wander",
+    "speed": 1.6,
+    "radius": 5
+   }
+  },
+  "pen": {
+   "shape": "box",
+   "size": [
+    3,
+    0.1,
+    3
+   ],
+   "color": [
+    0.3,
+    0.8,
+    0.3,
+    1
+   ],
+   "tags": [
+    "pen"
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "pen",
+   "at": [
+    0,
+    0.1,
+    -12
+   ]
+  },
+  {
+   "template": "sheep",
+   "at": [
+    -6,
+    0.4,
+    -2
+   ]
+  },
+  {
+   "template": "sheep",
+   "at": [
+    6,
+    0.4,
+    -2
+   ]
+  },
+  {
+   "template": "sheep",
+   "at": [
+    0,
+    0.4,
+    2
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "penned",
+   "when": {
+    "on": "touch",
+    "a": "player",
+    "b": "tag:sheep"
+   },
+   "do": [
+    {
+     "act": "add",
+     "var": "penned",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 100
+    },
+    {
+     "act": "despawn",
+     "target": "other"
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "penned",
+  "op": ">=",
+  "value": 3
+ },
+ "time_limit": 90,
+ "hud": [
+  {
+   "text": "PENNED {penned}/3"
+  }
+ ],
+ "objective": [
+  {
+   "text": "CATCH THE LOOSE SHEEP"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "sheep"
+  ]
+ }
+}

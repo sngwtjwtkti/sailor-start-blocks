@@ -13,11 +13,12 @@ pub struct Run { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub a: f32 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align { Start, Center, End }
 
-pub struct Font { font: FontRef<'static>, cache: Mutex<HashMap<(char, u32), Vec<Run>>> }
+pub struct Font { font: FontRef<'static>, cache: Mutex<HashMap<(char, u32), Vec<Run>>>, /// Used for any character this font has no glyph for (Hebrew, Cyrillic, accents in display fonts).
+    fallback: Option<&'static Font> }
 
 pub fn font() -> &'static Font {
     static F: OnceLock<Font> = OnceLock::new();
-    F.get_or_init(|| Font { font: FontRef::try_from_slice(FONT_BYTES).expect("embedded font parses"), cache: Mutex::new(HashMap::new()) })
+    F.get_or_init(|| Font { font: FontRef::try_from_slice(FONT_BYTES).expect("embedded font parses"), cache: Mutex::new(HashMap::new()), fallback: None })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,7 +53,14 @@ pub fn visual_order(line: &str) -> Vec<char> {
 
 impl Font {
     pub fn line_height(&self, px: f32) -> f32 { let s = self.font.as_scaled(PxScale::from(px)); s.ascent() - s.descent() + s.line_gap() }
-    fn advance(&self, c: char, px: f32) -> f32 { let s = self.font.as_scaled(PxScale::from(px)); s.h_advance(s.glyph_id(c)) }
+    /// A font from raw TTF bytes (leaked: fonts live for the whole run). Missing glyphs fall back to the default font.
+    pub fn from_bytes(bytes: &'static [u8], fallback: bool, weight: Option<f32>) -> Option<&'static Font> {
+        use ab_glyph::VariableFont; let mut font = FontRef::try_from_slice(bytes).ok()?;
+        if let Some(w) = weight { font.set_variation(b"wght", w); }
+        Some(Box::leak(Box::new(Font { font, cache: Mutex::new(HashMap::new()), fallback: if fallback { Some(self::font()) } else { None } })))
+    }
+    fn lacks(&self, c: char) -> bool { self.fallback.is_some() && !c.is_whitespace() && self.font.glyph_id(c).0 == 0 }
+    fn advance(&self, c: char, px: f32) -> f32 { if self.lacks(c) { return self.fallback.unwrap().advance(c, px); } let s = self.font.as_scaled(PxScale::from(px)); s.h_advance(s.glyph_id(c)) }
     pub fn width(&self, text: &str, px: f32) -> f32 { visual_order(text).iter().map(|c| self.advance(*c, px)).sum() }
 
     /// Greedy word wrap to `max_w` pixels; explicit '\n' always breaks. Always returns at least one line.
@@ -70,6 +78,7 @@ impl Font {
     }
 
     fn glyph_runs(&self, c: char, px: f32) -> Vec<Run> {
+        if self.lacks(c) { return self.fallback.unwrap().glyph_runs(c, px); }
         let key = (c, (px * 4.0) as u32);
         if let Some(r) = self.cache.lock().unwrap().get(&key) { return r.clone(); }
         let s = self.font.as_scaled(PxScale::from(px));

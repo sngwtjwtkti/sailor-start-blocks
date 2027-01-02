@@ -1,0 +1,44 @@
+name: sailor-web-player
+# Builds the engine for the browser (wasm32 + wasm-bindgen) and publishes it as an artifact.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['sailor-engine/engine-core/**', '.github/workflows/sailor-web-player.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen*
+          key: wbcli-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}
+      - name: wasm-bindgen CLI (version pinned to Cargo.lock)
+        working-directory: sailor-engine/engine-core
+        run: |
+          V=$(grep -A1 'name = "wasm-bindgen"$' Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          command -v wasm-bindgen >/dev/null && wasm-bindgen --version | grep -q "$V" || cargo install wasm-bindgen-cli --version "$V" --locked
+      - name: build wasm
+        working-directory: sailor-engine/engine-core
+        run: cargo build --release --lib --target wasm32-unknown-unknown
+      - name: bindgen
+        working-directory: sailor-engine/engine-core
+        run: |
+          wasm-bindgen --target web --no-typescript --out-dir pkg target/wasm32-unknown-unknown/release/engine_core.wasm
+          ls -la pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sailor-web-player
+          path: sailor-engine/engine-core/pkg
+      - name: single-file player page
+        run: python3 sailor-engine/web/build_player.py sailor-engine/engine-core/pkg sailor-engine/engine-core/breadth/visible/monkey_road_rage.json player.html
+      - name: publish build to branch web-player-build
+        run: |
+          git config --global user.name "sailor-ci"; git config --global user.email "ci@users.noreply.github.com"
+          mkdir /tmp/out && cp player.html /tmp/out/ && cp -r sailor-engine/engine-core/pkg /tmp/out/pkg
+          cd /tmp/out && git init -q && git checkout -q -b web-player-build && git add -A && git commit -qm "player build ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" web-player-build

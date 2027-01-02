@@ -1,0 +1,155 @@
+{
+ "sailor": 1,
+ "name": "Thief Chase",
+ "description": "Ram 6 fleeing thieves.",
+ "world": {
+  "half": [
+   26,
+   26
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "vehicle": {
+   "kind": "pickup",
+   "color": [
+    0.2,
+    0.4,
+    0.9,
+    1
+   ]
+  }
+ },
+ "templates": {
+  "thief": {
+   "shape": "box",
+   "size": [
+    0.5,
+    1,
+    0.5
+   ],
+   "color": [
+    0.15,
+    0.15,
+    0.15,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "thief"
+   ],
+   "health": 1,
+   "behavior": {
+    "kind": "flee",
+    "speed": 4,
+    "sight": 12
+   }
+  }
+ },
+ "spawners": [
+  {
+   "template": "thief",
+   "every": 2,
+   "min": [
+    -22,
+    1,
+    -22
+   ],
+   "max": [
+    22,
+    1,
+    -5
+   ],
+   "max_alive": 4,
+   "total": 10,
+   "avoid_player": 10
+  }
+ ],
+ "vars": {
+  "caught": 0
+ },
+ "rules": [
+  {
+   "id": "ram",
+   "when": {
+    "on": "every",
+    "seconds": 0.1
+   },
+   "if": {
+    "test": "all",
+    "of": [
+     {
+      "test": "near",
+      "tag": "enemy",
+      "within": 2.4
+     },
+     {
+      "test": "speed",
+      "op": ">",
+      "value": 3
+     }
+    ]
+   },
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 2.4,
+     "amount": 10
+    }
+   ]
+  },
+  {
+   "id": "caught",
+   "when": {
+    "on": "removed",
+    "tag": "thief"
+   },
+   "do": [
+    {
+     "act": "add",
+     "var": "caught",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 100
+    },
+    {
+     "act": "shake",
+     "amount": 0.3
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "caught",
+  "op": ">=",
+  "value": 6
+ },
+ "time_limit": 90,
+ "hud": [
+  {
+   "text": "CAUGHT {caught}/6"
+  },
+  {
+   "text": "TIME {time}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "RAM THE THIEVES"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "thief"
+  ]
+ }
+}

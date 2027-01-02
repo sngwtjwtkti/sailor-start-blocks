@@ -1,0 +1,307 @@
+{
+ "sailor": 1,
+ "name": "Pellet Maze",
+ "description": "Eat 14 pellets. Avoid the ghosts.",
+ "world": {
+  "half": [
+   14,
+   14
+  ],
+  "obstacles": [
+   {
+    "at": [
+     -4,
+     1.5,
+     -3
+    ],
+    "half": [
+     3,
+     1.5,
+     0.5
+    ]
+   },
+   {
+    "at": [
+     4,
+     1.5,
+     3
+    ],
+    "half": [
+     3,
+     1.5,
+     0.5
+    ]
+   }
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   12
+  ]
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "pellet": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    1,
+    1,
+    0.6,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  },
+  "ghost": {
+   "shape": "sphere",
+   "size": [
+    0.6,
+    0.6,
+    0.6
+   ],
+   "color": [
+    0.9,
+    0.4,
+    0.9,
+    1
+   ],
+   "tags": [
+    "ghost"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 2.2,
+    "points": [
+     [
+      -11,
+      0.6,
+      -11
+     ],
+     [
+      11,
+      0.6,
+      -11
+     ],
+     [
+      11,
+      0.6,
+      11
+     ],
+     [
+      -11,
+      0.6,
+      11
+     ]
+    ]
+   }
+  }
+ },
+ "objects": [
+  {
+   "template": "pellet",
+   "at": [
+    10.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    9.01,
+    0.6,
+    4.34
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    6.24,
+    0.6,
+    7.82
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    2.23,
+    0.6,
+    9.75
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    -2.22,
+    0.6,
+    9.75
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    -6.23,
+    0.6,
+    7.82
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    -9.01,
+    0.6,
+    4.34
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    -10.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    -9.01,
+    0.6,
+    -4.34
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    -6.24,
+    0.6,
+    -7.82
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    -2.23,
+    0.6,
+    -9.75
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    2.22,
+    0.6,
+    -9.75
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    6.23,
+    0.6,
+    -7.82
+   ]
+  },
+  {
+   "template": "pellet",
+   "at": [
+    9.01,
+    0.6,
+    -4.34
+   ]
+  },
+  {
+   "template": "ghost",
+   "at": [
+    -11,
+    0.6,
+    -11
+   ]
+  },
+  {
+   "template": "ghost",
+   "at": [
+    11,
+    0.6,
+    11
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "boo",
+   "when": {
+    "on": "every",
+    "seconds": 0.6
+   },
+   "if": {
+    "test": "near",
+    "tag": "ghost",
+    "within": 1.4
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 15
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 14
+ },
+ "time_limit": 90,
+ "hud": [
+  {
+   "text": "PELLETS {got}/14"
+  }
+ ],
+ "objective": [
+  {
+   "text": "EAT THE PELLETS"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ],
+  "avoid": [
+   "ghost"
+  ]
+ }
+}

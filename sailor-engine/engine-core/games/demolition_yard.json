@@ -1,0 +1,490 @@
+{
+ "sailor": 1,
+ "name": "Demolition Yard",
+ "world": {
+  "half": [
+   26,
+   26
+  ],
+  "walls": false
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   11
+  ],
+  "speed": 4.2,
+  "character": "kofi",
+  "camera": {
+   "distance": 5.5
+  }
+ },
+ "environment": {
+  "biome": "meadow",
+  "mood": "morning",
+  "plants": true
+ },
+ "vars": {
+  "walls": 0
+ },
+ "templates": {
+  "wall": {
+   "shape": "box",
+   "size": [
+    1.6,
+    1.3,
+    0.18
+   ],
+   "color": [
+    0.86,
+    0.84,
+    0.8,
+    1
+   ],
+   "surface": "brick",
+   "physics": "static",
+   "health": 30,
+   "tags": [
+    "wall"
+   ],
+   "body": {
+    "breaks": {
+     "pieces": 22,
+     "at_speed": 4.0
+    }
+   },
+   "on_death": [
+    {
+     "act": "add",
+     "var": "walls",
+     "value": 1
+    }
+   ]
+  },
+  "crate": {
+   "prop": "crate",
+   "physics": "dynamic",
+   "scale": 1.5,
+   "health": 40,
+   "tags": [
+    "crate"
+   ],
+   "body": {
+    "mass": 22
+   }
+  },
+  "slats": {
+   "prop": "crate_slats",
+   "physics": "dynamic",
+   "health": 40,
+   "tags": [
+    "crate"
+   ],
+   "body": {
+    "mass": 18
+   }
+  },
+  "barrel": {
+   "prop": "oil_barrel",
+   "physics": "dynamic",
+   "health": 10,
+   "tags": [
+    "barrel"
+   ],
+   "body": {
+    "mass": 40
+   },
+   "on_death": [
+    {
+     "act": "explode",
+     "radius": 5.5,
+     "push": 13,
+     "damage": 70
+    }
+   ]
+  },
+  "fuel": {
+   "prop": "fuel_barrel",
+   "physics": "dynamic",
+   "health": 10,
+   "tags": [
+    "barrel"
+   ],
+   "body": {
+    "mass": 40
+   },
+   "on_death": [
+    {
+     "act": "explode",
+     "radius": 5.5,
+     "push": 13,
+     "damage": 70
+    }
+   ]
+  },
+  "ball": {
+   "shape": "sphere",
+   "size": [
+    0.7,
+    0.7,
+    0.7
+   ],
+   "color": [
+    0.2,
+    0.2,
+    0.22,
+    1
+   ],
+   "surface": "metal",
+   "physics": "dynamic",
+   "tags": [
+    "ball"
+   ],
+   "body": {
+    "mass": 420,
+    "hold": {
+     "kind": "rope",
+     "above": 5.5
+    }
+   }
+  },
+  "tyre": {
+   "prop": "tyre",
+   "physics": "dynamic",
+   "body": {
+    "mass": 9,
+    "bounce": 0.5
+   }
+  },
+  "bag": {
+   "prop": "cement_bag",
+   "physics": "dynamic",
+   "body": {
+    "mass": 25
+   }
+  },
+  "car": {
+   "prop": "covered_car",
+   "physics": "dynamic",
+   "body": {
+    "mass": 1100
+   }
+  },
+  "barrier": {
+   "prop": "road_barrier",
+   "physics": "dynamic",
+   "body": {
+    "mass": 600
+   }
+  },
+  "bin": {
+   "prop": "trash_can",
+   "physics": "dynamic",
+   "body": {
+    "mass": 14
+   }
+  },
+  "lamp": {
+   "prop": "street_lamp",
+   "physics": "static"
+  },
+  "box": {
+   "prop": "utility_box",
+   "physics": "static"
+  },
+  "pit": {
+   "prop": "planter",
+   "physics": "static"
+  },
+  "guard": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "victor",
+   "health": 20,
+   "tags": [
+    "guard"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 1.3,
+    "points": [
+     [
+      -2.5,
+      0.9,
+      1.0
+     ],
+     [
+      3.5,
+      0.9,
+      1.0
+     ]
+    ]
+   }
+  },
+  "guard2": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "walt",
+   "health": 20,
+   "tags": [
+    "guard"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 1.1,
+    "points": [
+     [
+      4.5,
+      0.9,
+      3.0
+     ],
+     [
+      1.8,
+      0.9,
+      1.2
+     ]
+    ]
+   }
+  }
+ },
+ "objects": [
+  {
+   "template": "wall",
+   "at": [
+    -5.2,
+    1.3,
+    -1
+   ],
+   "count": 4,
+   "spacing": 3.25
+  },
+  {
+   "template": "crate",
+   "at": [
+    -4.2,
+    0,
+    4.6
+   ],
+   "count": 3,
+   "spacing": 1.35
+  },
+  {
+   "template": "crate",
+   "at": [
+    -3.5,
+    0.53,
+    4.6
+   ],
+   "count": 2,
+   "spacing": 1.35
+  },
+  {
+   "template": "crate",
+   "at": [
+    -2.9,
+    1.06,
+    4.6
+   ]
+  },
+  {
+   "template": "slats",
+   "at": [
+    -6.2,
+    0,
+    3.2
+   ]
+  },
+  {
+   "template": "barrel",
+   "at": [
+    -0.6,
+    0,
+    2.2
+   ]
+  },
+  {
+   "template": "fuel",
+   "at": [
+    1.3,
+    0,
+    2.0
+   ]
+  },
+  {
+   "template": "barrel",
+   "at": [
+    2.3,
+    0,
+    0.2
+   ]
+  },
+  {
+   "template": "fuel",
+   "at": [
+    -3.0,
+    0,
+    0.6
+   ]
+  },
+  {
+   "template": "ball",
+   "at": [
+    6.8,
+    1.3,
+    4.0
+   ]
+  },
+  {
+   "template": "tyre",
+   "at": [
+    -7.4,
+    0,
+    5.4
+   ]
+  },
+  {
+   "template": "tyre",
+   "at": [
+    -7.4,
+    0.65,
+    5.4
+   ]
+  },
+  {
+   "template": "bag",
+   "at": [
+    -7.6,
+    0,
+    3.0
+   ]
+  },
+  {
+   "template": "bag",
+   "at": [
+    -7.6,
+    0.2,
+    3.0
+   ]
+  },
+  {
+   "template": "car",
+   "at": [
+    -10.5,
+    0,
+    0.5
+   ]
+  },
+  {
+   "template": "barrier",
+   "at": [
+    6.0,
+    0,
+    7.4
+   ],
+   "count": 3,
+   "spacing": 1.9
+  },
+  {
+   "template": "bin",
+   "at": [
+    4.6,
+    0,
+    4.6
+   ]
+  },
+  {
+   "template": "lamp",
+   "at": [
+    -8.2,
+    0,
+    -2.2
+   ]
+  },
+  {
+   "template": "lamp",
+   "at": [
+    8.2,
+    0,
+    -2.2
+   ]
+  },
+  {
+   "template": "box",
+   "at": [
+    8.9,
+    0,
+    1.0
+   ]
+  },
+  {
+   "template": "guard",
+   "at": [
+    -2.5,
+    0.9,
+    1.0
+   ]
+  },
+  {
+   "template": "guard2",
+   "at": [
+    4.5,
+    0.9,
+    3.0
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "when": {
+    "on": "event",
+    "name": "action"
+   },
+   "do": [
+    {
+     "act": "hit",
+     "tag": "barrel",
+     "range": 2.2,
+     "amount": 12
+    },
+    {
+     "act": "push",
+     "target": "tag:ball",
+     "velocity": [
+      0,
+      0,
+      -9
+     ]
+    }
+   ]
+  }
+ ],
+ "hud": [
+  {
+   "text": "Walls down {walls}/4"
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "walls",
+  "op": ">=",
+  "value": 4
+ },
+ "bot": {
+  "fight": [
+   "barrel"
+  ],
+  "give_up": 60
+ },
+ "sound": {
+  "music": "adventure"
+ }
+}

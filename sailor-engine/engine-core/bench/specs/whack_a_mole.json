@@ -1,0 +1,120 @@
+{
+ "sailor": 1,
+ "name": "Whack-a-Mole",
+ "description": "Whack 12 moles. Press F near them.",
+ "world": {
+  "half": [
+   18,
+   18
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 7
+ },
+ "vars": {
+  "whacked": 0
+ },
+ "templates": {
+  "mole": {
+   "shape": "sphere",
+   "size": [
+    0.5,
+    0.4,
+    0.5
+   ],
+   "color": [
+    0.5,
+    0.3,
+    0.2,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "mole"
+   ],
+   "health": 10,
+   "lifetime": 4,
+   "on_death": [
+    {
+     "act": "add",
+     "var": "whacked",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 50
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "pop"
+    }
+   ]
+  }
+ },
+ "spawners": [
+  {
+   "template": "mole",
+   "every": 1.2,
+   "min": [
+    -8,
+    0.4,
+    -8
+   ],
+   "max": [
+    8,
+    0.4,
+    8
+   ],
+   "max_alive": 4,
+   "near_player": 6
+  }
+ ],
+ "rules": [
+  {
+   "id": "whack",
+   "when": {
+    "on": "event",
+    "name": "action"
+   },
+   "cooldown": 0.2,
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 3.2,
+     "amount": 10
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "whacked",
+  "op": ">=",
+  "value": 12
+ },
+ "time_limit": 60,
+ "hud": [
+  {
+   "text": "WHACKED {whacked}/12"
+  }
+ ],
+ "objective": [
+  {
+   "text": "PRESS F NEAR MOLES"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "mole"
+  ],
+  "give_up": 60
+ }
+}

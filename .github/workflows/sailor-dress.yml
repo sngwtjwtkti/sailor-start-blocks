@@ -1,0 +1,53 @@
+name: sailor-dress
+# Renders Anny + a gated, already-draped outfit + MakeHuman CC0 hair in the Sailor Engine (CPU, no GPU spend).
+on:
+  push:
+    paths: ["sailor-engine/tools/assets/dress.json"]
+permissions:
+  contents: write
+jobs:
+  dress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: sailor-engine/engine-core/target
+          key: engine-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: engine-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}-
+      - name: Build engine
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers >/dev/null
+          git clone -q --depth 1 https://github.com/naver/anny.git /tmp/anny
+          cd sailor-engine/engine-core && cargo build --release -q 2>&1 | tail -5
+      - name: Fetch assets and draped garments from gpu-results
+        run: |
+          git fetch -q origin gpu-results
+          mkdir -p /tmp/res && git archive FETCH_HEAD assets-mh | tar -x -C /tmp/res
+          FROM=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/assets/dress.json'))['from'])")
+          O=$(python3 -c "import json;print(json.load(open('sailor-engine/tools/assets/dress.json'))['outfit'])")
+          mkdir -p /tmp/draped; git archive FETCH_HEAD $FROM | tar -x -C /tmp/res
+          i=0; for f in $(ls /tmp/res/$FROM/${O}_garment_*.obj | sort); do cp $f /tmp/draped/garment_$i.obj; i=$((i+1)); done; ls /tmp/draped
+      - name: Render
+        run: |
+          export SAILOR_ALLOW_UNCATALOGUED=0; unset SAILOR_ALLOW_UNCATALOGUED
+          ENG=sailor-engine/engine-core/target/release/engine-core; BODY=/tmp/anny/src/anny/data/mpfb2
+          J=sailor-engine/tools/assets/dress.json
+          SPECS=$(python3 -c "import json;print(' '.join('sailor-engine/tools/garments/specs/'+g for g in json.load(open('$J'))['specs']))")
+          FAB=$(python3 -c "import json;print(json.load(open('$J'))['fabrics'])")
+          COL=$(python3 -c "import json;print(json.load(open('$J')).get('colors',''))"); BROWS=$(python3 -c "import json;print(json.load(open('$J')).get('brows',''))")
+          LASH=$(python3 -c "import json;print(json.load(open('$J')).get('lashes',''))"); EYE=$(python3 -c "import json;print(json.load(open('$J')).get('eye_color',''))")
+          mkdir -p out
+          for H in $(python3 -c "import json;print(' '.join(json.load(open('$J'))['hairs']))"); do
+            SAILOR_DRAPE_CACHE=/tmp/draped $ENG --drape $BODY $SPECS --fabrics $FAB ${COL:+--colors $COL} --mh-hair /tmp/res/assets-mh/hair/$H ${BROWS:+--mh-brows /tmp/res/assets-mh/eyebrows/$BROWS} ${LASH:+--mh-lashes /tmp/res/assets-mh/eyelashes/$LASH} --mh-eyes /tmp/res/assets-mh/eyes/high-poly --eye-color ${EYE:-brown_eye} --out out/$H --samples 16 2>&1 | tail -15 | tee out/$H.log
+          done
+      - name: Publish
+        if: always()
+        run: |
+          git config user.name "sailor-ci"; git config user.email "ci@sailor.invalid"
+          RUN=dress-${{ github.run_number }}; mkdir -p /tmp/pub/$RUN
+          for d in out/*/; do h=$(basename $d); for f in $d*.png; do [ -f "$f" ] && cp "$f" /tmp/pub/$RUN/${h}_$(basename $f); done; done; cp out/*.log /tmp/pub/$RUN/ 2>/dev/null || true
+          git fetch -q origin gpu-results && git checkout -q -B gpu-results FETCH_HEAD
+          mkdir -p $RUN && cp /tmp/pub/$RUN/* $RUN/ 2>/dev/null || true
+          git add $RUN && git commit -qm "Dress results $RUN" && git push -q origin gpu-results

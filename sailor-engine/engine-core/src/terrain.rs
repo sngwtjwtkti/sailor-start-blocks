@@ -3,6 +3,8 @@
 use crate::{mesh::Vertex, sim::DrawItem};
 use glam::{Mat4, Quat, Vec3};
 
+/// Top of the flat floor a game arena stands on.
+pub const FLOOR: f32 = 0.0;
 pub const TERRAIN_MESH: u32 = 5;
 pub const TRUNK_MESH: u32 = 6;
 pub const CANOPY_MESH: u32 = 7;
@@ -35,8 +37,57 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 { let t = ((x - e0) / (e1 - e0)).
 /// Moisture drives dirt/path patches; the shader evaluates the same function per pixel.
 pub fn moisture(x: f32, z: f32) -> f32 { noise(x * 0.07, z * 0.07, 7) * 0.65 + noise(x * 0.31, z * 0.31, 11) * 0.35 }
 
+/// Open worlds have no slab: people, things and physics stand on the terrain itself, wherever they are.
+static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_open(o: bool) { OPEN.store(o, std::sync::atomic::Ordering::Relaxed); }
+pub fn is_open() -> bool { OPEN.load(std::sync::atomic::Ordering::Relaxed) }
+/// A sea with islands instead of hills and a lake.
+static SEA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); static WAVES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn set_sea(waves: Option<f32>) { SEA.store(waves.is_some(), std::sync::atomic::Ordering::Relaxed); WAVES.store(waves.unwrap_or(0.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+pub fn is_sea() -> bool { SEA.load(std::sync::atomic::Ordering::Relaxed) }
+pub fn waves() -> f32 { f32::from_bits(WAVES.load(std::sync::atomic::Ordering::Relaxed)) }
+/// The shader text for the world being played: the sea's seabed and islands are switched on inside it.
+pub fn shader_text() -> String { let s = land_text(crate::environment::weathered(include_str!("shader.wgsl"))); if is_sea() { s.replace("const SEA: bool = false;", "const SEA: bool = true;") } else { s } }
+/// Seabed and islands: open water where the journey starts, then islands a few hundred metres apart with beaches, hills and rocky tops.
+pub fn sea_height(x: f32, z: f32) -> f32 {
+    let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035; for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
+    let (wx, wz) = (x + 150.0 * (noise(x * 0.0083, z * 0.0083, 41) - 0.5) + 44.0 * (noise(x * 0.027, z * 0.027, 43) - 0.5), z + 150.0 * (noise(x * 0.0083, z * 0.0083, 47) - 0.5) + 44.0 * (noise(x * 0.027, z * 0.027, 53) - 0.5)); // bends the coast into bays and headlands
+    let m = smoothstep(0.60, 0.78, noise((wx * 0.8 + wz * 0.6) * 0.0052 + 3.7, (wz * 0.8 - wx * 0.6) * 0.0052 + 1.3, 31)) * smoothstep(80.0, 170.0, (x * x + z * z).sqrt());
+    let land = fbm * 7.0 + 3.0 + 21.0 * noise(x * 0.012, z * 0.012, 19) * m; let bed = -8.0 + fbm * 2.0; bed + (land - bed) * m
+}
+/// What a game did to the land: level ground (x, z, radius, height) under buildings and camps, and worn paths (x0, z0, x1, z1, half width).
+static LAND: std::sync::RwLock<(Vec<[f32; 4]>, Vec<[f32; 5]>)> = std::sync::RwLock::new((Vec::new(), Vec::new()));
+static SHAPED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const PAD_EDGE: f32 = 11.0;
+/// Levels the land at these places (x, z, radius) and wears these paths into it. Call before anything asks for a height.
+pub fn set_land(pads: &[[f32; 3]], paths: Vec<[f32; 5]>) {
+    { let mut l = LAND.write().unwrap_or_else(|e| e.into_inner()); *l = (vec![], vec![]); } SHAPED.store(0, std::sync::atomic::Ordering::Relaxed);
+    let p: Vec<[f32; 4]> = pads.iter().map(|p| [p[0], p[1], p[2], wild_height(p[0], p[1]).max(WATER_LEVEL + 0.7)]).collect(); let n = (!p.is_empty()) as u32 | ((!paths.is_empty()) as u32) << 1; *LAND.write().unwrap_or_else(|e| e.into_inner()) = (p, paths); SHAPED.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+fn level(h: f32, x: f32, z: f32, pads: &[[f32; 4]]) -> f32 { let mut h = h; for p in pads { let k = 1.0 - smoothstep(p[2], p[2] + PAD_EDGE, ((x - p[0]).powi(2) + (z - p[1]).powi(2)).sqrt()); h += (p[3] - h) * k; } h }
+/// 0 off the path, 1 where feet have worn the grass away.
+pub fn wear(x: f32, z: f32) -> f32 {
+    if SHAPED.load(std::sync::atomic::Ordering::Relaxed) & 2 == 0 { return 0.0; } let l = LAND.read().unwrap_or_else(|e| e.into_inner()); let wob = (noise(x * 0.9, z * 0.9, 173) - 0.5) * 0.8 + (noise(x * 0.17, z * 0.17, 179) - 0.5) * 0.9;
+    l.1.iter().map(|s| { let (ax, az, bx, bz) = (s[0], s[1], s[2] - s[0], s[3] - s[1]); let t = (((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz).max(1e-4)).clamp(0.0, 1.0); let d = ((x - ax - bx * t).powi(2) + (z - az - bz * t).powi(2)).sqrt(); 1.0 - smoothstep(s[4] - 0.45, s[4] + 0.45, d + wob) }).fold(0.0, f32::max)
+}
+/// On or beside a path, or on levelled ground: nobody lets a tree grow there.
+pub fn tended(x: f32, z: f32) -> bool { if SHAPED.load(std::sync::atomic::Ordering::Relaxed) == 0 { return false; } wear(x, z) > 0.0 || [(1.3, 0.0), (-1.3, 0.0), (0.0, 1.3), (0.0, -1.3)].iter().any(|(a, b)| wear(x + a, z + b) > 0.3) || LAND.read().unwrap_or_else(|e| e.into_inner()).0.iter().any(|p| (x - p[0]).hypot(z - p[1]) < p[2]) }
+fn land_text(s: String) -> String {
+    let l = LAND.read().unwrap_or_else(|e| e.into_inner()); let mut s = s;
+    if !l.0.is_empty() { let list = l.0.iter().map(|p| format!("vec4<f32>({:?}, {:?}, {:?}, {:?})", p[0], p[1], p[2], p[3])).collect::<Vec<_>>().join(", ");
+        s = s.replacen("fn own_land(h: f32, x: f32, z: f32) -> f32 { return h; }", &format!("fn own_land(h0: f32, x: f32, z: f32) -> f32 {{ var h = h0; var pads = array<vec4<f32>, {n}>({list}); for (var i = 0; i < {n}; i++) {{ let p = pads[i]; h += (p.w - h) * (1.0 - smoothstep(p.z, p.z + {PAD_EDGE:?}, distance(vec2<f32>(x, z), p.xy))); }} return h; }}", n = l.0.len()), 1); }
+    if !l.1.is_empty() {
+        // One block per eight pieces, each behind its own bounding box: a pixel far from every path costs a few comparisons.
+        let blocks: String = l.1.chunks(8).map(|c| { let n = c.len(); let a = c.iter().map(|p| format!("vec4<f32>({:?}, {:?}, {:?}, {:?})", p[0], p[1], p[2] - p[0], p[3] - p[1])).collect::<Vec<_>>().join(", "); let m = |f: &dyn Fn(&[f32; 5]) -> f32, lo: bool| c.iter().map(f).fold(if lo { f32::MAX } else { f32::MIN }, if lo { f32::min } else { f32::max }); let w = c[0][4];
+            format!(" if (p.x > {:?} && p.x < {:?} && p.y > {:?} && p.y < {:?}) {{ var segs = array<vec4<f32>, {n}>({a}); for (var i = 0; i < {n}; i++) {{ let s = segs[i]; let t = clamp(dot(p - s.xy, s.zw) / max(dot(s.zw, s.zw), 1e-4), 0.0, 1.0); k = max(k, 1.0 - smoothstep({:?}, {:?}, distance(p, s.xy + s.zw * t) + wob)); }} }}",
+                m(&|p| p[0].min(p[2]), true) - w - 1.6, m(&|p| p[0].max(p[2]), false) + w + 1.6, m(&|p| p[1].min(p[3]), true) - w - 1.6, m(&|p| p[1].max(p[3]), false) + w + 1.6, w - 0.45, w + 0.45) }).collect();
+        s = s.replacen("fn path_wear(p: vec2<f32>) -> f32 { return 0.0; }", &format!("fn path_wear(p: vec2<f32>) -> f32 {{ let wob = (t_noise(p.x * 0.9, p.y * 0.9, 173u) - 0.5) * 0.8 + (t_noise(p.x * 0.17, p.y * 0.17, 179u) - 0.5) * 0.9; var k = 0.0;{blocks} return k; }}"), 1); } s
+}
+/// Ground height, with whatever the game levelled.
+pub fn height(x: f32, z: f32) -> f32 { let h = wild_height(x, z); if SHAPED.load(std::sync::atomic::Ordering::Relaxed) & 1 == 0 { return h; } level(h, x, z, &LAND.read().unwrap_or_else(|e| e.into_inner()).0) }
 /// Ground height: flat under the play floor, rolling hills and mountains outside, a lake basin to the east.
-pub fn height(x: f32, z: f32) -> f32 {
+fn wild_height(x: f32, z: f32) -> f32 {
+    if is_sea() { return sea_height(x, z); }
     let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035;
     for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }
     let edge = x.abs().max(z.abs());
@@ -55,7 +106,7 @@ pub fn normal(x: f32, z: f32) -> Vec3 {
 /// Splat weights [grass, dirt, rock, snow] from height, slope (1 - n.y) and moisture; always sums to 1.
 pub fn splat_weights(h: f32, slope: f32, m: f32) -> [f32; 4] {
     let rock = smoothstep(0.22, 0.45, slope);
-    let snow = smoothstep(11.0, 14.0, h) * (1.0 - rock);
+    let snow = if is_sea() { 0.0 } else { smoothstep(11.0, 14.0, h) * (1.0 - rock) };
     let shore = 1.0 - smoothstep(WATER_LEVEL + 0.1, WATER_LEVEL + 0.7, h);
     let dirt = smoothstep(0.58, 0.72, m).max(shore) * (1.0 - rock) * (1.0 - snow);
     let grass = (1.0 - rock - snow - dirt).max(0.0);
@@ -88,8 +139,16 @@ fn grid(n: u32, f: impl Fn(f32, f32) -> Vertex) -> (Vec<Vertex>, Vec<u32>) {
 pub fn terrain_mesh() -> (Vec<Vertex>, Vec<u32>) {
     grid(180, |u, w| { let (x, z) = (-EXTENT + u * 2.0 * EXTENT, -EXTENT + w * 2.0 * EXTENT); v(Vec3::new(x, height(x, z), z), normal(x, z), [x, z]) })
 }
+/// The sea around the camera: rings that grow with distance, half a metre apart near you and out to the horizon.
+pub fn sea_mesh() -> (Vec<Vertex>, Vec<u32>) {
+    const SECTORS: u32 = 192; let mut vs = vec![v(Vec3::new(0.0, WATER_LEVEL, 0.0), Vec3::Y, [8.0, 0.0])]; let mut is = vec![]; let (mut r, mut step, mut ring) = (0.0f32, 0.6f32, 0u32);
+    while r < 6000.0 { r += step; step *= 1.036; for k in 0..SECTORS { let a = (k as f32 + 0.5 * (ring % 2) as f32) / SECTORS as f32 * std::f32::consts::TAU; vs.push(v(Vec3::new(r * a.cos(), WATER_LEVEL, r * a.sin()), Vec3::Y, [8.0, 0.0])); }
+        for k in 0..SECTORS { let (a, b) = (1 + ring * SECTORS + k, 1 + ring * SECTORS + (k + 1) % SECTORS); if ring == 0 { is.extend([0, b, a]); } else { let (c, d) = (a - SECTORS, b - SECTORS); if ring % 2 == 1 { is.extend([c, d, a, d, b, a]); } else { is.extend([c, b, a, c, d, b]); } } } ring += 1; }
+    (vs, is)
+}
 /// Lake surface; uv.x carries water depth above the lake bed for the depth tint.
 pub fn water_mesh() -> (Vec<Vertex>, Vec<u32>) {
+    if is_sea() { return sea_mesh(); }
     let r = LAKE.2 * 1.25;
     grid(64, |u, w| { let (x, z) = (LAKE.0 - r + u * 2.0 * r, LAKE.1 - r + w * 2.0 * r);
         v(Vec3::new(x, WATER_LEVEL, z), Vec3::Y, [(WATER_LEVEL - height(x, z)).max(0.0), 0.0]) })
@@ -144,6 +203,10 @@ pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
     let mut out = vec![item(TERRAIN_MESH, TERRAIN_MATERIAL, Mat4::IDENTITY, [1.0; 4]), item(WATER_MESH, WATER_MATERIAL, Mat4::IDENTITY, [1.0; 4])];
     for p in plants {
         let s = p.scale; let g = 0.75 + p.tint * 0.35;
+        if let Some((id, k)) = crate::prop::plant(p.kind, hash((p.pos.x * 31.0) as i32, (p.pos.z * 17.0) as i32, 97)) { // scanned plants: wind is in the shader, and every one is turned and tinted a little differently
+            let w = |a: f32| 0.86 + 0.28 * hash((p.pos.z * 23.0) as i32, (p.pos.x * 29.0) as i32, 101) * a; let turn = Quat::from_rotation_y(hash((p.pos.x * 13.0) as i32, (p.pos.z * 41.0) as i32, 103) * 6.283);
+            out.push(item(id, 1, Mat4::from_scale_rotation_translation(Vec3::splat(s * k), turn, p.pos - Vec3::Y * 0.05 * s * k), [w(1.0), w(0.9), w(0.8), 1.0])); continue;
+        }
         match p.kind {
             0 => { // tree: stiff trunk, swaying canopy hinged at its top
                 let sway = wind_sway(p.pos, t, 0.05);
@@ -152,6 +215,7 @@ pub fn scenery(plants: &[Plant], t: f32) -> Vec<DrawItem> {
                 let top = trunk.transform_point3(Vec3::Y * 0.85);
                 out.push(item(CANOPY_MESH, crate::material::LEAF_MATERIAL, sway_model(top, sway, Vec3::new(1.6 * s, 3.6 * s, 1.6 * s)), [0.42 * g, 0.68 * g, 0.30 * g, 1.0]));
             }
+            5 => {} // ground cover exists only as scanned plants
             1 => { let sway = wind_sway(p.pos, t, 0.09); // bush
                 out.push(item(2, crate::material::LEAF_MATERIAL, sway_model(p.pos + Vec3::Y * 0.3 * s, sway, Vec3::new(0.9, 0.6, 0.9) * s), [0.5 * g, 0.72 * g, 0.32 * g, 1.0])); }
             3 => { let sway = wind_sway(p.pos, t, 0.07); // fern

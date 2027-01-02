@@ -1,0 +1,73 @@
+{
+ "name": "monk",
+ "body": {
+  "macrodetails/caucasian-male-young": 1.0,
+  "macrodetails/universal-male-young-averagemuscle-averageweight": 1.0,
+  "torso/measure-shoulder-dist-decr": 0.4
+ },
+ "skin": "old_caucasian_male",
+ "shoes": [
+  {
+   "name": "rehmanpolanski_viking_boots"
+  }
+ ],
+ "hair": {
+  "name": "short04",
+  "tint": "#8a857c"
+ },
+ "brows": "eyebrow012",
+ "brow_color": "#8a857c",
+ "eyes": "blue_eye",
+ "face": {
+  "expression/units/caucasian/mouth-corner-puller": 0.28,
+  "expression/units/caucasian/eyebrows-left-inner-up": 0.45,
+  "expression/units/caucasian/eyebrows-right-inner-up": 0.45,
+  "eyes/l-eye-height2-incr": 0.3,
+  "eyes/r-eye-height2-incr": 0.3,
+  "mouth/mouth-angles-up": 0.25,
+  "chin/chin-bones-incr": 0.35,
+  "chin/chin-prominent-incr": 0.2,
+  "nose/nose-volume-decr": 0.2,
+  "cheek/l-cheek-bones-incr": 0.3,
+  "cheek/r-cheek-bones-incr": 0.3,
+  "head/head-square": 0.3,
+  "chin/chin-cleft-incr": 0.3,
+  "nose/nose-hump-incr": 0.2
+ },
+ "height": 1.84,
+ "layers": [
+  {
+   "name": "donitz_monk_robe",
+   "slot": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "lift": 0.004,
+   "loose": 60,
+   "gain": 1.25,
+   "tint": "#ffffff",
+   "rough": 0.92
+  },
+  {
+   "name": "donitz_monk_robe_hood",
+   "slot": [
+    0,
+    0,
+    1,
+    1
+   ],
+   "lift": 0.004,
+   "gain": 1.25,
+   "tint": "#ffffff",
+   "rough": 0.92
+  }
+ ],
+ "beard": {
+  "tint": "#a8a298",
+  "length": 0.12,
+  "count": 3000
+ },
+ "long_robe": true
+}

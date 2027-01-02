@@ -59,7 +59,7 @@ impl FacialClip {
         self.frames.last().map_or_else(Controls::default,|f|f.1.clone())
     }
     pub fn selected()->Option<Self> {
-        let mode=std::env::var("SAILOR_FACE_ANIMATION").ok()?;
+        let mode=crate::envx::var("SAILOR_FACE_ANIMATION").ok()?;
         let active=match mode.as_str(){"blink"=>"eyeBlinkLeft=1,eyeBlinkRight=1","smile"=>"mouthSmileLeft=1,mouthSmileRight=1,cheekSquintLeft=0.4,cheekSquintRight=0.4",
             "talk"=>"jawOpen=0.6,mouthFunnel=0.35",_=>return None};
         Some(Self{frames:vec![(0.0,Controls::default()),(0.6,Controls::parse(active).ok()?),(1.2,Controls::default())],looping:true})

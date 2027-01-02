@@ -8,16 +8,18 @@ use std::collections::BTreeMap;
 pub type Color = [f32; 4];
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Theme { pub panel: Color, pub text: Color, pub dim: Color, pub accent: Color, pub focus: Color, pub danger: Color, pub button: Color, pub scale: f32 }
+pub struct Theme { /// Font pack id (see uipack::FONT_PACKS); "dejavu" is the default.
+    pub font: &'static str, pub panel: Color, pub text: Color, pub dim: Color, pub accent: Color, pub focus: Color, pub danger: Color, pub button: Color, pub scale: f32 }
 impl Default for Theme {
-    fn default() -> Self { Self { panel: [0.03, 0.05, 0.1, 0.85], text: [1.0, 1.0, 1.0, 1.0], dim: [0.6, 0.65, 0.75, 1.0], accent: [1.0, 0.82, 0.2, 1.0],
+    fn default() -> Self { Self { font: "dejavu", panel: [0.03, 0.05, 0.1, 0.85], text: [1.0, 1.0, 1.0, 1.0], dim: [0.6, 0.65, 0.75, 1.0], accent: [1.0, 0.82, 0.2, 1.0],
         focus: [0.35, 0.75, 1.0, 1.0], danger: [0.95, 0.3, 0.25, 1.0], button: [0.12, 0.18, 0.3, 0.95], scale: 1.0 } }
 }
 
 /// Draws coloured quads in NDC for a `w`×`h` target from 1280×720 design coordinates.
-pub struct Canvas { pub v: Vec<HudVertex>, w: f32, h: f32, k: f32 }
+pub struct Canvas { pub v: Vec<HudVertex>, w: f32, h: f32, k: f32, /// Font pack used by `text` (uipack::FONT_PACKS id).
+    pub font_id: &'static str }
 impl Canvas {
-    pub fn new(w: u32, h: u32) -> Self { let (w, h) = (w.max(1) as f32, h.max(1) as f32); Self { v: vec![], w, h, k: h / 720.0 } }
+    pub fn new(w: u32, h: u32) -> Self { let (w, h) = (w.max(1) as f32, h.max(1) as f32); Self { v: vec![], w, h, k: h / 720.0, font_id: "dejavu" } }
     /// Width of the screen in design units (wider than 1280 on wide displays).
     pub fn width(&self) -> f32 { self.w / self.k }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color) {
@@ -27,12 +29,47 @@ impl Canvas {
         for pos in [a, b, cc, a, cc, d] { self.v.push(HudVertex { pos, color: c }); }
     }
     pub fn frame(&mut self, r: Rect, t: f32, c: Color) { self.rect(r.x, r.y, r.w, t, c); self.rect(r.x, r.y + r.h - t, r.w, t, c); self.rect(r.x, r.y, t, r.h, c); self.rect(r.x + r.w - t, r.y, t, r.h, c); }
+    /// One triangle, any orientation (design-space points).
+    pub fn tri(&mut self, a: Vec2, b: Vec2, c: Vec2, col: Color) {
+        if col[3] <= 0.0 { return; }
+        for p in [a, b, c] { self.v.push(HudVertex { pos: [p.x * self.k / self.w * 2.0 - 1.0, 1.0 - p.y * self.k / self.h * 2.0], color: col }); }
+    }
+    /// A convex polygon as a triangle fan.
+    pub fn poly(&mut self, pts: &[Vec2], col: Color) { for i in 1..pts.len().saturating_sub(1) { self.tri(pts[0], pts[i], pts[i + 1], col); } }
+    /// A straight line with thickness `t`.
+    pub fn line(&mut self, a: Vec2, b: Vec2, t: f32, col: Color) {
+        let d = (b - a).normalize_or_zero(); let n = Vec2::new(-d.y, d.x) * t * 0.5;
+        self.poly(&[a + n, b + n, b - n, a - n], col);
+    }
+    /// A ring segment from angle `a0` to `a1` (radians, 0 = right, clockwise on screen), outer radius `r`, thickness `t`.
+    pub fn arc(&mut self, cx: f32, cy: f32, r: f32, t: f32, a0: f32, a1: f32, col: Color) {
+        let n = (((a1 - a0).abs() * r) / 3.0).ceil().max(2.0) as i32;
+        let pt = |a: f32, rr: f32| Vec2::new(cx + a.cos() * rr, cy + a.sin() * rr);
+        for i in 0..n { let (s, e) = (a0 + (a1 - a0) * i as f32 / n as f32, a0 + (a1 - a0) * (i + 1) as f32 / n as f32);
+            self.poly(&[pt(s, r), pt(e, r), pt(e, r - t), pt(s, r - t)], col); }
+    }
+    /// Rounded rectangle without overlapping quads (safe for translucent colours).
+    pub fn rrect(&mut self, x: f32, y: f32, w: f32, h: f32, rad: f32, col: Color) {
+        let r = rad.min(w / 2.0).min(h / 2.0).max(0.0);
+        if r < 1.0 { self.rect(x, y, w, h, col); return; }
+        let rows = r.ceil() as i32;
+        for i in 0..rows { let dy = r - (i as f32 + 0.5); let inset = r - (r * r - dy * dy).max(0.0).sqrt();
+            self.rect(x + inset, y + i as f32, w - 2.0 * inset, 1.0, col); self.rect(x + inset, y + h - i as f32 - 1.0, w - 2.0 * inset, 1.0, col); }
+        self.rect(x, y + rows as f32, w, h - 2.0 * rows as f32, col);
+    }
+    /// Draw an icon glyph (see uipack::icon_char) with its top-left at (x, y), `px` tall. Returns false for an unknown name.
+    pub fn icon(&mut self, x: f32, y: f32, px: f32, name: &str, c: Color) -> bool {
+        let Some(ch) = crate::uipack::icon_char(name) else { return false };
+        let (runs, _, _) = crate::uipack::icon_font().layout(&ch.to_string(), px, None, Align::Start);
+        for r in runs { self.rect(x + r.x, y + r.y, r.w, r.h, [c[0], c[1], c[2], c[3] * r.a]); } true
+    }
     pub fn disc(&mut self, cx: f32, cy: f32, r: f32, c: Color) { let n = (r * 2.0).ceil() as i32; for i in 0..n { let y = -r + i as f32 + 0.5; let hw = (r * r - y * y).max(0.0).sqrt(); self.rect(cx - hw, cy + y - 0.5, hw * 2.0, 1.0, c); } }
     pub fn ring(&mut self, cx: f32, cy: f32, r: f32, t: f32, c: Color) { let n = (r * 2.0).ceil() as i32; for i in 0..n { let y = -r + i as f32 + 0.5; let ho = (r * r - y * y).max(0.0).sqrt(); let hi = ((r - t).powi(2) - y * y).max(0.0).sqrt();
         if hi <= 0.0 { self.rect(cx - ho, cy + y - 0.5, ho * 2.0, 1.0, c); } else { self.rect(cx - ho, cy + y - 0.5, ho - hi, 1.0, c); self.rect(cx + hi, cy + y - 0.5, ho - hi, 1.0, c); } } }
     /// Draw text with its top-left at (x, y). `max_w` wraps. Returns the size used.
     pub fn text(&mut self, x: f32, y: f32, px: f32, s: &str, c: Color, max_w: Option<f32>, align: Align) -> Vec2 {
-        let (runs, w, h) = font().layout(s, px, max_w, align);
+        let f = crate::uipack::font_pack(self.font_id);
+        let (runs, w, h) = f.layout(s, px, max_w, align);
         for r in runs { self.rect(x + r.x, y + r.y, r.w, r.h, [c[0], c[1], c[2], c[3] * r.a]); }
         Vec2::new(w, h)
     }
@@ -139,7 +176,7 @@ impl Menu {
         }
     }
     pub fn draw(&self, c: &mut Canvas) {
-        let t = &self.screen.theme; let rects = self.rects();
+        let t = &self.screen.theme; let rects = self.rects(); c.font_id = t.font; let fnt = crate::uipack::font_pack(t.font);
         c.rect(0.0, 0.0, c.width(), 720.0, [0.01, 0.02, 0.05, 0.92]);
         for (id, r) in &rects { let Some(content) = self.screen.content.get(id) else { continue };
             match content {
@@ -149,8 +186,8 @@ impl Menu {
                     let bg = if !*enabled { [0.08, 0.09, 0.12, 0.8] } else if down { t.focus } else { t.button };
                     c.rect(r.x, r.y, r.w, r.h, bg); if focused && *enabled { c.frame(*r, 4.0, t.focus); }
                     let col = if *enabled { if down { [0.0, 0.0, 0.0, 1.0] } else { t.text } } else { t.dim };
-                    let mut px = 28.0 * t.scale; while px > 12.0 && font().width(text, px) > r.w - 24.0 { px -= 2.0; }
-                    let lh = font().line_height(px); c.text(r.x, r.y + (r.h - lh) / 2.0, px, text, col, Some(r.w), Align::Center);
+                    let mut px = 28.0 * t.scale; while px > 12.0 && fnt.width(text, px) > r.w - 24.0 { px -= 2.0; }
+                    let lh = fnt.line_height(px); c.text(r.x, r.y + (r.h - lh) / 2.0, px, text, col, Some(r.w), Align::Center);
                 }
                 Content::Bar { frac, color } => { c.rect(r.x, r.y, r.w, r.h, [0.0, 0.0, 0.0, 0.7]); c.rect(r.x + 2.0, r.y + 2.0, (r.w - 4.0) * frac.clamp(0.0, 1.0), r.h - 4.0, *color); }
                 Content::Panel => c.rect(r.x, r.y, r.w, r.h, t.panel),

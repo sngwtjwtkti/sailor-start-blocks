@@ -71,7 +71,13 @@ impl Trigger {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub enum GameEvent { PickedUp { value: u32 }, ZoneEntered, Caught, GuardAlert, Jumped, Footstep, Dashed }
+pub enum GameEvent { PickedUp { value: u32 }, ZoneEntered, Caught, GuardAlert, Jumped, Footstep, Dashed, /// A loose thing struck something: where, and how fast.
+    Impact { at: [f32; 3], speed: f32 }, /// Something shattered or blew up.
+    Blast { at: [f32; 3], radius: f32, fire: bool }, /// A gun went off: muzzle, direction, size.
+    Shot { at: [f32; 3], dir: [f32; 3], size: f32 }, /// Something fell into the water.
+    Splash { at: [f32; 3], size: f32 }, /// Blade on blade or shield, thrown back along `dir`.
+    Clash { at: [f32; 3], dir: [f32; 3], size: f32 }, /// A weapon bit.
+    Struck { at: [f32; 3], dir: [f32; 3], size: f32 } }
 
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,44 @@
+name: sailor-cloth
+# Sews and drapes catalog garments with libuipc (GPU IPC, penetration-free) on Modal, then renders them in the Sailor Engine.
+# Trigger: edit sailor-engine/tools/cloth/request.json (garment spec list from sailor-engine/tools/garments/specs).
+on:
+  push:
+    paths: ["sailor-engine/tools/cloth/request.json"]
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  cloth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install modal
+      - uses: actions/cache@v4
+        with:
+          path: sailor-engine/engine-core/target
+          key: engine-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: engine-${{ hashFiles('sailor-engine/engine-core/Cargo.lock') }}-
+      - name: Build engine
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers >/dev/null
+          git clone -q --depth 1 https://github.com/naver/anny.git /tmp/anny
+          cd sailor-engine/engine-core && cargo build --release -q 2>&1 | tail -5
+      - name: Sew, drape (libuipc on GPU), render and gate every outfit
+        run: sailor-engine/tools/cloth/run_catalog.sh
+      - name: Publish to gpu-results
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "sailor-ci"; git config user.email "ci@sailor.invalid"
+          RUN=cloth-${{ github.run_number }}; mkdir -p /tmp/pub/$RUN
+          cp out/catalog.json /tmp/pub/$RUN/ 2>/dev/null || true
+          for d in out/*/; do o=$(basename $d); for f in $d*.log $d/draped/*.json $d/draped/*.log $d/draped/*.obj $d/render/*.png $d/render/*.json; do [ -f "$f" ] && cp "$f" /tmp/pub/$RUN/${o}_$(basename $f); done; done; true
+          if git fetch origin gpu-results 2>/dev/null; then git checkout -q -B gpu-results FETCH_HEAD; else git checkout -q --orphan gpu-results; git rm -rf . -q || true; fi
+          mkdir -p $RUN && cp /tmp/pub/$RUN/* $RUN/ 2>/dev/null || true
+          git add $RUN && git commit -qm "Cloth results $RUN" && git push -q origin gpu-results

@@ -1,0 +1,150 @@
+{
+ "sailor": 1,
+ "name": "Apple Orchard",
+ "description": "Collect 10 red apples. Green ones hurt.",
+ "world": {
+  "half": [
+   18,
+   18
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 7
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "good": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    0.9,
+    0.15,
+    0.15,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  },
+  "bad": {
+   "shape": "sphere",
+   "size": [
+    0.35,
+    0.35,
+    0.35
+   ],
+   "color": [
+    0.3,
+    0.8,
+    0.2,
+    1
+   ],
+   "tags": [
+    "poison"
+   ],
+   "on_touch": [
+    {
+     "act": "damage_player",
+     "amount": 20
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "spawners": [
+  {
+   "template": "good",
+   "every": 1.2,
+   "min": [
+    -16,
+    0.6,
+    -16
+   ],
+   "max": [
+    16,
+    0.6,
+    16
+   ],
+   "max_alive": 5,
+   "avoid_player": 3
+  },
+  {
+   "template": "bad",
+   "every": 2.5,
+   "min": [
+    -16,
+    0.6,
+    -16
+   ],
+   "max": [
+    16,
+    0.6,
+    16
+   ],
+   "max_alive": 3,
+   "avoid_player": 6
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 10
+ },
+ "time_limit": 70,
+ "hud": [
+  {
+   "text": "APPLES {got}/10"
+  }
+ ],
+ "objective": [
+  {
+   "text": "AVOID THE GREEN ONES"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ],
+  "avoid": [
+   "poison"
+  ]
+ }
+}

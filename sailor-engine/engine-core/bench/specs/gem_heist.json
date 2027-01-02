@@ -1,0 +1,179 @@
+{
+ "sailor": 1,
+ "name": "Gem Heist",
+ "description": "Steal the gem. Don't touch the guards.",
+ "world": {
+  "half": [
+   14,
+   14
+  ],
+  "obstacles": [
+   {
+    "at": [
+     -6,
+     1.5,
+     0
+    ],
+    "half": [
+     7,
+     1.5,
+     0.5
+    ]
+   },
+   {
+    "at": [
+     8,
+     1.5,
+     -5
+    ],
+    "half": [
+     5,
+     1.5,
+     0.5
+    ]
+   }
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   12
+  ]
+ },
+ "templates": {
+  "gem": {
+   "shape": "sphere",
+   "size": [
+    0.4,
+    0.4,
+    0.4
+   ],
+   "color": [
+    0.3,
+    0.9,
+    1,
+    1
+   ],
+   "tags": [
+    "gem"
+   ],
+   "spin": 3,
+   "bob": 0.2,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "score",
+     "value": 500
+    },
+    {
+     "act": "win",
+     "message": "HEIST COMPLETE"
+    }
+   ]
+  },
+  "guard": {
+   "shape": "box",
+   "size": [
+    0.5,
+    0.9,
+    0.5
+   ],
+   "color": [
+    0.85,
+    0.2,
+    0.2,
+    1
+   ],
+   "tags": [
+    "guard"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 2,
+    "points": [
+     [
+      -10,
+      0.9,
+      -8
+     ],
+     [
+      10,
+      0.9,
+      -8
+     ],
+     [
+      10,
+      0.9,
+      4
+     ],
+     [
+      -10,
+      0.9,
+      4
+     ]
+    ]
+   }
+  }
+ },
+ "objects": [
+  {
+   "template": "gem",
+   "at": [
+    0,
+    0.8,
+    -12
+   ]
+  },
+  {
+   "template": "guard",
+   "at": [
+    -10,
+    0.9,
+    -8
+   ]
+  },
+  {
+   "template": "guard",
+   "at": [
+    10,
+    0.9,
+    4
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "caught",
+   "when": {
+    "on": "every",
+    "seconds": 0.5
+   },
+   "if": {
+    "test": "near",
+    "tag": "guard",
+    "within": 1.6
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 15
+    }
+   ]
+  }
+ ],
+ "time_limit": 80,
+ "objective": [
+  {
+   "text": "GRAB THE GEM"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "gem"
+  ],
+  "avoid": [
+   "guard"
+  ]
+ }
+}

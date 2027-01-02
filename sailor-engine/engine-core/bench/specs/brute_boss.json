@@ -1,0 +1,128 @@
+{
+ "sailor": 1,
+ "name": "Brute Boss",
+ "description": "One huge brute. Swing with F. Don't die.",
+ "world": {
+  "half": [
+   12,
+   12
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   8
+  ],
+  "speed": 7
+ },
+ "templates": {
+  "boss": {
+   "shape": "box",
+   "size": [
+    1.6,
+    2,
+    1.6
+   ],
+   "color": [
+    0.7,
+    0.15,
+    0.15,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "boss"
+   ],
+   "health": 240,
+   "behavior": {
+    "kind": "chase",
+    "speed": 2.4,
+    "sight": 60
+   },
+   "on_death": [
+    {
+     "act": "add",
+     "var": "score",
+     "value": 1000
+    },
+    {
+     "act": "shake",
+     "amount": 0.8
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "boss",
+   "at": [
+    0,
+    2,
+    -6
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "swing",
+   "when": {
+    "on": "event",
+    "name": "action"
+   },
+   "cooldown": 0.35,
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 3.2,
+     "amount": 20
+    }
+   ]
+  },
+  {
+   "id": "smash",
+   "when": {
+    "on": "every",
+    "seconds": 1.2
+   },
+   "if": {
+    "test": "near",
+    "tag": "enemy",
+    "within": 2.6
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 12
+    },
+    {
+     "act": "shake",
+     "amount": 0.3
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "count",
+  "tag": "boss",
+  "op": "==",
+  "value": 0
+ },
+ "hud": [
+  {
+   "text": "BOSS {#boss}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "PRESS F TO SWING"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "boss"
+  ],
+  "give_up": 200
+ }
+}

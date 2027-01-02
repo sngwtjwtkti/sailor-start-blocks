@@ -40,6 +40,10 @@ pub struct EnvSpec {
     #[serde(default = "d_density")] pub density: f32,
     /// Thickness of the air: haze, fog and mist, 0..4 (1 = today's clear look, 2-3 = misty morning, 0 = crystal clear).
     #[serde(default = "d_air")] pub air: f32,
+    /// Rain, 0 to 1: falling drops, soaked and darker surfaces, puddles that mirror the scene, and a closed grey sky.
+    #[serde(default)] pub rain: f32,
+    /// Cloud cover, 0 to 1 (rain brings its own). 1 = a soft grey day without shadows.
+    #[serde(default)] pub clouds: f32,
     #[serde(default = "d_seed")] pub seed: u32,
     /// Replace the natural plant scatter: `false` gives a bare world (cities, ice fields, deserts) that the game fills with its own models.
     #[serde(default = "d_true")] pub plants: bool,
@@ -60,7 +64,22 @@ impl Ground { pub fn issues(&self) -> Vec<String> { let mut v = vec![]; if self.
 fn d_density() -> f32 { 1.0 }
 fn d_air() -> f32 { 1.0 }
 fn d_seed() -> u32 { 1 }
-impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, air: 1.0, seed: 1, plants: true, ground: None, focal: None } } }
+static WEATHER: std::sync::Mutex<(f32, f32, f32, f32)> = std::sync::Mutex::new((0.0, 0.0, 0.0, 0.0));
+/// (rain, wetness, clouds, night) of the game being drawn.
+pub fn weather() -> (f32, f32, f32, f32) { *WEATHER.lock().unwrap_or_else(|e| e.into_inner()) }
+/// 0 by day, about half at dusk, 1 at night.
+pub fn nightness(e: &EnvSpec) -> f32 { match e.time_arg().as_deref() { Some("night") => 1.0, Some("dusk") => 0.55, Some(h) => h.parse::<f32>().map_or(0.0, |h| if !(5.0..19.6).contains(&h) { 1.0 } else { 0.0 }), None => 0.0 } }
+pub fn set_weather(e: Option<&EnvSpec>) {
+    let w = e.map_or((0.0, 0.0, 0.0, 0.0), |e| { let r = e.rain.clamp(0.0, 1.0); let night = nightness(e);
+        (r, if r > 0.0 { 0.55 + 0.45 * r } else { 0.0 }, e.clouds.clamp(0.0, 1.0).max(if r > 0.0 { 0.85 + 0.15 * r } else { 0.0 }), night) }); *WEATHER.lock().unwrap_or_else(|e| e.into_inner()) = w;
+}
+static INDOORS: std::sync::Mutex<Vec<(glam::Vec3, glam::Vec3)>> = std::sync::Mutex::new(Vec::new());
+/// Roofed boxes of the game being drawn (building.rs).
+pub fn set_indoors(v: Vec<(glam::Vec3, glam::Vec3)>) { *INDOORS.lock().unwrap_or_else(|e| e.into_inner()) = v; }
+fn indoors_text() -> String { let v = INDOORS.lock().unwrap_or_else(|e| e.into_inner()).clone(); if v.is_empty() { return "return 0.0;".into(); } v.iter().map(|(a, b)| format!("if (all(p > vec3<f32>({:?}, {:?}, {:?})) && all(p < vec3<f32>({:?}, {:?}, {:?}))) {{ return 1.0; }} ", a.x, a.y, a.z, b.x, b.y, b.z)).collect::<String>() + "return 0.0;" }
+/// Writes the weather into a shader's constants. Constants cost nothing in a game without weather: the compiler drops the code.
+pub fn weathered(src: &str) -> String { let (r, w, c, n) = weather(); src.replacen("fn indoors(p: vec3<f32>) -> f32 { return 0.0; }", &format!("fn indoors(p: vec3<f32>) -> f32 {{ {} }}", indoors_text()), 1).replacen("const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;", &format!("const RAIN: f32 = {r:?}; const WET: f32 = {w:?}; const CLOUDY: f32 = {c:?}; const NIGHT: f32 = {n:?};"), 1) }
+impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, air: 1.0, rain: 0.0, clouds: 0.0, seed: 1, plants: true, ground: None, focal: None } } }
 
 impl EnvSpec {
     /// The `SAILOR_TIME_OF_DAY` value for this environment (`day`, `dusk`, `night` or an hour), if it sets one.
@@ -73,6 +92,7 @@ impl EnvSpec {
         let mut v = vec![];
         if !(0.2..=2.0).contains(&self.density) { v.push(("environment.density", "density must be 0.2 to 2.0")); }
         if !(0.0..=4.0).contains(&self.air) { v.push(("environment.air", "air must be 0 to 4 (1 = clear day, 2-3 = mist)")); }
+        for (n, x) in [("environment.rain", self.rain), ("environment.clouds", self.clouds)] { if !(0.0..=1.0).contains(&x) { v.push((n, "must be 0 to 1")); } }
         if let Some(h) = self.hour { if !(0.0..24.0).contains(&h) { v.push(("environment.hour", "hour must be 0 to 24")); } }
         if let Some(f) = self.focal { if !f.iter().all(|x| x.is_finite() && x.abs() <= crate::terrain::EXTENT * 0.9) { v.push(("environment.focal", "focal point must lie inside the landscape (within 81 m of the centre)")); } }
         if let Some(g) = &self.ground { if g.color.iter().chain(g.patch.iter()).any(|c| !(0.0..=1.0).contains(c)) { v.push(("environment.ground", "ground colours are 0..1 per channel")); } if !(0.04..=1.0).contains(&g.rough) { v.push(("environment.ground.rough", "rough must be 0.04 to 1")); } }
@@ -82,9 +102,20 @@ impl EnvSpec {
 
 /// Make the renderer light the scene the way the game asks, unless the operator already chose a time with SAILOR_TIME_OF_DAY / --time-of-day.
 pub fn apply_time_of_day(env: &EnvSpec) {
-    if std::env::var_os("SAILOR_TIME_OF_DAY").is_none() { if let Some(t) = env.time_arg() { std::env::set_var("SAILOR_TIME_OF_DAY", t); } }
+    if crate::envx::var("SAILOR_TIME_OF_DAY").is_err() { if let Some(t) = env.time_arg() { crate::envx::set("SAILOR_TIME_OF_DAY", &t.to_string()); } }
 }
 
+#[cfg(test)]
+mod weather_tests {
+    use super::*;
+    fn rainy() -> EnvSpec { EnvSpec { mood: Some(Mood::Night), rain: 0.8, ..Default::default() } }
+    #[test] fn both_shaders_agree_where_the_puddles_are() { let cut = |s: &str| { let a = s.find("// --- Rain on the ground").unwrap(); let e = "// --- end of rain on the ground ---"; s[a..s.find(e).unwrap()].to_string() }; assert_eq!(cut(include_str!("shader.wgsl")), cut(include_str!("tonemap.wgsl"))); }
+    #[test] fn weather_reaches_both_shaders_and_they_stay_valid() {
+        // Written out by hand: the weather itself is one setting for the whole process, and other tests are drawing.
+        for s in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl")] { let k = "const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;"; assert!(s.contains(k)); let t = s.replacen(k, "const RAIN: f32 = 0.8; const WET: f32 = 0.9; const CLOUDY: f32 = 1.0; const NIGHT: f32 = 1.0;", 1);
+            let m = naga::front::wgsl::parse_str(&t).expect("parses"); naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&m).expect("valid"); } }
+    #[test] fn rain_brings_wet_ground_and_clouds_and_only_real_numbers_are_accepted() { let e = rainy(); assert!(e.issues().is_empty()); assert_eq!(EnvSpec { rain: 1.5, clouds: -0.1, ..Default::default() }.issues().len(), 2); assert!(EnvSpec { rain: f32::NAN, ..Default::default() }.issues().len() == 1); }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

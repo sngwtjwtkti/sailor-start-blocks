@@ -11,6 +11,14 @@ pub struct HudState {
     pub coins_left: usize, pub objective: String,
     /// Present when a data-driven game is running: replaces the demo's panels.
     pub game: Option<crate::gamerules::GameHud>,
+    /// Splash screen to draw over everything: (look id, title, subtitle, seconds since start, total seconds). Only games with a `ui` block set this.
+    pub splash: Option<(String, String, String, f32, f32)>,
+    /// What people are saying right now: just above the head, words, seconds since they started, seconds left.
+    pub speech: Vec<(glam::Vec3, String, f32, f32)>,
+    /// Opponents: where their bar hangs, health left, health a moment ago, seconds since the last blow. And the streaks blades leave.
+    pub foes: Vec<(glam::Vec3, [f32; 3])>, pub trails: Vec<Vec<(glam::Vec3, glam::Vec3)>>,
+    /// The camera this frame is seen through; without it nothing is pinned to the world.
+    pub view: Option<glam::Mat4>,
 }
 impl HudState {
     pub fn from_sim(s: &Sim) -> Self {
@@ -21,16 +29,24 @@ impl HudState {
         let objective = if s.health <= 0.0 { "CAUGHT - GAME OVER".into() }
             else if coins_left > 0 { format!("COLLECT COINS {coins_left} LEFT") }
             else if !zone_done { "REACH THE BLUE ZONE".into() } else { "ALL OBJECTIVES DONE".into() };
-        Self { score: s.score, active_chunks: s.streamer.active_count(), guards, health: s.health.clamp(0.0, MAX_HEALTH),
-            stamina: s.stamina.clamp(0.0, MAX_STAMINA), coins_left, objective, game: s.game.as_ref().map(|g| g.hud(s)) }
+        let speech = s.ecs.entities().filter_map(|e| { let l = s.actors.get(e)?; let x = l.features.line.as_ref()?; Some((s.ecs.transforms.get(e)?.position + glam::Vec3::Y * (l.actor.eye_height() - l.foot + 0.24), x.text.clone(), x.t, x.secs - x.t)) }).collect();
+        let foes = s.fighters.iter().filter(|f| Some(f.who) != s.player && f.vigour[2] < 6.0).filter_map(|f| { let l = s.actors.get(f.who)?; Some((s.ecs.transforms.get(f.who)?.position + glam::Vec3::Y * (l.actor.eye_height() - l.foot + 0.34), f.vigour)) }).collect(); let trails = s.fighters.iter().filter(|f| f.trail.len() > 1).map(|f| f.trail.clone()).collect();
+        Self { speech, foes, trails, view: None, score: s.score, active_chunks: s.streamer.active_count(), guards, health: s.health.clamp(0.0, MAX_HEALTH),
+            stamina: s.stamina.clamp(0.0, MAX_STAMINA), coins_left, objective, game: s.game.as_ref().map(|g| g.hud(s)),
+            splash: s.game.as_ref().and_then(|g| g.p.ui.as_ref().filter(|u| u.splash && g.elapsed < u.splash_seconds).map(|u| (u.look.clone(), u.splash_title.clone().unwrap_or_else(|| g.p.name.clone()), u.splash_subtitle.clone().unwrap_or_else(|| "Made with Sailor".into()), g.elapsed, u.splash_seconds))) }
     }
+    /// Pins speech bubbles to the people speaking, as seen through this camera.
+    pub fn seen(mut self, view_proj: glam::Mat4) -> Self { self.view = Some(view_proj); self }
     pub fn alerted(&self) -> usize { self.guards.iter().filter(|g| **g == AiState::Chase).count() }
 
     /// Build triangles in NDC for a `w`×`h` target. Layout is in a 1280×720 design space scaled to the real height.
     pub fn layout(&self, w: u32, h: u32) -> Vec<HudVertex> {
         let mut q = Quads { v: vec![], w: w.max(1) as f32, h: h.max(1) as f32, k: h.max(1) as f32 / 720.0 };
         let panel = [0.02, 0.03, 0.06, 0.62];
-        if let Some(g) = &self.game { self.layout_game(&mut q, g, panel); return q.v; }
+        if let Some(g) = &self.game { let mut c = crate::widgets::Canvas::new(w, h); if let Some(m) = self.view { for t in &self.trails { crate::uipack::streak(&mut c, m, t); } for (at, v) in &self.foes { crate::uipack::foe_bar(&mut c, m, *at, *v); } for (at, text, age, left) in &self.speech { crate::uipack::speech(&mut c, crate::uipack::look(&g.look), m, *at, text, (age / 0.15).min(left / 0.25).clamp(0.0, 1.0)); } } crate::uipack::game_hud(&mut c, crate::uipack::look(&g.look), g, self.health / MAX_HEALTH, self.stamina / MAX_STAMINA); q.v.extend(c.v);
+            if let Some((look, title, sub, t, secs)) = &self.splash { let mut c = crate::widgets::Canvas::new(w, h); crate::uipack::splash(&mut c, crate::uipack::look(look), &crate::uipack::Splash { title: title.clone(), subtitle: sub.clone(), seconds: *secs }, *t); q.v.extend(c.v); }
+            if let Some((look, view)) = self.game.as_ref().and_then(|g| g.shop.as_ref()) { let mut c = crate::widgets::Canvas::new(w, h); crate::monetize::draw_shop(&mut c, crate::uipack::look(look), view); q.v.extend(c.v); }
+            return q.v; }
         // Top-left: score + vitals.
         q.rect(16.0, 16.0, 300.0, 112.0, panel);
         q.text(30.0, 28.0, 4.0, "SCORE", [0.75, 0.8, 0.9, 1.0]);
@@ -55,31 +71,6 @@ impl HudState {
         q.rect(x - 16.0, 720.0 - 64.0, tw + 32.0, 44.0, panel);
         q.text(x, 720.0 - 52.0, 4.0, &self.objective, [1.0, 1.0, 1.0, 1.0]);
         q.v
-    }
-}
-
-impl HudState {
-    fn layout_game(&self, q: &mut Quads, g: &crate::gamerules::GameHud, panel: [f32; 4]) {
-        let sw = q.w / q.k;
-        let tw = g.lines.iter().map(|l| text_width(l, 4.0)).fold(0.0f32, f32::max);
-        let rows = g.lines.len() as f32; let bars = if g.show_vitals { 44.0 } else { 0.0 };
-        if rows > 0.0 || g.show_vitals {
-            q.rect(16.0, 16.0, (tw + 32.0).max(260.0), 20.0 + rows * 26.0 + bars, panel);
-            for (i, l) in g.lines.iter().enumerate() { q.text(30.0, 28.0 + i as f32 * 26.0, 4.0, l, [1.0, 0.9, 0.5, 1.0]); }
-            if g.show_vitals {
-                let y = 28.0 + rows * 26.0;
-                q.bar(30.0, y, 200.0, 14.0, self.health / MAX_HEALTH, [0.9, 0.18, 0.2, 1.0]);
-                q.bar(30.0, y + 20.0, 200.0, 10.0, self.stamina / MAX_STAMINA, [0.25, 0.85, 0.45, 1.0]);
-            }
-        }
-        if !g.objective.is_empty() { let w = text_width(&g.objective, 4.0); let x = (sw - w) / 2.0;
-            q.rect(x - 16.0, 720.0 - 64.0, w + 32.0, 44.0, panel); q.text(x, 720.0 - 52.0, 4.0, &g.objective, [1.0, 1.0, 1.0, 1.0]); }
-        if g.ended {
-            let w = text_width(&g.banner, 9.0).max(text_width(&g.sub, 4.0)); let x = (sw - w) / 2.0;
-            q.rect(x - 30.0, 250.0, w + 60.0, 150.0, [0.02, 0.03, 0.06, 0.8]);
-            q.text((sw - text_width(&g.banner, 9.0)) / 2.0, 275.0, 9.0, &g.banner, [1.0, 0.85, 0.2, 1.0]);
-            q.text((sw - text_width(&g.sub, 4.0)) / 2.0, 360.0, 4.0, &g.sub, [0.9, 0.95, 1.0, 1.0]);
-        } else if !g.banner.is_empty() { let w = text_width(&g.banner, 6.0); q.rect((sw - w) / 2.0 - 20.0, 90.0, w + 40.0, 60.0, panel); q.text((sw - w) / 2.0, 106.0, 6.0, &g.banner, [1.0, 1.0, 1.0, 1.0]); }
     }
 }
 

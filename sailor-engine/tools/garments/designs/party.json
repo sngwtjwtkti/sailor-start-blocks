@@ -1,0 +1,3 @@
+{"garments":[
+ {"name":"godet_skirt","upper":null,"wb":"FittedWB","bottom":"GodetSkirt","set":{"godet-skirt.num_inserts":8}},
+ {"name":"strapless_top","upper":"FittedShirt","set":{"shirt.strapless":true,"shirt.length":1.1}}]}

@@ -1,0 +1,269 @@
+{
+ "sailor": 1,
+ "name": "Wave Defense",
+ "description": "Survive three waves of raiders. F to swing.",
+ "world": {
+  "half": [
+   18,
+   18
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 6.5
+ },
+ "templates": {
+  "raider": {
+   "shape": "box",
+   "size": [
+    0.5,
+    1,
+    0.5
+   ],
+   "color": [
+    0.7,
+    0.3,
+    0.2,
+    1
+   ],
+   "tags": [
+    "enemy"
+   ],
+   "health": 30,
+   "behavior": {
+    "kind": "chase",
+    "speed": 2.4,
+    "sight": 60
+   },
+   "on_death": [
+    {
+     "act": "add",
+     "var": "score",
+     "value": 30
+    }
+   ]
+  }
+ },
+ "machines": {
+  "w": {
+   "initial": "a",
+   "states": {
+    "a": {
+     "on_enter": [
+      {
+       "act": "message",
+       "text": "WAVE 1",
+       "seconds": 2
+      }
+     ],
+     "transitions": [
+      {
+       "event": "next",
+       "to": "b"
+      }
+     ]
+    },
+    "b": {
+     "on_enter": [
+      {
+       "act": "message",
+       "text": "WAVE 2",
+       "seconds": 2
+      }
+     ],
+     "transitions": [
+      {
+       "event": "next",
+       "to": "c"
+      }
+     ]
+    },
+    "c": {
+     "on_enter": [
+      {
+       "act": "message",
+       "text": "FINAL WAVE",
+       "seconds": 2
+      }
+     ]
+    }
+   }
+  }
+ },
+ "spawners": [
+  {
+   "template": "raider",
+   "every": 2,
+   "min": [
+    -16,
+    1,
+    -16
+   ],
+   "max": [
+    16,
+    1,
+    16
+   ],
+   "max_alive": 3,
+   "total": 4,
+   "state": "w.a",
+   "avoid_player": 9
+  },
+  {
+   "template": "raider",
+   "every": 1.8,
+   "min": [
+    -16,
+    1,
+    -16
+   ],
+   "max": [
+    16,
+    1,
+    16
+   ],
+   "max_alive": 4,
+   "total": 6,
+   "state": "w.b",
+   "avoid_player": 9
+  },
+  {
+   "template": "raider",
+   "every": 1.5,
+   "min": [
+    -16,
+    1,
+    -16
+   ],
+   "max": [
+    16,
+    1,
+    16
+   ],
+   "max_alive": 4,
+   "total": 8,
+   "state": "w.c",
+   "avoid_player": 9
+  }
+ ],
+ "vars": {
+  "kills": 0
+ },
+ "rules": [
+  {
+   "id": "swing",
+   "when": {
+    "on": "event",
+    "name": "action"
+   },
+   "cooldown": 0.3,
+   "do": [
+    {
+     "act": "hit",
+     "tag": "enemy",
+     "range": 3,
+     "amount": 15
+    }
+   ]
+  },
+  {
+   "id": "cnt_enemy",
+   "when": {
+    "on": "removed",
+    "tag": "enemy"
+   },
+   "do": [
+    {
+     "act": "add",
+     "var": "kills",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 50
+    }
+   ]
+  },
+  {
+   "id": "w2",
+   "when": {
+    "on": "becomes",
+    "cond": {
+     "test": "var",
+     "name": "kills",
+     "op": ">=",
+     "value": 4
+    }
+   },
+   "do": [
+    {
+     "act": "emit",
+     "name": "next"
+    }
+   ]
+  },
+  {
+   "id": "w3",
+   "when": {
+    "on": "becomes",
+    "cond": {
+     "test": "var",
+     "name": "kills",
+     "op": ">=",
+     "value": 10
+    }
+   },
+   "do": [
+    {
+     "act": "emit",
+     "name": "next"
+    }
+   ]
+  },
+  {
+   "id": "bite",
+   "when": {
+    "on": "every",
+    "seconds": 1
+   },
+   "if": {
+    "test": "near",
+    "tag": "enemy",
+    "within": 1.8
+   },
+   "do": [
+    {
+     "act": "damage_player",
+     "amount": 4
+    }
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "kills",
+  "op": ">=",
+  "value": 18
+ },
+ "hud": [
+  {
+   "text": "KILLS {kills}/18"
+  }
+ ],
+ "objective": [
+  {
+   "text": "PRESS F TO SWING"
+  }
+ ],
+ "bot": {
+  "fight": [
+   "enemy"
+  ],
+  "give_up": 150
+ }
+}

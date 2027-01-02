@@ -1,0 +1,101 @@
+{
+ "sailor": 1,
+ "name": "Rock Dodge",
+ "description": "Rocks fall from the sky. Survive 40 seconds.",
+ "world": {
+  "half": [
+   12,
+   12
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 8,
+  "health": 100
+ },
+ "templates": {
+  "rock": {
+   "shape": "sphere",
+   "size": [
+    0.8,
+    0.8,
+    0.8
+   ],
+   "color": [
+    0.5,
+    0.45,
+    0.4,
+    1
+   ],
+   "tags": [
+    "rock"
+   ],
+   "behavior": {
+    "kind": "fall",
+    "speed": 9
+   },
+   "on_touch": [
+    {
+     "act": "damage_player",
+     "amount": 25
+    },
+    {
+     "act": "shake",
+     "amount": 0.5
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "spawners": [
+  {
+   "template": "rock",
+   "every": 0.9,
+   "min": [
+    -11,
+    14,
+    -11
+   ],
+   "max": [
+    11,
+    14,
+    11
+   ],
+   "max_alive": 10,
+   "near_player": 2.5
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "time",
+  "op": ">=",
+  "value": 40
+ },
+ "hud": [
+  {
+   "text": "SURVIVE {time}/40"
+  }
+ ],
+ "objective": [
+  {
+   "text": "DODGE THE ROCKS"
+  }
+ ],
+ "bot": {
+  "avoid": [
+   "rock"
+  ],
+  "goal": [
+   0,
+   0,
+   0
+  ]
+ }
+}

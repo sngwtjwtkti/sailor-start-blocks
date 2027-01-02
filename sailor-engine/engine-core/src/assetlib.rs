@@ -144,7 +144,7 @@ pub fn expand(p: &mut Project) -> Result<(), Vec<Issue>> {
                 p.templates.insert(name.clone(), Template { model: Some(name.clone()), color: [look.color[0], look.color[1], look.color[2], 1.0], surface: look.surface, glow: look.glow, tags,
                     physics: if part.solid { Some(Physics::Static) } else { None }, ..Template::decor() });
             }
-            p.objects.push(Placement { template: name, at: [u.at[0] + part.at[0], u.at[1] + part.at[1], u.at[2] + part.at[2]], count: u.count, spacing: u.spacing });
+            p.objects.push(Placement { template: name, at: [u.at[0] + part.at[0], u.at[1] + part.at[1], u.at[2] + part.at[2]], count: u.count, spacing: u.spacing, turn: 0.0 });
         }
     }
     if p.environment.is_none() {

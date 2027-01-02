@@ -54,7 +54,7 @@ pub fn max_accel(rig: &ControlRig, poses: &[Pose], fps: f32) -> f32 {
     let pts: Vec<Vec<Vec3>> = poses.iter().map(|p| { let w = rig.world(p); rig.sk.joints.iter().enumerate().map(|(i, j)| w[i].apply(j.head)).collect() }).collect();
     let mut a = 0.0f32;
     for k in 1..pts.len().saturating_sub(1) { for i in 0..pts[k].len() { a = a.max((pts[k + 1][i] - 2.0 * pts[k][i] + pts[k - 1][i]).length() * fps * fps); } }
-    if std::env::var("SG005_DEBUG").is_ok() {
+    if crate::envx::var("SG005_DEBUG").is_ok() {
         let mut best = (0.0f32, 0, 0);
         for k in 1..pts.len().saturating_sub(1) { for i in 0..pts[k].len() { let x = (pts[k + 1][i] - 2.0 * pts[k][i] + pts[k - 1][i]).length() * fps * fps; if x > best.0 { best = (x, k, i); } } }
         eprintln!("  accel peak {:.1} g at frame {} joint {}", best.0 / G, best.1, rig.sk.joints[best.2].name);
@@ -81,7 +81,7 @@ pub fn score(rig: &ControlRig, map: &RigMap) -> (Vec<Gate>, Vec<ActionStats>) {
     let cm = 0.01f32;
     for r in &runs {
         let m = &r.m; let n = r.name; let poses = &m.poses;
-        if std::env::var("SG005_TRACE").map_or(false, |t| t == n) {
+        if crate::envx::var("SG005_TRACE").map_or(false, |t| t == n) {
             eprintln!("obstacles {:?} scale {}", m.spec.obstacles, l);
             for k in 0..poses.len() {
                 let mut line = format!("{k:3} {:14} x{:.2} z{:.2} hd{:.2} ry {:.3} v{:.2}", m.phases[m.phase_of[k]].label, m.root[k].x, m.root[k].z, m.heading[k], m.root[k].y, if k > 0 { (m.root[k] - m.root[k - 1]).length() * m.fps } else { 0.0 });
@@ -134,7 +134,7 @@ pub fn score(rig: &ControlRig, map: &RigMap) -> (Vec<Gate>, Vec<ActionStats>) {
             "obstacle" => {
                 let obs: Vec<(Vec2, f32)> = { let front = rig.sk.joints.iter().map(|j| -(j.head.z.min(j.tail.z))).fold(0.0f32, f32::max); m.spec.obstacles.iter().map(|o| (Vec2::new(o.x * l, o.z * l - front), o.radius * l)).collect() };
                 let mut clear = f32::MAX;
-                for p in poses { let w = rig.world(p); for (i, j) in rig.sk.joints.iter().enumerate() { for q in [w[i].apply(j.head), w[i].apply(j.tail)] { for (c, r) in &obs { let d = (Vec2::new(q.x, q.z) - *c).length() - r - j.radius; if d < clear { clear = d; if std::env::var("SG005_DEBUG").is_ok() && d < 0.0 { eprintln!("  hit {} d {:.3}", j.name, d); } } } } } }
+                for p in poses { let w = rig.world(p); for (i, j) in rig.sk.joints.iter().enumerate() { for q in [w[i].apply(j.head), w[i].apply(j.tail)] { for (c, r) in &obs { let d = (Vec2::new(q.x, q.z) - *c).length() - r - j.radius; if d < clear { clear = d; if crate::envx::var("SG005_DEBUG").is_ok() && d < 0.0 { eprintln!("  hit {} d {:.3}", j.name, d); } } } } } }
                 gate(&mut g, "obstacle.clearance", !obs.is_empty() && clear > 0.0, format!("closest body surface {:.3} m from the rock", clear));
                 gate(&mut g, "obstacle.passes", end.z < obs.first().map_or(0.0, |o| o.0.y) , format!("ended at z {:.2}, rock at z {:.2}", end.z, obs.first().map_or(0.0, |o| o.0.y)));
             }

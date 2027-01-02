@@ -1,0 +1,115 @@
+{
+ "sailor": 1,
+ "name": "Taxi Rush",
+ "description": "Pick up 6 passengers in your taxi before the clock ends.",
+ "world": {
+  "half": [
+   26,
+   26
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "vehicle": {
+   "kind": "taxi",
+   "color": [
+    1,
+    0.8,
+    0.1,
+    1
+   ]
+  }
+ },
+ "vars": {
+  "fares": 0
+ },
+ "templates": {
+  "passenger": {
+   "shape": "box",
+   "size": [
+    0.4,
+    0.9,
+    0.4
+   ],
+   "color": [
+    0.3,
+    0.5,
+    0.95,
+    1
+   ],
+   "tags": [
+    "fare"
+   ],
+   "bob": 0.1,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "fares",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 50
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "spawners": [
+  {
+   "template": "passenger",
+   "every": 2.5,
+   "min": [
+    -22,
+    0.9,
+    -22
+   ],
+   "max": [
+    22,
+    0.9,
+    22
+   ],
+   "max_alive": 3,
+   "total": 6,
+   "avoid_player": 6
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "fares",
+  "op": ">=",
+  "value": 6
+ },
+ "time_limit": 70,
+ "hud": [
+  {
+   "text": "FARES {fares}/6"
+  },
+  {
+   "text": "TIME {time}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "PICK UP THE PASSENGERS"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "fare"
+  ]
+ }
+}

@@ -1,0 +1,200 @@
+{
+ "sailor": 1,
+ "name": "Orbit Orbs",
+ "description": "Collect 8 orbs. Dodge the spinning hazards.",
+ "world": {
+  "half": [
+   14,
+   14
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   12
+  ],
+  "speed": 7
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "orb": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    0.4,
+    0.8,
+    1,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  },
+  "saw": {
+   "shape": "sphere",
+   "size": [
+    0.7,
+    0.7,
+    0.7
+   ],
+   "color": [
+    0.9,
+    0.2,
+    0.2,
+    1
+   ],
+   "tags": [
+    "hazard"
+   ],
+   "behavior": {
+    "kind": "orbit",
+    "center": [
+     0,
+     0.8,
+     0
+    ],
+    "radius": 6,
+    "speed": 1.6
+   },
+   "on_touch": [
+    {
+     "act": "damage_player",
+     "amount": 20
+    },
+    {
+     "act": "shake",
+     "amount": 0.4
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "orb",
+   "at": [
+    9.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "orb",
+   "at": [
+    6.36,
+    0.6,
+    6.36
+   ]
+  },
+  {
+   "template": "orb",
+   "at": [
+    0.0,
+    0.6,
+    9.0
+   ]
+  },
+  {
+   "template": "orb",
+   "at": [
+    -6.36,
+    0.6,
+    6.36
+   ]
+  },
+  {
+   "template": "orb",
+   "at": [
+    -9.0,
+    0.6,
+    0.0
+   ]
+  },
+  {
+   "template": "orb",
+   "at": [
+    -6.36,
+    0.6,
+    -6.36
+   ]
+  },
+  {
+   "template": "orb",
+   "at": [
+    -0.0,
+    0.6,
+    -9.0
+   ]
+  },
+  {
+   "template": "orb",
+   "at": [
+    6.36,
+    0.6,
+    -6.36
+   ]
+  },
+  {
+   "template": "saw",
+   "at": [
+    6,
+    0.8,
+    0
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 8
+ },
+ "time_limit": 60,
+ "hud": [
+  {
+   "text": "ORBS {got}/8"
+  }
+ ],
+ "objective": [
+  {
+   "text": "COLLECT THE ORBS"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ],
+  "avoid": [
+   "hazard"
+  ]
+ }
+}

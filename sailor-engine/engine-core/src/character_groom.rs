@@ -14,7 +14,7 @@ impl Default for GroomSettings {
 impl GroomSettings {
     pub fn selected()->Self {
         let mut s=Self::default();
-        let number=|name:&str,default:f32,min:f32,max:f32|std::env::var(name).ok().and_then(|v|v.parse::<f32>().ok())
+        let number=|name:&str,default:f32,min:f32,max:f32|crate::envx::var(name).ok().and_then(|v|v.parse::<f32>().ok())
             .filter(|v|v.is_finite()).unwrap_or(default).clamp(min,max);
         s.attraction=number("SAILOR_GROOM_CLUMP",s.attraction,0.0,0.98);
         s.frizz=number("SAILOR_GROOM_FRIZZ",s.frizz,0.0,0.003);

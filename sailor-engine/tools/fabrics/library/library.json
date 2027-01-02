@@ -1,0 +1,157 @@
+{
+ "license": "CC0 1.0 (ambientCG), commercial use allowed",
+ "source": "https://ambientcg.com",
+ "size": 1024,
+ "fabrics": [
+  {
+   "name": "cotton_poplin",
+   "source": "Fabric081C",
+   "color": "cotton_poplin_color.jpg",
+   "normal": "cotton_poplin_normal.jpg",
+   "rough": "cotton_poplin_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.3,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "cotton_lawn",
+   "source": "Fabric081A",
+   "color": "cotton_lawn_color.jpg",
+   "normal": "cotton_lawn_normal.jpg",
+   "rough": "cotton_lawn_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.3,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "linen",
+   "source": "Fabric036",
+   "color": "linen_color.jpg",
+   "normal": "linen_normal.jpg",
+   "rough": "linen_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.3,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "wool_suiting",
+   "source": "Fabric030",
+   "color": "wool_suiting_color.jpg",
+   "normal": "wool_suiting_normal.jpg",
+   "rough": "wool_suiting_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.22,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "jersey_knit",
+   "source": "Fabric019",
+   "color": "jersey_knit_color.jpg",
+   "normal": "jersey_knit_normal.jpg",
+   "rough": "jersey_knit_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.18,
+   "normal_strength": 1.2
+  },
+  {
+   "name": "cotton_twill",
+   "source": "Fabric086",
+   "color": "cotton_twill_color.jpg",
+   "normal": "cotton_twill_normal.jpg",
+   "rough": "cotton_twill_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.25,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "crepe",
+   "source": "Fabric085",
+   "color": "crepe_color.jpg",
+   "normal": "crepe_normal.jpg",
+   "rough": "crepe_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.2,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "oxford",
+   "source": "Fabric061",
+   "color": "oxford_color.jpg",
+   "normal": "oxford_normal.jpg",
+   "rough": "oxford_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.12,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "tweed",
+   "source": "Fabric045",
+   "color": "tweed_color.jpg",
+   "normal": "tweed_normal.jpg",
+   "rough": "tweed_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.3,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "wool_basket",
+   "source": "Fabric066",
+   "color": "wool_basket_color.jpg",
+   "normal": "wool_basket_normal.jpg",
+   "rough": "wool_basket_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.22,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "satin",
+   "source": "Fabric082A",
+   "color": "satin_color.jpg",
+   "normal": "satin_normal.jpg",
+   "rough": "satin_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.3,
+   "normal_strength": 0.6
+  },
+  {
+   "name": "ribbed_knit",
+   "source": "Fabric062",
+   "color": "ribbed_knit_color.jpg",
+   "normal": "ribbed_knit_normal.jpg",
+   "rough": "ribbed_knit_rough.jpg",
+   "mode": "tint",
+   "tile_m": 0.15,
+   "normal_strength": 1.2
+  },
+  {
+   "name": "plaid",
+   "source": "Fabric080",
+   "color": "plaid_color.jpg",
+   "normal": "plaid_normal.jpg",
+   "rough": "plaid_rough.jpg",
+   "mode": "print",
+   "tile_m": 0.35,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "gingham_check",
+   "source": "Fabric087",
+   "color": "gingham_check_color.jpg",
+   "normal": "gingham_check_normal.jpg",
+   "rough": "gingham_check_rough.jpg",
+   "mode": "print",
+   "tile_m": 0.3,
+   "normal_strength": 1.0
+  },
+  {
+   "name": "check_twill",
+   "source": "Fabric083",
+   "color": "check_twill_color.jpg",
+   "normal": "check_twill_normal.jpg",
+   "rough": "check_twill_rough.jpg",
+   "mode": "print",
+   "tile_m": 0.2,
+   "normal_strength": 1.0
+  }
+ ]
+}

@@ -34,9 +34,9 @@ fn sun_visible(q: vec3<f32>) -> f32 {
                 var lo = tprev; var hi = t;
                 for (var b = 0; b < 4; b++) { let m = 0.5 * (lo + hi); let q = pos + d * m; if (q.y < t_height(q.x, q.z)) { hi = m; } else { lo = m; } }
                 let q = pos + d * hi; let n = terrain_n(q.x, q.z);
-                let alb = mix(vec3<f32>(0.30, 0.24, 0.16), vec3<f32>(0.17, 0.32, 0.09), t_grass_weight(q.x, q.z));
+                let alb = select(mix(vec3<f32>(0.30, 0.24, 0.16), vec3<f32>(0.25, 0.25, 0.12), t_grass_weight(q.x, q.z)), gi.params.yzw, gi.params.y >= 0.0); // the game's own ground colour when it has one
                 let sky_e = textureSampleLevel(env, env_s, n, 5.0).rgb;
-                radiance = alb * (gi.sun_color.rgb * max(dot(n, gi.sun.xyz), 0.0) * sun_visible(q + n * 0.1) * 0.3183 + sky_e * 0.6 * gi.sun.w);
+                radiance = alb * (gi.sun_color.rgb * max(dot(n, gi.sun.xyz), 0.0) * sun_visible(q + n * 0.1) * 0.3183 + sky_e * 0.95 * gi.sun.w);
                 hit = true; break;
             }
             tprev = t; t *= 1.3;

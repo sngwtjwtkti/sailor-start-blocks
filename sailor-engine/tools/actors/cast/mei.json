@@ -1,0 +1,62 @@
+{
+ "name": "mei",
+ "body": {
+  "macrodetails/asian-female-young": 1.0,
+  "macrodetails/universal-female-young-averagemuscle-averageweight": 0.35,
+  "macrodetails/universal-female-young-averagemuscle-minweight": 0.65,
+  "torso/measure-shoulder-dist-decr": 0.45,
+  "arms/l-upperarm-shoulder-muscle-decr": 0.5,
+  "arms/r-upperarm-shoulder-muscle-decr": 0.5,
+  "neck/neck-scale-horiz-decr": 0.25
+ },
+ "skin": "young_asian_female",
+ "outfit": "female_elegantsuit01",
+ "shoes": [
+  {
+   "name": "shoes02"
+  }
+ ],
+ "hair": {
+  "name": "bob02",
+  "tint": "#1b1512"
+ },
+ "brows": "eyebrow006",
+ "brow_color": "#1d1512",
+ "eyes": "brownlight_eye",
+ "face": {
+  "expression/units/asian/mouth-corner-puller": 0.3,
+  "expression/units/asian/eyebrows-left-inner-up": 0.45,
+  "expression/units/asian/eyebrows-right-inner-up": 0.45,
+  "eyebrows/eyebrows-trans-up": 0.24499999999999997,
+  "eyes/l-eye-scale-incr": 0.17149999999999996,
+  "eyes/r-eye-scale-incr": 0.17149999999999996,
+  "eyes/l-eye-height2-incr": 0.24499999999999997,
+  "eyes/r-eye-height2-incr": 0.24499999999999997,
+  "eyes/l-eye-corner2-up": 0.12249999999999998,
+  "eyes/r-eye-corner2-up": 0.12249999999999998,
+  "mouth/mouth-upperlip-volume-incr": 0.24499999999999997,
+  "mouth/mouth-lowerlip-volume-incr": 0.24499999999999997,
+  "mouth/mouth-upperlip-height-incr": 0.12249999999999998,
+  "mouth/mouth-angles-up": 0.17149999999999996,
+  "chin/chin-width-decr": 0.24499999999999997,
+  "chin/chin-jaw-drop-decr": 0.19599999999999998,
+  "chin/chin-prominent-decr": 0.0735,
+  "nose/nose-scale-horiz-decr": 0.17149999999999996,
+  "nose/nose-point-width-decr": 0.19599999999999998,
+  "nose/nose-point-up": 0.12249999999999998,
+  "nose/nose-hump-decr": 0.147,
+  "nose/nose-volume-decr": 0.147,
+  "cheek/l-cheek-bones-incr": 0.5,
+  "cheek/r-cheek-bones-incr": 0.5,
+  "head/head-oval": 0.19599999999999998,
+  "forehead/forehead-scale-vert-decr": 0.12249999999999998,
+  "eyebrows/eyebrows-angle-up": 0.35
+ },
+ "height": 1.63,
+ "iris": [
+  0.55,
+  0.48,
+  0.42
+ ],
+ "brow_hairs": 260
+}

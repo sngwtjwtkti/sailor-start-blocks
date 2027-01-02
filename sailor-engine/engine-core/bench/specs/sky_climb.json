@@ -1,0 +1,221 @@
+{
+ "sailor": 1,
+ "name": "Sky Climb",
+ "description": "Jump up the platforms to the golden star.",
+ "world": {
+  "half": [
+   14,
+   30
+  ],
+  "obstacles": [
+   {
+    "at": [
+     0,
+     1,
+     -6
+    ],
+    "half": [
+     2,
+     0.3,
+     2
+    ],
+    "color": [
+     0.4,
+     0.6,
+     0.9,
+     1
+    ]
+   },
+   {
+    "at": [
+     5,
+     2.2,
+     -11
+    ],
+    "half": [
+     2,
+     0.3,
+     2
+    ],
+    "color": [
+     0.4,
+     0.6,
+     0.9,
+     1
+    ]
+   },
+   {
+    "at": [
+     -1,
+     3.4,
+     -16
+    ],
+    "half": [
+     2,
+     0.3,
+     2
+    ],
+    "color": [
+     0.4,
+     0.6,
+     0.9,
+     1
+    ]
+   },
+   {
+    "at": [
+     -6,
+     4.6,
+     -21
+    ],
+    "half": [
+     2,
+     0.3,
+     2
+    ],
+    "color": [
+     0.4,
+     0.6,
+     0.9,
+     1
+    ]
+   },
+   {
+    "at": [
+     0,
+     5.8,
+     -26
+    ],
+    "half": [
+     2,
+     0.3,
+     2
+    ],
+    "color": [
+     0.4,
+     0.6,
+     0.9,
+     1
+    ]
+   }
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   2
+  ],
+  "jump": 9,
+  "air_jumps": 1
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "star": {
+   "shape": "sphere",
+   "size": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "color": [
+    1,
+    0.85,
+    0.1,
+    1
+   ],
+   "tags": [
+    "pickup"
+   ],
+   "spin": 4,
+   "bob": 0.15,
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 10
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "star",
+   "at": [
+    0,
+    2.1,
+    -6
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    5,
+    3.3000000000000003,
+    -11
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    -1,
+    4.5,
+    -16
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    -6,
+    5.699999999999999,
+    -21
+   ]
+  },
+  {
+   "template": "star",
+   "at": [
+    0,
+    6.9,
+    -26
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 5
+ },
+ "hud": [
+  {
+   "text": "STARS {got}/5"
+  }
+ ],
+ "time_limit": 90,
+ "objective": [
+  {
+   "text": "JUMP TO THE TOP"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "pickup"
+  ]
+ }
+}

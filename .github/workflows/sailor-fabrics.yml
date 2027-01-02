@@ -1,0 +1,47 @@
+name: sailor-fabrics
+on:
+  push:
+    paths: ["sailor-engine/tools/fabrics/request.json"]
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download CC0 fabric/leather materials from ambientCG (2K JPG) with their licence info
+        run: |
+          set -e
+          mkdir -p /tmp/fab /tmp/keep
+          curl -fsSL "https://ambientcg.com/api/v2/full_json?type=Material&category=Fabric&limit=40&include=downloadData,tagData&sort=Popular" -o /tmp/fab/list.json || curl -fsSL "https://ambientcg.com/api/v2/full_json?type=Material&q=fabric&limit=40&include=downloadData" -o /tmp/fab/list.json
+          python3 - <<'PY'
+          import json, subprocess, pathlib
+          d = json.load(open('/tmp/fab/list.json'))
+          items = d.get('foundAssets', [])
+          got = []
+          for a in items:
+              aid = a['assetId']
+              if not aid.startswith(('Fabric', 'Leather')): continue
+              dl = a['downloads'] if 'downloads' in a else a.get('downloadFolders', {}).get('default', {}).get('downloadFiletypeCategories', {}).get('zip', {}).get('downloads', [])
+              url = None
+              for f in dl:
+                  if f.get('attribute') == '2K-JPG': url = f.get('downloadLink') or f.get('fullDownloadPath')
+              if not url: continue
+              out = pathlib.Path('/tmp/fab') / (aid + '.zip')
+              r = subprocess.run(['curl', '-fsSL', '-o', str(out), url])
+              if r.returncode: continue
+              dst = pathlib.Path('/tmp/keep') / aid; dst.mkdir(parents=True, exist_ok=True)
+              subprocess.run(['unzip', '-q', '-o', str(out), '-d', str(dst)])
+              got.append(aid)
+              if len(got) >= 16: break
+          json.dump({'license': 'CC0 1.0 (ambientCG), commercial use allowed', 'source': 'https://ambientcg.com', 'materials': got}, open('/tmp/keep/fabrics.json', 'w'), indent=1)
+          print(got)
+          PY
+          rm -f /tmp/keep/*/*.usd* /tmp/keep/*/*.blend /tmp/keep/*/*Displacement* /tmp/keep/*/*.mtlx 2>/dev/null || true
+          du -sh /tmp/keep | tee /tmp/keep/size.txt
+      - name: Publish to gpu-results
+        run: |
+          git config user.name "sailor-fabrics"; git config user.email "bot@example.com"
+          git fetch origin gpu-results; git checkout gpu-results
+          rm -rf assets-fabrics; mkdir assets-fabrics; cp -r /tmp/keep/. assets-fabrics/
+          git add assets-fabrics; git commit -qm "CC0 fabric materials (ambientCG, 2K)"; git push origin gpu-results

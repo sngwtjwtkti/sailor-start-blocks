@@ -36,6 +36,8 @@ impl NavGrid {
         }
     }
     /// Shortest path in world space (cell centers, start and goal exact), smoothed. None when unreachable.
+    /// The free spot nearest to `p`, at most `reach` metres away: how you get to something that stands on a table or against a wall.
+    pub fn beside(&self, p: Vec2, reach: f32) -> Vec2 { let (x, y) = self.cell_of(p); if !self.is_blocked(x, y) { return p; } let r = (reach / self.cell).ceil() as i32; (-r..=r).flat_map(|i| (-r..=r).map(move |j| (x + i, y + j))).filter(|(i, j)| !self.is_blocked(*i, *j)).map(|(i, j)| self.center(i, j)).filter(|q| q.distance(p) <= reach).min_by(|a, b| a.distance(p).total_cmp(&b.distance(p))).unwrap_or(p) }
     pub fn path(&self, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
         let (s, g) = (self.cell_of(from), self.cell_of(to));
         if self.is_blocked(s.0, s.1) || self.is_blocked(g.0, g.1) { return None; }

@@ -1,0 +1,129 @@
+{
+ "sailor": 1,
+ "name": "Treasure Hunt",
+ "description": "Find 5 chests before time runs out.",
+ "world": {
+  "half": [
+   40,
+   40
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "speed": 9
+ },
+ "vars": {
+  "got": 0
+ },
+ "templates": {
+  "chest": {
+   "shape": "box",
+   "size": [
+    0.6,
+    0.5,
+    0.6
+   ],
+   "color": [
+    0.9,
+    0.7,
+    0.2,
+    1
+   ],
+   "tags": [
+    "chest"
+   ],
+   "on_touch": [
+    {
+     "act": "add",
+     "var": "got",
+     "value": 1
+    },
+    {
+     "act": "add",
+     "var": "score",
+     "value": 200
+    },
+    {
+     "act": "cue",
+     "channel": "sound",
+     "name": "coin"
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "objects": [
+  {
+   "template": "chest",
+   "at": [
+    30,
+    0.5,
+    -30
+   ]
+  },
+  {
+   "template": "chest",
+   "at": [
+    -32,
+    0.5,
+    25
+   ]
+  },
+  {
+   "template": "chest",
+   "at": [
+    10,
+    0.5,
+    35
+   ]
+  },
+  {
+   "template": "chest",
+   "at": [
+    -25,
+    0.5,
+    -28
+   ]
+  },
+  {
+   "template": "chest",
+   "at": [
+    35,
+    0.5,
+    10
+   ]
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "got",
+  "op": ">=",
+  "value": 5
+ },
+ "time_limit": 120,
+ "hud": [
+  {
+   "text": "CHESTS {got}/5"
+  },
+  {
+   "text": "TIME {time}"
+  }
+ ],
+ "objective": [
+  {
+   "text": "FIND THE CHESTS"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "chest"
+  ]
+ }
+}

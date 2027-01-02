@@ -17,7 +17,7 @@ fn tile_seed(k: TileKey) -> u32 { hash((k.x as u32).wrapping_mul(73856093) ^ (k.
 /// How strongly grass grows at (x, z): the terrain's grass weight, zero under water and on steep ground.
 pub fn grass_weight(x: f32, z: f32) -> f32 {
     let h = terrain::height(x, z); if h < terrain::WATER_LEVEL + 0.35 { return 0.0; }
-    let slope = 1.0 - terrain::normal(x, z).y; terrain::splat_weights(h, slope, terrain::moisture(x, z))[0]
+    let slope = 1.0 - terrain::normal(x, z).y; terrain::splat_weights(h, slope, terrain::moisture(x, z))[0] * (1.0 - terrain::wear(x, z))
 }
 
 pub fn grass_mesh(k: TileKey) -> Option<(Vec<Vertex>, Vec<u32>)> {
@@ -134,4 +134,38 @@ mod tests {
         }
         assert!(worst_h < 2e-3, "height differs by {worst_h}"); assert!(worst_m < 1e-3, "moisture differs by {worst_m}"); assert!(bad_w < pts.len() / 100, "{bad_w} grass weights disagree");
     }
+}
+
+// ---- open worlds ----
+/// Places kept clear of plants: around what the game put down and around the start. (x, z, radius)
+static CLEAR: std::sync::RwLock<Vec<[f32; 3]>> = std::sync::RwLock::new(Vec::new());
+static WOODS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Prepares an open landscape: where nothing grows, and how wooded it is (`density` 1 = normal).
+pub fn set_open(clear: Vec<[f32; 3]>, density: f32) { *CLEAR.write().unwrap() = clear; WOODS.store(density.to_bits(), std::sync::atomic::Ordering::Relaxed); }
+const CELL: f32 = 4.0;
+/// What grows in one world cell. The renderer and the physics both ask here, so a tree you see is a tree you bump into.
+fn cell(i: i32, j: i32) -> Option<terrain::Plant> {
+    let seed = hash((i as u32).wrapping_mul(2246822519) ^ (j as u32).wrapping_mul(3266489917) ^ 0x2b1d_9a77); let (x, z) = ((i as f32 + rnd(seed, 1)) * CELL, (j as f32 + rnd(seed, 2)) * CELL);
+    let h = terrain::height(x, z); if h < terrain::WATER_LEVEL + 0.35 { return None; } let w = terrain::splat_weights(h, 1.0 - terrain::normal(x, z).y, terrain::moisture(x, z));
+    if terrain::tended(x, z) { return None; }
+    // Woods and clearings: two octaves of very broad noise decide where the forest stands.
+    let d = f32::from_bits(WOODS.load(std::sync::atomic::Ordering::Relaxed)); let wood = terrain::noise(x * 0.013, z * 0.013, 301) * 0.7 + terrain::noise(x * 0.045, z * 0.045, 303) * 0.3; let forest = ((wood - 0.42) * 5.0).clamp(0.0, 1.0); let roll = rnd(seed, 3);
+    let kind = if w[2] > 0.5 || w[3] > 0.5 { if roll < 0.14 { 2 } else { return None } } else { let tree = (0.02 + 0.34 * forest) * d * w[0].max(0.15); let bush = (0.03 + 0.10 * forest) * d; if roll < tree { 0 } else if roll < tree + bush { 1 } else if roll < tree + bush + 0.05 * forest { 4 } else if roll < tree + bush + 0.05 * forest + 0.012 { 2 } else if roll < tree + bush + 0.08 + 0.12 * forest { 3 } else { return None } };
+    if CLEAR.read().unwrap().iter().any(|c| (x - c[0]).hypot(z - c[1]) < c[2] + if kind == 0 { 2.5 } else { 0.5 }) { return None; }
+    Some(terrain::Plant { pos: Vec3::new(x, h, z), scale: 0.7 + rnd(seed, 4) * 0.65, kind, tint: rnd(seed, 5) })
+}
+pub fn open_plants(k: TileKey) -> Vec<terrain::Plant> {
+    let (x0, z0) = k.origin(); let size = k.size(); let mut out = vec![]; let (a, b) = ((x0 / CELL).floor() as i32 - 1, ((x0 + size) / CELL).ceil() as i32); let (c, d) = ((z0 / CELL).floor() as i32 - 1, ((z0 + size) / CELL).ceil() as i32);
+    for j in c..d { for i in a..b { if let Some(mut p) = cell(i, j) { if k.level > 0 && p.kind >= 3 { continue; } if k.level > 1 { if p.kind != 0 || p.tint > 0.34 { continue; } p.scale *= 1.25; } if p.pos.x >= x0 && p.pos.x < x0 + size && p.pos.z >= z0 && p.pos.z < z0 + size { out.push(p); } } } }
+    if k.level == 0 { // tufts, flowers and pebbles only near the player
+        let n = (size / 1.9) as i32; for j in 0..n { for i in 0..n { let s = hash(((k.x * n + i) as u32).wrapping_mul(668265263) ^ ((k.z * n + j) as u32).wrapping_mul(374761393)); let (x, z) = (x0 + (i as f32 + rnd(s, 1)) * 1.9, z0 + (j as f32 + rnd(s, 2)) * 1.9);
+            let want = ((terrain::noise(x * 0.16, z * 0.16, 207) - 0.38) * 1.5).clamp(0.01, 0.6); if rnd(s, 3) > want { continue; } let h = terrain::height(x, z); if h < terrain::WATER_LEVEL + 0.3 || CLEAR.read().unwrap().iter().any(|c| (x - c[0]).hypot(z - c[1]) < c[2]) { continue; }
+            out.push(terrain::Plant { pos: Vec3::new(x, h, z), scale: 0.7 + 0.7 * rnd(s, 4), kind: 5, tint: rnd(s, 5) }); } } }
+    out
+}
+/// Trunks and boulders within `reach` of a point: (position, radius). Only open worlds have any.
+pub fn trunks_near(p: Vec3, reach: f32) -> Vec<(Vec3, f32)> {
+    let r = (reach / CELL).ceil() as i32 + 1; let (ci, cj) = ((p.x / CELL).floor() as i32, (p.z / CELL).floor() as i32); let mut out = vec![];
+    for j in cj - r..=cj + r { for i in ci - r..=ci + r { if let Some(q) = cell(i, j) { if let Some((name, k)) = crate::prop::plant_name(q.kind, q.pos) { let Ok(m) = crate::prop::load(name) else { continue }; let rad = match q.kind { 0 => m.stem.unwrap_or(0.2) * k * q.scale * 0.8, 2 => (m.size().x + m.size().z) * 0.2 * k * q.scale, _ => continue }; if (q.pos.x - p.x).hypot(q.pos.z - p.z) < reach + rad { out.push((q.pos, rad.clamp(0.1, 2.5))); } } } } }
+    out
 }

@@ -21,7 +21,7 @@ pub fn state_hash(s: &Sim) -> String {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Frame { pub mx: f32, pub my: f32, pub jump: bool, pub sprint: bool, pub yaw: f32, #[serde(default)] pub actions: Vec<String> }
+pub struct Frame { pub mx: f32, pub my: f32, pub jump: bool, pub sprint: bool, pub yaw: f32, #[serde(default)] pub guard: bool, #[serde(default)] pub actions: Vec<String> }
 /// A replay is the project plus the input stream: nothing else.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Replay { pub frames: Vec<Frame> }
@@ -33,7 +33,7 @@ pub struct Trace { pub ticks: u64, pub final_hash: String, pub checkpoints: Vec<
 pub fn run(project: &Project, replay: &Replay, every: u64) -> Trace {
     let mut s = instantiate(project.clone()); let mut cp = vec![];
     for (i, f) in replay.frames.iter().enumerate() {
-        s.input = Input { move_input: glam::Vec2::new(f.mx, f.my), jump_queued: f.jump, sprint: f.sprint, cam_yaw: f.yaw, ..Input::default() };
+        s.input = Input { move_input: glam::Vec2::new(f.mx, f.my), jump_queued: f.jump, sprint: f.sprint, cam_yaw: f.yaw, guard: f.guard, ..Input::default() };
         s.pending_actions.extend(f.actions.iter().cloned());
         s.step();
         if every > 0 && (i as u64 + 1) % every == 0 { cp.push((i as u64 + 1, state_hash(&s))); }
@@ -49,7 +49,7 @@ pub fn scripted(seed: u64, ticks: usize) -> Replay {
         if i % 25 == 0 { let a = ((x >> 8) & 0xFFFF) as f32 / 32768.0 * std::f32::consts::TAU; mx = a.cos(); my = a.sin(); }
         if i % 400 == 0 { yaw = ((x >> 30) & 0xFF) as f32 / 255.0 * 6.28; }
         let actions = if i % 37 == 0 && (x >> 40) % 2 == 0 { vec!["action".to_string()] } else if i % 211 == 0 { vec!["action2".into()] } else { vec![] };
-        frames.push(Frame { mx, my, jump: i % 90 == 0, sprint: (x >> 50) % 3 == 0, yaw, actions });
+        frames.push(Frame { guard: (x >> 44) % 5 == 0, mx, my, jump: i % 90 == 0, sprint: (x >> 50) % 3 == 0, yaw, actions });
     }
     Replay { frames }
 }

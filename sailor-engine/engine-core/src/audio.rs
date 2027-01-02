@@ -10,7 +10,7 @@ pub enum Cue { Coin, Zone, Alert, Caught, Jump, Footstep }
 pub fn cue_for(e: &GameEvent) -> Cue {
     match e {
         GameEvent::PickedUp { .. } => Cue::Coin, GameEvent::ZoneEntered => Cue::Zone, GameEvent::GuardAlert => Cue::Alert,
-        GameEvent::Caught => Cue::Caught, GameEvent::Jumped => Cue::Jump, GameEvent::Footstep => Cue::Footstep, GameEvent::Dashed => Cue::Jump,
+        GameEvent::Caught => Cue::Caught, GameEvent::Jumped => Cue::Jump, GameEvent::Footstep => Cue::Footstep, GameEvent::Dashed => Cue::Jump, GameEvent::Impact { .. } => Cue::Footstep, GameEvent::Blast { .. } | GameEvent::Shot { .. } | GameEvent::Clash { .. } | GameEvent::Struck { .. } => Cue::Caught, GameEvent::Splash { .. } => Cue::Footstep,
     }
 }
 
@@ -71,14 +71,16 @@ impl<S: Sink> Mixer<S> {
     }
     /// Start cues for events appended since the last call (the event log is append-only).
     pub fn consume(&mut self, events: &[GameEvent]) {
-        let start = self.cursor.min(events.len());
-        for e in &events[start..] {
+        let start = self.cursor.min(events.len()); self.cursor = events.len(); self.cues(&events[start..]);
+    }
+    /// Plays every event in `events` (pass one tick's `Sim::new_events`).
+    pub fn cues(&mut self, events: &[GameEvent]) {
+        for e in events {
             let cue = cue_for(e);
             let pcm = self.cache.entry(cue).or_insert_with(|| std::rc::Rc::new(synth(cue))).clone();
             if self.voices.len() >= self.max_voices { self.voices.remove(0); } // steal the oldest voice
             self.voices.push(Voice { pcm, pos: 0 }); self.played.push(cue);
         }
-        self.cursor = events.len();
     }
     /// Mix `seconds` of audio into the sink (fractional samples carry over so 60 steps = exactly 1 s).
     pub fn render(&mut self, seconds: f64) {

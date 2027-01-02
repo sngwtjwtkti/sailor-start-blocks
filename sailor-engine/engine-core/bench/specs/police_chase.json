@@ -1,0 +1,105 @@
+{
+ "sailor": 1,
+ "name": "Police Chase",
+ "description": "Survive 45 seconds. Don't get rammed.",
+ "world": {
+  "half": [
+   28,
+   28
+  ]
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   0
+  ],
+  "vehicle": {
+   "kind": "sportscar",
+   "max_speed": 21
+  }
+ },
+ "templates": {
+  "cop": {
+   "shape": "box",
+   "size": [
+    1,
+    0.6,
+    1.8
+   ],
+   "color": [
+    0.1,
+    0.1,
+    0.9,
+    1
+   ],
+   "tags": [
+    "enemy",
+    "cop"
+   ],
+   "behavior": {
+    "kind": "chase",
+    "speed": 9,
+    "sight": 80
+   },
+   "on_touch": [
+    {
+     "act": "damage_player",
+     "amount": 20
+    },
+    {
+     "act": "shake",
+     "amount": 0.5
+    },
+    {
+     "act": "despawn",
+     "target": "self"
+    }
+   ]
+  }
+ },
+ "spawners": [
+  {
+   "template": "cop",
+   "every": 4,
+   "min": [
+    -26,
+    0.6,
+    -26
+   ],
+   "max": [
+    26,
+    0.6,
+    -14
+   ],
+   "max_alive": 3,
+   "avoid_player": 14
+  }
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "time",
+  "op": ">=",
+  "value": 45
+ },
+ "hud": [
+  {
+   "text": "SURVIVE {time}/45"
+  }
+ ],
+ "objective": [
+  {
+   "text": "OUTRUN THE POLICE"
+  }
+ ],
+ "bot": {
+  "avoid": [
+   "cop"
+  ],
+  "goal": [
+   0,
+   0,
+   0
+  ]
+ }
+}
