@@ -1,0 +1,998 @@
+{
+ "sailor": 1,
+ "name": "Blackwood Manor",
+ "description": "A stormy night, an empty manor and four torn pages. Find them by lantern light and get out.",
+ "seed": 31,
+ "world": {
+  "half": [
+   20,
+   20
+  ],
+  "walls": false,
+  "houses": [
+   {
+    "at": [
+     0,
+     0.05,
+     0
+    ],
+    "cell": 1.25,
+    "height": 3.2,
+    "plan": [
+     "#####W#####W#####",
+     "#.....#...#.....#",
+     "W.....D...D.....W",
+     "#.....#...#.....#",
+     "#.....#...#.....#",
+     "###D###...###D###",
+     "#.....#...#.....#",
+     "W.....#...#.....W",
+     "#.....D...D.....#",
+     "W.....#...#.....W",
+     "#.....#...#.....#",
+     "###W####D####W###"
+    ],
+    "wall": "plaster",
+    "color": [
+     0.3,
+     0.4,
+     0.36
+    ],
+    "outside": "stone",
+    "outside_color": [
+     0.72,
+     0.7,
+     0.68
+    ],
+    "floor": "planks",
+    "floor_color": [
+     0.62,
+     0.5,
+     0.4
+    ],
+    "trim": [
+     0.26,
+     0.15,
+     0.09
+    ],
+    "panels": true,
+    "beams": true
+   }
+  ]
+ },
+ "environment": {
+  "biome": "forest",
+  "mood": "night",
+  "plants": false,
+  "rain": 0.9,
+  "air": 1.5
+ },
+ "sound": {
+  "music": "none"
+ },
+ "player": {
+  "start": [
+   0,
+   0,
+   12.2
+  ],
+  "speed": 3.0,
+  "jump": 5,
+  "character": "mei",
+  "show_vitals": false,
+  "holds": "lantern",
+  "camera": {
+   "distance": 3.3,
+   "pitch": 12
+  }
+ },
+ "vars": {
+  "pages": 0,
+  "run": 0
+ },
+ "templates": {
+  "shelf": {
+   "prop": "bookshelf",
+   "physics": "static"
+  },
+  "armchair": {
+   "prop": "armchair",
+   "physics": "static"
+  },
+  "low_table": {
+   "prop": "gothic_table",
+   "physics": "static"
+  },
+  "bed": {
+   "prop": "gothic_bed",
+   "physics": "static"
+  },
+  "commode": {
+   "prop": "gothic_commode",
+   "physics": "static"
+  },
+  "cabinet": {
+   "prop": "gothic_cabinet",
+   "physics": "static"
+  },
+  "clock": {
+   "prop": "grandfather_clock",
+   "physics": "static"
+  },
+  "dining": {
+   "prop": "dining_table",
+   "physics": "static"
+  },
+  "chair": {
+   "prop": "dining_chair",
+   "physics": "dynamic",
+   "body": {
+    "mass": 7
+   }
+  },
+  "sofa": {
+   "prop": "sofa",
+   "physics": "static"
+  },
+  "stove": {
+   "prop": "stove",
+   "physics": "static"
+  },
+  "console": {
+   "prop": "console_table",
+   "physics": "static"
+  },
+  "rocker": {
+   "prop": "rocking_chair",
+   "physics": "dynamic",
+   "body": {
+    "mass": 9
+   }
+  },
+  "portrait": {
+   "prop": "portrait",
+   "scale": 1.5,
+   "tags": [
+    "art"
+   ]
+  },
+  "picture": {
+   "prop": "picture",
+   "scale": 1.3,
+   "tags": [
+    "art"
+   ]
+  },
+  "mirror": {
+   "prop": "mirror",
+   "scale": 1.4,
+   "tags": [
+    "art"
+   ]
+  },
+  "lion": {
+   "prop": "lion_head",
+   "tags": [
+    "art"
+   ]
+  },
+  "bust": {
+   "prop": "marble_bust",
+   "physics": "static"
+  },
+  "vase": {
+   "prop": "vase",
+   "physics": "dynamic",
+   "body": {
+    "mass": 2
+   },
+   "health": 5
+  },
+  "chess": {
+   "prop": "chess_set",
+   "physics": "static"
+  },
+  "plant": {
+   "prop": "house_plant",
+   "physics": "static"
+  },
+  "books": {
+   "prop": "books",
+   "physics": "static"
+  },
+  "candles": {
+   "prop": "candles",
+   "physics": "static",
+   "lamp": 0.42,
+   "tags": [
+    "flame"
+   ],
+   "scale": 0.55
+  },
+  "oil": {
+   "prop": "oil_lamp",
+   "physics": "static",
+   "lamp": 0.38,
+   "tags": [
+    "flame"
+   ],
+   "scale": 0.7
+  },
+  "sconce": {
+   "prop": "wall_sconce",
+   "lamp": 0.3,
+   "tags": [
+    "flame"
+   ]
+  },
+  "hearth": {
+   "shape": "box",
+   "size": [
+    0.05,
+    0.05,
+    0.05
+   ],
+   "burns": 0.35,
+   "tags": [
+    "hearth"
+   ],
+   "color": [
+    0.1,
+    0.05,
+    0.03,
+    1
+   ]
+  },
+  "chandelier": {
+   "prop": "chandelier",
+   "lamp": 0.55,
+   "tags": [
+    "flame",
+    "chandelier"
+   ],
+   "scale": 1.25
+  },
+  "wreck": {
+   "prop": "chandelier",
+   "physics": "dynamic",
+   "scale": 1.25,
+   "body": {
+    "mass": 45
+   },
+   "tags": [
+    "wreck"
+   ]
+  },
+  "page": {
+   "prop": "books",
+   "scale": 0.55,
+   "spin": 1.2,
+   "bob": 0.04,
+   "glow": 0,
+   "lamp": 0.16,
+   "color": [
+    0.75,
+    0.9,
+    1.0,
+    1
+   ],
+   "tags": [
+    "page"
+   ],
+   "reach": 1.0
+  },
+  "figure": {
+   "shape": "box",
+   "size": [
+    0.35,
+    0.9,
+    0.35
+   ],
+   "character": "victor",
+   "tags": [
+    "figure"
+   ],
+   "behavior": {
+    "kind": "patrol",
+    "speed": 0.0001,
+    "points": [
+     [
+      0,
+      1,
+      -5.6
+     ],
+     [
+      0,
+      1,
+      -5.5
+     ]
+    ]
+   }
+  },
+  "tree": {
+   "prop": "oak",
+   "physics": "static",
+   "scale": 2.2
+  },
+  "lantern_post": {
+   "prop": "street_lamp",
+   "physics": "static",
+   "lamp": 0.8
+  },
+  "gate": {
+   "prop": "iron_gate",
+   "physics": "static"
+  },
+  "path": {
+   "shape": "box",
+   "size": [
+    1.1,
+    0.03,
+    4
+   ],
+   "surface": "gravel",
+   "color": [
+    0.6,
+    0.58,
+    0.55,
+    1
+   ],
+   "physics": "static"
+  },
+  "bush": {
+   "prop": "bush",
+   "physics": "static",
+   "scale": 1.0
+  }
+ },
+ "objects": [
+  {
+   "template": "path",
+   "at": [
+    0,
+    0.03,
+    11.2
+   ]
+  },
+  {
+   "template": "lantern_post",
+   "at": [
+    -2.6,
+    0.02,
+    9.2
+   ]
+  },
+  {
+   "template": "shelf",
+   "at": [
+    -9.2,
+    0.08,
+    -6.42
+   ]
+  },
+  {
+   "template": "shelf",
+   "at": [
+    -7.78,
+    0.08,
+    -6.42
+   ]
+  },
+  {
+   "template": "shelf",
+   "at": [
+    -6.36,
+    0.08,
+    -6.42
+   ]
+  },
+  {
+   "template": "low_table",
+   "at": [
+    -6.2,
+    0.08,
+    -3.9
+   ]
+  },
+  {
+   "template": "oil",
+   "at": [
+    -6.2,
+    0.64,
+    -3.9
+   ]
+  },
+  {
+   "template": "armchair",
+   "at": [
+    -4.4,
+    0.08,
+    -4.9
+   ],
+   "turn": 300
+  },
+  {
+   "template": "rocker",
+   "at": [
+    -8.0,
+    0.08,
+    -2.6
+   ],
+   "turn": 140
+  },
+  {
+   "template": "portrait",
+   "at": [
+    -9.84,
+    1.63,
+    -2.4
+   ],
+   "turn": 90
+  },
+  {
+   "template": "plant",
+   "at": [
+    -3.6,
+    0.08,
+    -1.5
+   ]
+  },
+  {
+   "template": "bed",
+   "at": [
+    6.2,
+    0.08,
+    -5.68
+   ]
+  },
+  {
+   "template": "commode",
+   "at": [
+    9.55,
+    0.08,
+    -3.2
+   ],
+   "turn": 270
+  },
+  {
+   "template": "mirror",
+   "at": [
+    9.84,
+    1.53,
+    -3.2
+   ],
+   "turn": 270
+  },
+  {
+   "template": "candles",
+   "at": [
+    4.5,
+    0.08,
+    -6.45
+   ]
+  },
+  {
+   "template": "armchair",
+   "at": [
+    4.3,
+    0.08,
+    -1.7
+   ],
+   "turn": 160
+  },
+  {
+   "template": "picture",
+   "at": [
+    6.9,
+    1.63,
+    -0.76
+   ],
+   "turn": 180
+  },
+  {
+   "template": "dining",
+   "at": [
+    -6.3,
+    0.08,
+    3.3
+   ]
+  },
+  {
+   "template": "candles",
+   "at": [
+    -6.3,
+    0.96,
+    3.3
+   ]
+  },
+  {
+   "template": "chair",
+   "at": [
+    -7.2,
+    0.08,
+    2.35
+   ]
+  },
+  {
+   "template": "chair",
+   "at": [
+    -5.4,
+    0.08,
+    2.35
+   ]
+  },
+  {
+   "template": "chair",
+   "at": [
+    -7.2,
+    0.08,
+    4.3
+   ],
+   "turn": 180
+  },
+  {
+   "template": "chair",
+   "at": [
+    -5.4,
+    0.08,
+    4.3
+   ],
+   "turn": 180
+  },
+  {
+   "template": "chair",
+   "at": [
+    -4.6,
+    0.08,
+    3.3
+   ],
+   "turn": 270
+  },
+  {
+   "template": "cabinet",
+   "at": [
+    -9.25,
+    0.08,
+    1.1
+   ],
+   "turn": 90
+  },
+  {
+   "template": "vase",
+   "at": [
+    -5.5,
+    0.96,
+    3.5
+   ]
+  },
+  {
+   "template": "portrait",
+   "at": [
+    -4.3,
+    1.68,
+    -0.5
+   ]
+  },
+  {
+   "template": "plant",
+   "at": [
+    -9.4,
+    0.08,
+    6.1
+   ]
+  },
+  {
+   "template": "stove",
+   "at": [
+    9.1,
+    0.08,
+    1.1
+   ],
+   "turn": 270
+  },
+  {
+   "template": "hearth",
+   "at": [
+    8.35,
+    0.43,
+    1.1
+   ]
+  },
+  {
+   "template": "sofa",
+   "at": [
+    5.9,
+    0.08,
+    1.0
+   ]
+  },
+  {
+   "template": "armchair",
+   "at": [
+    4.2,
+    0.08,
+    3.4
+   ],
+   "turn": 70
+  },
+  {
+   "template": "low_table",
+   "at": [
+    6.3,
+    0.08,
+    3.1
+   ]
+  },
+  {
+   "template": "chess",
+   "at": [
+    6.3,
+    0.64,
+    3.1
+   ]
+  },
+  {
+   "template": "bust",
+   "at": [
+    9.5,
+    0.08,
+    4.6
+   ]
+  },
+  {
+   "template": "picture",
+   "at": [
+    5.6,
+    1.73,
+    -0.5
+   ]
+  },
+  {
+   "template": "shelf",
+   "at": [
+    4.4,
+    0.08,
+    6.42
+   ],
+   "turn": 180
+  },
+  {
+   "template": "console",
+   "at": [
+    -1.38,
+    0.08,
+    -3.0
+   ],
+   "turn": 90
+  },
+  {
+   "template": "bust",
+   "at": [
+    -1.38,
+    1.03,
+    -3.2
+   ],
+   "turn": 90
+  },
+  {
+   "template": "clock",
+   "at": [
+    1.5,
+    0.08,
+    -2.6
+   ],
+   "turn": 270
+  },
+  {
+   "template": "portrait",
+   "at": [
+    1.74,
+    1.68,
+    0.2
+   ],
+   "turn": 270
+  },
+  {
+   "template": "portrait",
+   "at": [
+    -1.74,
+    1.68,
+    1.0
+   ],
+   "turn": 90
+  },
+  {
+   "template": "mirror",
+   "at": [
+    -1.74,
+    1.83,
+    -3.0
+   ],
+   "turn": 90
+  },
+  {
+   "template": "sconce",
+   "at": [
+    -1.72,
+    1.93,
+    -1.0
+   ],
+   "turn": 90
+  },
+  {
+   "template": "sconce",
+   "at": [
+    1.72,
+    1.93,
+    3.0
+   ],
+   "turn": 270
+  },
+  {
+   "template": "lion",
+   "at": [
+    0,
+    2.58,
+    6.74
+   ],
+   "turn": 180
+  },
+  {
+   "template": "chandelier",
+   "at": [
+    0,
+    2.03,
+    2.2
+   ]
+  },
+  {
+   "template": "page",
+   "at": [
+    -6.2,
+    0.83,
+    -3.2
+   ]
+  },
+  {
+   "template": "page",
+   "at": [
+    6.2,
+    1.03,
+    -4.2
+   ]
+  },
+  {
+   "template": "page",
+   "at": [
+    -5.0,
+    0.98,
+    5.6
+   ]
+  },
+  {
+   "template": "page",
+   "at": [
+    7.4,
+    0.98,
+    3.2
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    17.2,
+    0,
+    3.5
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    13.9,
+    0,
+    10.6
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    8.0,
+    0,
+    15.6
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    -7.2,
+    0,
+    15.9
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    -13.4,
+    0,
+    11.2
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    -17.0,
+    0,
+    4.3
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    -17.2,
+    0,
+    -3.5
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    -13.9,
+    0,
+    -10.6
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    -8.0,
+    0,
+    -15.6
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    -0.4,
+    0,
+    -17.5
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    7.2,
+    0,
+    -15.9
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    13.4,
+    0,
+    -11.2
+   ]
+  },
+  {
+   "template": "tree",
+   "at": [
+    17.0,
+    0,
+    -4.3
+   ]
+  },
+  {
+   "template": "bush",
+   "at": [
+    -5,
+    0,
+    7.9
+   ]
+  },
+  {
+   "template": "bush",
+   "at": [
+    -3,
+    0,
+    8.0
+   ]
+  },
+  {
+   "template": "bush",
+   "at": [
+    3,
+    0,
+    8.0
+   ]
+  },
+  {
+   "template": "bush",
+   "at": [
+    5.2,
+    0,
+    7.9
+   ]
+  },
+  {
+   "template": "bush",
+   "at": [
+    8,
+    0,
+    8.0
+   ]
+  },
+  {
+   "template": "bush",
+   "at": [
+    -8,
+    0,
+    8
+   ]
+  }
+ ],
+ "script": [
+  "// Blackwood Manor. Four torn pages, one house, and somebody who does not want them read.",
+  "fn start() { this.step = 0; this.seen = false; this.lines = [",
+  "  \"The first night, I only heard the clock.\",",
+  "  \"The second night, he was standing in the hall.\",",
+  "  \"Never look at him twice. Never let the lights go out.\",",
+  "  \"If you are reading this, he already knows your name.\"]; message(\"A STORM. AN OPEN DOOR.\", 3.5); }",
+  "fn tick(dt) {",
+  "  let me = player();",
+  "  if this.step == 4 && me.z > 8.2 { win(\"YOU GOT OUT. HE IS STILL IN THE WINDOW.\"); }",
+  "  // The figure at the end of the hall: gone the moment you come close.",
+  "  let f = nearest(\"figure\", me);",
+  "  if f != 0 && dist(me, pos(f)) < 4.2 { thunder(1.3); remove(f); sound(\"whoosh\"); }",
+  "  if this.step == 2 && !this.seen && me.x > -1.9 && me.x < 1.9 && me.z > -1.5 && me.z < 1.4 { this.seen = true; this.fall = time() + 0.35; thunder(1.2); }",
+  "  if this.step >= 2 && this.fall != () && time() > this.fall { this.fall = ();",
+  "    let c = nearest(\"chandelier\", me); if c != 0 { let p = pos(c); remove(c); make(\"wreck\", vec(p.x, 2.0, p.z)); sound(\"whoosh\"); shake(0.7); } }",
+  "}",
+  "fn on_touch(tag, thing) {",
+  "  if tag == \"page\" {",
+  "    remove(thing); this.step += 1; set(\"pages\", this.step); sound(\"chime\"); say(0, this.lines[this.step - 1], 5);",
+  "    if this.step == 1 { make(\"figure\", vec(0, 1, -5.6)); thunder(0.9); }",
+  "    if this.step == 3 { for l in things(\"flame\") { light(l, 0.0); } for h in things(\"hearth\") { burn(h, 0.0); } thunder(1.5); message(\"THE LIGHTS GO OUT\", 3); make(\"figure\", vec(0, 1, 5.2)); }",
+  "    if this.step == 4 { message(\"RUN. THE FRONT DOOR.\", 4); set(\"run\", 1); thunder(1.5); }",
+  "  }",
+  "}"
+ ],
+ "win_when": {
+  "test": "var",
+  "name": "run",
+  "op": ">",
+  "value": 9
+ },
+ "hud": [
+  {
+   "text": "PAGES {pages}/4"
+  }
+ ],
+ "objective": [
+  {
+   "text": "FIND THE FOUR PAGES",
+   "if": {
+    "test": "var",
+    "name": "run",
+    "op": "==",
+    "value": 0
+   }
+  },
+  {
+   "text": "GET OUT OF THE HOUSE"
+  }
+ ],
+ "bot": {
+  "seek": [
+   "page"
+  ],
+  "goal": [
+   0,
+   1,
+   10
+  ],
+  "give_up": 200
+ },
+ "ui": {
+  "look": "noir"
+ }
+}

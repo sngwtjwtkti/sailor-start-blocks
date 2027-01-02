@@ -100,10 +100,12 @@ pub struct World {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub sea: Option<f32>,
     #[serde(default = "d_gravity")] pub gravity: f32,
     #[serde(default)] pub obstacles: Vec<Obstacle>,
+    /// Houses you can walk into, drawn as floor plans (building.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub houses: Vec<crate::building::HouseSpec>,
 }
 fn d_world_half() -> [f32; 2] { [20.0, 20.0] }
 fn d_gravity() -> f32 { -20.0 }
-impl Default for World { fn default() -> Self { Self { half: d_world_half(), walls: true, open: false, sea: None, gravity: d_gravity(), obstacles: vec![] } } }
+impl Default for World { fn default() -> Self { Self { half: d_world_half(), walls: true, open: false, sea: None, gravity: d_gravity(), obstacles: vec![], houses: vec![] } } }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -129,6 +131,8 @@ pub struct PlayerSpec {
     #[serde(default)] pub camera: CameraSpec,
     /// A game-ready actor to play as (`ava`...): realistic body, sewn clothes, hair and shoes, moved by the built-in animation. Absent = the built-in character.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub character: Option<String>,
+    /// A lamp carried in the right hand (needs `character`): `lantern` or `oil_lamp`. It hangs, swings along and lights the way.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub holds: Option<String>,
     /// Fight hand to hand (needs `character`): F cuts and chains combos, G rolls out of the way, C held raises the guard; raised at the last moment it parries. Opponents need `fight` too.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub fight: Option<crate::combat::FightSpec>,
     /// Drive a vehicle instead of walking: up/down = throttle/brake, left/right = steer, sprint = drift.
@@ -544,6 +548,7 @@ impl Project {
         for (i, o) in self.world.obstacles.iter().enumerate() {
             if o.half.iter().any(|h| !fin(*h) || *h <= 0.0) { v.push(Issue::err(format!("world.obstacles[{i}].half"), "half-sizes must be positive numbers")); }
         }
+        for (i, h) in self.world.houses.iter().enumerate() { for m in h.issues() { v.push(Issue::err(format!("world.houses[{i}]"), m)); } } if self.world.houses.len() > 12 { v.push(Issue::err("world.houses", "at most 12 houses")); }
         let inside = |p: [f32; 3]| p[0].abs() <= hx && p[2].abs() <= hz && fin(p[1]);
         if !inside(self.player.start) { v.push(Issue::err("player.start", "player must start inside the arena")); }
         if !(1.0..=100.0).contains(&self.player.health) { v.push(Issue::err("player.health", "health must be between 1 and 100")); }
@@ -573,6 +578,7 @@ impl Project {
         for (name, m) in &self.models { for s in m.issues() { v.push(Issue::err(format!("models.{name}"), s)); } }
         if self.models.len() > 96 { v.push(Issue::err("models", "at most 96 models per game")); }
         if let Some(n) = &self.player.character { if let Err(e) = crate::actor::load(n) { v.push(Issue::err("player.character", format!("{e}. Built-in actors: {}", crate::actor::BUILT_IN.join(", ")))); } }
+        if let Some(n) = &self.player.holds { if !matches!(n.as_str(), "lantern" | "oil_lamp") || self.player.character.is_none() || self.player.fight.is_some() { v.push(Issue::err("player.holds", "a person without a weapon can hold `lantern` or `oil_lamp`")); } }
         let mut armed = |path: String, f: &Option<crate::combat::FightSpec>, body: bool| if let Some(f) = f { if f.props().is_empty() { v.push(Issue::err(format!("{path}.fight.weapon"), format!("unknown weapon '{}'. Weapons: {}", f.weapon, crate::combat::weapon_names().join(", ")))); } if !(0.0..=1.0).contains(&f.skill) || !(0.0..=100.0).contains(&f.damage) { v.push(Issue::err(format!("{path}.fight"), "skill must be 0 to 1 and damage 0 to 100")); } if !body { v.push(Issue::err(format!("{path}.fight"), "a fighter needs a `character` (and, as an opponent, `health` and a `chase` behaviour)")); } };
         armed("player".into(), &self.player.fight, self.player.character.is_some()); for (n, t) in &self.templates { armed(format!("templates.{n}"), &t.fight, t.character.is_some() && t.health.is_some() && matches!(t.behavior, Behavior::Chase { .. })); }
         for (name, t) in &self.templates {

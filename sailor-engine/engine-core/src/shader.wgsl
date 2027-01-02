@@ -1,6 +1,8 @@
 diagnostic(off, derivative_uniformity); // materials are picked per draw (flat), so neighbours in a 2x2 block agree; browsers refuse the shader without this
 /// Weather of the game, written in by the engine (environment::weathered): how hard it rains, how wet everything is, how overcast the sky is.
 const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;
+/// 1 under a roof, 0 outside; the engine writes the houses of the game in here (environment::weathered).
+fn indoors(p: vec3<f32>) -> f32 { return 0.0; }
 struct Light { pos_radius: vec4<f32>, color_intensity: vec4<f32>, dir_cone: vec4<f32> };
 struct Globals {
     view_proj: mat4x4<f32>, light_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>,
@@ -626,7 +628,8 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         // A mapped normal that turns away from the surface (bad mesh tangents) would make Fresnel go white; keep the geometric one.
         if (dot(mapped, mapped) > 0.0001 && dot(normalize(mapped), n) > 0.3) { n = normalize(mapped); }
     }
-    if (WET > 0.0 && !water && !hair && !cornea && !skin) {
+    let under = indoors(i.world);
+    if (WET > 0.0 && !water && !hair && !cornea && !skin && under < 0.5) {
         // Rain: whatever faces the sky is soaked. Water fills the pores, so rough surfaces go darker and shinier; flat ground collects puddles.
         let up = normalize(i.normal).y * select(-1.0, 1.0, front); let soak = WET * (0.25 + 0.75 * smoothstep(-0.3, 0.6, up)); let porous = (1.0 - metallic) * smoothstep(0.25, 0.7, roughness);
         base *= mix(1.0, 0.55, soak * porous); roughness = mix(roughness, min(roughness, 0.44), soak * select(0.85, 0.40, humanoid || leaf || grass_blade));
@@ -690,14 +693,15 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         // Back-lit rim: the sun wraps the silhouette of hair, skin and cloth toward the camera.
         if (humanoid) { c += sqrt(max(base, vec3<f32>(0.0))) * pow(1.0 - ndv, 3.0) * max(dot(-v, l) + 0.25, 0.0) * 0.45 * g.sun_color.rgb * mix(0.4, 1.0, sun_vis); }
     }
-    let amb = select(0.95, select(0.25, 0.9, SEA), water) * g.ambient.x; // water body is lit by depth, not by milky sky ambient
+    let shut = mix(1.0, 0.20, under); // a room gets the daylight its windows let in, not the whole sky
+    let amb = select(0.95, select(0.25, 0.9, SEA), water) * g.ambient.x * shut; // water body is lit by depth, not by milky sky ambient
     let env_spec = select(1.0, 0.08, hair); // hair specular comes from its own fibre lobes, not a grey sky mirror
-    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x * env_spec) * orm.r;
+    c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x * env_spec * shut) * orm.r;
     if(skin){diffuse_irradiance+=(vec3<f32>(1.0)-env_f)*irradiance*amb*orm.r;}
     // Character fill: films and games keep a soft light near the camera so a person is never a silhouette by accident. Scales with daylight; none at night.
-    if (humanoid && !portrait) { let fill = sky_up * g.ambient.x * 0.55 * (0.35 + 0.65 * ndv) * orm.r; c += base * fill * (1.0 - metallic); if (skin) { diffuse_irradiance += fill; } }
+    if (humanoid && !portrait) { let fill = sky_up * g.ambient.x * mix(1.0, 0.35, under) * 0.55 * (0.35 + 0.65 * ndv) * orm.r; c += base * fill * (1.0 - metallic); if (skin) { diffuse_irradiance += fill; } }
     // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
-    c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
+    c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x * shut;
     // After dark somebody is home behind some of the windows: glass on scanned buildings glows, one pane group in three, each in its own warmth.
     if (NIGHT > 0.0 && mode >= 200 && !leaf && glass > 0.02 && abs(i.normal.y) < 0.4) { let side = select(i.world.x, i.world.z, abs(normalize(i.normal).x) > 0.7); let cx = i32(floor(side / 2.4)); let cy = i32(floor(i.world.y / 2.9)); let face = i32(round(normalize(i.normal).x * 3.0 + normalize(i.normal).z * 7.0)); let pick = t_hash(cx + face * 31, cy, 331u);
         if (pick < 0.36) { let warm = mix(vec3<f32>(1.0, 0.58, 0.24), vec3<f32>(1.0, 0.80, 0.55), t_hash(cx, cy + face, 337u)); let fx = fract(side / 2.4); let fy = fract(i.world.y / 2.9); let curtain = 0.45 + 0.55 * smoothstep(0.15, 0.4, abs(fx - 0.5)) * (0.7 + 0.3 * sin(side * 23.0)); c += warm * warm * (0.16 + 0.55 * t_hash(cx, cy, 339u)) * curtain * mix(0.5, 1.15, fy) * NIGHT * glass; } }

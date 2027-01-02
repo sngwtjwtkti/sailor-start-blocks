@@ -839,5 +839,230 @@
    2200,
    500
   ]
+ },
+ "sofa": {
+  "asset": "sofa_02",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "armchair": {
+  "asset": "ArmChair_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "gothic_bed": {
+  "asset": "GothicBed_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "gothic_cabinet": {
+  "asset": "GothicCabinet_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "gothic_table": {
+  "asset": "gothic_coffee_table",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "gothic_commode": {
+  "asset": "GothicCommode_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "chandelier": {
+  "asset": "Chandelier_03",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "candles": {
+  "asset": "brass_candleholders",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "grandfather_clock": {
+  "asset": "vintage_grandfather_clock_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "portrait": {
+  "asset": "fancy_picture_frame_01",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "picture": {
+  "asset": "hanging_picture_frame_02",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "bookshelf": {
+  "asset": "wooden_bookshelf_worn",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "dining_table": {
+  "asset": "dining_table",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "dining_chair": {
+  "asset": "dining_chair_02",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "oil_lamp": {
+  "asset": "vintage_oil_lamp",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "mirror": {
+  "asset": "ornate_mirror_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "books": {
+  "asset": "book_encyclopedia_set_01",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "house_plant": {
+  "asset": "potted_plant_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "console_table": {
+  "asset": "ClassicConsole_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "marble_bust": {
+  "asset": "marble_bust_01",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "vase": {
+  "asset": "antique_ceramic_vase_01",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "chess_set": {
+  "asset": "chess_set",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "stove": {
+  "asset": "scandinavian_masonry_heater",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "rocking_chair": {
+  "asset": "Rockingchair_01",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
+ },
+ "wall_sconce": {
+  "asset": "industrial_wall_sconce",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "lion_head": {
+  "asset": "lion_head",
+  "tris": [
+   5000,
+   1100,
+   240
+  ],
+  "tex": 512
+ },
+ "iron_gate": {
+  "asset": "large_iron_gate",
+  "tris": [
+   9000,
+   2000,
+   420
+  ]
  }
 }

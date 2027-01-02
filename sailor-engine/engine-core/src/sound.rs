@@ -33,6 +33,9 @@ fn ring(t: f32, modes: &[(f32, f32, f32)]) -> f32 { modes.iter().map(|(f, a, d)|
 /// Steel on steel: two blades, each with its own slightly different set of partials, over a hard click.
 fn clash(r: &mut Rng, size: f32) -> Vec<f32> { let (a, b) = (r.r(1650.0, 2150.0), r.r(2300.0, 2900.0)); let mut h = Svf::default(); let m: Vec<(f32, f32, f32)> = [1.0, 1.51, 2.24, 2.97, 3.9].iter().enumerate().flat_map(|(i, k)| [(a * k, 0.30 / (1.0 + i as f32 * 0.5), 0.95 * size / (1.0 + i as f32 * 0.6)), (b * k * 1.007, 0.22 / (1.0 + i as f32 * 0.5), 0.7 * size / (1.0 + i as f32 * 0.6))]).filter(|m| m.0 < 15000.0).collect();
     buf(0.9 + 0.4 * size, |t, _| (h.run(r.n(), 4200.0, 0.8).2 * (-t * 110.0).exp() * 0.9 + ring(t, &m) * (1.0 - (-t * 1500.0).exp())) * 0.55) }
+/// Thunder: a tearing crack when it is close, then a long uneven roll.
+fn thunder(r: &mut Rng, near: f32) -> Vec<f32> { let (mut f, mut g, mut h) = (Svf::default(), Svf::default(), Svf::default()); let rolls: Vec<(f32, f32)> = (0..7).map(|i| (i as f32 * 0.55 + r.r(0.0, 0.5), r.r(0.3, 1.0))).collect();
+    buf(6.0, |t, _| { let w = r.n(); let swell: f32 = rolls.iter().map(|(a, k)| if t > *a { k * (-(t - a) * 1.7).exp() * ((t - a) * 14.0).min(1.0) } else { 0.0 }).sum(); let crack = h.run(w, 2400.0, 0.7).1 * (-t * 16.0).exp() * near; (f.run(w, 62.0 + 40.0 * (-t).exp(), 0.9).0 * swell * 3.2 + g.run(w, 240.0, 0.7).0 * swell * (-t * 0.8).exp() * 0.9 + crack * 1.4) * 0.8 }) }
 /// A weapon bites: a low body blow, a tearing middle and a short bright edge.
 fn struck(r: &mut Rng, size: f32) -> Vec<f32> { let (mut f, mut g) = (Svf::default(), Svf::default()); let mut ph = 0.0f32; buf(0.42, |t, _| { let w = r.n(); ph += TAU * sweep(150.0, 48.0, t / 0.14) / SR; (ph.sin() * (-t * 20.0).exp() * 1.1 * size.min(1.5) + f.run(w, sweep(2600.0, 500.0, t / 0.12), 1.3).1 * (-t * 26.0).exp() * 1.3 + g.run(w, 5200.0, 0.7).2 * (-t * 70.0).exp() * 0.5) * 0.7 }) }
 fn cannon(r: &mut Rng, size: f32) -> Vec<f32> { let (mut f, mut g, mut h) = (Svf::default(), Svf::default(), Svf::default()); let mut ph = 0.0; let s = size.clamp(0.5, 3.0);
@@ -72,12 +75,12 @@ struct Voice { pcm: Rc<Vec<f32>>, at: f64, speed: f64, l: f32, r: f32, wait: usi
 /// Everything heard: call [`Audio::tick`] once per simulation tick and [`Audio::render`] for the samples.
 pub struct Audio {
     spec: SoundSpec, rng: Rng, voices: Vec<Voice>, room: Room, ear: Vec3, right: Vec3, clock: f64,
-    rain: f32, patter: [Svf; 4], drip: f32, sea: bool, wild: f32, night: bool, wind: [Svf; 2], surf: [Svf; 3], wash: Svf, ship: f32, next_bird: f32, next_creak: f32, pub heat: f32, beat: f64, bar: i64, steps: [Vec<Rc<Vec<f32>>>; 3], walked: f32, last: Vec3, outcome: u8, peak: f32,
+    rumbled: bool, rain: f32, patter: [Svf; 4], drip: f32, sea: bool, wild: f32, night: bool, wind: [Svf; 2], surf: [Svf; 3], wash: Svf, ship: f32, next_bird: f32, next_creak: f32, pub heat: f32, beat: f64, bar: i64, steps: [Vec<Rc<Vec<f32>>>; 3], walked: f32, last: Vec3, outcome: u8, peak: f32,
 }
 impl Audio {
     pub fn new(p: &crate::game::Project) -> Self {
         let mut rng = Rng(p.seed as u32 | 1 | 0x5A17_0000); let steps = [0u8, 1, 2].map(|k| (0..6).map(|_| Rc::new(step(&mut rng, k))).collect()); let e = p.environment.as_ref(); let hour = e.and_then(|e| e.time_arg()).and_then(|t| t.parse::<f32>().ok());
-        Self { spec: p.sound.unwrap_or(SoundSpec { music: Music::None, ambience: 1.0 }), rng, voices: vec![], room: Room::new(), ear: Vec3::ZERO, right: Vec3::X, clock: 0.0, rain: e.map_or(0.0, |e| e.rain), patter: [Svf::default(); 4], drip: 0.0, sea: p.world.sea.is_some(), wild: if e.is_some() { 1.0 } else { 0.0 }, night: hour.is_some_and(|h| !(5.5..20.5).contains(&h)) || e.and_then(|e| e.time_arg()).as_deref() == Some("night"),
+        Self { spec: p.sound.unwrap_or(SoundSpec { music: Music::None, ambience: 1.0 }), rng, voices: vec![], room: Room::new(), ear: Vec3::ZERO, right: Vec3::X, clock: 0.0, rumbled: false, rain: e.map_or(0.0, |e| e.rain), patter: [Svf::default(); 4], drip: 0.0, sea: p.world.sea.is_some(), wild: if e.is_some() { 1.0 } else { 0.0 }, night: hour.is_some_and(|h| !(5.5..20.5).contains(&h)) || e.and_then(|e| e.time_arg()).as_deref() == Some("night"),
             wind: Default::default(), surf: Default::default(), wash: Svf::default(), ship: 0.0, next_bird: 1.5, next_creak: 2.0, heat: 0.0, beat: 0.0, bar: -1, steps, walked: 0.0, last: Vec3::NAN, outcome: 0, peak: 1.0 }
     }
     /// A sound from a place in the world. `loud` is how far it carries: metres at which it is still at half volume.
@@ -104,6 +107,7 @@ impl Audio {
             GameEvent::Blast { at, .. } => { let p = shatter(r); self.play(p, Some(at.into()), 0.7, 14.0); } GameEvent::Splash { at, size } => { let p = splash(r, size); self.play(p, Some(at.into()), 0.75, 16.0 + 8.0 * size); }
             GameEvent::Impact { at, speed } => { let h = (speed / 14.0).min(1.0); let k = if r.u() < 0.6 { 0 } else { 1 }; let p = knock(r, h, k); self.play(p, Some(at.into()), 0.25 + 0.6 * h, 8.0); }
             GameEvent::Jumped | GameEvent::Dashed if person => { let p = whoosh(r, true); self.play(p, Some(me), 0.35, 6.0); } GameEvent::PickedUp { .. } => self.cue("coin"), GameEvent::ZoneEntered => self.cue("zone"), GameEvent::Caught => self.cue("hurt"), GameEvent::GuardAlert => { self.heat = (self.heat + 0.5).min(1.0); self.cue("alert"); } _ => {} } }
+        if let Some((t, k)) = s.lightning { if t < 0.5 && !self.rumbled { self.rumbled = true; let p = thunder(&mut self.rng, k); self.play_rc(Rc::new(p), None, (0.45 + 0.5 * k).min(1.0), 1.0, 0.25 + 2.4 * (1.0 - k).max(0.0)); } } else { self.rumbled = false; }
         for n in &s.sound_cues { self.cue(&n.clone()); }
         // Steps follow the feet: every 0.75 m walking, longer strides running.
         if person { let d = if self.last.is_finite() { let v = me - self.last; Vec3::new(v.x, 0.0, v.z).length() } else { 0.0 }; self.last = me; let speed = d / dt.max(1e-4); let ground = s.player.and_then(|p| s.ecs.bodies.get(p)).is_some_and(|b| b.grounded()); if ground && speed > 0.5 && speed < 20.0 { self.walked += d; if self.walked > 0.62 + speed * 0.14 { self.walked = 0.0; let on = if crate::terrain::is_open() && crate::terrain::height(me.x, me.z) < crate::terrain::WATER_LEVEL + 0.5 { 2 } else if crate::renderer::on_pavement(me) || !crate::terrain::is_open() { 0 } else { 1 }; let k = (self.rng.u() * 6.0) as usize % 6; let p = self.steps[on][k].clone(); self.play_rc(p, Some(me), 0.20 + 0.03 * speed.min(7.0), 7.0, 0.0); } } }

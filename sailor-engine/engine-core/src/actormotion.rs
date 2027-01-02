@@ -28,9 +28,11 @@ fn lower(name: &str) -> bool { name.starts_with("thigh") || name.starts_with("ca
 pub struct Gear { pub prop: String, pub hand: usize, pub scale: f32, /// Height of the grip above the bottom of the prop, unscaled.
     pub grip: f32, /// Turn about the handle, so the edge (or the face of a shield) points the right way.
     pub spin: f32, /// A shield lies along the forearm instead of standing in the fist.
-    pub shield: bool }
+    pub shield: bool, /// Hangs from the hand by its top: a lantern.
+    pub hang: bool }
 impl Gear {
     fn place(&self, a: &Actor, rot: &[Quat], at: &[Vec3]) -> Option<Mat4> {
+        if self.hang { let (hand, mid, _, _) = a.grip(self.hand)?; let chest = rot[a.bone("spine_03")?] * Vec3::NEG_Z; return Some(Mat4::from_rotation_translation(Quat::from_rotation_y((-chest.x).atan2(-chest.z)), at[hand] + rot[hand] * (mid - a.head(hand))) * Mat4::from_scale(Vec3::splat(self.scale)) * Mat4::from_translation(Vec3::new(0.0, -self.grip, 0.0))); }
         if self.shield { // strapped to the forearm, free to turn about the strap: it faces away from the arm and its point hangs down
             let (hand, mid, _, along) = a.grip(self.hand)?; let fore = a.bone(if self.hand == 0 { "lowerarm_l" } else { "lowerarm_r" })?; let palm = (mid - (a.head(hand) + along * 0.09)).normalize_or(Vec3::X); let chest = rot[a.bone("spine_03")?] * Vec3::NEG_Z;
             let arm = (at[hand] - at[fore]).normalize_or(Vec3::NEG_Y); let out = -(rot[fore] * palm) + chest * 0.9; let out = (out - arm * out.dot(arm)).normalize_or(chest); let down = (Vec3::Y * 1.6 + arm * 0.25).normalize(); let up = (down - out * down.dot(out)).normalize_or(Vec3::Y);
@@ -163,6 +165,9 @@ impl Live {
         let (mut pose, mut contact) = set.clips[set.idle].sample(self.idle); { let (calm, _) = set.calm(); pose.mix(&calm, 0.62); } contact = [contact[0] || go < 0.5, contact[1] || go < 0.5];
         if go > 0.0 { let (mut a, ca) = c(lo).sample(self.phase); let (b, cb) = c(hi).sample(self.phase); a.mix(&b, w); pose.mix(&a, go); if go > 0.5 { contact = if w > 0.5 { cb } else { ca }; } }
 
+        // --- a lantern is held out in front, forearm level
+        if let Some(g) = self.gear.iter().find(|g| g.hang) { let (u, l) = if g.hand == 1 { ("upperarm_r", "lowerarm_r") } else { ("upperarm_l", "lowerarm_l") }; let a = self.actor.clone(); let dir = |b: &str, c: &str| (a.bone(c).map(|c| a.head(c)).unwrap_or_default() - a.bone(b).map(|b| a.head(b)).unwrap_or_default()).normalize_or(Vec3::NEG_Y); let s = if g.hand == 1 { 1.0 } else { -1.0 }; let sway = (self.phase * std::f32::consts::TAU * 2.0).sin() * 0.03 * go;
+            for (b, name) in set.bones.iter().enumerate() { let want = if name == u { Vec3::new(0.22 * s, -0.90, -0.34 + sway) } else if name == l { Vec3::new(0.10 * s, 0.10 + sway, -1.0) } else if name == (if g.hand == 1 { "hand_r" } else { "hand_l" }) { Vec3::new(0.05 * s, 0.02, -1.0) } else { continue }; let rest = if name == u { dir(u, l) } else if g.hand == 1 { dir(l, "hand_r") } else { dir(l, "hand_l") }; pose.rot[b] = Quat::from_rotation_arc(rest, want.normalize()); } }
         // --- ready and guard: the whole body when standing, mostly the arms while stepping
         for (k, n) in ["ready", "guard"].iter().enumerate() { let w = self.stance[k]; if w < 0.01 { continue; } if let Some(c) = set.clips.iter().find(|c| c.name == *n) { let (f, _) = c.sample(self.idle * (set.clips[set.idle].secs / c.secs).round()); let legs = w * (1.0 - go);
             for (b, name) in set.bones.iter().enumerate() { pose.rot[b] = pose.rot[b].slerp(f.rot[b], if lower(name) { legs } else { w * (1.0 - 0.35 * go * (1.0 - k as f32)) }); } pose.pelvis = pose.pelvis.lerp(f.pelvis, legs); } }

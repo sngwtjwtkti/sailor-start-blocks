@@ -19,6 +19,8 @@ impl GameFx {
     /// One fixed step. `sim.events` holds only this step's events (call straight after `sim.step()`).
     pub fn step(&mut self, sim: &mut Sim, vfx: &mut ParticleSystem, inp: FxInput) {
         self.tick += 1; let pp = sim.player_pos(); let feet = pp - Vec3::Y * 0.85;
+        // A storm at night has lightning every so often, sometimes near, mostly far.
+        let w = crate::environment::weather(); if w.0 > 0.7 && w.3 > 0.5 && sim.lightning.is_none() { let beat = sim.tick / 60; if sim.tick % 60 == 0 && beat > 4 { let r = (beat.wrapping_mul(2654435761) >> 7) % 97; if r < 6 { sim.lightning = Some((0.0, 0.35 + r as f32 * 0.11)); } } } crate::renderer::set_lightning(sim.flash());
         let eye = sim.player_pos(); for (i, (e, k)) in sim.fires.clone().into_iter().enumerate() { let Some(p) = sim.fire_at(e) else { continue }; if p.distance(eye) > 60.0 { continue; } let r = 0.16 * k.sqrt(); let a = (sim.tick as f32 * 2.399 + i as f32).sin_cos(); let q = p + Vec3::new(a.0, 0.0, a.1) * r * (((sim.tick * 7919) % 100) as f32 / 100.0).sqrt();
             vfx.emit(Kind::Fire, q, Vec3::Y, 0.18, (0.7 * k.sqrt(), 1.9 * k.sqrt()), (0.25, 0.65), (0.10 * k.sqrt(), 0.24 * k.sqrt()), if sim.tick % 2 == 0 { 2 } else { 1 }); if (sim.tick + i as u64 * 5) % 9 == 0 { vfx.emit(Kind::Smoke, p + Vec3::Y * 0.8 * k.sqrt(), Vec3::Y, 0.3, (0.6, 1.3), (1.2, 2.4), (0.15 * k.sqrt(), 0.3 * k.sqrt()), 1); } if (sim.tick + i as u64 * 3) % 14 == 0 { vfx.emit(Kind::Spark, q, Vec3::Y, 0.4, (1.0, 3.0), (0.4, 1.1), (0.008, 0.016), 1); } }
         // A burning lamp has a soft glow around its flame after dark.
@@ -26,7 +28,7 @@ impl GameFx {
         for e in sim.new_events().to_vec() { match e {
             GameEvent::Footstep if crate::environment::weather().1 > 0.3 => vfx.emit(Kind::Spray, feet, Vec3::Y, 0.9, (0.6, 1.5), (0.15, 0.3), (0.010, 0.022), 9),
             GameEvent::Footstep => vfx.emit(Kind::Dust, feet, Vec3::Y, 0.8, (0.1, 0.35), (0.25, 0.5), (0.03, 0.07), 2),
-            GameEvent::Jumped => vfx.dust_puff(feet, 0.8),
+            GameEvent::Jumped => if crate::environment::weather().1 > 0.3 { vfx.emit(Kind::Spray, feet, Vec3::Y, 0.9, (0.8, 2.2), (0.2, 0.4), (0.012, 0.026), 22) } else { vfx.dust_puff(feet, 0.35) },
             GameEvent::Impact { at, speed } if speed > 3.5 => vfx.emit(Kind::Dust, Vec3::from(at) - Vec3::Y * 0.2, Vec3::Y, 1.0, (0.4, 1.6), (0.5, 1.1), (0.15, 0.35), (speed as u32).min(10)),
             GameEvent::Shot { at, dir, size } => { let (p, d) = (Vec3::from(at), Vec3::from(dir)); vfx.emit(Kind::Smoke, p + d * size, d, 0.35, (3.0 * size, 9.0 * size), (1.6, 3.4), (0.45 * size, 0.9 * size), 26); vfx.emit(Kind::Fire, p, d, 0.25, (6.0 * size, 16.0 * size), (0.06, 0.16), (0.3 * size, 0.6 * size), 40); vfx.emit(Kind::Spark, p, d, 0.4, (8.0, 20.0), (0.2, 0.6), (0.03, 0.06), 20); }
             GameEvent::Clash { at, dir, size } => { let (p, d) = (Vec3::from(at), Vec3::from(dir)); vfx.emit(Kind::Spark, p, d + Vec3::Y * 0.5, 0.9, (2.0, 8.5 * size), (0.18, 0.55), (0.012, 0.03), (26.0 * size) as u32); vfx.emit(Kind::Fire, p, Vec3::Y, 1.0, (0.1, 0.4), (0.04, 0.08), (0.10 * size, 0.16 * size), 3); }

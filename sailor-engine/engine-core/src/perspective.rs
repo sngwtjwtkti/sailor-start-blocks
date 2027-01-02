@@ -69,6 +69,7 @@ pub fn occluders(p: &Project) -> Vec<(Vec3, Vec3)> {
     let [hx, hz] = p.world.half; let mut v = vec![];
     if p.world.walls && !p.world.open { v.extend([(Vec3::new(0.0, 1.0, -hz), Vec3::new(hx, 1.0, 0.5)), (Vec3::new(0.0, 1.0, hz), Vec3::new(hx, 1.0, 0.5)), (Vec3::new(-hx, 1.0, 0.0), Vec3::new(0.5, 1.0, hz)), (Vec3::new(hx, 1.0, 0.0), Vec3::new(0.5, 1.0, hz))]); }
     v.extend(p.world.obstacles.iter().map(|o| (Vec3::from_array(o.at), Vec3::from_array(o.half))));
+    v.extend(crate::building::pieces(p).into_iter().filter(|b| b.solid && b.color[3] > 0.9).map(|b| (b.at, b.half)));
     // Buildings and other tall solid props: the camera comes closer instead of going inside them.
     for o in &p.objects { let Some(t) = p.templates.get(&o.template) else { continue }; if t.physics != Some(crate::game::Physics::Static) { continue; } let Some(q) = t.prop.as_deref().and_then(|n| crate::prop::load(n).ok()) else { continue }; let h = q.solid() * t.scale.unwrap_or(1.0); if h.y < 1.0 || h.x.min(h.z) < 0.5 { continue; }
         for k in 0..o.count { let at = Vec3::from_array(o.at) + Vec3::X * (o.spacing * k as f32); let g = if p.world.open { crate::terrain::height(at.x, at.z) } else { 0.0 }; v.push((at + Vec3::Y * (g + h.y), h)); } }

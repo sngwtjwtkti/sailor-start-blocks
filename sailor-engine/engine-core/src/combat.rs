@@ -27,8 +27,8 @@ impl FightSpec {
     /// Every prop this fighter needs drawn.
     pub fn props(&self) -> Vec<&'static str> { let mut v: Vec<&str> = WEAPONS.iter().filter(|w| w.0 == self.weapon).map(|w| w.0).collect(); if self.shield { v.push(SHIELD.0); } v }
     fn gear(&self) -> Vec<Gear> {
-        let mut v: Vec<Gear> = WEAPONS.iter().filter(|w| w.0 == self.weapon).map(|w| Gear { prop: w.0.into(), hand: 1, scale: w.1, grip: w.2, spin: w.3, shield: false }).collect();
-        if self.shield { v.push(Gear { prop: SHIELD.0.into(), hand: 0, scale: SHIELD.1, grip: SHIELD.2, spin: 0.0, shield: true }); } v
+        let mut v: Vec<Gear> = WEAPONS.iter().filter(|w| w.0 == self.weapon).map(|w| Gear { prop: w.0.into(), hand: 1, scale: w.1, grip: w.2, spin: w.3, shield: false, hang: false }).collect();
+        if self.shield { v.push(Gear { prop: SHIELD.0.into(), hand: 0, scale: SHIELD.1, grip: SHIELD.2, spin: 0.0, shield: true, hang: false }); } v
     }
 }
 

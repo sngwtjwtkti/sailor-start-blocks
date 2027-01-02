@@ -315,6 +315,10 @@ pub fn blur_strength() -> (f32, f32) {
 }
 /// Thickness of the air (haze, height fog, distance fog): 1 = the engine's clear look. A game sets it with `environment.air`; `SAILOR_AIR` overrides.
 static AIR_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+static BOLT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Lightning, 0 to about 2: for that instant the sky is the brightest thing there is and everything throws a hard shadow.
+pub fn set_lightning(k: f32) { BOLT.store(k.clamp(0.0, 3.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+fn bolt() -> f32 { f32::from_bits(BOLT.load(std::sync::atomic::Ordering::Relaxed)) }
 pub fn set_air(a: f32) { AIR_BITS.store(a.clamp(0.0, 4.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
 pub fn air() -> f32 { crate::envx::var("SAILOR_AIR").ok().and_then(|v| v.parse::<f32>().ok()).map(|v| v.clamp(0.0, 4.0)).unwrap_or_else(|| f32::from_bits(AIR_BITS.load(std::sync::atomic::Ordering::Relaxed))) }
 /// How much the ground reads as forest floor (0 = open grass, 1 = deep forest): a game's biome sets it, `SAILOR_FOREST_FLOOR` overrides.
@@ -744,7 +748,7 @@ impl Scene {
         }
         let items = optical_items.as_slice();
         { let dt = (self.time - self.vfx_clock).clamp(0.0, 0.1); self.vfx_clock = self.time; if dt > 0.0 { self.simulate_vfx(dt); } else { self.vfx.flush(&self.queue, &self.pt_buf); } }
-        let mood = crate::lighting::TimeOfDay::from_env().mood();
+        let mut mood = crate::lighting::TimeOfDay::from_env().mood(); { let b = bolt(); if b > 0.001 { mood.sun_dir = Vec3::new(0.45, -0.62, 0.64); for (c, k) in mood.sun_color.iter_mut().zip([4.6, 5.2, 6.4]) { *c += k * b; } mood.sky += 0.55 * b; mood.ambient += 0.16 * b; } }
         // Portrait set: a sunlit forest backdrop, with the sun behind the subject from the upper left (hair and shoulder rim).
         let portrait = portrait_set();
         let sun = if portrait { portrait_sun(cam.eye, cam.target) } else { mood.sun_dir.normalize() };

@@ -318,6 +318,7 @@ impl GameRuntime {
             Cmd::Velocity(h, v) => if let Some(x) = self.resolve(h).and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear = v; }, Cmd::Push(h, v) => if let Some(x) = self.resolve(h).and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear += v; },
             Cmd::Place(h, p) => { let p = self.arena_clamp(p); if let Some(e) = self.resolve(h) { if let Some(t) = sim.ecs.transforms.get_mut(e) { t.position = p; } if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.hy = p.y; } } }
             Cmd::Walk(h, p, s) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.order = Some((p, s.clamp(0.0, 30.0))); } }, Cmd::Stop(h) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.order = Some((Vec3::ZERO, 0.0)); } },
+            Cmd::Thunder(k) => sim.lightning = Some((0.0, k.clamp(0.0, 1.5))),
             Cmd::Tag(h, n, on) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.tags.retain(|t| *t != n); if on && x.tags.len() < 16 { x.tags.push(n.chars().take(40).collect()); } } },
             Cmd::Light(h, k) => if let Some(e) = self.resolve(h) { let c = self.ents.iter().find(|x| x.id == e).and_then(|x| self.p.templates.get(&x.template)).map_or(WARM, lamp_colour); sim.lamps.retain(|l| l.0 != e); if k > 0.0 { sim.lamps.push((e, k.min(10.0), c)); } },
             Cmd::Burn(h, k) => if let Some(e) = self.resolve(h) { sim.fires.retain(|l| l.0 != e); if k > 0.0 { sim.fires.push((e, k.min(6.0))); } },
@@ -638,7 +639,7 @@ impl GameRuntime {
     /// immediately; new objects appear and deleted ones disappear. Changing the arena itself needs a restart.
     pub fn hot_swap(&mut self, sim: &mut Sim, new: Project) -> Result<SwapReport, String> {
         let old = self.p.clone();
-        let world = |p: &Project| serde_json::to_string(&(p.world.half, p.world.walls, &p.world.obstacles)).unwrap_or_default();
+        let world = |p: &Project| serde_json::to_string(&(p.world.half, p.world.walls, &p.world.obstacles, &p.world.houses)).unwrap_or_default();
         if world(&old) != world(&new) { return Err("the arena (size, walls or obstacles) changed: restart to apply".into()); }
         let mut rep = SwapReport::default();
         // rule runtime state follows the rule's id (or its position when it has none)
@@ -704,6 +705,7 @@ pub fn instantiate(p: Project) -> Sim {
                        (Vec3::new(-hx, 1.0, 0.0), Vec3::new(0.5, 1.0, hz)), (Vec3::new(hx, 1.0, 0.0), Vec3::new(0.5, 1.0, hz))] { s.spawn_box(c, h, BodyType::Static, [0.85, 0.78, 0.62, 1.0]); }
     }
     for o in &p.world.obstacles { s.spawn_box(v3(o.at) + Vec3::Y * if p.world.open { ground(v3(o.at)) } else { 0.0 }, v3(o.half), BodyType::Static, o.color); }
+    for b in crate::building::pieces(&p) { let e = s.spawn_box(b.at, b.half, BodyType::Static, b.color); if let Some(r) = s.ecs.renderables.get_mut(e) { r.material_id = b.surface.material(); } if !b.solid { s.ecs.colliders.remove(e); s.ecs.bodies.remove(e); } }
     let st = p.player.start;
     let pl = s.spawn_box(Vec3::new(st[0], st[1].max(0.0) + 0.95 + if p.world.open { ground(v3(st)) } else { 0.0 }, st[2]), Vec3::new(0.4, 0.9, 0.4), BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
     s.ecs.players.insert(pl, PlayerController { move_speed: p.player.speed, jump_speed: p.player.jump });
@@ -715,6 +717,7 @@ pub fn instantiate(p: Project) -> Sim {
     s.player = Some(pl);
     if let Some(l) = p.player.character.as_deref().and_then(|n| live(n, 0.9, 0)) { s.actors.insert(pl, l); }
     if let Some(f) = &p.player.fight { crate::combat::arm(&mut s, pl, f); }
+    if let Some((n, l)) = p.player.holds.as_ref().zip(s.actors.get_mut(pl)) { let (h, k) = crate::prop::load(n).map_or((0.5, 1.0), |q| (q.hi.y, 0.46 / q.size().y)); l.gear = vec![crate::actormotion::Gear { prop: n.clone(), hand: 1, scale: k, grip: h * 0.97, spin: 0.0, shield: false, hang: true }]; s.lamps.push((pl, 0.42, WARM)); }
     if let (Some(c), true) = (&p.player.cape, s.actors.get(pl).is_some()) { let mut c = c.clone(); c.kind = crate::gamecloth::Kind::Cape; let at = s.ecs.transforms.get(pl).map_or(Vec3::ZERO, |t| t.position) + Vec3::Y * 0.55; s.hang(pl, c, at); }
     s.health = p.player.health;
     if let Some(v) = &p.player.vehicle { s.make_car(v); }
@@ -790,7 +793,8 @@ pub fn shop_test(p: &Project) -> ShopReport {
 /// Walls that people walk around: ground-level obstacles only (raised platforms are jumped onto, not avoided).
 pub(crate) fn walkable(p: &Project) -> crate::nav::NavGrid {
    let (hx, hz) = (p.world.half[0].ceil() as i32, p.world.half[1].ceil() as i32);
-            let mut g = crate::nav::NavGrid::new(hx * 2, hz * 2, 1.0, Vec2::new(-(hx as f32), -(hz as f32)));
+            let fine = if p.world.houses.is_empty() { 1 } else { 2 }; let mut g = crate::nav::NavGrid::new(hx * 2 * fine, hz * 2 * fine, 1.0 / fine as f32, Vec2::new(-(hx as f32), -(hz as f32)));
+            for b in crate::building::pieces(p) { let floor = b.half.y < 0.2 && b.half.x.min(b.half.z) > 0.5; if b.solid && !floor && b.at.y - b.half.y < 1.5 + if p.world.open { ground(b.at) } else { 0.0 } { g.add_box(b.at, b.half, 0.42); } }
             for o in &p.world.obstacles { if o.at[1] - o.half[2 - 1] < 1.2 { g.add_box(v3(o.at), v3(o.half), 0.5); } }
             // Solid things the game placed: buildings, benches, parked cars. Kerbs and roads (under knee height) are walked over.
             for o in &p.objects { let Some(t) = p.templates.get(&o.template) else { continue }; let h = v3(o.turned(dims(p, t).1)); if t.physics.is_none() || h.y * 2.0 < 0.5 || !matches!(t.behavior, Behavior::Static) { continue; } for k in 0..o.count { g.add_box(v3(o.at) + Vec3::new(o.spacing * k as f32, h.y, 0.0), h, 0.55); } } g

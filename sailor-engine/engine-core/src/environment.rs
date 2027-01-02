@@ -71,8 +71,12 @@ pub fn set_weather(e: Option<&EnvSpec>) {
     let w = e.map_or((0.0, 0.0, 0.0, 0.0), |e| { let r = e.rain.clamp(0.0, 1.0); let night = match e.time_arg().as_deref() { Some("night") => 1.0, Some("dusk") => 0.55, Some(h) => h.parse::<f32>().map_or(0.0, |h| if !(5.0..19.6).contains(&h) { 1.0 } else { 0.0 }), None => 0.0 };
         (r, if r > 0.0 { 0.55 + 0.45 * r } else { 0.0 }, e.clouds.clamp(0.0, 1.0).max(if r > 0.0 { 0.85 + 0.15 * r } else { 0.0 }), night) }); *WEATHER.lock().unwrap_or_else(|e| e.into_inner()) = w;
 }
+static INDOORS: std::sync::Mutex<Vec<(glam::Vec3, glam::Vec3)>> = std::sync::Mutex::new(Vec::new());
+/// Roofed boxes of the game being drawn (building.rs).
+pub fn set_indoors(v: Vec<(glam::Vec3, glam::Vec3)>) { *INDOORS.lock().unwrap_or_else(|e| e.into_inner()) = v; }
+fn indoors_text() -> String { let v = INDOORS.lock().unwrap_or_else(|e| e.into_inner()).clone(); if v.is_empty() { return "return 0.0;".into(); } v.iter().map(|(a, b)| format!("if (all(p > vec3<f32>({:?}, {:?}, {:?})) && all(p < vec3<f32>({:?}, {:?}, {:?}))) {{ return 1.0; }} ", a.x, a.y, a.z, b.x, b.y, b.z)).collect::<String>() + "return 0.0;" }
 /// Writes the weather into a shader's constants. Constants cost nothing in a game without weather: the compiler drops the code.
-pub fn weathered(src: &str) -> String { let (r, w, c, n) = weather(); src.replacen("const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;", &format!("const RAIN: f32 = {r:?}; const WET: f32 = {w:?}; const CLOUDY: f32 = {c:?}; const NIGHT: f32 = {n:?};"), 1) }
+pub fn weathered(src: &str) -> String { let (r, w, c, n) = weather(); src.replacen("fn indoors(p: vec3<f32>) -> f32 { return 0.0; }", &format!("fn indoors(p: vec3<f32>) -> f32 {{ {} }}", indoors_text()), 1).replacen("const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;", &format!("const RAIN: f32 = {r:?}; const WET: f32 = {w:?}; const CLOUDY: f32 = {c:?}; const NIGHT: f32 = {n:?};"), 1) }
 impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, air: 1.0, rain: 0.0, clouds: 0.0, seed: 1, plants: true, ground: None, focal: None } } }
 
 impl EnvSpec {

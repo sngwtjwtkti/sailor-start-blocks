@@ -53,7 +53,8 @@ pub struct Sim {
     /// Everyone who can fight, the player included (combat.rs). `steer` moves the player's body this tick instead of the stick.
     pub fighters: Vec<crate::combat::Fighter>, pub(crate) pending_cut: bool, pub(crate) pending_roll: bool, pub(crate) steer: Option<Vec3>,
     /// Things on fire and how big the flames are.
-    pub fires: Vec<(EntityId, f32)>, /// Lamps: brightness and colour.
+    pub fires: Vec<(EntityId, f32)>, /// Lightning: seconds since the stroke, and how close it was (0 to 1.5).
+    pub lightning: Option<(f32, f32)>, /// Lamps: brightness and colour.
     pub lamps: Vec<(EntityId, f32, Vec3)>,
     pub haptic_cues: Vec<String>, /// Sounds asked for by name this tick (scripts and rules).
     pub sound_cues: Vec<String>,
@@ -114,7 +115,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), fires: vec![], lamps: vec![], fighters: vec![], pending_cut: false, pending_roll: false, steer: None, sound_cues: vec![], telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
+            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), fires: vec![], lightning: None, lamps: vec![], fighters: vec![], pending_cut: false, pending_roll: false, steer: None, sound_cues: vec![], telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -357,7 +358,7 @@ impl Sim {
         self.react(from, dt);
         if let Some(mut g) = self.game.take() { g.step(self, dt, from); self.game = Some(g); }
         self.update_followers();
-        for f in &mut self.flashes { f.2 += dt; } self.flashes.retain(|f| f.2 < 0.7);
+        if let Some(l) = &mut self.lightning { l.0 += dt; if l.0 > 9.0 { self.lightning = None; } } for f in &mut self.flashes { f.2 += dt; } self.flashes.retain(|f| f.2 < 0.7);
         for i in from..self.events.len() { if let GameEvent::Blast { at, radius, fire: true } = self.events[i] { self.flashes.push((at.into(), radius, 0.0)); } }
         self.step_actors(dt, acted);
         self.step_cloth(dt);
@@ -685,8 +686,10 @@ impl Sim {
         for (at, r, age) in self.flashes.iter().rev().take(3) { let k = (-age * 7.0).exp(); out.insert(0, L::point(*at + Vec3::Y * 0.8, Vec3::new(1.0, 0.55, 0.18), 420.0 * k, r * 3.0)); }
         out.truncate(crate::lighting::MAX_LIGHTS); out
     }
+    /// How bright the lightning is right now: a stroke, a shorter second one, and a fading sky.
+    pub fn flash(&self) -> f32 { let Some((t, k)) = self.lightning else { return 0.0 }; let hit = |at: f32, fade: f32| if t >= at { (-(t - at) * fade).exp() } else { 0.0 }; k * (hit(0.0, 22.0) + 0.55 * hit(0.11, 30.0) + 0.9 * hit(0.21, 9.0)).min(1.4) }
     /// Where a lamp's light comes from: just under the top of the thing.
-    pub fn lamp_at(&self, e: EntityId) -> Option<Vec3> { let t = self.ecs.transforms.get(e)?; let h = match self.offsets.get(e) { Some((n, _)) => crate::prop::load(n).map_or(0.3, |p| p.size().y * 0.5 * t.scale.y), None => t.scale.y * 0.5 }; Some(t.position + Vec3::Y * (h * if h > 1.5 { 0.86 } else { 0.5 })) }
+    pub fn lamp_at(&self, e: EntityId) -> Option<Vec3> { if let Some(l) = self.actors.get(e) { return l.gear_places().first().map(|(n, m)| m.transform_point3(Vec3::Y * crate::prop::load(n).map_or(0.2, |p| p.hi.y * 0.4))); } let t = self.ecs.transforms.get(e)?; let h = match self.offsets.get(e) { Some((n, _)) => crate::prop::load(n).map_or(0.3, |p| p.size().y * 0.5 * t.scale.y), None => t.scale.y * 0.5 }; Some(t.position + Vec3::Y * (h * if h > 1.5 { 0.86 } else { 0.5 })) }
     /// Where the flames of a burning thing start: the top of it.
     pub fn fire_at(&self, e: EntityId) -> Option<Vec3> { let t = self.ecs.transforms.get(e)?; let h = match self.offsets.get(e) { Some((n, _)) => crate::prop::load(n).map_or(0.3, |p| p.size().y * 0.5 * t.scale.y), None => t.scale.y * 0.5 }; Some(t.position + Vec3::Y * (h * 0.7)) }
     /// Direction the player's face points (models face -Z before rotation).

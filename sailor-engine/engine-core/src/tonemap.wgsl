@@ -1,5 +1,7 @@
 /// Weather of the game, written in by the engine (environment::weathered): how hard it rains, how wet everything is, how overcast the sky is.
 const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;
+/// 1 under a roof, 0 outside; the engine writes the houses of the game in here (environment::weathered).
+fn indoors(p: vec3<f32>) -> f32 { return 0.0; }
 struct Post { inv_view_proj: mat4x4<f32>, view_proj: mat4x4<f32>, sun_dir: vec4<f32>, eye: vec4<f32>, ao: vec4<f32>, transport: vec4<f32>, prev_vp: mat4x4<f32>, lens: vec4<f32> };
 @group(0) @binding(0) var hdr_scene: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> post: Post;
@@ -333,11 +335,11 @@ fn geo_normal(p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>) -> vec3<f32> {
 fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f32>, jit: f32) -> vec3<f32> {
     var n = geo_normal(p, size, pw);
     let water = abs(pw.y - WATER_Y) < 0.05 && n.y > 0.9;
-    if (water) { let q = vec3<f32>(pw.xz * 0.9, post.eye.w * 0.5); n = normalize(vec3<f32>((vn3(q) - 0.5) * 0.06, 1.0, (vn3(q + vec3<f32>(7.3, 1.7, 3.1)) - 0.5) * 0.06)); }
-    var pud = 0.0; if (WET > 0.0 && !water && n.y > 0.93) { pud = puddle(pw.xz); let s = drop_rings(pw.xz, post.eye.w) * 0.10 * smoothstep(22.0, 6.0, length(pw - post.eye.xyz)); n = normalize(vec3<f32>(s.x * pud, 1.0, s.y * pud)); }
+    let under = indoors(pw); if (water) { let q = vec3<f32>(pw.xz * 0.9, post.eye.w * 0.5); n = normalize(vec3<f32>((vn3(q) - 0.5) * 0.06, 1.0, (vn3(q + vec3<f32>(7.3, 1.7, 3.1)) - 0.5) * 0.06)); }
+    var pud = 0.0; if (WET > 0.0 && !water && n.y > 0.93 && indoors(pw) < 0.5) { pud = puddle(pw.xz); let s = drop_rings(pw.xz, post.eye.w) * 0.10 * smoothstep(22.0, 6.0, length(pw - post.eye.xyz)); n = normalize(vec3<f32>(s.x * pud, 1.0, s.y * pud)); }
     let ndv = clamp(dot(n, -view), 0.0, 1.0); let fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
     let refl0 = select(fres * 0.10 * smoothstep(0.75, 0.15, ndv) * select(1.0, 0.22, n.y > 0.92), min(0.04 + fres, 0.85), water); // flat non-water ground is matte: no wet-plastic sheen
-    let refl = mix(refl0, min(0.03 + fres, 0.9), max(pud, 0.28 * WET * smoothstep(0.93, 0.98, n.y) * f32(!water)));
+    let refl = mix(refl0, min(0.03 + fres, 0.9), max(pud, 0.28 * WET * smoothstep(0.93, 0.98, n.y) * f32(!water) * (1.0 - indoors(pw))));
     if (refl < 0.015) { return c; }
     let r = reflect(view, n); let d0 = length(pw - post.eye.xyz);
     var t = 0.2 * (0.6 + jit * 0.8); var prev_t = 0.0; var hit = false; var hit_uv = vec2<f32>(0.0); var conf = 0.0;
@@ -363,7 +365,7 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
         let hq = vec2<i32>(clamp(uvh, vec2<f32>(0.0), vec2<f32>(0.999)) * vec2<f32>(size));
         rc = min(scene(hq, size), vec3<f32>(6.0)); rc = mix(rc, sky(r) * post.sun_dir.w, 1.0 - conf);
     } else if (water) { return c; }                    // the water shader already carries the sky reflection
-    else { rc = sky(r) * post.sun_dir.w * smoothstep(-0.05, 0.25, r.y); }
+    else { rc = sky(r) * post.sun_dir.w * smoothstep(-0.05, 0.25, r.y) * mix(1.0, 0.15, under); }
     return mix(c, rc, select(refl * 0.6, refl * select(conf, 1.0, hit), water || hit));
 }
 // Falling rain: sheets of streaks on cylinders around the camera at several distances, hidden by whatever stands in front of them and lit by what is behind and around.
@@ -371,7 +373,7 @@ fn rain(c0: vec3<f32>, p: vec2<i32>, size: vec2<i32>, glow: vec3<f32>) -> vec3<f
     let z = textureLoad(scene_depth, p, 0); let wv = pix_ndc(p, size, max(min(z, 0.999999), 0.0)).xyz - post.eye.xyz; let dist = length(wv); let d = wv / max(dist, 1e-4); let flat = max(length(d.xz), 0.12); let t = post.eye.w; var c = c0;
     let light = sky(vec3<f32>(0.0, 1.0, 0.0)) * post.sun_dir.w * 0.55 + glow * 0.8 + c0 * 0.35; let px = 2.0 / (post.view_proj[1][1] * f32(size.y)); let bearing = atan2(d.x, d.z);
     for (var k = 0; k < 5; k++) {
-        let r = array<f32, 5>(1.6, 3.0, 5.5, 10.0, 18.0)[k]; if (dist * flat < r) { break; }
+        let r = array<f32, 5>(1.6, 3.0, 5.5, 10.0, 18.0)[k]; if (dist * flat < r) { break; } if (indoors(post.eye.xyz + d * (r / flat)) > 0.5) { continue; }
         let fall = 8.6 + 0.5 * f32(k % 2); let y = d.y / flat * r + post.eye.y + t * fall; let w = array<f32, 5>(0.05, 0.05, 0.06, 0.09, 0.14)[k]; let turns = round(6.2831853 * r / w); let u = bearing / 6.2831853 * turns + post.eye.x * 0.7 / w + (d.y / flat * r) * 0.05 / w; let col = i32(floor(u)) + 4096; let sd = u32(341 + k * 7);
         let gap = 1.5; let v = y / gap + t_hash(col, 3, sd); let row = i32(floor(v)); if (t_hash(col, row, sd + 1u) > 0.40 + 0.60 * RAIN) { continue; }
         let at = 0.2 + 0.6 * t_hash(col, row, sd + 2u); let width = 0.0009 + 0.42 * px * r; let across = abs(fract(u) - at) * w / max(width, 1e-5); let long = (fract(v) - 0.5 * t_hash(col, row, sd + 3u)) * gap; let len = 0.30 + 0.16 * t_hash(col, row, sd + 4u);
