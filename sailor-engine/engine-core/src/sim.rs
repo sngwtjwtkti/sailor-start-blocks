@@ -53,7 +53,8 @@ pub struct Sim {
     /// Everyone who can fight, the player included (combat.rs). `steer` moves the player's body this tick instead of the stick.
     pub fighters: Vec<crate::combat::Fighter>, pub(crate) pending_cut: bool, pub(crate) pending_roll: bool, pub(crate) steer: Option<Vec3>,
     /// Things on fire and how big the flames are.
-    pub fires: Vec<(EntityId, f32)>,
+    pub fires: Vec<(EntityId, f32)>, /// Lamps: brightness and colour.
+    pub lamps: Vec<(EntityId, f32, Vec3)>,
     pub haptic_cues: Vec<String>, /// Sounds asked for by name this tick (scripts and rules).
     pub sound_cues: Vec<String>,
     /// Arcade car when the project declares `player.vehicle`; parts that ride along with their parent (car body, monkey limbs).
@@ -113,7 +114,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), fires: vec![], fighters: vec![], pending_cut: false, pending_roll: false, steer: None, sound_cues: vec![], telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
+            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), fires: vec![], lamps: vec![], fighters: vec![], pending_cut: false, pending_roll: false, steer: None, sound_cues: vec![], telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -181,7 +182,7 @@ impl Sim {
     pub fn despawn(&mut self, e: EntityId) -> bool {
         if let Some(i) = self.dolls.iter().position(|d| d.0 == e) { let d = self.dolls.remove(i); if let Some(p) = self.phys.as_mut() { p.bury(&d.1); } }
         if let Some(p) = self.phys.as_mut() { p.forget(e); }
-        self.fires.retain(|f| f.0 != e); self.fighters.retain(|f| f.who != e); self.afloat.remove(e); self.offsets.remove(e); self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
+        self.fires.retain(|f| f.0 != e); self.lamps.retain(|f| f.0 != e); self.fighters.retain(|f| f.who != e); self.afloat.remove(e); self.offsets.remove(e); self.rigs.remove(e); self.actors.remove(e); self.brains.remove(e); self.pickups.remove(e); self.triggers.remove(e); self.chunks.remove(e);
         if self.player == Some(e) { self.player = None; }
         let kids: Vec<EntityId> = self.followers.iter().filter(|f| f.parent == e).map(|f| f.e).collect();
         self.followers.retain(|f| f.parent != e && f.e != e);
@@ -678,10 +679,14 @@ impl Sim {
             }
         }
         let eye = self.player_pos(); let mut near: Vec<(f32, Vec3, f32, f32)> = self.fires.iter().filter_map(|(e, k)| { let p = self.fire_at(*e)?; Some((p.distance(eye), p, *k, e.index as f32 * 2.4)) }).filter(|x| x.0 < 45.0).collect(); near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let dark = { let w = crate::environment::weather(); (0.30 + 0.70 * w.3 + 0.15 * w.2).min(1.0) }; let mut lit: Vec<(f32, Vec3, f32, Vec3)> = self.lamps.iter().filter_map(|(e, k, c)| { let p = self.lamp_at(*e)?; Some((p.distance(eye), p, *k, *c)) }).filter(|x| x.0 < 60.0).collect(); lit.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, p, k, c) in lit.into_iter().take(12).rev() { out.insert(0, L::point(p, c * c * 1.25, 58.0 * k * dark, 11.0 + 9.0 * k.sqrt())); }
         for (_, p, k, s) in near.into_iter().take(6).rev() { let f = 0.82 + 0.10 * (t * 11.0 + s).sin() + 0.08 * (t * 23.7 + s * 3.0).sin(); out.insert(0, L::point(p + Vec3::new((t * 7.0 + s).sin() * 0.04, 0.95 * k.sqrt(), (t * 9.1 + s).cos() * 0.04), Vec3::new(1.0, 0.50, 0.16), 34.0 * k * f, 7.0 + 5.0 * k.sqrt())); }
         for (at, r, age) in self.flashes.iter().rev().take(3) { let k = (-age * 7.0).exp(); out.insert(0, L::point(*at + Vec3::Y * 0.8, Vec3::new(1.0, 0.55, 0.18), 420.0 * k, r * 3.0)); }
         out.truncate(crate::lighting::MAX_LIGHTS); out
     }
+    /// Where a lamp's light comes from: just under the top of the thing.
+    pub fn lamp_at(&self, e: EntityId) -> Option<Vec3> { let t = self.ecs.transforms.get(e)?; let h = match self.offsets.get(e) { Some((n, _)) => crate::prop::load(n).map_or(0.3, |p| p.size().y * 0.5 * t.scale.y), None => t.scale.y * 0.5 }; Some(t.position + Vec3::Y * (h * if h > 1.5 { 0.86 } else { 0.5 })) }
     /// Where the flames of a burning thing start: the top of it.
     pub fn fire_at(&self, e: EntityId) -> Option<Vec3> { let t = self.ecs.transforms.get(e)?; let h = match self.offsets.get(e) { Some((n, _)) => crate::prop::load(n).map_or(0.3, |p| p.size().y * 0.5 * t.scale.y), None => t.scale.y * 0.5 }; Some(t.position + Vec3::Y * (h * 0.7)) }
     /// Direction the player's face points (models face -Z before rotation).

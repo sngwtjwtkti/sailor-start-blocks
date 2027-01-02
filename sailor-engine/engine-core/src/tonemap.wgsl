@@ -1,3 +1,5 @@
+/// Weather of the game, written in by the engine (environment::weathered): how hard it rains, how wet everything is, how overcast the sky is.
+const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;
 struct Post { inv_view_proj: mat4x4<f32>, view_proj: mat4x4<f32>, sun_dir: vec4<f32>, eye: vec4<f32>, ao: vec4<f32>, transport: vec4<f32>, prev_vp: mat4x4<f32>, lens: vec4<f32> };
 @group(0) @binding(0) var hdr_scene: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> post: Post;
@@ -43,7 +45,10 @@ fn scatter(sd: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
     }
     return (sr * BETA_R * (3.0 / (16.0 * PI) * (1.0 + mu * mu)) + sm * BETA_M * phase_m(mu)) * SUN_I;
 }
-fn sky(dir: vec3<f32>) -> vec3<f32> {
+// What the sky looks like under full cloud: no blue and no sun, brighter overhead than at the horizon.
+fn overcast(c: vec3<f32>, up: vec3<f32>, y: f32) -> vec3<f32> { let l = dot(up, vec3<f32>(0.2126, 0.7152, 0.0722)); return mix(c, vec3<f32>(0.93, 0.98, 1.06) * l * (0.95 + 0.75 * clamp(y, -0.3, 1.0)), CLOUDY); }
+fn sky(dir: vec3<f32>) -> vec3<f32> { let c = clear_sky(dir); if (CLOUDY <= 0.0) { return c; } return overcast(c, scatter(vec3<f32>(0.0, 1.0, 0.0), normalize(-post.sun_dir.xyz)), normalize(dir).y); }
+fn clear_sky(dir: vec3<f32>) -> vec3<f32> {
     let d = normalize(dir); let l = normalize(-post.sun_dir.xyz);
     let sd = select(d, normalize(vec3<f32>(d.x, 0.0005, d.z)), d.y < 0.0);
     var c = scatter(sd, l);
@@ -56,6 +61,29 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     }
     return c;
 }
+fn t_hash(xi: i32, zi: i32, seed: u32) -> f32 {
+    var h = (bitcast<u32>(xi) * 374761393u) ^ (bitcast<u32>(zi) * 668265263u) ^ seed;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    return f32(h & 65535u) / 65535.0;
+}
+fn t_noise(x: f32, z: f32, seed: u32) -> f32 {
+    let xf = floor(x); let zf = floor(z); let fx = x - xf; let fz = z - zf;
+    let u = fx * fx * (3.0 - 2.0 * fx); let v = fz * fz * (3.0 - 2.0 * fz); let xi = i32(xf); let zi = i32(zf);
+    let a = mix(t_hash(xi, zi, seed), t_hash(xi + 1, zi, seed), u);
+    let b = mix(t_hash(xi, zi + 1, seed), t_hash(xi + 1, zi + 1, seed), u);
+    return mix(a, b, v);
+}
+// --- Rain on the ground; the same text lives in shader.wgsl and tonemap.wgsl (weather tests compare them) ---
+fn puddle(p: vec2<f32>) -> f32 { let t = t_noise(p.x * 0.23, p.y * 0.23, 301u) * 0.60 + t_noise(p.x * 0.83, p.y * 0.83, 303u) * 0.28 + t_noise(p.x * 3.1, p.y * 3.1, 307u) * 0.12; return smoothstep(0.50 - 0.13 * WET, 0.63 - 0.10 * WET, t) * WET; }
+/// Slope of the rings that raindrops make on standing water.
+fn drop_rings(p: vec2<f32>, time: f32) -> vec2<f32> {
+    var s = vec2<f32>(0.0);
+    for (var k = 0; k < 3; k++) { let q = p * (2.3 + f32(k) * 0.9) + vec2<f32>(f32(k) * 7.7, f32(k) * 3.1); let c = vec2<i32>(floor(q)); let sd = u32(311 + k * 5); let beat = time * (1.1 + 0.3 * f32(k)) + t_hash(c.x, c.y, sd); let turn = i32(floor(beat)); let a = fract(beat);
+        if (t_hash(c.x + turn * 17, c.y, sd + 1u) > RAIN) { continue; }
+        let at = vec2<f32>(0.3) + 0.4 * vec2<f32>(t_hash(c.x + turn, c.y, sd + 2u), t_hash(c.x, c.y + turn, sd + 3u)); let d = fract(q) - at; let r = length(d); let front = a * 0.45; let w = sin((r - front) * 55.0) * smoothstep(0.09, 0.0, abs(r - front)) * (1.0 - a) * (1.0 - a); s += d / max(r, 0.01) * w; }
+    return s;
+}
+// --- end of rain on the ground ---
 fn bh(p: vec2<f32>) -> f32 { return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453); }
 fn bn(p: vec2<f32>) -> f32 {
     let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
@@ -128,6 +156,7 @@ fn cloud_density(p: vec3<f32>) -> f32 {
 fn hg(mu: f32, g: f32) -> f32 { return (1.0 - g * g) / (4.0 * PI * pow(1.0 + g * g - 2.0 * g * mu, 1.5)); }
 fn clouds(sky_c: vec3<f32>, dir: vec3<f32>, jitter: f32) -> vec3<f32> {
     if (dir.y < 0.03) { return sky_c; }
+    if (CLOUDY > 0.55) { let q = dir.xz / (dir.y + 0.12) * 1.3 + post.eye.w * 0.006; let m = fbm(q) * 0.6 + fbm(q * 2.7 + 5.0) * 0.4; return sky_c * mix(1.0, 0.62 + 0.76 * m, smoothstep(0.03, 0.25, dir.y)); } // one closed, heavy layer
     let l = normalize(-post.sun_dir.xyz); let e = post.eye.xyz;
     let nsteps = select(select(6, 10, tier() == 1), 14, tier() >= 2); let lsteps = select(2, 3, tier() >= 1);
     let t0 = (CLOUD_BASE - e.y) / dir.y; let t1 = (CLOUD_TOP - e.y) / dir.y; let ds = (t1 - t0) / f32(nsteps);
@@ -153,12 +182,12 @@ fn height_fog(c: vec3<f32>, dir: vec3<f32>, dist: f32, l: vec3<f32>) -> vec3<f32
     let dy = dir.y; var od = 0.0;
     if (abs(dy * dist * k) < 1e-3) { od = d0 * exp(-k * e) * dist; } else { od = d0 * exp(-k * e) * (1.0 - exp(-k * dy * dist)) / (k * dy); }
     let T = exp(-max(od, 0.0));
-    let hz = scatter(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) * 0.5 + 0.04, dir.z)), l) * post.sun_dir.w;
+    let hz = scatter(normalize(vec3<f32>(dir.x, max(dir.y, 0.0) * 0.5 + 0.04, dir.z)), l) * post.sun_dir.w * mix(1.0, 0.8, CLOUDY);
     return c * T + hz * (1.0 - T);
 }
 // Radial light shafts: march toward the sun on screen, counting how much of the path is open sky.
 fn god_rays(p: vec2<i32>, size: vec2<i32>, dir: vec3<f32>, l: vec3<f32>, jitter: f32) -> vec3<f32> {
-    if (l.y < -0.05 || tier() == 0) { return vec3<f32>(0.0); }
+    if (l.y < -0.05 || tier() == 0 || CLOUDY > 0.8) { return vec3<f32>(0.0); }
     let nr = select(12, 24, tier() >= 2);
     let facing = dot(dir, l); if (facing < 0.0) { return vec3<f32>(0.0); }
     let sc = post.view_proj * vec4<f32>(post.eye.xyz + l * 1000.0, 1.0); if (sc.w <= 0.0) { return vec3<f32>(0.0); }
@@ -305,8 +334,10 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
     var n = geo_normal(p, size, pw);
     let water = abs(pw.y - WATER_Y) < 0.05 && n.y > 0.9;
     if (water) { let q = vec3<f32>(pw.xz * 0.9, post.eye.w * 0.5); n = normalize(vec3<f32>((vn3(q) - 0.5) * 0.06, 1.0, (vn3(q + vec3<f32>(7.3, 1.7, 3.1)) - 0.5) * 0.06)); }
+    var pud = 0.0; if (WET > 0.0 && !water && n.y > 0.93) { pud = puddle(pw.xz); let s = drop_rings(pw.xz, post.eye.w) * 0.10 * smoothstep(22.0, 6.0, length(pw - post.eye.xyz)); n = normalize(vec3<f32>(s.x * pud, 1.0, s.y * pud)); }
     let ndv = clamp(dot(n, -view), 0.0, 1.0); let fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-    let refl = select(fres * 0.10 * smoothstep(0.75, 0.15, ndv) * select(1.0, 0.22, n.y > 0.92), min(0.04 + fres, 0.85), water); // flat non-water ground is matte: no wet-plastic sheen
+    let refl0 = select(fres * 0.10 * smoothstep(0.75, 0.15, ndv) * select(1.0, 0.22, n.y > 0.92), min(0.04 + fres, 0.85), water); // flat non-water ground is matte: no wet-plastic sheen
+    let refl = mix(refl0, min(0.03 + fres, 0.9), max(pud, 0.28 * WET * smoothstep(0.93, 0.98, n.y) * f32(!water)));
     if (refl < 0.015) { return c; }
     let r = reflect(view, n); let d0 = length(pw - post.eye.xyz);
     var t = 0.2 * (0.6 + jit * 0.8); var prev_t = 0.0; var hit = false; var hit_uv = vec2<f32>(0.0); var conf = 0.0;
@@ -316,7 +347,7 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
         let q = vec2<i32>(uv * vec2<f32>(size)); let z = textureLoad(scene_depth, q, 0);
         if (z < 0.99999) {
             let dw = length(pix_ndc(q, size, z).xyz - post.eye.xyz); let ds = length(sp - post.eye.xyz);
-            if (ds >= dw && ds - dw < 0.6 + t * 0.08) { hit = true; hit_uv = uv; conf = 1.0 - smoothstep(0.7, 1.0, max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0); break; }
+            if (ds >= dw && ds - dw < max(0.6 + t * 0.08, (t - prev_t) * 1.15)) { hit = true; hit_uv = uv; conf = 1.0 - smoothstep(0.7, 1.0, max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0); break; }
         }
         prev_t = t; t *= 1.28;
     }
@@ -334,6 +365,19 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
     } else if (water) { return c; }                    // the water shader already carries the sky reflection
     else { rc = sky(r) * post.sun_dir.w * smoothstep(-0.05, 0.25, r.y); }
     return mix(c, rc, select(refl * 0.6, refl * select(conf, 1.0, hit), water || hit));
+}
+// Falling rain: sheets of streaks on cylinders around the camera at several distances, hidden by whatever stands in front of them and lit by what is behind and around.
+fn rain(c0: vec3<f32>, p: vec2<i32>, size: vec2<i32>, glow: vec3<f32>) -> vec3<f32> {
+    let z = textureLoad(scene_depth, p, 0); let wv = pix_ndc(p, size, max(min(z, 0.999999), 0.0)).xyz - post.eye.xyz; let dist = length(wv); let d = wv / max(dist, 1e-4); let flat = max(length(d.xz), 0.12); let t = post.eye.w; var c = c0;
+    let light = sky(vec3<f32>(0.0, 1.0, 0.0)) * post.sun_dir.w * 0.55 + glow * 0.8 + c0 * 0.35; let px = 2.0 / (post.view_proj[1][1] * f32(size.y)); let bearing = atan2(d.x, d.z);
+    for (var k = 0; k < 5; k++) {
+        let r = array<f32, 5>(1.6, 3.0, 5.5, 10.0, 18.0)[k]; if (dist * flat < r) { break; }
+        let fall = 8.6 + 0.5 * f32(k % 2); let y = d.y / flat * r + post.eye.y + t * fall; let w = array<f32, 5>(0.05, 0.05, 0.06, 0.09, 0.14)[k]; let turns = round(6.2831853 * r / w); let u = bearing / 6.2831853 * turns + post.eye.x * 0.7 / w + (d.y / flat * r) * 0.05 / w; let col = i32(floor(u)) + 4096; let sd = u32(341 + k * 7);
+        let gap = 1.5; let v = y / gap + t_hash(col, 3, sd); let row = i32(floor(v)); if (t_hash(col, row, sd + 1u) > 0.40 + 0.60 * RAIN) { continue; }
+        let at = 0.2 + 0.6 * t_hash(col, row, sd + 2u); let width = 0.0009 + 0.42 * px * r; let across = abs(fract(u) - at) * w / max(width, 1e-5); let long = (fract(v) - 0.5 * t_hash(col, row, sd + 3u)) * gap; let len = 0.30 + 0.16 * t_hash(col, row, sd + 4u);
+        let a = exp(-across * across * 1.6) * smoothstep(0.0, 0.05, long) * smoothstep(len, len * 0.55, long); let thin = clamp(0.0009 / width, 0.12, 1.0); c = mix(c, light * 1.35, a * 0.46 * (0.45 + 0.55 * thin));
+    }
+    return c;
 }
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(hdr_scene)); let p = vec2<i32>(pos.xy);
@@ -367,6 +411,7 @@ fn ssr(c: vec3<f32>, p: vec2<i32>, size: vec2<i32>, pw: vec3<f32>, view: vec3<f3
         let w = exp(-f32(r * r) / 8.0); bloom += b / (1.0 + dot(b, vec3<f32>(0.2126, 0.7152, 0.0722))) * w; wsum += w;
     } }
     c += bloom / max(wsum, 0.0001) * 0.6;
+    if (RAIN > 0.0 && !is_portrait()) { c = rain(c, p, size, bloom / max(wsum, 0.0001)); }
     if (tier() >= 1 && !is_portrait()) { c *= select(1.0, exposure(size), tier() >= 2); }
     var mapped = tone(c);
     if (tier() >= 1 && !taa_on() && !is_portrait()) { mapped = fxaa(p, size, mapped, s0.a > 0.001); }

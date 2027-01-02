@@ -40,6 +40,10 @@ pub struct EnvSpec {
     #[serde(default = "d_density")] pub density: f32,
     /// Thickness of the air: haze, fog and mist, 0..4 (1 = today's clear look, 2-3 = misty morning, 0 = crystal clear).
     #[serde(default = "d_air")] pub air: f32,
+    /// Rain, 0 to 1: falling drops, soaked and darker surfaces, puddles that mirror the scene, and a closed grey sky.
+    #[serde(default)] pub rain: f32,
+    /// Cloud cover, 0 to 1 (rain brings its own). 1 = a soft grey day without shadows.
+    #[serde(default)] pub clouds: f32,
     #[serde(default = "d_seed")] pub seed: u32,
     /// Replace the natural plant scatter: `false` gives a bare world (cities, ice fields, deserts) that the game fills with its own models.
     #[serde(default = "d_true")] pub plants: bool,
@@ -60,7 +64,16 @@ impl Ground { pub fn issues(&self) -> Vec<String> { let mut v = vec![]; if self.
 fn d_density() -> f32 { 1.0 }
 fn d_air() -> f32 { 1.0 }
 fn d_seed() -> u32 { 1 }
-impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, air: 1.0, seed: 1, plants: true, ground: None, focal: None } } }
+static WEATHER: std::sync::Mutex<(f32, f32, f32, f32)> = std::sync::Mutex::new((0.0, 0.0, 0.0, 0.0));
+/// (rain, wetness, clouds, night) of the game being drawn.
+pub fn weather() -> (f32, f32, f32, f32) { *WEATHER.lock().unwrap_or_else(|e| e.into_inner()) }
+pub fn set_weather(e: Option<&EnvSpec>) {
+    let w = e.map_or((0.0, 0.0, 0.0, 0.0), |e| { let r = e.rain.clamp(0.0, 1.0); let night = match e.time_arg().as_deref() { Some("night") => 1.0, Some("dusk") => 0.55, Some(h) => h.parse::<f32>().map_or(0.0, |h| if !(5.0..19.6).contains(&h) { 1.0 } else { 0.0 }), None => 0.0 };
+        (r, if r > 0.0 { 0.55 + 0.45 * r } else { 0.0 }, e.clouds.clamp(0.0, 1.0).max(if r > 0.0 { 0.85 + 0.15 * r } else { 0.0 }), night) }); *WEATHER.lock().unwrap_or_else(|e| e.into_inner()) = w;
+}
+/// Writes the weather into a shader's constants. Constants cost nothing in a game without weather: the compiler drops the code.
+pub fn weathered(src: &str) -> String { let (r, w, c, n) = weather(); src.replacen("const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;", &format!("const RAIN: f32 = {r:?}; const WET: f32 = {w:?}; const CLOUDY: f32 = {c:?}; const NIGHT: f32 = {n:?};"), 1) }
+impl Default for EnvSpec { fn default() -> Self { Self { biome: Biome::Forest, mood: None, hour: None, density: 1.0, air: 1.0, rain: 0.0, clouds: 0.0, seed: 1, plants: true, ground: None, focal: None } } }
 
 impl EnvSpec {
     /// The `SAILOR_TIME_OF_DAY` value for this environment (`day`, `dusk`, `night` or an hour), if it sets one.
@@ -73,6 +86,7 @@ impl EnvSpec {
         let mut v = vec![];
         if !(0.2..=2.0).contains(&self.density) { v.push(("environment.density", "density must be 0.2 to 2.0")); }
         if !(0.0..=4.0).contains(&self.air) { v.push(("environment.air", "air must be 0 to 4 (1 = clear day, 2-3 = mist)")); }
+        for (n, x) in [("environment.rain", self.rain), ("environment.clouds", self.clouds)] { if !(0.0..=1.0).contains(&x) { v.push((n, "must be 0 to 1")); } }
         if let Some(h) = self.hour { if !(0.0..24.0).contains(&h) { v.push(("environment.hour", "hour must be 0 to 24")); } }
         if let Some(f) = self.focal { if !f.iter().all(|x| x.is_finite() && x.abs() <= crate::terrain::EXTENT * 0.9) { v.push(("environment.focal", "focal point must lie inside the landscape (within 81 m of the centre)")); } }
         if let Some(g) = &self.ground { if g.color.iter().chain(g.patch.iter()).any(|c| !(0.0..=1.0).contains(c)) { v.push(("environment.ground", "ground colours are 0..1 per channel")); } if !(0.04..=1.0).contains(&g.rough) { v.push(("environment.ground.rough", "rough must be 0.04 to 1")); } }

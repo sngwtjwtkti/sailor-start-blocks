@@ -99,7 +99,7 @@ pub fn ao_settings() -> [f32; 4] {
     match crate::envx::var("SAILOR_SSAO").as_deref() { Ok("0") => [0.6, 0.0, 0.0, 0.0], Ok("low") => [0.6, 1.1, 6.0, 0.0], _ => [0.6, 1.1, crate::lighting::AO_SAMPLES as f32, 0.0] }
 }
 /// CPU mirror of tonemap.wgsl `sky()`: linear HDR radiance of the physical atmosphere (crate::atmosphere) for a view direction.
-pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { crate::atmosphere::radiance(dir, -sun_dir) }
+pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { let c = crate::atmosphere::radiance(dir, -sun_dir); let k = crate::environment::weather().2; if k <= 0.0 { return c; } let l = crate::atmosphere::radiance(Vec3::Y, -sun_dir).dot(Vec3::new(0.2126, 0.7152, 0.0722)); c.lerp(Vec3::new(0.93, 0.98, 1.06) * l * (0.95 + 0.75 * dir.normalize_or_zero().y.clamp(-0.3, 1.0)), k) }
 /// `subs`: index ranges with an optional array-layer override (multi-material imported assets).
 static MODELS: std::sync::Mutex<Vec<(Vec<Vertex>, Vec<u32>)>> = std::sync::Mutex::new(Vec::new());
 /// Registers the project's shape recipes; call before the renderer is created.
@@ -515,7 +515,7 @@ impl Scene {
             fragment: Some(wgpu::FragmentState { module: &ssao_shader, entry_point: Some("fs"), compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format: AO_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] }),
             primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
-        let tone_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ACES"), source: wgpu::ShaderSource::Wgsl(include_str!("tonemap.wgsl").into()) });
+        let tone_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ACES"), source: wgpu::ShaderSource::Wgsl(crate::environment::weathered(include_str!("tonemap.wgsl")).into()) });
         let tone_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&tone_layout], push_constant_ranges: &[] });
         let tone_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("ACES to sRGB"), layout: Some(&tone_pl),
             vertex: wgpu::VertexState { module: &tone_shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
@@ -1052,7 +1052,7 @@ mod tests {
     }
     #[test]
     fn gpu_layout_matches_shader_offsets() {
-        assert_eq!(std::mem::size_of::<Globals>(), 656 + MAX_PAVED * 16);
+        assert_eq!(std::mem::size_of::<Globals>(), 656 + 8 * 48 + MAX_PAVED * 16);
         assert_eq!(std::mem::offset_of!(Globals, light_count), 208);
         assert_eq!(std::mem::offset_of!(Globals, lights), 224);
         assert_eq!(std::mem::size_of::<GpuLight>(), 48);

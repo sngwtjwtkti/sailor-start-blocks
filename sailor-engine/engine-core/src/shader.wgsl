@@ -1,9 +1,11 @@
 diagnostic(off, derivative_uniformity); // materials are picked per draw (flat), so neighbours in a 2x2 block agree; browsers refuse the shader without this
+/// Weather of the game, written in by the engine (environment::weathered): how hard it rains, how wet everything is, how overcast the sky is.
+const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;
 struct Light { pos_radius: vec4<f32>, color_intensity: vec4<f32>, dir_cone: vec4<f32> };
 struct Globals {
     view_proj: mat4x4<f32>, light_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>,
     ambient: vec4<f32>, sky: vec4<f32>, eye: vec4<f32>,
-    light_count: vec4<f32>, lights: array<Light, 8>,
+    light_count: vec4<f32>, lights: array<Light, 16>,
     look: vec4<f32>,
     ground: vec4<f32>, ground2: vec4<f32>, paved: array<vec4<f32>, 32>,
 };
@@ -214,6 +216,17 @@ fn visibility(world: vec3<f32>, ndl: f32, nrm: vec3<f32>) -> f32 {
     if (t > 0.0) { if (ci < 2) { v = mix(v, sample_cascade(ci + 1, world, ndl, nrm), t); } else { v = mix(v, 1.0, t); } }
     return v;
 }
+// --- Rain on the ground; the same text lives in shader.wgsl and tonemap.wgsl (weather tests compare them) ---
+fn puddle(p: vec2<f32>) -> f32 { let t = t_noise(p.x * 0.23, p.y * 0.23, 301u) * 0.60 + t_noise(p.x * 0.83, p.y * 0.83, 303u) * 0.28 + t_noise(p.x * 3.1, p.y * 3.1, 307u) * 0.12; return smoothstep(0.50 - 0.13 * WET, 0.63 - 0.10 * WET, t) * WET; }
+/// Slope of the rings that raindrops make on standing water.
+fn drop_rings(p: vec2<f32>, time: f32) -> vec2<f32> {
+    var s = vec2<f32>(0.0);
+    for (var k = 0; k < 3; k++) { let q = p * (2.3 + f32(k) * 0.9) + vec2<f32>(f32(k) * 7.7, f32(k) * 3.1); let c = vec2<i32>(floor(q)); let sd = u32(311 + k * 5); let beat = time * (1.1 + 0.3 * f32(k)) + t_hash(c.x, c.y, sd); let turn = i32(floor(beat)); let a = fract(beat);
+        if (t_hash(c.x + turn * 17, c.y, sd + 1u) > RAIN) { continue; }
+        let at = vec2<f32>(0.3) + 0.4 * vec2<f32>(t_hash(c.x + turn, c.y, sd + 2u), t_hash(c.x, c.y + turn, sd + 3u)); let d = fract(q) - at; let r = length(d); let front = a * 0.45; let w = sin((r - front) * 55.0) * smoothstep(0.09, 0.0, abs(r - front)) * (1.0 - a) * (1.0 - a); s += d / max(r, 0.01) * w; }
+    return s;
+}
+// --- end of rain on the ground ---
 // --- Mirrors of terrain.rs (noise, moisture, splat_weights, water_wave); keep in sync. ---
 fn t_hash(xi: i32, zi: i32, seed: u32) -> f32 {
     var h = (bitcast<u32>(xi) * 374761393u) ^ (bitcast<u32>(zi) * 668265263u) ^ seed;
@@ -576,11 +589,11 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         base = mix(root, top, smoothstep(0.0, 1.0, tip)); roughness = 0.55; metallic = 0.0; orm = vec3<f32>(mix(0.35, 1.0, tip), 1.0, 0.0);
         if (!front) { n = -n; }
     }
-    var leaf = false;
+    var leaf = false; var glass = 0.0;
     if (mode >= 200) { // scanned prop: its own photographed colour, relief, roughness and occlusion
         let code = i32(round(abs(i.tangent.w))); let at = mode - 200 + (code & 15) - 1; leaf = code >= 16; let t = textureSample(prop_map, material_sampler, i.uv, at); let s = textureSample(prop_surface, material_sampler, i.uv, at);
         if (leaf && cut_away(t.a, 0.42, i.clip.xy)) { discard; }
-        base = t.rgb * pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); roughness = clamp(s.b, 0.08, 1.0); metallic = select(t.a, 0.0, leaf); orm = vec3<f32>(s.a, 1.0, 0.0);
+        base = t.rgb * pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); roughness = clamp(s.b, 0.08, 1.0); metallic = select(t.a, 0.0, leaf); if (NIGHT > 0.0) { glass = smoothstep(0.35, 0.20, textureSampleBias(prop_surface, material_sampler, i.uv, at, 1.5).b) * smoothstep(0.34, 0.22, dot(t.rgb, vec3<f32>(0.333))); } orm = vec3<f32>(s.a, 1.0, 0.0);
         var gn = normalize(i.normal); if (leaf && !front) { gn = -gn; }
         let tg = i.tangent.xyz - gn * dot(gn, i.tangent.xyz); let tl = length(tg); n = gn;
         if (tl > 1e-5) { let m = vec3<f32>(s.rg * 2.0 - 1.0, 0.0); let tz = sqrt(max(1.0 - dot(m.xy, m.xy), 0.05)); let tx = tg / tl; let ty = cross(gn, tx) * select(-1.0, 1.0, i.tangent.w >= 0.0); n = normalize(tx * m.x + ty * m.y + gn * tz); }
@@ -599,6 +612,12 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         let mapped = mat3x3<f32>(tangent, bitangent, n) * normal_sample;
         // A mapped normal that turns away from the surface (bad mesh tangents) would make Fresnel go white; keep the geometric one.
         if (dot(mapped, mapped) > 0.0001 && dot(normalize(mapped), n) > 0.3) { n = normalize(mapped); }
+    }
+    if (WET > 0.0 && !water && !hair && !cornea && !skin) {
+        // Rain: whatever faces the sky is soaked. Water fills the pores, so rough surfaces go darker and shinier; flat ground collects puddles.
+        let up = normalize(i.normal).y * select(-1.0, 1.0, front); let soak = WET * (0.25 + 0.75 * smoothstep(-0.3, 0.6, up)); let porous = (1.0 - metallic) * smoothstep(0.25, 0.7, roughness);
+        base *= mix(1.0, 0.55, soak * porous); roughness = mix(roughness, min(roughness, 0.44), soak * select(0.85, 0.40, humanoid || leaf || grass_blade));
+        if (up > 0.93 && !humanoid && !leaf && !grass_blade && mode != 103) { let pud = puddle(i.world.xz); let s = drop_rings(i.world.xz, g.sky.w) * 0.22 * smoothstep(22.0, 6.0, distance(i.world, g.eye.xyz)); base *= 1.0 - 0.45 * pud; roughness = mix(roughness, 0.07, pud); metallic *= 1.0 - pud; orm.r = mix(orm.r, 1.0, pud); n = normalize(mix(n, vec3<f32>(s.x, 1.0, s.y), pud)); }
     }
     let coat = f32(o_coat(i.surface)) / 255.0; let foliage = (i.surface & 256u) != 0u || leaf;
     let l = normalize(-g.sun_dir.xyz); let v = normalize(g.eye.xyz - i.world);
@@ -665,6 +684,9 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     if (humanoid && !portrait) { let fill = sky_up * g.ambient.x * 0.55 * (0.35 + 0.65 * ndv) * orm.r; c += base * fill * (1.0 - metallic); if (skin) { diffuse_irradiance += fill; } }
     // The coat mirrors the sky sharply regardless of the paint's roughness underneath.
     c += textureSampleLevel(sky_map, sky_sampler, reflect(-v, n), 0.0).rgb * clearcoat_fresnel(ndv, coat) * orm.r * g.ambient.x;
+    // After dark somebody is home behind some of the windows: glass on scanned buildings glows, one pane group in three, each in its own warmth.
+    if (NIGHT > 0.0 && mode >= 200 && !leaf && glass > 0.02 && abs(i.normal.y) < 0.4) { let side = select(i.world.x, i.world.z, abs(normalize(i.normal).x) > 0.7); let cx = i32(floor(side / 2.4)); let cy = i32(floor(i.world.y / 2.9)); let face = i32(round(normalize(i.normal).x * 3.0 + normalize(i.normal).z * 7.0)); let pick = t_hash(cx + face * 31, cy, 331u);
+        if (pick < 0.36) { let warm = mix(vec3<f32>(1.0, 0.58, 0.24), vec3<f32>(1.0, 0.80, 0.55), t_hash(cx, cy + face, 337u)); let fx = fract(side / 2.4); let fy = fract(i.world.y / 2.9); let curtain = 0.45 + 0.55 * smoothstep(0.15, 0.4, abs(fx - 0.5)) * (0.7 + 0.3 * sin(side * 23.0)); c += warm * warm * (0.16 + 0.55 * t_hash(cx, cy, 339u)) * curtain * mix(0.5, 1.15, fy) * NIGHT * glass; } }
     if (mode == 103) { c = pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); } // emissive: the colour is the light itself (HDR, so bloom picks it up)
     let fog = clamp(1.0 - exp(-max(distance(i.world, g.eye.xyz) - 20.0, 0.0) * 0.0055 * g.eye.w), 0.0, 1.0) * select(1.0, 0.6, water);
     c = mix(c, pow(g.sky.rgb, vec3<f32>(2.2)), fog);

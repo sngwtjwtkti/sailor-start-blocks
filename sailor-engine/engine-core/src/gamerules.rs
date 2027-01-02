@@ -222,7 +222,7 @@ impl GameRuntime {
         let e = match shape { Shape::Sphere => sim.spawn_sphere(pos, size[0], body, t.color), Shape::Box => sim.spawn_box(pos, v3(size), body, t.color) };
         dress(sim, e, &p, t);
         if t.physics.is_none() { sim.ecs.colliders.remove(e); }
-        if let Some(f) = &t.fight { crate::combat::arm(sim, e, f); } if t.burns > 0.0 { sim.fires.push((e, t.burns.min(6.0))); }
+        if let Some(f) = &t.fight { crate::combat::arm(sim, e, f); } if t.lamp > 0.0 { sim.lamps.push((e, t.lamp.min(10.0), lamp_colour(t))); } if t.burns > 0.0 { sim.fires.push((e, t.burns.min(6.0))); }
         if t.physics == Some(Physics::Dynamic) || t.body.is_some() { sim.physics().specify(e, t.body.clone().unwrap_or_default()); }
         if t.spin != 0.0 { if let Some(v) = sim.ecs.velocities.get_mut(e) { v.angular.y = t.spin; } }
         let radius = match shape { Shape::Sphere => size[0], Shape::Box => size[0].max(size[2]) } + t.reach.unwrap_or(0.3);
@@ -318,6 +318,9 @@ impl GameRuntime {
             Cmd::Velocity(h, v) => if let Some(x) = self.resolve(h).and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear = v; }, Cmd::Push(h, v) => if let Some(x) = self.resolve(h).and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear += v; },
             Cmd::Place(h, p) => { let p = self.arena_clamp(p); if let Some(e) = self.resolve(h) { if let Some(t) = sim.ecs.transforms.get_mut(e) { t.position = p; } if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.hy = p.y; } } }
             Cmd::Walk(h, p, s) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.order = Some((p, s.clamp(0.0, 30.0))); } }, Cmd::Stop(h) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.order = Some((Vec3::ZERO, 0.0)); } },
+            Cmd::Tag(h, n, on) => if let Some(e) = self.resolve(h) { if let Some(x) = self.ents.iter_mut().find(|x| x.id == e) { x.tags.retain(|t| *t != n); if on && x.tags.len() < 16 { x.tags.push(n.chars().take(40).collect()); } } },
+            Cmd::Light(h, k) => if let Some(e) = self.resolve(h) { let c = self.ents.iter().find(|x| x.id == e).and_then(|x| self.p.templates.get(&x.template)).map_or(WARM, lamp_colour); sim.lamps.retain(|l| l.0 != e); if k > 0.0 { sim.lamps.push((e, k.min(10.0), c)); } },
+            Cmd::Burn(h, k) => if let Some(e) = self.resolve(h) { sim.fires.retain(|l| l.0 != e); if k > 0.0 { sim.fires.push((e, k.min(6.0))); } },
             Cmd::Puff(p, d, s) => sim.puff(p, d, s.clamp(0.1, 5.0)), Cmd::Splash(p, s) => sim.splash(p, s.clamp(0.1, 8.0)), Cmd::Sink(h) => if let Some(a) = self.resolve(h).and_then(|e| sim.afloat.get_mut(e)) { a.sinking.get_or_insert(0.0); },
             Cmd::Say(h, t, secs) => { let t = self.fmt(sim, &t); if let Some(l) = (if h == 0 { sim.player } else { self.resolve(h) }).and_then(|e| sim.actors.get_mut(e)) { l.features.say(&t, secs); } else { self.banner = Some((t, secs.unwrap_or(3.0))); } }
             Cmd::Mood(h, a, b) => if let Some(l) = (if h == 0 { sim.player } else { self.resolve(h) }).and_then(|e| sim.actors.get_mut(e)) { l.features.mood = [a.clamp(-1.0, 1.0), b.clamp(-1.0, 1.0)]; },
@@ -1145,6 +1148,8 @@ fn dims(p: &Project, t: &Template) -> (Shape, [f32; 3]) {
 /// A person for an entity whose centre is `foot` metres above its soles. A missing actor file leaves the plain shape (validation already warned).
 fn live(name: &str, foot: f32, seed: u32) -> Option<crate::actormotion::Live> { crate::actor::load(name).and_then(|a| crate::actormotion::Live::new(a, foot, seed)).map_err(|e| eprintln!("{name}: {e}")).ok() }
 /// Mesh, material and glow for a spawned thing (models, surfaces, emissive colour).
+const WARM: Vec3 = Vec3::new(1.0, 0.74, 0.42);
+fn lamp_colour(t: &Template) -> Vec3 { if t.color == [0.9, 0.9, 0.9, 1.0] { WARM } else { Vec3::new(t.color[0], t.color[1], t.color[2]) } }
 fn dress(sim: &mut Sim, e: EntityId, p: &Project, t: &Template) {
     let mesh = t.model.as_ref().and_then(|m| crate::sdfmodel::mesh_id(&p.models, m));
     if let Some(l) = t.character.as_deref().and_then(|n| live(n, match t.shape { Shape::Box => t.size[1], Shape::Sphere => t.size[0] }, e.index + 1)) { sim.actors.insert(e, l); }

@@ -47,7 +47,7 @@ pub fn set_sea(waves: Option<f32>) { SEA.store(waves.is_some(), std::sync::atomi
 pub fn is_sea() -> bool { SEA.load(std::sync::atomic::Ordering::Relaxed) }
 pub fn waves() -> f32 { f32::from_bits(WAVES.load(std::sync::atomic::Ordering::Relaxed)) }
 /// The shader text for the world being played: the sea's seabed and islands are switched on inside it.
-pub fn shader_text() -> String { let s = include_str!("shader.wgsl"); if is_sea() { s.replace("const SEA: bool = false;", "const SEA: bool = true;") } else { s.into() } }
+pub fn shader_text() -> String { let s = crate::environment::weathered(include_str!("shader.wgsl")); if is_sea() { s.replace("const SEA: bool = false;", "const SEA: bool = true;") } else { s } }
 /// Seabed and islands: open water where the journey starts, then islands a few hundred metres apart with beaches, hills and rocky tops.
 pub fn sea_height(x: f32, z: f32) -> f32 {
     let mut fbm = 0.0; let mut amp = 1.0; let mut f = 0.035; for o in 0..5 { fbm += (noise(x * f, z * f, 3 + o) - 0.5) * amp; amp *= 0.5; f *= 2.03; }

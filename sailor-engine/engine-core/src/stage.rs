@@ -7,6 +7,7 @@ pub fn set(p: &Project, class: scenedir::DeviceClass) -> Vec<Plant> {
     let cam = &p.player.camera;
     renderer::set_blur(cam.dof.unwrap_or(0.0), cam.motion_blur.unwrap_or(0.0));
     terrain::set_sea(p.world.sea.filter(|_| p.world.open)); renderer::set_models(crate::actor::game_meshes(p)); renderer::set_actors_only(p.player.character.as_deref().is_some_and(|n| crate::actor::load(n).is_ok()));
+    environment::set_weather(p.environment.as_ref());
     if let Some(e) = &p.environment {
         renderer::set_air(e.air); renderer::set_ground(e.ground.as_ref()); renderer::set_wild(e.plants);
         renderer::set_forest_floor(e.biome.floor()); environment::apply_time_of_day(e);

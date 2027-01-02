@@ -4,7 +4,7 @@
 #![cfg_attr(not(test), allow(dead_code))]
 use glam::Vec3;
 
-pub const MAX_LIGHTS: usize = 8;
+pub const MAX_LIGHTS: usize = 16;
 /// Point light (cone_cos = POINT) or spot light (cone_cos = cosine of the outer cone angle).
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct LocalLight { pub pos: Vec3, pub color: Vec3, pub intensity: f32, pub radius: f32, pub dir: Vec3, pub cone_cos: f32 }
@@ -60,7 +60,9 @@ pub struct Mood { pub sun_dir: Vec3, pub sun_color: [f32; 3], pub ambient: f32, 
 impl TimeOfDay {
     pub fn parse(s: &str) -> Option<Self> { match s { "day" => Some(Self::Day), "dusk" => Some(Self::Dusk), "night" => Some(Self::Night), h => h.parse::<f32>().ok().filter(|v| (0.0..24.0).contains(v)).map(Self::Hour) } }
     pub fn from_env() -> Self { crate::envx::var("SAILOR_TIME_OF_DAY").ok().and_then(|s| Self::parse(&s)).unwrap_or(Self::Day) }
-    pub fn mood(self) -> Mood {
+    /// The same hour under this game's clouds: the sun fades to a grey glow and shadows all but vanish, but the sky still lights everything.
+    pub fn mood(self) -> Mood { let mut m = self.clear_mood(); let c = crate::environment::weather().2; if c > 0.0 { let l = m.sun_color[0] * 0.2126 + m.sun_color[1] * 0.7152 + m.sun_color[2] * 0.0722; for (x, t) in m.sun_color.iter_mut().zip([0.95, 1.0, 1.05]) { *x = (*x * (1.0 - c) + l * t * c) * (1.0 - 0.88 * c); } m.ambient *= 1.0 - 0.12 * c; } m }
+    fn clear_mood(self) -> Mood {
         match self {
             Self::Day => Mood { sun_dir: Vec3::new(-0.4, -1.0, -0.3), sun_color: [3.8, 3.5, 3.0], ambient: 1.0, sky: 1.0 },
             Self::Dusk => Mood { sun_dir: Vec3::new(-0.8, -0.22, -0.5), sun_color: [2.6, 1.2, 0.45], ambient: 0.45, sky: 0.45 },
@@ -74,7 +76,7 @@ impl TimeOfDay {
                 let wb = 0.8 * (1.0 - to_sun.y.clamp(0.0, 0.6) / 0.6); let t = t.lerp(Vec3::new(1.25, 1.0, 0.68) * lum(t), wb);
                 Mood { sun_dir: -to_sun, sun_color: [t.x * 4.2 * boost, t.y * 4.2 * boost, t.z * 4.2 * boost], ambient: s.max(0.06), sky: 1.0 }
             }
-            Self::Night => Mood { sun_dir: Vec3::new(0.3, -1.0, 0.4), sun_color: [0.05, 0.08, 0.15], ambient: 0.06, sky: 0.05 },
+            Self::Night => Mood { sun_dir: Vec3::new(0.3, -1.0, 0.4), sun_color: [0.07, 0.10, 0.17], ambient: 0.085, sky: 0.06 },
         }
     }
 }

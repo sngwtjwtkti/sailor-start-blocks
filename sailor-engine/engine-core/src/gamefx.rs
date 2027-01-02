@@ -21,6 +21,8 @@ impl GameFx {
         self.tick += 1; let pp = sim.player_pos(); let feet = pp - Vec3::Y * 0.85;
         let eye = sim.player_pos(); for (i, (e, k)) in sim.fires.clone().into_iter().enumerate() { let Some(p) = sim.fire_at(e) else { continue }; if p.distance(eye) > 60.0 { continue; } let r = 0.16 * k.sqrt(); let a = (sim.tick as f32 * 2.399 + i as f32).sin_cos(); let q = p + Vec3::new(a.0, 0.0, a.1) * r * (((sim.tick * 7919) % 100) as f32 / 100.0).sqrt();
             vfx.emit(Kind::Fire, q, Vec3::Y, 0.18, (0.7 * k.sqrt(), 1.9 * k.sqrt()), (0.25, 0.65), (0.10 * k.sqrt(), 0.24 * k.sqrt()), if sim.tick % 2 == 0 { 2 } else { 1 }); if (sim.tick + i as u64 * 5) % 9 == 0 { vfx.emit(Kind::Smoke, p + Vec3::Y * 0.8 * k.sqrt(), Vec3::Y, 0.3, (0.6, 1.3), (1.2, 2.4), (0.15 * k.sqrt(), 0.3 * k.sqrt()), 1); } if (sim.tick + i as u64 * 3) % 14 == 0 { vfx.emit(Kind::Spark, q, Vec3::Y, 0.4, (1.0, 3.0), (0.4, 1.1), (0.008, 0.016), 1); } }
+        // A burning lamp has a soft glow around its flame after dark.
+        if crate::environment::weather().3 > 0.3 { for (i, (e, k, _)) in sim.lamps.clone().into_iter().enumerate() { if (sim.tick + i as u64) % 3 != 0 { continue; } let Some(p) = sim.lamp_at(e) else { continue }; if p.distance(eye) < 50.0 { vfx.emit(Kind::Fire, p, Vec3::Y, 1.0, (0.0, 0.02), (0.05, 0.07), (0.20 * k.sqrt(), 0.26 * k.sqrt()), 1); } } }
         for e in sim.new_events().to_vec() { match e {
             GameEvent::Footstep => vfx.emit(Kind::Dust, feet, Vec3::Y, 0.8, (0.1, 0.35), (0.25, 0.5), (0.03, 0.07), 2),
             GameEvent::Jumped => vfx.dust_puff(feet, 0.8),

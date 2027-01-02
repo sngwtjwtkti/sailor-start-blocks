@@ -221,7 +221,7 @@ pub enum Physics { Static, Dynamic }
 
 impl Template {
     /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
-    pub fn decor() -> Template { Template { fight: None, burns: 0.0, shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, floats: None, cloth: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
+    pub fn decor() -> Template { Template { fight: None, lamp: 0.0, burns: 0.0, shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, floats: None, cloth: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -254,6 +254,8 @@ pub struct Template {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub surface: Option<Surface>,
     /// Light the object gives off (neon, screens, lava): 0 = none, 1 = bright, up to 20 = blinding. Only the colour tint is used, so pick a vivid colour.
     #[serde(default)] pub glow: f32,
+    /// A lamp: how bright it shines (1 = street lamp, 0.3 = table lamp). Lights its surroundings from near its top; the colour is `color`, warm white when that is left plain.
+    #[serde(default, skip_serializing_if = "is_zero")] pub lamp: f32,
     /// On fire: flames, smoke, sparks and a flickering light from its top. 0.3 = torch, 1 = camp fire, 3 = bonfire.
     #[serde(default, skip_serializing_if = "is_zero")] pub burns: f32,
     #[serde(default)] pub behavior: Behavior,
