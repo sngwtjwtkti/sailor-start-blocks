@@ -67,8 +67,10 @@ fn d_seed() -> u32 { 1 }
 static WEATHER: std::sync::Mutex<(f32, f32, f32, f32)> = std::sync::Mutex::new((0.0, 0.0, 0.0, 0.0));
 /// (rain, wetness, clouds, night) of the game being drawn.
 pub fn weather() -> (f32, f32, f32, f32) { *WEATHER.lock().unwrap_or_else(|e| e.into_inner()) }
+/// 0 by day, about half at dusk, 1 at night.
+pub fn nightness(e: &EnvSpec) -> f32 { match e.time_arg().as_deref() { Some("night") => 1.0, Some("dusk") => 0.55, Some(h) => h.parse::<f32>().map_or(0.0, |h| if !(5.0..19.6).contains(&h) { 1.0 } else { 0.0 }), None => 0.0 } }
 pub fn set_weather(e: Option<&EnvSpec>) {
-    let w = e.map_or((0.0, 0.0, 0.0, 0.0), |e| { let r = e.rain.clamp(0.0, 1.0); let night = match e.time_arg().as_deref() { Some("night") => 1.0, Some("dusk") => 0.55, Some(h) => h.parse::<f32>().map_or(0.0, |h| if !(5.0..19.6).contains(&h) { 1.0 } else { 0.0 }), None => 0.0 };
+    let w = e.map_or((0.0, 0.0, 0.0, 0.0), |e| { let r = e.rain.clamp(0.0, 1.0); let night = nightness(e);
         (r, if r > 0.0 { 0.55 + 0.45 * r } else { 0.0 }, e.clouds.clamp(0.0, 1.0).max(if r > 0.0 { 0.85 + 0.15 * r } else { 0.0 }), night) }); *WEATHER.lock().unwrap_or_else(|e| e.into_inner()) = w;
 }
 static INDOORS: std::sync::Mutex<Vec<(glam::Vec3, glam::Vec3)>> = std::sync::Mutex::new(Vec::new());

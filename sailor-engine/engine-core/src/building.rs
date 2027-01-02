@@ -32,6 +32,8 @@ pub struct HouseSpec {
     #[serde(default)] pub beams: bool,
     /// Without a roof the sky, the sun and the rain come in.
     #[serde(default = "d_true")] pub roof: bool,
+    /// What the pitched roof is covered with (`slate`, `clay`, `shingle`), or `flat`.
+    #[serde(default)] pub covering: crate::roof::RoofStyle,
 }
 fn d_cell() -> f32 { 1.25 } fn d_height() -> f32 { 3.0 } fn d_wall() -> Surface { Surface::Plaster } fn d_wall_colour() -> [f32; 3] { [0.86, 0.82, 0.74] } fn d_outside() -> Surface { Surface::Brick } fn d_outside_colour() -> [f32; 3] { [0.95, 0.9, 0.86] }
 fn d_floor() -> Surface { Surface::Planks } fn d_floor_colour() -> [f32; 3] { [0.80, 0.72, 0.62] } fn d_trim() -> [f32; 3] { [0.34, 0.22, 0.14] } fn d_true() -> bool { true }
@@ -81,7 +83,7 @@ impl HouseSpec {
                         let outer = [-1, 1].map(|d| side(mid, d) && (side(s, d) || s == a) && (side(q, d) || q == b)); let (m, half) = ((x0 + x1) * 0.5, (x1 - x0) * 0.5 * self.cell); let centre = if along_x { self.centre(line as f32, m, &g) } else { self.centre(m, line as f32, &g) };
                         let bx = |half_len: f32, off: f32, lo: f32, hi: f32, across: f32, thick: f32, surface: Surface, color: [f32; 3], solid: bool| { let (d, hf) = if along_x { (Vec3::new(off, 0.0, across), Vec3::new(half_len, (hi - lo) * 0.5, thick)) } else { (Vec3::new(across, 0.0, off), Vec3::new(thick, (hi - lo) * 0.5, half_len)) }; Piece { at: centre + d + Vec3::Y * (lo + hi) * 0.5, half: hf, surface, color: c4(color), solid } };
                         let bands: &[(f32, f32)] = match t { 'D' => &[(DOOR, f32::MAX)], 'W' => &[(0.0, SILL), (LINTEL, f32::MAX)], _ => &[(0.0, f32::MAX)] };
-                        for (lo, hi) in bands { let hi = hi.min(top); if hi <= *lo { continue; } v.push(bx(half, 0.0, *lo, hi, 0.0, THICK, self.wall, self.color, true)); for (d, o) in [-1.0f32, 1.0].iter().zip(outer) { if o { let more = if s == a && q == b { 0.05 } else { 0.0 }; v.push(bx(half + more, 0.0, lo - if *lo == 0.0 { 0.3 } else { 0.0 }, hi + if hi >= top { 0.35 } else { 0.0 }, d * (THICK + 0.045), 0.045, self.outside, self.outside_color, false)); } } }
+                        for (lo, hi) in bands { let hi = hi.min(top); if hi <= *lo { continue; } v.push(bx(half, 0.0, *lo, hi, 0.0, THICK, self.wall, self.color, true)); for (d, o) in [-1.0f32, 1.0].iter().zip(outer) { if o { let more = if s == a && q == b { 0.05 } else { 0.0 }; v.push(bx(half + more, 0.0, lo - if *lo == 0.0 { 0.3 } else { 0.0 }, hi + if hi >= top { if self.roof && self.covering != crate::roof::RoofStyle::Flat { 0.14 } else { 0.35 } } else { 0.0 }, d * (THICK + 0.045), 0.045, self.outside, self.outside_color, false)); } } }
                         // Joinery: inner sides only where there is a room.
                         let both = THICK + 0.014; if t != 'D' { v.push(bx(half - 0.002, 0.0, 0.0, 0.13, 0.0, both + 0.004, Surface::Wood, self.trim, false)); if self.panels { v.push(bx(half - 0.004, 0.0, 0.13, if t == 'W' { SILL } else { 1.02 }, 0.0, both, Surface::Planks, self.trim, false)); if t != 'W' { v.push(bx(half - 0.003, 0.0, 1.02, 1.08, 0.0, both + 0.018, Surface::Wood, self.trim, false)); } } }
                         v.push(bx(half - 0.002, 0.0, top - 0.09, top, 0.0, both + 0.03, Surface::Wood, if self.panels { self.trim } else { [0.9, 0.88, 0.84] }, false));

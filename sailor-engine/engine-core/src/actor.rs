@@ -149,7 +149,7 @@ pub fn cast(p: &crate::game::Project) -> Vec<String> {
 }
 /// The game's own meshes: its shape recipes, then its actors. Call once before the renderer is built.
 pub fn game_meshes(p: &crate::game::Project) -> Vec<(Vec<Vertex>, Vec<u32>)> {
-    let mut m = crate::sdfmodel::game_meshes(&p.models); let mut names = vec![]; FIRST.store(crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32, Ordering::Relaxed);
+    let mut m = crate::sdfmodel::game_meshes(&p.models); m.extend(crate::roof::meshes(p)); let mut names = vec![]; FIRST.store(crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32, Ordering::Relaxed);
     for n in cast(p) { match load(&n) { Ok(a) => { m.push((a.vertices.clone(), a.indices.clone())); names.push(n); } Err(e) => eprintln!("{e}; using the plain shape") } }
     COUNT.store(names.len() as u32, Ordering::Relaxed); *CAST.lock().unwrap() = names;
     let first = crate::sdfmodel::FIRST_MODEL_MESH + m.len() as u32; m.extend(crate::physworld::piece_meshes(p, first));

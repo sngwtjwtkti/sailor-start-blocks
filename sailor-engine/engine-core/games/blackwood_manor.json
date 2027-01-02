@@ -5,8 +5,8 @@
  "seed": 31,
  "world": {
   "half": [
-   20,
-   20
+   24,
+   24
   ],
   "walls": false,
   "houses": [
@@ -38,11 +38,11 @@
      0.4,
      0.36
     ],
-    "outside": "stone",
+    "outside": "brick",
     "outside_color": [
-     0.72,
-     0.7,
-     0.68
+     0.44,
+     0.47,
+     0.52
     ],
     "floor": "planks",
     "floor_color": [
@@ -74,7 +74,7 @@
   "start": [
    0,
    0,
-   12.2
+   17.5
   ],
   "speed": 3.0,
   "jump": 5,
@@ -328,7 +328,7 @@
    "size": [
     1.1,
     0.03,
-    4
+    6
    ],
    "surface": "gravel",
    "color": [
@@ -351,7 +351,7 @@
    "at": [
     0,
     0.03,
-    11.2
+    13.1
    ]
   },
   {

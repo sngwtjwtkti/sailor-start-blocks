@@ -706,6 +706,7 @@ pub fn instantiate(p: Project) -> Sim {
     }
     for o in &p.world.obstacles { s.spawn_box(v3(o.at) + Vec3::Y * if p.world.open { ground(v3(o.at)) } else { 0.0 }, v3(o.half), BodyType::Static, o.color); }
     for b in crate::building::pieces(&p) { let e = s.spawn_box(b.at, b.half, BodyType::Static, b.color); if let Some(r) = s.ecs.renderables.get_mut(e) { r.material_id = b.surface.material(); } if !b.solid { s.ecs.colliders.remove(e); s.ecs.bodies.remove(e); } }
+    for (y, r) in crate::roof::things(&p) { let e = s.spawn_box(Vec3::Y * y, Vec3::splat(0.5), BodyType::Static, r.color); s.ecs.colliders.remove(e); s.ecs.bodies.remove(e); s.ecs.renderables.insert(e, r); }
     let st = p.player.start;
     let pl = s.spawn_box(Vec3::new(st[0], st[1].max(0.0) + 0.95 + if p.world.open { ground(v3(st)) } else { 0.0 }, st[2]), { let r = if p.player.character.is_some() { 0.3 } else { 0.4 }; Vec3::new(r, 0.9, r) }, BodyType::dynamic(70.0, 0.0, 0.0), [0.2, 0.45, 0.95, 1.0]);
     s.ecs.players.insert(pl, PlayerController { move_speed: p.player.speed, jump_speed: p.player.jump });
