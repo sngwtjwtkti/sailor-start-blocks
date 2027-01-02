@@ -76,7 +76,7 @@ impl TimeOfDay {
                 let wb = 0.8 * (1.0 - to_sun.y.clamp(0.0, 0.6) / 0.6); let t = t.lerp(Vec3::new(1.25, 1.0, 0.68) * lum(t), wb);
                 Mood { sun_dir: -to_sun, sun_color: [t.x * 4.2 * boost, t.y * 4.2 * boost, t.z * 4.2 * boost], ambient: s.max(0.06), sky: 1.0 }
             }
-            Self::Night => Mood { sun_dir: Vec3::new(0.3, -1.0, 0.4), sun_color: [0.09, 0.13, 0.19], ambient: 0.12, sky: 0.06 },
+            Self::Night => Mood { sun_dir: Vec3::new(0.3, -1.0, 0.4), sun_color: [0.11, 0.15, 0.199], ambient: 0.34, sky: 0.06 },
         }
     }
 }

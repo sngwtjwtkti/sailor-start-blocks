@@ -17,7 +17,7 @@ T.update(fire=S('fire_pit', burns=1.5), bigfire=S('fire_pit', burns=2.8, scale=1
 still = lambda who, tag, x, z, **k: dict(shape='box', size=[.35, .9, .35], character=who, tags=[tag], behavior=dict(kind='patrol', speed=0.0001, points=[[x, .9, z], [x, .9, z + .1]]), **k)
 T.update(monk=still('monk', 'monk', 1.9, 1.2), freya=still('freya', 'freya', 2.2, -9.6), walker=dict(shape='box', size=[.35, .9, .35], character='sten', tags=['villager'], behavior=dict(kind='patrol', speed=1.1, points=[[-8, .9, 4], [8, .9, 6], [9, .9, -6], [-8, .9, -6]])))
 foe = lambda who, w, hp, dmg, sk, sh=False: dict(shape='box', size=[.35, .9, .35], character=who, health=hp, tags=['raider'], fight=dict(weapon=w, damage=dmg, skill=sk, shield=sh), behavior=dict(kind='chase', speed=2.9, sight=17))
-T.update(axeman=foe('ulf', 'axe', 75, 13, .6), maceman=foe('sten', 'mace', 80, 13, .7, True), chief=foe('hakon', 'war_hammer', 160, 18, .95))
+T.update(axeman=foe('ulf', 'axe', 65, 9, .5), maceman=foe('sten', 'mace', 72, 9, .6, True), chief=foe('hakon', 'war_hammer', 150, 13, .85))
 # the village
 P('fire', 0, 0); [P('stump', x, z) for x, z in ((-2.3, .9), (-1.6, -2.2), (1.2, -2.5))]; P('log', -3.9, 2.9, turn=90); P('monk', 1.9, 1.2, .97); P('freya', 2.2, -9.6, .97, turn=180); P('walker', -8, 4, .97)
 [P('torch', x, z, .75) for x, z in ((-2.3, -10.8), (2.9, -10.8), (-5.5, 19), (5.5, 19), (-9.5, -9.5))]; P('barrels', -10.6, 2.2, turn=90); P('barrels', 11.6, -7.8); P('slats', 11.2, 1.8); P('crate', 10.4, 2.9, .1, count=2, spacing=1.1); P('bucket', -10.9, 5.6); P('lantern', -11.2, .6); P('lantern', 10.9, 9.4); P('table', -5.2, -7.5, turn=90); P('chair', -6.3, -7.3, turn=90); P('bucket', 4.4, 3.8); P('barrels', 5.9, -11.2)
@@ -46,7 +46,7 @@ fn tick(dt) {
   }
   let goal = if this.step == 0 { pos(m) } else if this.step == 3 { pos(m) } else { vec(-34, 0, -80) }; set("metres", dist(me, goal));
 }
-fn on_death(tag, pos) { if tag == "raider" { set("fallen", get("fallen") + 1); if get("fallen") >= 4 { message("TAKE THE CHEST", 3); } } }
+fn on_death(tag, pos) { if tag == "raider" { set("fallen", get("fallen") + 1); heal(30); if get("fallen") >= 4 { message("TAKE THE CHEST", 3); } } }
 fn on_touch(tag, thing) {
   if tag == "chest" && this.step < 3 && get("fallen") >= 4 { remove(thing); this.step = 3; tag(nearest("monk", player()), "goal"); set("chest", 1); sound("coin"); message("BRING IT HOME", 3); }
 }'''.split('\n')

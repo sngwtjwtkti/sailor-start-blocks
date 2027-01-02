@@ -694,14 +694,14 @@
     0.35
    ],
    "character": "ulf",
-   "health": 75,
+   "health": 65,
    "tags": [
     "raider"
    ],
    "fight": {
     "weapon": "axe",
-    "damage": 13,
-    "skill": 0.6,
+    "damage": 9,
+    "skill": 0.5,
     "shield": false
    },
    "behavior": {
@@ -718,14 +718,14 @@
     0.35
    ],
    "character": "sten",
-   "health": 80,
+   "health": 72,
    "tags": [
     "raider"
    ],
    "fight": {
     "weapon": "mace",
-    "damage": 13,
-    "skill": 0.7,
+    "damage": 9,
+    "skill": 0.6,
     "shield": true
    },
    "behavior": {
@@ -742,14 +742,14 @@
     0.35
    ],
    "character": "hakon",
-   "health": 160,
+   "health": 150,
    "tags": [
     "raider"
    ],
    "fight": {
     "weapon": "war_hammer",
-    "damage": 18,
-    "skill": 0.95,
+    "damage": 13,
+    "skill": 0.85,
     "shield": false
    },
    "behavior": {
@@ -1439,7 +1439,7 @@
   "  }",
   "  let goal = if this.step == 0 { pos(m) } else if this.step == 3 { pos(m) } else { vec(-34, 0, -80) }; set(\"metres\", dist(me, goal));",
   "}",
-  "fn on_death(tag, pos) { if tag == \"raider\" { set(\"fallen\", get(\"fallen\") + 1); if get(\"fallen\") >= 4 { message(\"TAKE THE CHEST\", 3); } } }",
+  "fn on_death(tag, pos) { if tag == \"raider\" { set(\"fallen\", get(\"fallen\") + 1); heal(30); if get(\"fallen\") >= 4 { message(\"TAKE THE CHEST\", 3); } } }",
   "fn on_touch(tag, thing) {",
   "  if tag == \"chest\" && this.step < 3 && get(\"fallen\") >= 4 { remove(thing); this.step = 3; tag(nearest(\"monk\", player()), \"goal\"); set(\"chest\", 1); sound(\"coin\"); message(\"BRING IT HOME\", 3); }",
   "}"

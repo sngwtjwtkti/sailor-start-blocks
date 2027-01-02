@@ -152,3 +152,5 @@ An open-world village at dusk with five houses, a quest given in conversation, a
 - Each shadow cascade draws only what can reach it, and people cast a simpler version of themselves.
 - The autoplayer hopped at every slope, which also flipped capes; it now jumps only for real obstacles, and stands still while someone speaks to it.
 - Sailor Arcade: six games on one private page (`web/build_site.py`). Checked in Chrome with a software graphics driver only.
+- Nights were close to black. Moonlight and bounced light are now strong enough to see by, dark surfaces lose colour the way eyes do, and lamp halos are softer.
+- Corner stones no longer show inside rooms. Hollowmere's fights have real margin: the autoplayer wins from 12 of 12 starting positions (before: about half).

@@ -838,7 +838,7 @@ impl Bot {
             if car.speed.abs() < 1.5 && n > 120 { if n % 120 < 50 { mv = Vec2::new(if n % 240 < 120 { 1.0 } else { -1.0 }, -1.0); } }
             s.input = Input { move_input: mv, cam_yaw: 0.0, ..Input::default() };
         } else {
-            s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, jump_queued: target.is_some_and(|q| { let land = |p: Vec3| if s.open.is_some() { crate::terrain::height(p.x, p.z) } else { 0.0 }; let up = (q.y - land(q)) - (pos.y - land(pos)); /* a goal up a hill is walked to */ let d = flat(q - pos).length(); if s.open.is_some() { up > 2.6 && d < 7.0 } else { up > 0.9 || (d < 4.5 && up > 0.5) } }) && n % 20 == 0, ..Input::default() };
+            s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, jump_queued: !spoken_to && target.is_some_and(|q| { let land = |p: Vec3| if s.open.is_some() { crate::terrain::height(p.x, p.z) } else { 0.0 }; let up = (q.y - land(q)) - (pos.y - land(pos)); /* a goal up a hill is walked to */ let d = flat(q - pos).length(); if s.open.is_some() { up > 2.6 && d < 7.0 } else { up > 0.9 || (d < 4.5 && up > 0.5) } }) && n % 20 == 0, ..Input::default() };
             if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
             if let (true, Some(me)) = (press, s.player.and_then(|p| s.fighter(p)).cloned()) { // swordplay: answer a coming blow with the guard or a roll, otherwise press on
                 let near: Vec<f32> = s.fighters.iter().filter(|f| f.who != me.who).filter(|f| s.ecs.transforms.get(f.who).is_some_and(|t| flat(t.position - pos).length() < 2.9)).filter_map(|f| f.threat()).collect(); let soon = near.iter().copied().fold(9.0f32, f32::min);

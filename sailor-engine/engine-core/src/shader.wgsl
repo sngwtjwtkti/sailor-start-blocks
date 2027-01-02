@@ -697,7 +697,8 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
         // Back-lit rim: the sun wraps the silhouette of hair, skin and cloth toward the camera.
         if (humanoid) { c += sqrt(max(base, vec3<f32>(0.0))) * pow(1.0 - ndv, 3.0) * max(dot(-v, l) + 0.25, 0.0) * 0.45 * g.sun_color.rgb * mix(0.4, 1.0, sun_vis); }
     }
-    let shut = mix(1.0, 0.20, under); // a room gets the daylight its windows let in, not the whole sky
+    let shut = mix(1.0, mix(0.20, 0.80, NIGHT), under); // a room gets the daylight its windows let in, not the whole sky; at night eyes used to the dark still find the walls
+    if (NIGHT > 0.0 && !portrait) { irradiance = max(irradiance, vec3<f32>(0.80, 0.92, 1.10) * NIGHT * mix(0.2, 1.0, under)); } // light that has bounced around for a while: no surface is ever pure black
     let amb = select(0.95, select(0.25, 0.9, SEA), water) * g.ambient.x * shut; // water body is lit by depth, not by milky sky ambient
     let env_spec = select(1.0, 0.08, hair); // hair specular comes from its own fibre lobes, not a grey sky mirror
     c += ((vec3<f32>(1.0) - env_f) * (1.0 - metallic) * base * irradiance * amb + reflected * env_f * mix(1.0, 0.03, roughness * roughness) * g.ambient.x * env_spec * shut) * orm.r;

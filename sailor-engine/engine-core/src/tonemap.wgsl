@@ -415,6 +415,7 @@ fn rain(c0: vec3<f32>, p: vec2<i32>, size: vec2<i32>, glow: vec3<f32>) -> vec3<f
     c += bloom / max(wsum, 0.0001) * 0.6;
     if (RAIN > 0.0 && !is_portrait()) { c = rain(c, p, size, bloom / max(wsum, 0.0001)); }
     if (tier() >= 1 && !is_portrait()) { c *= select(1.0, exposure(size), tier() >= 2); }
+    if (NIGHT > 0.9) { let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)); let dim = 1.0 - smoothstep(0.02, 0.16, max(c.r, max(c.g, c.b))); c = mix(c, vec3<f32>(0.86, 0.98, 1.22) * (l + 0.3 * (c.r - l)), 0.62 * dim); } // in the dark the eye loses colour, red first; lamplight keeps it
     var mapped = tone(c);
     if (tier() >= 1 && !taa_on() && !is_portrait()) { mapped = fxaa(p, size, mapped, s0.a > 0.001); }
     if (tier() >= 1 && !is_portrait()) { mapped = grade(mapped, (vec2<f32>(p) + 0.5) / vec2<f32>(size), vec2<f32>(p)); }
