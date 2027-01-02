@@ -2,7 +2,8 @@
  "name": "hakon",
  "body": {
   "macrodetails/african-male-young": 1.0,
-  "macrodetails/universal-male-young-maxmuscle-averageweight": 1.0
+  "macrodetails/universal-male-young-maxmuscle-averageweight": 1.0,
+  "torso/measure-shoulder-dist-decr": 0.35
  },
  "skin": "young_african_male",
  "shoes": [
