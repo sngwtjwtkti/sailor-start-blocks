@@ -29,7 +29,7 @@ fn curl(p: vec3<f32>) -> vec3<f32> {
         case 1u: { buoy = 0.9; turb = 1.5 + t * 1.2; drag = 0.45; acc += su.wind.xyz; }    // smoke: slow, swirling, pushed by wind
         case 2u: { acc.y = -9.8; turb = 0.25; drag = 0.25; }                               // spark: ballistic
         case 4u: { acc.y = -9.8; turb = 0.4; drag = 0.45; }                                // spray: falls back into the sea
-        case 5u: { drag = 60.0; }                                                          // flame sheet: stays where it burns
+        case 5u, 6u: { drag = 60.0; }                                                          // flame sheet: stays where it burns
         default: { buoy = 0.15; turb = 0.7; drag = 1.8; acc += su.wind.xyz * 0.6; }        // dust
     }
     acc.y += buoy;

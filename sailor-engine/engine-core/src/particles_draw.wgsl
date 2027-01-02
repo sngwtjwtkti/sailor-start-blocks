@@ -37,6 +37,9 @@ fn lin_depth(z: f32) -> f32 { return du.params.x * du.params.y / (du.params.y - 
             alpha = pow(sin(3.14159 * t), 2.0); let flat = normalize(vec3<f32>(r.x, 0.0, r.z) + vec3<f32>(1e-5, 0.0, 0.0)); ax = flat * 0.62; ay = vec3<f32>(0.0, 1.0, 0.0);
             o.seed = fract(p.pos.x * 3.17 + p.pos.z * 7.31); let w = p.pos + ax * c.x * size + ay * (c.y * 0.5 + 0.42) * size; o.pos = g.view_proj * vec4<f32>(w, 1.0); o.uv = c; o.col = vec4<f32>(1.0, 1.0, 1.0, alpha); o.soft = vec2<f32>(0.1, 5.0); return o;
         }
+        case 6u: { // halo: two cross-fading copies add up to a steady light
+            col = vec3<f32>(1.0, 0.62, 0.28) * 0.55; alpha = pow(sin(3.14159 * t), 2.0);
+        }
         default: { // dust
             size *= 1.0 + 1.6 * t; col = pow(g.sky.rgb, vec3<f32>(2.2)) * 1.25 * 0.5 + g.sun_color.rgb * 0.045 + vec3<f32>(0.05, 0.035, 0.02); alpha = 0.18 * (1.0 - t);
         }
@@ -60,6 +63,7 @@ fn flame(i: VOut) -> FOut {
 }
 @fragment fn fs(i: VOut) -> FOut {
     var o: FOut;
+    if (i.soft.y > 5.5) { let r2 = dot(i.uv, i.uv); if (r2 >= 1.0) { discard; } var h: FOut; let zz = textureLoad(scene_depth, vec2<i32>(i.pos.xy), 0); let f = clamp((lin_depth(zz) - lin_depth(i.pos.z) + i.soft.x * 0.5) / max(i.soft.x, 0.05), 0.0, 1.0); let k = (exp(-r2 * 5.0) - 0.0067) * i.col.a * f; h.color = vec4<f32>(i.col.rgb * k, 0.0); h.cover = vec4<f32>(k * 0.3, 0.0, 0.0, k * 0.3); return h; }
     if (i.soft.y > 4.5) { return flame(i); }
     let d2 = dot(i.uv, i.uv); if (d2 >= 1.0) { discard; }
     var a = (1.0 - d2) * (1.0 - d2);

@@ -147,7 +147,7 @@ Everything here is optional and plain games do not need it. **For anything meant
 
 ### People
 `character` on the player or on a template draws a dressed person who walks, runs, jumps, blinks, looks at whoever is near and falls for real when killed.
-Actors: AVA, MEI, NIA (women), LEO, VICTOR, KOFI, WALT (men; Walt is older) in modern clothes; BJORN, ULF, HAKON, STEN (bearded men in chain mail; Sten is older), FREYA (a woman in chain mail), MONK (hooded robe, grey beard). Names are written in lower case. Give a template person `"shape":"box","size":[0.35,0.9,0.35]` and place it at y = 0.9. Comfortable speeds: walk 1.2, jog 2.7, run 4.2.
+Actors: AVA, MEI, NIA (women), LEO, VICTOR, KOFI, WALT (men; Walt is older) in modern clothes; BJORN, ULF, HAKON, STEN (bearded men in chain mail; Sten is older), FREYA (a woman in chain mail), MONK (hooded robe, grey beard). Names are written in lower case. Give a template person `"shape":"box","size":[0.35,0.9,0.35]` and place it at y = 0.9. `turn` on a placement says which way they face (0 = away, to -z; 180 = to +z). Comfortable speeds: walk 1.2, jog 2.7, run 4.2.
 `player.cape`: `{"kind":"cape","size":[0.62,1.0],"color":[r,g,b],"weight":1.2}`. `player.camera`: `distance`, `pitch` (degrees looking down; 24 default, 10 is cinematic).
 
 ### Scanned things: `prop`

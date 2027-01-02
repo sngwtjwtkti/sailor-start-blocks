@@ -19,7 +19,7 @@ T.update(monk=still('monk', 'monk', 1.9, 1.2), freya=still('freya', 'freya', 2.2
 foe = lambda who, w, hp, dmg, sk, sh=False: dict(shape='box', size=[.35, .9, .35], character=who, health=hp, tags=['raider'], fight=dict(weapon=w, damage=dmg, skill=sk, shield=sh), behavior=dict(kind='chase', speed=2.9, sight=17))
 T.update(axeman=foe('ulf', 'axe', 75, 13, .6), maceman=foe('sten', 'mace', 80, 13, .7, True), chief=foe('hakon', 'war_hammer', 160, 18, .95))
 # the village
-P('fire', 0, 0); [P('stump', x, z) for x, z in ((-2.3, .9), (-1.6, -2.2), (1.2, -2.5))]; P('log', -3.9, 2.9, turn=90); P('monk', 1.9, 1.2, .97); P('freya', 2.2, -9.6, .97); P('walker', -8, 4, .97)
+P('fire', 0, 0); [P('stump', x, z) for x, z in ((-2.3, .9), (-1.6, -2.2), (1.2, -2.5))]; P('log', -3.9, 2.9, turn=90); P('monk', 1.9, 1.2, .97); P('freya', 2.2, -9.6, .97, turn=180); P('walker', -8, 4, .97)
 [P('torch', x, z, .75) for x, z in ((-2.3, -10.8), (2.9, -10.8), (-5.5, 19), (5.5, 19), (-9.5, -9.5))]; P('barrels', -10.6, 2.2, turn=90); P('barrels', 11.6, -7.8); P('slats', 11.2, 1.8); P('crate', 10.4, 2.9, .1, count=2, spacing=1.1); P('bucket', -10.9, 5.6); P('lantern', -11.2, .6); P('lantern', 10.9, 9.4); P('table', -5.2, -7.5, turn=90); P('chair', -6.3, -7.3, turn=90); P('bucket', 4.4, 3.8); P('barrels', 5.9, -11.2)
 [P('banner', x, -11.55, 3.0) for x in (-4.6, 4.6)]
 # inside the hall

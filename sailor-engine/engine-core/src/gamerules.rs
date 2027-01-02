@@ -72,7 +72,7 @@ impl GameRuntime {
     }
     /// Puts one placed thing into the world, turned the way the placement says.
     fn place(&mut self, sim: &mut Sim, o: &Placement, at: Vec3) -> Option<EntityId> {
-        let e = self.spawn_template(sim, &o.template, at, None)?; if o.turn != 0.0 { if let Some(t) = sim.ecs.transforms.get_mut(e) { t.rotation = Quat::from_rotation_y(o.turn.to_radians()); } if matches!(sim.ecs.bodies.get(e), Some(BodyType::Static)) { if let Some(Collider::Aabb { half_extents }) = sim.ecs.colliders.get_mut(e) { *half_extents = v3(o.turned((*half_extents).into())); } } } Some(e)
+        let e = self.spawn_template(sim, &o.template, at, None)?; if o.turn != 0.0 { if let Some(t) = sim.ecs.transforms.get_mut(e) { t.rotation = Quat::from_rotation_y(o.turn.to_radians()); } if let Some(l) = sim.actors.get_mut(e) { l.yaw = o.turn.to_radians(); } if matches!(sim.ecs.bodies.get(e), Some(BodyType::Static)) { if let Some(Collider::Aabb { half_extents }) = sim.ecs.colliders.get_mut(e) { *half_extents = v3(o.turned((*half_extents).into())); } } } Some(e)
     }
 
     // ---------- variables, conditions ----------
