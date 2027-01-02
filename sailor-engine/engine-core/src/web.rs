@@ -102,7 +102,7 @@ impl Player {
         let yaw = k(self, &["KeyE"]) as i32 as f32 - k(self, &["KeyQ"]) as i32 as f32;
         if self.follow.turnable() { self.follow.yaw += yaw * 2.2 * dt as f32; }
         let (sprint, space, dash) = (k(self, &["ShiftLeft", "ShiftRight"]), k(self, &["Space"]), k(self, &["KeyX"]));
-        { let i = &mut self.sim.input; i.move_input = Vec2::new(x, y); i.sprint = sprint; i.jump_released = !space;
+        let guard = k(self, &["KeyC"]); { let i = &mut self.sim.input; i.move_input = Vec2::new(x, y); i.sprint = sprint; i.guard = guard; i.jump_released = !space;
           if dash && !self.dash_held { i.dash_queued = true; } i.cam_yaw = self.follow.yaw; }
         self.dash_held = dash;
         // The shop freezes the game while it is open.

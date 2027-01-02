@@ -28,7 +28,7 @@ impl App {
         if self.follow.turnable() { self.follow.yaw += yaw as f32 * 2.2 * dt; }
         let i = &mut self.sim.input;
         i.move_input = Vec2::new(x as f32, y as f32);
-        i.sprint = k(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+        i.guard = k(&[KeyCode::KeyC]); i.sprint = k(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]);
         i.jump_released = !k(&[KeyCode::Space]); if k(&[KeyCode::KeyX]) && !self.dash_held { i.dash_queued = true; } self.dash_held = k(&[KeyCode::KeyX]);
         i.cam_yaw = self.follow.yaw;
     }

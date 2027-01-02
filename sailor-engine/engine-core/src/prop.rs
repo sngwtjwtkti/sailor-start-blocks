@@ -45,7 +45,7 @@ pub const BUILT_IN: &[&str] = &["oak", "round_tree", "jacaranda", "quiver_tree",
     "military_crate", "crate", "crate_slats", "cardboard_box", "plastic_crate", "road_barrier", "hydrant", "trash_can", "covered_car", "tyre", "bench", "street_bench", "picnic_table", "plastic_chair", "wood_table", "wood_chair", "planter", "gas_tank", "cement_bag", "statue", "horse_statue",
     "fire_pit", "utility_box", "shutter", "wood_barrels", "street_lamp", "treasure_chest", "bucket",
     "apartments", "townhouse", "cottage", "warehouse", "brick_block",
-    "ship", "galleon", "warship", "pinnace", "cliff", "cliff_tall", "sea_rock", "reef", "cannon", "fort_tower", "fort_wall", "pier", "lantern"];
+    "ship", "galleon", "warship", "pinnace", "cliff", "cliff_tall", "sea_rock", "reef", "cannon", "fort_tower", "fort_wall", "pier", "lantern", "estoc", "saber", "katana", "mace", "war_hammer", "axe", "kite_shield", "gothic_statue", "bull_head"];
 
 /// Plants of a landscape, by scatter kind (0 tree, 1 bush, 2 rock, 3 fern, 4 log, 5 ground cover): prop name and base scale.
 pub fn flora(b: Biome, kind: u8) -> &'static [(&'static str, f32)] {
@@ -69,7 +69,7 @@ pub fn set_biome(b: Option<Biome>) { *BIOME.lock().unwrap() = b; }
 /// Loads the props a game draws and gives them mesh slots from `first`. Call once before the renderer is built (stage.rs does).
 pub fn prepare(p: &crate::game::Project, first: u32) {
     let mut names: Vec<String> = vec![]; let mut want = |n: &str| if !names.iter().any(|x| x == n) { names.push(n.into()) };
-    for t in p.templates.values() { if let Some(n) = &t.prop { want(n); } } if let Some(n) = p.player.vehicle.as_ref().and_then(|v| v.prop.as_ref()) { want(n); }
+    for t in p.templates.values() { if let Some(n) = &t.prop { want(n); } if let Some(f) = &t.fight { for n in f.props() { want(n); } } } for n in p.player.fight.iter().flat_map(|f| f.props()) { want(n); } if let Some(n) = p.player.vehicle.as_ref().and_then(|v| v.prop.as_ref()) { want(n); }
     let soil = p.environment.as_ref().map(|e| ground_of(e.biome)); if let Some(g) = soil { want(g); }
     let wild = p.environment.as_ref().filter(|e| e.plants).map(|e| e.biome); if let Some(b) = wild { for k in 0..6 { for (n, _) in flora(b, k) { want(n); } } }
     let (mut out, mut layer) = (vec![], 0); for n in names { match load(&n) { Ok(p) => { let l = layer; layer += p.materials as u32; out.push(Slot { mesh: first + out.len() as u32, name: n, p, layer: l }); } Err(e) => eprintln!("{e}; drawing the plain shape") } }

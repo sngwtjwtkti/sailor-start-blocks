@@ -83,10 +83,16 @@ impl Actor {
     pub fn leg(&self) -> f32 { self.leg }
     pub fn head_at(&self, at: &[Vec3], k: usize) -> Vec3 { at[self.thigh[k]] }
     /// Spreads the captured bones' global rotations over the whole skeleton (fingers ride on the hand, relaxed). Also returns the pelvis rest position.
-    pub fn global(&self, bones: &[String], q: &[Quat]) -> (Vec<Quat>, Vec3) {
+    pub fn global(&self, bones: &[String], q: &[Quat], grip: [f32; 2]) -> (Vec<Quat>, Vec3) {
         let mut rot = vec![Quat::IDENTITY; self.names.len()];
-        for i in 0..rot.len() { rot[i] = match bones.iter().position(|b| *b == self.names[i]) { Some(k) => q[k], None => self.parent[i].map_or(Quat::IDENTITY, |p| rot[p]) * self.curl[i] }; }
+        for i in 0..rot.len() { rot[i] = match bones.iter().position(|b| *b == self.names[i]) { Some(k) => q[k], None => { let g = if self.names[i].ends_with("_l") { grip[0] } else { grip[1] }; let c = self.curl[i]; self.parent[i].map_or(Quat::IDENTITY, |p| rot[p]) * if g > 0.0 && c != Quat::IDENTITY { Quat::from_scaled_axis(c.to_scaled_axis() * (1.0 + 1.9 * g)) } else { c } } }; }
         (rot, self.head[self.hip])
+    }
+    /// Where a handle sits in hand `k` (0 left, 1 right) in the rest pose: the hand bone, the middle of the grip, the way out past the thumb, and the way the knuckles point.
+    pub fn grip(&self, k: usize) -> Option<(usize, Vec3, Vec3, Vec3)> {
+        let s = ["l", "r"][k]; let h = |n: &str| self.bone(&format!("{n}_{s}")).map(|b| self.head[b]); let (hand, index, middle, tip, pinky, thumb) = (self.bone(&format!("hand_{s}"))?, h("index_01")?, h("middle_01")?, h("middle_02")?, h("pinky_01")?, h("thumb_03")?);
+        let out = (index - pinky).normalize_or(Vec3::NEG_Z); let along = (tip - middle).normalize_or(Vec3::NEG_Y); let along = (along - out * along.dot(out)).normalize_or(Vec3::NEG_Y); let mut palm = out.cross(along); if palm.dot(thumb - index) < 0.0 { palm = -palm; }
+        Some((hand, (index + pinky) * 0.5 + palm * 0.030 + along * 0.012, out, along))
     }
     /// Bone positions for these rotations, with the pelvis at `hip`.
     pub fn place(&self, rot: &[Quat], hip: Vec3) -> Vec<Vec3> {

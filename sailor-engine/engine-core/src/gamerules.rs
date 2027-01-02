@@ -13,7 +13,8 @@ pub enum Status { Playing, Won, Lost }
 enum Who { Player, Ent(u32, u32) }
 fn who(e: EntityId) -> Who { Who::Ent(e.index, e.generation) }
 
-struct Ent { id: EntityId, template: String, tags: Vec<String>, home: Vec3, age: f32, radius: f32, hy: f32, health: Option<f32>, life: Option<f32>,
+pub(crate) struct Ent { pub(crate) id: EntityId, pub(crate) template: String, tags: Vec<String>, home: Vec3, age: f32, radius: f32, hy: f32, pub(crate) health: Option<f32>, /// Where the fight takes it this tick.
+    pub(crate) steer: Option<Vec3>, life: Option<f32>,
     wp: usize, phase: f32, goal: Vec3, regoal: f32, vel: Vec3, moves: bool, throw_t: f32, /// Where a script told it to walk, and how fast.
     order: Option<(Vec3, f32)> }
 
@@ -33,11 +34,11 @@ pub struct GameHud { pub lines: Vec<String>, pub objective: String, pub banner: 
 
 pub struct GameRuntime {
     pub p: Rc<Project>, pub locale: String, pub status: Status, pub end_message: String, pub elapsed: f32, pub rules_fired: Vec<u32>, pub peak: usize,
-    vars: BTreeMap<String, f64>, ents: Vec<Ent>, timers: BTreeMap<String, f32>, machines: BTreeMap<String, (String, f32)>,
+    vars: BTreeMap<String, f64>, pub(crate) ents: Vec<Ent>, pub(crate) nav: Option<crate::nav::NavGrid>, timers: BTreeMap<String, f32>, machines: BTreeMap<String, (String, f32)>,
     rule_cd: Vec<f32>, rule_done: Vec<bool>, every_acc: Vec<f32>, spawn_acc: Vec<f32>, spawn_total: Vec<u32>, becomes_prev: Vec<bool>,
     touching: BTreeSet<(usize, Who, Who)>, queue: VecDeque<Ev>, started: bool, rng: Cell<u64>, banner: Option<(String, f32)>,
     budget: u32, pub trips: u32, restoring: bool, /// Where the current blow came from, so pieces fly the right way.
-    hit_from: Option<Vec3>,
+    pub(crate) hit_from: Option<Vec3>,
     script: Option<Box<crate::gamescript::Script>>, /// Things a script made, by the number it was given for them.
     handles: BTreeMap<i64, EntityId>, script_started: bool,
     // monetization
@@ -58,16 +59,20 @@ impl GameRuntime {
         Self { locale: "en".into(), vars: p.vars.clone(), rng: Cell::new((p.seed ^ 0x9E37_79B9_7F4A_7C15) | 1), p: Rc::new(p), status: Status::Playing, end_message: String::new(), elapsed: 0.0,
             rules_fired: vec![0; nr], peak: 0, ents: vec![], timers: BTreeMap::new(), machines: BTreeMap::new(), rule_cd: vec![0.0; nr], rule_done: vec![false; nr],
             every_acc: vec![0.0; nr], spawn_acc: vec![0.0; ns], spawn_total: vec![0; ns], becomes_prev: vec![false; nr], touching: BTreeSet::new(),
-            queue: VecDeque::new(), started: false, banner: None, budget: ACTION_BUDGET * 4, trips: 0, restoring: false, hit_from: None, script: p0.script.as_ref().and_then(|s| crate::gamescript::Script::new(&s.text(), p0.seed).ok()).map(Box::new), handles: BTreeMap::new(), script_started: false,
+            queue: VecDeque::new(), started: false, banner: None, budget: ACTION_BUDGET * 4, trips: 0, restoring: false, hit_from: None, nav: None, script: p0.script.as_ref().and_then(|s| crate::gamescript::Script::new(&s.text(), p0.seed).ok()).map(Box::new), handles: BTreeMap::new(), script_started: false,
             shop_open: false, shop_sel: 0, shop_note: String::new(), outbox: vec![], pending: BTreeSet::new(), ad_cd: BTreeMap::new(), ad_runs: BTreeMap::new(), since_ad: 1.0e9 }
     }
-    fn rnd(&self) -> f32 { let mut x = self.rng.get(); x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng.set(x); ((x >> 40) as f32) / 16_777_216.0 }
+    pub(crate) fn rnd(&self) -> f32 { let mut x = self.rng.get(); x ^= x << 13; x ^= x >> 7; x ^= x << 17; self.rng.set(x); ((x >> 40) as f32) / 16_777_216.0 }
     fn between(&self, a: f32, b: f32) -> f32 { a + (b - a) * self.rnd() }
 
     /// Place the starting objects.
     pub fn populate(&mut self, sim: &mut Sim) {
         let p = self.p.clone();
-        for o in &p.objects { for k in 0..o.count { let at = v3(o.at) + Vec3::X * (o.spacing * k as f32); self.spawn_template(sim, &o.template, at, None); } }
+        for o in &p.objects { for k in 0..o.count { let at = v3(o.at) + Vec3::X * (o.spacing * k as f32); self.place(sim, o, at); } }
+    }
+    /// Puts one placed thing into the world, turned the way the placement says.
+    fn place(&mut self, sim: &mut Sim, o: &Placement, at: Vec3) -> Option<EntityId> {
+        let e = self.spawn_template(sim, &o.template, at, None)?; if o.turn != 0.0 { if let Some(t) = sim.ecs.transforms.get_mut(e) { t.rotation = Quat::from_rotation_y(o.turn.to_radians()); } if matches!(sim.ecs.bodies.get(e), Some(BodyType::Static)) { if let Some(Collider::Aabb { half_extents }) = sim.ecs.colliders.get_mut(e) { *half_extents = v3(o.turned((*half_extents).into())); } } } Some(e)
     }
 
     // ---------- variables, conditions ----------
@@ -217,11 +222,12 @@ impl GameRuntime {
         let e = match shape { Shape::Sphere => sim.spawn_sphere(pos, size[0], body, t.color), Shape::Box => sim.spawn_box(pos, v3(size), body, t.color) };
         dress(sim, e, &p, t);
         if t.physics.is_none() { sim.ecs.colliders.remove(e); }
+        if let Some(f) = &t.fight { crate::combat::arm(sim, e, f); } if t.burns > 0.0 { sim.fires.push((e, t.burns.min(6.0))); }
         if t.physics == Some(Physics::Dynamic) || t.body.is_some() { sim.physics().specify(e, t.body.clone().unwrap_or_default()); }
         if t.spin != 0.0 { if let Some(v) = sim.ecs.velocities.get_mut(e) { v.angular.y = t.spin; } }
         let radius = match shape { Shape::Sphere => size[0], Shape::Box => size[0].max(size[2]) } + t.reach.unwrap_or(0.3);
         let pv = match (&t.behavior, vel) { (Behavior::Projectile { .. }, Some(v)) => v, (Behavior::Projectile { velocity }, None) => v3(*velocity), _ => Vec3::ZERO };
-        self.ents.push(Ent { id: e, template: name.to_string(), tags: t.tags.clone(), home: pos, age: 0.0, radius, hy: if p.world.open { pos.y - ground(pos) } else { pos.y }, health: t.health, life: t.lifetime,
+        self.ents.push(Ent { id: e, template: name.to_string(), tags: t.tags.clone(), home: pos, age: 0.0, radius, hy: if p.world.open { pos.y - ground(pos) } else { pos.y }, health: t.health, steer: None, life: t.lifetime,
             wp: 0, phase: self.rnd() * 6.28, goal: pos, regoal: 0.0, vel: pv, moves: t.physics.is_none(), throw_t: 1.0 + self.rnd() * 2.0, order: None });
         if let Some(c) = &t.cloth { // `pos` is the top of the held edge
             sim.hide_base(e); sim.hang(e, c.clone(), pos); if c.kind == crate::gamecloth::Kind::Flag { let floor = if p.world.open { ground(pos) } else { 0.0 }; let h = (pos.y - floor).max(0.1); sim.attach_part(e, 0.0, &crate::game::Part { shape: Shape::Box, size: [0.035, h * 0.5 + 0.06, 0.035], at: [-0.03, 0.06 - h * 0.5, 0.0], color: [0.55, 0.56, 0.58, 1.0], swing: 0.0 }); } }
@@ -288,7 +294,7 @@ impl GameRuntime {
         self.run(sim, &m.states[state].on_enter, &Cx::default(), 1);
         self.queue.push_back(Ev::Enter(machine.to_string(), state.to_string()));
     }
-    fn damage_ent(&mut self, sim: &mut Sim, id: EntityId, amount: f32) {
+    pub(crate) fn damage_ent(&mut self, sim: &mut Sim, id: EntityId, amount: f32) {
         let Some(e) = self.ents.iter_mut().find(|e| e.id == id) else { return };
         let Some(h) = e.health.as_mut() else { return };
         *h -= amount;
@@ -461,7 +467,8 @@ impl GameRuntime {
         }
         if sim.events.get(from..).is_some_and(|e| e.iter().any(|e| matches!(e, GameEvent::Jumped))) { self.queue.push_back(Ev::Named("jump".into())); }
         if sim.events.get(from..).is_some_and(|e| e.iter().any(|e| matches!(e, GameEvent::Dashed))) { self.queue.push_back(Ev::Named("dash".into())); }
-        for a in std::mem::take(&mut sim.pending_actions) { self.queue.push_back(Ev::Named(a)); }
+        for a in std::mem::take(&mut sim.pending_actions) { match a.as_str() { "action" => sim.pending_cut = true, "action2" => sim.pending_roll = true, _ => {} } self.queue.push_back(Ev::Named(a)); }
+        self.step_fights(sim, dt);
 
         self.move_ents(sim, dt);
 
@@ -601,6 +608,7 @@ impl GameRuntime {
                 }
                 Behavior::Fall { speed } => { vel = Vec3::new(0.0, -*speed, 0.0); keep_y = false; if pos.y <= t.size[1].max(0.3) + if p.world.open { ground(pos) } else { 0.0 } { expire.push(id); } }
             }
+            if let Some(v) = self.ents[k].steer { vel = v; }
             if let Some((g, s)) = self.ents[k].order { vel = if flat(g - pos).length() < 0.15 { Vec3::ZERO } else { to(pos, g, s) }; keep_y = true; set_pos = None; }
             if let Some(v) = sim.ecs.velocities.get_mut(id) { v.linear = vel; }
             if let Some(tr) = sim.ecs.transforms.get_mut(id) {
@@ -675,7 +683,7 @@ impl GameRuntime {
             for k in 0..o.count { let at = v3(o.at) + Vec3::X * (o.spacing * k as f32);
                 let near = self.ents.iter().filter(|e| e.template == o.template).map(|e| (self.ent_pos(sim, e).distance(at), e.id)).min_by(|a, b| a.0.total_cmp(&b.0));
                 if let Some((d, id)) = near { if d < 4.0 { self.remove(sim, id, Why::Despawn); rep.removed += 1; } } } }
-        for o in added { for k in 0..o.count { let at = v3(o.at) + Vec3::X * (o.spacing * k as f32); if self.spawn_template(sim, &o.template, at, None).is_some() { rep.spawned += 1; } } }
+        for o in added { for k in 0..o.count { let at = v3(o.at) + Vec3::X * (o.spacing * k as f32); if self.place(sim, &o, at).is_some() { rep.spawned += 1; } } }
         Ok(rep)
     }
 }
@@ -703,6 +711,7 @@ pub fn instantiate(p: Project) -> Sim {
     s.rigs.insert(pl, crate::animation::Rig::humanoid());
     s.player = Some(pl);
     if let Some(l) = p.player.character.as_deref().and_then(|n| live(n, 0.9, 0)) { s.actors.insert(pl, l); }
+    if let Some(f) = &p.player.fight { crate::combat::arm(&mut s, pl, f); }
     if let (Some(c), true) = (&p.player.cape, s.actors.get(pl).is_some()) { let mut c = c.clone(); c.kind = crate::gamecloth::Kind::Cape; let at = s.ecs.transforms.get(pl).map_or(Vec3::ZERO, |t| t.position) + Vec3::Y * 0.55; s.hang(pl, c, at); }
     s.health = p.player.health;
     if let Some(v) = &p.player.vehicle { s.make_car(v); }
@@ -775,17 +784,17 @@ pub fn shop_test(p: &Project) -> ShopReport {
 
 /// Let the built-in bot play the game headlessly. A game that `bot` can win is provably winnable.
 /// The built-in autoplayer: seeks, fights and avoids what the game's `bot` block says, one tick at a time.
-pub struct Bot { nav: crate::nav::NavGrid, bot: crate::game::BotSpec, n: u64 }
-impl Bot {
-    pub fn new(p: &Project) -> Self {
-        // Walls the bot must walk around: ground-level obstacles only (raised platforms are jumped onto, not avoided).
-        let nav = { let (hx, hz) = (p.world.half[0].ceil() as i32, p.world.half[1].ceil() as i32);
+/// Walls that people walk around: ground-level obstacles only (raised platforms are jumped onto, not avoided).
+pub(crate) fn walkable(p: &Project) -> crate::nav::NavGrid {
+   let (hx, hz) = (p.world.half[0].ceil() as i32, p.world.half[1].ceil() as i32);
             let mut g = crate::nav::NavGrid::new(hx * 2, hz * 2, 1.0, Vec2::new(-(hx as f32), -(hz as f32)));
             for o in &p.world.obstacles { if o.at[1] - o.half[2 - 1] < 1.2 { g.add_box(v3(o.at), v3(o.half), 0.5); } }
             // Solid things the game placed: buildings, benches, parked cars. Kerbs and roads (under knee height) are walked over.
-            for o in &p.objects { let Some(t) = p.templates.get(&o.template) else { continue }; let h = v3(dims(p, t).1); if t.physics.is_none() || h.y * 2.0 < 0.5 || !matches!(t.behavior, Behavior::Static) { continue; } for k in 0..o.count { g.add_box(v3(o.at) + Vec3::new(o.spacing * k as f32, h.y, 0.0), h, 0.55); } } g };
-        Self { nav, bot: p.bot.clone().unwrap_or_default(), n: 0 }
-    }
+            for o in &p.objects { let Some(t) = p.templates.get(&o.template) else { continue }; let h = v3(o.turned(dims(p, t).1)); if t.physics.is_none() || h.y * 2.0 < 0.5 || !matches!(t.behavior, Behavior::Static) { continue; } for k in 0..o.count { g.add_box(v3(o.at) + Vec3::new(o.spacing * k as f32, h.y, 0.0), h, 0.55); } } g
+}
+pub struct Bot { nav: crate::nav::NavGrid, bot: crate::game::BotSpec, n: u64 }
+impl Bot {
+    pub fn new(p: &Project) -> Self { Self { nav: walkable(p), bot: p.bot.clone().unwrap_or_default(), n: 0 } }
     /// Sets this tick's input; the caller then steps the sim.
     pub fn drive(&mut self, s: &mut Sim) {
         let pos = s.player_pos();
@@ -820,6 +829,9 @@ impl Bot {
         } else {
             s.input = Input { move_input: Vec2::new(dir.x, -dir.z), cam_yaw: 0.0, jump_queued: target.is_some_and(|q| q.y > pos.y + 0.9 || (flat(q - pos).length() < 4.5 && q.y > pos.y + 0.5)) && n % 20 == 0, ..Input::default() };
             if press && n % 15 == 0 { s.pending_actions.push("action".into()); }
+            if let (true, Some(me)) = (press, s.player.and_then(|p| s.fighter(p)).cloned()) { // swordplay: answer a coming blow with the guard or a roll, otherwise press on
+                let near: Vec<f32> = s.fighters.iter().filter(|f| f.who != me.who).filter(|f| s.ecs.transforms.get(f.who).is_some_and(|t| flat(t.position - pos).length() < 2.9)).filter_map(|f| f.threat()).collect(); let soon = near.iter().copied().fold(9.0f32, f32::min);
+                let heavy = s.fighters.iter().any(|f| f.who != me.who && f.doing == crate::combat::Move::Heavy && f.threat().is_some_and(|t| t < 0.3)); s.input.guard = soon < 0.5 || (me.guard && me.guard_t < 0.25); if s.input.guard { s.pending_actions.retain(|a| a != "action"); } if heavy && n % 9 == 0 { s.pending_actions.push("action2".into()); } s.input.move_input *= if near.is_empty() { 1.0 } else { 0.3 }; }
         }
     }
 }

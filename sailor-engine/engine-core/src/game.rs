@@ -129,6 +129,8 @@ pub struct PlayerSpec {
     #[serde(default)] pub camera: CameraSpec,
     /// A game-ready actor to play as (`ava`...): realistic body, sewn clothes, hair and shoes, moved by the built-in animation. Absent = the built-in character.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub character: Option<String>,
+    /// Fight hand to hand (needs `character`): F cuts and chains combos, G rolls out of the way, C held raises the guard; raised at the last moment it parries. Opponents need `fight` too.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub fight: Option<crate::combat::FightSpec>,
     /// Drive a vehicle instead of walking: up/down = throttle/brake, left/right = steer, sprint = drift.
     #[serde(default)] pub vehicle: Option<VehicleSpec>,
 }
@@ -219,7 +221,7 @@ pub enum Physics { Static, Dynamic }
 
 impl Template {
     /// A plain scenery object: no behaviour, no rules, no collision. Library assets are built from these.
-    pub fn decor() -> Template { Template { shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, floats: None, cloth: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
+    pub fn decor() -> Template { Template { fight: None, burns: 0.0, shape: Shape::Box, size: [0.5; 3], color: [1.0; 4], tags: vec![], model: None, prop: None, floats: None, cloth: None, scale: None, character: None, surface: None, glow: 0.0, behavior: Behavior::Static, physics: None, body: None, reach: None, spin: 0.0, bob: 0.0, health: None, lifetime: None, on_touch: vec![], on_spawn: vec![], on_expire: vec![], on_death: vec![], parts: vec![], throws: None } }
     /// Moves on its own and can hurt: guards, chasers, wanderers, patrols.
     pub fn behavior_is_hostile(&self) -> bool { matches!(self.behavior, Behavior::Chase { .. } | Behavior::Patrol { .. } | Behavior::Wander { .. }) }
 }
@@ -238,6 +240,8 @@ pub struct Template {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub model: Option<String>,
     /// Draw this thing as a person: an actor name (`ava`...), moved by captured human motion as its behaviour moves it. Use a box about 0.35 x 0.86 x 0.35 as its hit volume.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub character: Option<String>,
+    /// Armed opponent: needs `character`, `health` and a `chase` behaviour. Circles the player, takes turns attacking, guards, staggers and falls.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub fight: Option<crate::combat::FightSpec>,
     /// Draw a scanned real-world model: oil_barrel, crate, oak, covered_car... (list in prop.rs `BUILT_IN`). It collides as its own shape (`size` is ignored) and a placement's y is the ground under it.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub prop: Option<String>,
     /// Simulated cloth: a flag (a pole is drawn down to the ground) or a curtain/banner. The placement is the top of the held edge, so y is its height above the ground.
@@ -250,6 +254,8 @@ pub struct Template {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub surface: Option<Surface>,
     /// Light the object gives off (neon, screens, lava): 0 = none, 1 = bright, up to 20 = blinding. Only the colour tint is used, so pick a vivid colour.
     #[serde(default)] pub glow: f32,
+    /// On fire: flames, smoke, sparks and a flickering light from its top. 0.3 = torch, 1 = camp fire, 3 = bonfire.
+    #[serde(default, skip_serializing_if = "is_zero")] pub burns: f32,
     #[serde(default)] pub behavior: Behavior,
     /// Omit for a ghost (you walk through it; rules still see touches). "static" = solid wall, "dynamic" = pushable physics prop.
     #[serde(default)] pub physics: Option<Physics>,
@@ -297,7 +303,13 @@ fn d_wander() -> f32 { 4.0 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placement { pub template: String, pub at: [f32; 3], #[serde(default = "d_count")] pub count: u32, /// Spread copies along +x by this spacing.
-    #[serde(default = "d_one")] pub spacing: f32 }
+    #[serde(default = "d_one")] pub spacing: f32, /// Turned about the vertical, in degrees. Things that block the way should use 0, 90, 180 or 270.
+    #[serde(default, skip_serializing_if = "is_zero")] pub turn: f32 }
+fn is_zero(x: &f32) -> bool { *x == 0.0 }
+impl Placement {
+    /// Half-extents after the turn, as a box that lines up with the world.
+    pub fn turned(&self, h: [f32; 3]) -> [f32; 3] { if self.turn == 0.0 { return h; } let (s, c) = self.turn.to_radians().sin_cos(); let (s, c) = (s.abs(), c.abs()); [h[0] * c + h[2] * s, h[1], h[0] * s + h[2] * c] }
+}
 fn d_count() -> u32 { 1 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -554,6 +566,8 @@ impl Project {
         for (name, m) in &self.models { for s in m.issues() { v.push(Issue::err(format!("models.{name}"), s)); } }
         if self.models.len() > 96 { v.push(Issue::err("models", "at most 96 models per game")); }
         if let Some(n) = &self.player.character { if let Err(e) = crate::actor::load(n) { v.push(Issue::err("player.character", format!("{e}. Built-in actors: {}", crate::actor::BUILT_IN.join(", ")))); } }
+        let mut armed = |path: String, f: &Option<crate::combat::FightSpec>, body: bool| if let Some(f) = f { if f.props().is_empty() { v.push(Issue::err(format!("{path}.fight.weapon"), format!("unknown weapon '{}'. Weapons: {}", f.weapon, crate::combat::weapon_names().join(", ")))); } if !(0.0..=1.0).contains(&f.skill) || !(0.0..=100.0).contains(&f.damage) { v.push(Issue::err(format!("{path}.fight"), "skill must be 0 to 1 and damage 0 to 100")); } if !body { v.push(Issue::err(format!("{path}.fight"), "a fighter needs a `character` (and, as an opponent, `health` and a `chase` behaviour)")); } };
+        armed("player".into(), &self.player.fight, self.player.character.is_some()); for (n, t) in &self.templates { armed(format!("templates.{n}"), &t.fight, t.character.is_some() && t.health.is_some() && matches!(t.behavior, Behavior::Chase { .. })); }
         for (name, t) in &self.templates {
             let p = format!("templates.{name}");
             if let Some(m) = &t.model { if !self.models.contains_key(m) { v.push(Issue::err(format!("{p}.model"), format!("unknown model '{m}'. Defined models: {}", names(self.models.keys())))); } }

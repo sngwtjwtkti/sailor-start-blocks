@@ -22,11 +22,11 @@ pub const FIXED_PAN: f32 = 0.2;
 /// How the camera frames the player. Fixed modes lock the yaw so controls stay world-aligned.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
 pub enum Mode { #[default] Follow, TopDown, Side, Isometric, FirstPerson, Fixed }
-pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, raise: f32, glance: f32, clear: f32, pub mode: Mode,
+pub struct FollowCamera { pub yaw: f32, pub pitch: f32, pub distance: f32, pub focus: Vec3, lead: Vec3, kick: f32, raise: f32, glance: f32, clear: f32, close: Option<(f32, f32)>, pub mode: Mode,
     /// Lens and occlusion settings from the game's perspective (see perspective.rs).
     pub ortho: bool, pub fov: f32, pub fixed_eye: Option<Vec3>, pub pull_in: bool, pub fade: bool, pub obstacles: Vec<(Vec3, Vec3)> }
 impl FollowCamera {
-    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, raise: 0.0, glance: 0.0, clear: 1.0, mode: Mode::Follow,
+    pub fn new(focus: Vec3) -> Self { Self { yaw: 0.0, pitch: 0.42, distance: 9.0, focus, lead: Vec3::ZERO, kick: 0.0, raise: 0.0, glance: 0.0, clear: 1.0, close: None, mode: Mode::Follow,
         ortho: false, fov: 55f32.to_radians(), fixed_eye: None, pull_in: false, fade: false, obstacles: vec![] } }
     /// Switch mode; `distance` overrides the mode's default (metres).
     pub fn set_mode(&mut self, mode: Mode, distance: Option<f32>) {
@@ -38,6 +38,9 @@ impl FollowCamera {
     /// Swing the view behind a vehicle's heading (smoothly); used while driving.
     /// Follows whatever the player steers. At sea the camera sits low behind the stern, looks up at the sails, and swings out toward an enemy ship in range.
     pub fn drive(&mut self, s: &crate::sim::Sim, dt: f32) {
+        // A duel: the camera drops behind the shoulder and swings until the opponent stands in the picture too.
+        if let Some(f) = s.player.and_then(|p| s.fighter(p)) { if self.mode == Mode::Follow { let k = f.engaged; self.raise = -0.15 * k; if self.close.is_none() { self.close = Some((self.distance, self.pitch)); } let (d, p) = self.close.unwrap_or((6.0, 0.4)); self.distance = d + (d.min(4.3) - d) * k; self.pitch = p + (0.20 - p) * k;
+            if let Some((_, at)) = s.rival() { let to = at - s.player_pos(); let want = (-to.x).atan2(-to.z); let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; let off = wrap(want - self.yaw); let over = off.abs() - 0.42; if over > 0.0 { self.yaw += off.signum() * over * (1.0 - (-2.6 * dt).exp()); } } } return; }
         let Some(c) = s.car else { return }; let Some(h) = s.helm else { return self.chase(c.heading, dt) }; let size = s.afloat.get(h).map_or(12.0, |a| a.half.x);
         self.raise = size * 0.42; self.pitch = 0.17; let me = s.player_pos(); let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         let foe = s.ecs.entities().filter(|&e| e != h).filter_map(|e| { let a = s.afloat.get(e)?; if a.half.x < 7.0 || a.sinking.is_some_and(|t| t > 4.0) { return None; } Some(s.ecs.transforms.get(e)?.position - me) }).filter(|d| d.length() < 190.0).min_by(|a, b| a.length().total_cmp(&b.length()));

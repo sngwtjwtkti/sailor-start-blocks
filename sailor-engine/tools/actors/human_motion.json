@@ -5,5 +5,12 @@
   {"name": "jog", "src": "16_35", "cycle": [0.6, 0.9], "min_speed": 2.4},
   {"name": "run", "src": "35_22", "cycle": [0.6, 0.85], "min_speed": 3.2},
   {"name": "jump", "src": "16_05", "range": [0.2, 2.4], "jump": true},
-  {"name": "strike", "src": "02_05", "range": [1.0, 2.3]}
+  {"name": "strike", "src": "02_05", "range": [1.0, 2.3]},
+  {"name": "ready", "src": "02_08", "range": [11.55, 12.45], "loop": true},
+  {"name": "guard", "src": "02_08", "range": [9.95, 10.65], "loop": true},
+  {"name": "cut_a", "src": "02_08", "range": [1.35, 2.45], "hit": 1.90, "rate": 1.55},
+  {"name": "cut_b", "src": "02_08", "range": [2.62, 3.85], "hit": 3.12, "rate": 1.6},
+  {"name": "cut_c", "src": "02_08", "range": [6.25, 7.6], "hit": 6.90, "rate": 1.5},
+  {"name": "heavy", "src": "02_07", "range": [2.45, 4.25], "hit": 3.42, "rate": 1.25},
+  {"name": "roll", "src": "128_11", "range": [0.28, 1.95], "roll": true, "rate": 1.55}
 ] }

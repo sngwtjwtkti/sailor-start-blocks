@@ -773,5 +773,77 @@
    800,
    200
   ]
+ },
+ "estoc": {
+  "asset": "antique_estoc",
+  "tris": [
+   9000,
+   2200,
+   500
+  ]
+ },
+ "saber": {
+  "asset": "wooden_handle_saber",
+  "tris": [
+   9000,
+   2200,
+   500
+  ]
+ },
+ "katana": {
+  "asset": "antique_katana_01",
+  "tris": [
+   9000,
+   2200,
+   500
+  ]
+ },
+ "mace": {
+  "asset": "ornate_medieval_mace",
+  "tris": [
+   9000,
+   2200,
+   500
+  ]
+ },
+ "war_hammer": {
+  "asset": "ornate_war_hammer",
+  "tris": [
+   9000,
+   2200,
+   500
+  ]
+ },
+ "axe": {
+  "asset": "wooden_axe_02",
+  "tris": [
+   9000,
+   2200,
+   500
+  ]
+ },
+ "kite_shield": {
+  "asset": "kite_shield",
+  "tris": [
+   9000,
+   2200,
+   500
+  ]
+ },
+ "gothic_statue": {
+  "asset": "gothic_statue",
+  "tris": [
+   16000,
+   3200,
+   640
+  ]
+ },
+ "bull_head": {
+  "asset": "bull_head",
+  "tris": [
+   9000,
+   2200,
+   500
+  ]
  }
 }

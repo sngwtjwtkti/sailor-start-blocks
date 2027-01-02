@@ -23,7 +23,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 <div id="shopnav" style="position:fixed;left:0;right:0;bottom:18px;display:none;justify-content:center;gap:10px;z-index:5"><button class="btn" id="su">&#9650;</button><button class="btn" id="sd">&#9660;</button><button class="btn" id="sb" style="background:#5aa7ff;color:#04101f">Buy</button><button class="btn" id="sx">Close</button></div>
 <div id="end"><b id="et"></b><button id="again">Play again</button></div>
 <div id="stick"><div id="knob"></div></div>
-<div id="acts"><button class="btn" id="bj">Jump</button><button class="btn" id="ba">Action</button></div>
+<div id="acts"><button class="btn" id="bj">Jump</button><button class="btn" id="ba">Action</button><button class="btn" id="bg" style="display:none">Guard</button><button class="btn" id="br" style="display:none">Roll</button></div>
 <script type="module">
 /*__GLUE__*/
 const WASM_B64="__WASM__";
@@ -68,6 +68,8 @@ let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sai
     st.addEventListener("pointerdown",e=>{sid=e.pointerId;st.setPointerCapture(sid);mv(e)});st.addEventListener("pointermove",e=>{if(e.pointerId===sid)mv(e)});
     const rel=e=>{if(e.pointerId===sid){sid=null;kn.style.left="50px";kn.style.top="50px";p.set_stick(NaN,NaN)}};st.addEventListener("pointerup",rel);st.addEventListener("pointercancel",rel);
     $("bj").onclick=()=>p.jump();$("ba").onclick=()=>p.action();
+    {const G=JSON.parse(typeof(parentGame||GAME)==="string"?(parentGame||GAME):JSON.stringify(parentGame||GAME));if(G.player&&G.player.fight){$("ba").textContent="Strike";$("bj").style.display="none";$("bg").style.display=$("br").style.display="";const g=$("bg");g.addEventListener("pointerdown",e=>{g.setPointerCapture(e.pointerId);p.key("KeyC",true)});for(const k of ["pointerup","pointercancel"])g.addEventListener(k,()=>p.key("KeyC",false));$("br").onclick=()=>{p.key("KeyG",true);p.key("KeyG",false)};
+      cv.addEventListener("contextmenu",e=>e.preventDefault());cv.addEventListener("mousedown",e=>{if(e.button===0)p.action();if(e.button===2)p.key("KeyC",true)});addEventListener("mouseup",e=>{if(e.button===2)p.key("KeyC",false)})}}
     $("again").onclick=()=>{p.restart();$("end").style.display="none";try{window.__reapply&&window.__reapply()}catch(_){}};
     // Shop and ads: the engine asks, the page answers. Payments go through SailorShop (Stripe Checkout / Google Play) and ads through SailorAds, both injected by the Sailor game server.
     const hasShop=p.has_shop();

@@ -30,6 +30,11 @@ fn sweep(a: f32, b: f32, k: f32) -> f32 { a * (b / a).powf(k.clamp(0.0, 1.0)) }
 fn ring(t: f32, modes: &[(f32, f32, f32)]) -> f32 { modes.iter().map(|(f, a, d)| a * (TAU * f * t).sin() * (-t / d * 4.6).exp()).sum() }
 
 // ---------- effects
+/// Steel on steel: two blades, each with its own slightly different set of partials, over a hard click.
+fn clash(r: &mut Rng, size: f32) -> Vec<f32> { let (a, b) = (r.r(1650.0, 2150.0), r.r(2300.0, 2900.0)); let mut h = Svf::default(); let m: Vec<(f32, f32, f32)> = [1.0, 1.51, 2.24, 2.97, 3.9].iter().enumerate().flat_map(|(i, k)| [(a * k, 0.30 / (1.0 + i as f32 * 0.5), 0.95 * size / (1.0 + i as f32 * 0.6)), (b * k * 1.007, 0.22 / (1.0 + i as f32 * 0.5), 0.7 * size / (1.0 + i as f32 * 0.6))]).filter(|m| m.0 < 15000.0).collect();
+    buf(0.9 + 0.4 * size, |t, _| (h.run(r.n(), 4200.0, 0.8).2 * (-t * 110.0).exp() * 0.9 + ring(t, &m) * (1.0 - (-t * 1500.0).exp())) * 0.55) }
+/// A weapon bites: a low body blow, a tearing middle and a short bright edge.
+fn struck(r: &mut Rng, size: f32) -> Vec<f32> { let (mut f, mut g) = (Svf::default(), Svf::default()); let mut ph = 0.0f32; buf(0.42, |t, _| { let w = r.n(); ph += TAU * sweep(150.0, 48.0, t / 0.14) / SR; (ph.sin() * (-t * 20.0).exp() * 1.1 * size.min(1.5) + f.run(w, sweep(2600.0, 500.0, t / 0.12), 1.3).1 * (-t * 26.0).exp() * 1.3 + g.run(w, 5200.0, 0.7).2 * (-t * 70.0).exp() * 0.5) * 0.7 }) }
 fn cannon(r: &mut Rng, size: f32) -> Vec<f32> { let (mut f, mut g, mut h) = (Svf::default(), Svf::default(), Svf::default()); let mut ph = 0.0; let s = size.clamp(0.5, 3.0);
     buf(1.9 + 0.5 * s, |t, _| { let w = r.n(); let crack = h.run(w, 2600.0, 0.8).2 * (-t * 90.0).exp(); let body = f.run(w, sweep(1500.0, 70.0, t / 0.5), 0.9).0 * (-t * 5.0 / s).exp(); let tail = g.run(w, 190.0, 0.7).0 * (-t * 1.7 / s).exp() * (t * 30.0).min(1.0); ph += TAU * sweep(125.0, 32.0, t / 0.35) / SR; ((crack * 0.9 + body * 3.0 + tail * 1.5 + ph.sin() * 1.5 * (-t * 5.5 / s).exp()) * 1.3).tanh() * 0.95 }) }
 fn explosion(r: &mut Rng, size: f32) -> Vec<f32> { let (mut f, mut g, mut c) = (Svf::default(), Svf::default(), Svf::default()); let mut ph = 0.0; let s = (size / 4.0).clamp(0.4, 2.2); let mut spark = 0.0f32;
@@ -95,6 +100,7 @@ impl Audio {
         for e in s.new_events().to_vec() { let r = &mut self.rng; match e {
             GameEvent::Shot { at, size, .. } => { let p = cannon(r, size); self.heat = (self.heat + 0.18).min(1.0); let late = self.rng.r(0.0, 0.09); self.play_rc(Rc::new(p), Some(at.into()), 0.85, 45.0, late); }
             GameEvent::Blast { at, radius, fire: true } => { let p = explosion(r, radius); self.heat = (self.heat + 0.15).min(1.0); self.play(p, Some(at.into()), 1.0, 30.0 + radius * 4.0); }
+            GameEvent::Clash { at, size, .. } => { let p = clash(r, size); self.heat = (self.heat + 0.12).min(1.0); self.play(p, Some(at.into()), 0.55, 9.0); } GameEvent::Struck { at, size, .. } => { let p = struck(r, size); self.heat = (self.heat + 0.12).min(1.0); self.play(p, Some(at.into()), 0.8, 8.0); }
             GameEvent::Blast { at, .. } => { let p = shatter(r); self.play(p, Some(at.into()), 0.7, 14.0); } GameEvent::Splash { at, size } => { let p = splash(r, size); self.play(p, Some(at.into()), 0.75, 16.0 + 8.0 * size); }
             GameEvent::Impact { at, speed } => { let h = (speed / 14.0).min(1.0); let k = if r.u() < 0.6 { 0 } else { 1 }; let p = knock(r, h, k); self.play(p, Some(at.into()), 0.25 + 0.6 * h, 8.0); }
             GameEvent::Jumped | GameEvent::Dashed if person => { let p = whoosh(r, true); self.play(p, Some(me), 0.35, 6.0); } GameEvent::PickedUp { .. } => self.cue("coin"), GameEvent::ZoneEntered => self.cue("zone"), GameEvent::Caught => self.cue("hurt"), GameEvent::GuardAlert => { self.heat = (self.heat + 0.5).min(1.0); self.cue("alert"); } _ => {} } }

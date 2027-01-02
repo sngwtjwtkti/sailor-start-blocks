@@ -38,6 +38,7 @@ pub fn files_needed(game_json: &str) -> String {
     let v: serde_json::Value = serde_json::from_str(game_json).unwrap_or_default(); let mut out: Vec<[String; 2]> = vec![]; let mut add = |k: &str, n: &str| { let e = [k.to_string(), n.to_string()]; if !out.contains(&e) { out.push(e); } };
     let t = v["templates"].as_object().cloned().unwrap_or_default(); let people: Vec<String> = std::iter::once(&v["player"]["character"]).chain(t.values().map(|t| &t["character"])).filter_map(|c| c.as_str().map(String::from)).collect();
     if !people.is_empty() { add("motion", "human"); } for p in &people { add("actor", p); } for p in t.values().filter_map(|t| t["prop"].as_str()).chain(v["player"]["vehicle"]["prop"].as_str()) { add("prop", p); }
+    for f in std::iter::once(&v["player"]["fight"]).chain(t.values().map(|t| &t["fight"])) { if let Ok(f) = serde_json::from_value::<crate::combat::FightSpec>(f.clone()) { for n in f.props() { add("prop", n); } } }
     if let Ok(e) = serde_json::from_value::<environment::EnvSpec>(v["environment"].clone()) { add("prop", crate::prop::ground_of(e.biome)); if e.plants { for k in 0..6 { for (n, _) in crate::prop::flora(e.biome, k) { add("prop", n); } } } }
     serde_json::to_string(&out).unwrap_or_default()
 }
@@ -56,7 +57,7 @@ pub fn open_world(p: &Project) {
 fn paved(p: &Project) -> Vec<[f32; 4]> {
     let mut v: Vec<[f32; 4]> = p.world.obstacles.iter().map(|o| [o.at[0], o.at[2], o.half[0], o.half[2]]).collect();
     for o in &p.objects { let Some(t) = p.templates.get(&o.template) else { continue }; if t.physics != Some(crate::game::Physics::Static) { continue; }
-        let s = match t.prop.as_deref().and_then(|n| crate::prop::load(n).ok()) { Some(q) => q.solid() * t.scale.unwrap_or(1.0), None => glam::Vec3::from_array(t.size) }; if s.x * s.z < 1.2 { continue; }
+        let s = match t.prop.as_deref().and_then(|n| crate::prop::load(n).ok()) { Some(q) => q.solid() * t.scale.unwrap_or(1.0), None => glam::Vec3::from_array(t.size) }; let s = glam::Vec3::from_array(o.turned(s.into())); if s.x * s.z < 1.2 { continue; }
         for k in 0..o.count { v.push([o.at[0] + o.spacing * k as f32, o.at[2], s.x, s.z]); } }
     v
 }

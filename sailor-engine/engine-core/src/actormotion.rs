@@ -7,11 +7,12 @@ use glam::{Mat4, Quat, Vec3};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug, serde::Deserialize)]
-struct ClipHead { name: String, kind: String, speed: f32, secs: f32, #[serde(rename = "loop")] looping: bool, frames: usize }
+struct ClipHead { name: String, kind: String, speed: f32, secs: f32, #[serde(rename = "loop")] looping: bool, frames: usize, #[serde(default)] hit: Option<f32> }
 #[derive(Clone, Debug, serde::Deserialize)]
 struct Head { bones: Vec<String>, clips: Vec<ClipHead> }
 #[derive(Clone, Debug)]
-pub struct Clip { pub name: String, gait: bool, pub speed: f32, pub secs: f32, looping: bool, rot: Vec<Quat>, pelvis: Vec<Vec3>, contact: Vec<[bool; 2]>, bones: usize }
+pub struct Clip { pub name: String, gait: bool, pub speed: f32, pub secs: f32, /// Seconds into the clip when the blow lands.
+    pub hit: Option<f32>, looping: bool, rot: Vec<Quat>, pelvis: Vec<Vec3>, contact: Vec<[bool; 2]>, bones: usize }
 #[derive(Clone, Debug)]
 pub struct MotionSet { pub bones: Vec<String>, pub clips: Vec<Clip>, gaits: Vec<usize>, idle: usize, jump: Option<(usize, usize, usize)> }
 
@@ -19,6 +20,24 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0
 /// Frame-rate independent easing factor.
 fn ease(rate: f32, dt: f32) -> f32 { 1.0 - (-rate * dt).exp() }
 fn wrap(a: f32) -> f32 { (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI }
+
+fn lower(name: &str) -> bool { name.starts_with("thigh") || name.starts_with("calf") || name.starts_with("foot") || name.starts_with("ball") || name == "pelvis" }
+
+/// Something a person holds: `turn` and `at` place the prop's own space (handle up +Y) in the hand.
+#[derive(Clone, Debug)]
+pub struct Gear { pub prop: String, pub hand: usize, pub scale: f32, /// Height of the grip above the bottom of the prop, unscaled.
+    pub grip: f32, /// Turn about the handle, so the edge (or the face of a shield) points the right way.
+    pub spin: f32, /// A shield lies along the forearm instead of standing in the fist.
+    pub shield: bool }
+impl Gear {
+    fn place(&self, a: &Actor, rot: &[Quat], at: &[Vec3]) -> Option<Mat4> {
+        let (hand, mid, out, along) = a.grip(self.hand)?;
+        let (bone, mid, up, face) = if self.shield { let fore = a.bone(if self.hand == 0 { "lowerarm_l" } else { "lowerarm_r" })?; let palm = (mid - (a.head(hand) + along * 0.09)).normalize_or(Vec3::X); (fore, a.head(fore).lerp(a.head(hand), 0.72) - palm * 0.085, out, -palm) } else { (hand, mid, (out + along * 0.42).normalize(), along) };
+        let side = face.cross(up).normalize_or(Vec3::X); let face = up.cross(side); let basis = glam::Mat3::from_cols(side, up, -face.normalize()); let basis = if basis.determinant() < 0.0 { glam::Mat3::from_cols(-side, up, -face.normalize()) } else { basis };
+        let q = Quat::from_mat3(&basis) * Quat::from_rotation_y(self.spin);
+        Some(Mat4::from_rotation_translation(rot[bone] * q, at[bone] + rot[bone] * (mid - a.head(bone))) * Mat4::from_scale(Vec3::splat(self.scale)) * Mat4::from_translation(Vec3::new(0.0, -self.grip, 0.0)))
+    }
+}
 
 /// One body pose: global rotations of the captured bones and the pelvis offset from rest.
 #[derive(Clone, Debug)]
@@ -44,7 +63,7 @@ impl MotionSet {
         let st = nb * 8 + 16; let mut o = 12 + hl; if d.len() != o + h.clips.iter().map(|c| c.frames * st).sum::<usize>() { return Err("motion file does not match its header".into()); }
         let mut clips = vec![];
         for c in h.clips {
-            let mut k = Clip { name: c.name, gait: c.kind == "gait", speed: c.speed, secs: c.secs, looping: c.looping, rot: vec![], pelvis: vec![], contact: vec![], bones: nb };
+            let mut k = Clip { name: c.name, gait: c.kind == "gait", speed: c.speed, secs: c.secs, hit: c.hit, looping: c.looping, rot: vec![], pelvis: vec![], contact: vec![], bones: nb };
             for _ in 0..c.frames { let s = |p: usize| i16::from_le_bytes([d[p], d[p + 1]]) as f32; let f = |p: usize| f32::from_le_bytes(d[p..p + 4].try_into().unwrap());
                 for b in 0..nb { let p = o + b * 8; let q = Quat::from_xyzw(s(p), s(p + 2), s(p + 4), s(p + 6)); if q.length_squared() < 1.0 { return Err("motion has an empty rotation".into()); } k.rot.push(q.normalize()); }
                 let p = o + nb * 8; let v = Vec3::new(f(p), f(p + 4), f(p + 8)); if !v.is_finite() { return Err("motion has a broken position".into()); } k.pelvis.push(v); k.contact.push([d[p + 12] != 0, d[p + 13] != 0]); o += st; }
@@ -71,7 +90,7 @@ pub struct Live {
     pub actor: Arc<Actor>, set: Arc<MotionSet>,
     /// Height of the entity's centre above its feet.
     pub foot: f32,
-    last: Option<Vec3>, vel: Vec3, speed: f32, pub yaw: f32, yaw_rate: f32, accel: f32, phase: f32, idle: f32, air: f32, air_v0: f32, land: f32, action: Option<(usize, f32)>, lift: [f32; 2],
+    last: Option<Vec3>, vel: Vec3, speed: f32, pub yaw: f32, yaw_rate: f32, accel: f32, phase: f32, idle: f32, air: f32, air_v0: f32, land: f32, action: Option<(usize, f32)>, old: Option<(usize, f32)>, lift: [f32; 2],
     plant: [Option<Vec3>; 2], plant_w: [f32; 2], settle: f32,
     /// Skin palette and model matrix for this frame.
     pub palette: Vec<Mat4>, pub model: Mat4,
@@ -81,15 +100,29 @@ pub struct Live {
     rot: Vec<Quat>, at: Vec<Vec3>, held: bool,
     pub features: crate::face::Face, /// Point in the world this person is interested in, and whether they turn to face it.
     pub look: Option<Vec3>, pub attend: bool,
+    /// Fighting: the heading the chest and weapon point at while the legs go where they must; on guard; armed stance (both ease in by themselves).
+    pub aim: Option<f32>, pub guard: bool, pub armed: bool, stance: [f32; 2], twist: f32, back: bool,
+    /// A blow rocks the spine like a spring: bend (axis times angle, in the body's space) and how fast it changes.
+    bend: Vec3, bend_v: Vec3,
+    /// Things in the hands: (prop, hand 0 left / 1 right).
+    pub gear: Vec<Gear>,
 }
 impl Live {
     pub fn new(actor: Arc<Actor>, foot: f32, seed: u32) -> Result<Self, String> {
         let set = load(actor.motion_name())?; if set.bones.iter().any(|b| actor.bone(b).is_none()) { return Err("the motion set does not fit this actor's skeleton".into()); }
         let n = actor.bones(); let r = (seed.wrapping_mul(2654435761) >> 8) as f32 / (1u32 << 24) as f32; // people do not breathe in unison
-        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2], rot: vec![Quat::IDENTITY; n], at: vec![Vec3::ZERO; n], held: false, features: crate::face::Face::new(seed.wrapping_add(11)), look: None, attend: false })
+        Ok(Self { actor, set, foot, last: None, vel: Vec3::ZERO, speed: 0.0, yaw: 0.0, yaw_rate: 0.0, accel: 0.0, phase: r, idle: r, air: 0.0, air_v0: 0.0, land: 9.0, action: None, old: None, aim: None, guard: false, armed: false, stance: [0.0; 2], twist: 0.0, back: false, bend: Vec3::ZERO, bend_v: Vec3::ZERO, gear: vec![], lift: [0.0; 2], plant: [None; 2], plant_w: [0.0; 2], settle: 0.0, palette: vec![Mat4::IDENTITY; n], model: Mat4::IDENTITY, ankles: [Vec3::ZERO; 2], rot: vec![Quat::IDENTITY; n], at: vec![Vec3::ZERO; n], held: false, features: crate::face::Face::new(seed.wrapping_add(11)), look: None, attend: false })
     }
     /// Plays a one-shot clip (`strike`, `wait`...) over the current movement. Unknown names are ignored.
-    pub fn play(&mut self, name: &str) { if let Some(i) = self.set.clips.iter().position(|c| c.name == name && !c.gait) { self.action = Some((i, 0.0)); } }
+    pub fn play(&mut self, name: &str) { if let Some(i) = self.set.clips.iter().position(|c| c.name == name && !c.gait) { self.old = self.action; self.action = Some((i, 0.0)); } }
+    /// Seconds a clip takes and when its blow lands.
+    pub fn timing(&self, name: &str) -> Option<(f32, f32)> { let c = self.set.clips.iter().find(|c| c.name == name)?; Some((c.secs, c.hit.unwrap_or(c.secs * 0.5))) }
+    /// Struck from `from` (a direction in the world, pointing away from the attacker) with `power` 0 to 1.5.
+    pub fn flinch(&mut self, away: Vec3, power: f32) { let d = Quat::from_rotation_y(-self.yaw) * Vec3::new(away.x, 0.0, away.z).normalize_or_zero(); self.bend_v += Vec3::Y.cross(d) * 9.5 * power + Vec3::Y * d.x * 5.0 * power; }
+    /// Where each held thing is in the world.
+    pub fn gear_places(&self) -> Vec<(String, Mat4)> {
+        let (rot, at) = self.bones_in_world(); self.gear.iter().filter_map(|g| Some((g.prop.clone(), g.place(&self.actor, &rot, &at)?))).collect()
+    }
     /// The skeleton as it stands in the world: rotations and positions of every bone.
     pub fn bones_in_world(&self) -> (Vec<Quat>, Vec<Vec3>) { if self.held { (self.rot.clone(), self.at.clone()) } else { self.world_pose() } }
     pub fn forward(&self) -> Vec3 { Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos()) }
@@ -105,8 +138,13 @@ impl Live {
         let v = if moved.length() > 2.0 { self.plant = [None; 2]; Vec3::ZERO } else { moved / dt };
         let was = self.speed; self.vel = self.vel.lerp(v, ease(18.0, dt)); let flat = Vec3::new(self.vel.x, 0.0, self.vel.z); let target = flat.length();
         self.speed += (target - self.speed) * ease(10.0, dt); self.accel += ((self.speed - was) / dt - self.accel) * ease(6.0, dt);
-        if target > 0.25 { let want = (-flat.x).atan2(-flat.z); let d = wrap(want - self.yaw); let turn = d * ease(11.0, dt); self.yaw = wrap(self.yaw + turn); self.yaw_rate += (turn / dt - self.yaw_rate) * ease(8.0, dt); } else { self.yaw_rate *= 1.0 - ease(8.0, dt);
+        if let Some(aim) = self.aim { // the legs serve the fight: sideways and backward steps with the chest on the enemy
+            let mut goal = aim; if target > 0.25 { let rel = wrap((-flat.x).atan2(-flat.z) - aim); self.back = if self.back { rel.abs() > 1.4 } else { rel.abs() > 1.9 }; goal = aim + if self.back { wrap(rel + std::f32::consts::PI) } else { rel }.clamp(-1.15, 1.15); } else { self.back = false; }
+            let d = wrap(goal - self.yaw); let turn = d * ease(13.0, dt); self.yaw = wrap(self.yaw + turn); self.yaw_rate += (turn / dt - self.yaw_rate) * ease(8.0, dt) ; self.twist += (wrap(aim - self.yaw).clamp(-1.25, 1.25) - self.twist) * ease(20.0, dt); }
+        else if target > 0.25 { self.back = false; let want = (-flat.x).atan2(-flat.z); let d = wrap(want - self.yaw); let turn = d * ease(11.0, dt); self.yaw = wrap(self.yaw + turn); self.yaw_rate += (turn / dt - self.yaw_rate) * ease(8.0, dt); } else { self.yaw_rate *= 1.0 - ease(8.0, dt);
             if let (true, Some(p)) = (self.attend, self.look) { let to = p - centre; let d = wrap((-to.x).atan2(-to.z) - self.yaw); if d.abs() > 0.3 { self.yaw = wrap(self.yaw + d * ease(3.5, dt)); } } }
+        if self.aim.is_none() { self.twist *= 1.0 - ease(8.0, dt); } for (w, on) in self.stance.iter_mut().zip([self.armed && self.aim.is_some(), self.guard]) { *w += ((on as u32 as f32) - *w) * ease(if on { 14.0 } else { 9.0 }, dt); }
+        for _ in 0..4 { let h = dt * 0.25; self.bend_v += (self.bend * -170.0 - self.bend_v * 15.0) * h; self.bend += self.bend_v * h; }
         let feet = centre - Vec3::Y * self.foot;
 
         // --- gait: which two captured gaits surround this speed, how far one cycle should carry the body, how fast to play it
@@ -115,10 +153,14 @@ impl Live {
         let natural = c(lo).speed + (c(hi).speed - c(lo).speed) * w; let secs = c(lo).secs + (c(hi).secs - c(lo).secs) * w; let ratio = (s / natural.max(0.1)).clamp(0.25, 2.6);
         let cadence = ratio.sqrt(); let stride = (ratio / cadence).clamp(0.55, 1.45); // slower or faster than any capture: change step length and step rate together, as people do
         let go = smooth(0.08, 0.55, s);
-        if go > 0.0 { self.phase = (self.phase + dt * cadence / secs).rem_euclid(1.0); } else { self.phase = 0.0; }
+        if go > 0.0 { self.phase = (self.phase + dt * cadence / secs * if self.back { -1.0 } else { 1.0 }).rem_euclid(1.0); } else { self.phase = 0.0; }
         self.idle = (self.idle + dt / set.clips[set.idle].secs).rem_euclid(1.0);
         let (mut pose, mut contact) = set.clips[set.idle].sample(self.idle); { let (calm, _) = set.calm(); pose.mix(&calm, 0.62); } contact = [contact[0] || go < 0.5, contact[1] || go < 0.5];
         if go > 0.0 { let (mut a, ca) = c(lo).sample(self.phase); let (b, cb) = c(hi).sample(self.phase); a.mix(&b, w); pose.mix(&a, go); if go > 0.5 { contact = if w > 0.5 { cb } else { ca }; } }
+
+        // --- ready and guard: the whole body when standing, mostly the arms while stepping
+        for (k, n) in ["ready", "guard"].iter().enumerate() { let w = self.stance[k]; if w < 0.01 { continue; } if let Some(c) = set.clips.iter().find(|c| c.name == *n) { let (f, _) = c.sample(self.idle * (set.clips[set.idle].secs / c.secs).round()); let legs = w * (1.0 - go);
+            for (b, name) in set.bones.iter().enumerate() { pose.rot[b] = pose.rot[b].slerp(f.rot[b], if lower(name) { legs } else { w * (1.0 - 0.35 * go * (1.0 - k as f32)) }); } pose.pelvis = pose.pelvis.lerp(f.pelvis, legs); } }
 
         // --- jump and landing
         let vy = self.vel.y; if airborne { if self.air <= 0.0 { self.air_v0 = vy.max(2.5); } self.land = 0.0; } else { self.land += dt; }
@@ -127,9 +169,10 @@ impl Live {
             if self.air > 0.0 { let u = ((self.air_v0 - vy) / (2.0 * self.air_v0)).clamp(0.0, 1.0); let (mut f, _) = k.sample((up as f32 + u * (down - up) as f32) / n); f.pelvis.y = f.pelvis.y.min(0.0); pose.mix(&f, self.air); }
             else if self.land < 0.45 { let (f, _) = k.sample((down as f32 + self.land * 30.0) / n); pose.mix(&f, (1.0 - self.land / 0.45) * (1.0 - 0.75 * go)); } }
         // --- one-shot action: whole body when standing, upper body only while moving
-        if let Some((i, t)) = self.action { let k = &set.clips[i]; let t2 = t + dt; if t2 >= k.secs { self.action = None; } else { self.action = Some((i, t2)); }
-            let (f, _) = k.sample(t / k.secs); let fade = smooth(0.0, 0.12, t) * smooth(k.secs, k.secs - 0.25, t); let legs = 1.0 - go;
-            for (b, name) in set.bones.iter().enumerate() { let lower = name.starts_with("thigh") || name.starts_with("calf") || name.starts_with("foot") || name.starts_with("ball") || name == "pelvis"; pose.rot[b] = pose.rot[b].slerp(f.rot[b], fade * if lower { legs } else { 1.0 }); }
+        let was = self.old.take(); let young = self.action.map_or(9.0, |a| a.1);
+        for (new, a) in [(false, was), (true, self.action)] { let Some((i, t)) = a else { continue }; let k = &set.clips[i]; let t2 = t + dt; let whole = k.name == "roll"; if whole { contact = [false; 2]; } if new { self.action = (t2 < k.secs).then_some((i, t2)); } else if young < 0.12 { self.old = Some((i, t2.min(k.secs))); }
+            let (f, _) = k.sample(t / k.secs); let fade = if new { smooth(0.0, if whole { 0.07 } else { 0.12 }, t) } else { 1.0 } * smooth(k.secs, k.secs - if whole { 0.16 } else { 0.25 }, t); let legs = if whole { 1.0 } else { 1.0 - go };
+            for (b, name) in set.bones.iter().enumerate() { pose.rot[b] = pose.rot[b].slerp(f.rot[b], fade * if lower(name) { legs } else { 1.0 }); }
             pose.pelvis = pose.pelvis.lerp(f.pelvis, fade * legs); }
 
         // --- lean into turns and into acceleration, head looks where the body is going
@@ -138,8 +181,10 @@ impl Live {
         let turn = self.features.turn; let look = (self.yaw_rate * 0.10).clamp(-0.5, 0.5) + turn[0]; let nod = Quat::from_rotation_x(turn[1]);
         for (b, name) in set.bones.iter().enumerate() { let extra = match name.as_str() { "head" => look, "neck_01" => look * 0.5, _ => 0.0 }; let legs = name.starts_with("foot") || name.starts_with("ball"); if !legs { pose.rot[b] = lean * Quat::from_rotation_y(extra) * if name == "head" { nod } else { Quat::IDENTITY } * pose.rot[b]; } }
 
+        if self.twist.abs() > 1e-3 || self.bend.length_squared() > 1e-7 { for (b, name) in set.bones.iter().enumerate() { let share = match name.as_str() { "spine_01" => 0.3, "spine_02" => 0.6, "spine_03" => 0.85, n if lower(n) => 0.0, _ => 1.0 }; if share > 0.0 { pose.rot[b] = Quat::from_scaled_axis(self.bend.clamp_length_max(0.9) * share) * Quat::from_rotation_y(self.twist * share) * pose.rot[b]; } } }
+
         // --- skeleton
-        let a = self.actor.clone(); let (mut rot, rest_pelvis) = a.global(&set.bones, &pose.rot); let hip = a.pelvis(); let base = rest_pelvis + pose.pelvis; let base = lean * base;
+        let a = self.actor.clone(); let (mut rot, rest_pelvis) = a.global(&set.bones, &pose.rot, [0, 1].map(|k| self.gear.iter().any(|g| g.hand == k) as u32 as f32)); let hip = a.pelvis(); let base = rest_pelvis + pose.pelvis; let base = lean * base;
         let mut at = a.place(&rot, base);
         // --- feet: where the capture puts them (stretched to the stride), moved onto the real ground, and held still while they carry weight
         let yaw = Quat::from_rotation_y(self.yaw); let to_world = |p: Vec3| feet + yaw * p; let on_floor = 1.0 - self.air; let here = ground(feet.x, feet.z);

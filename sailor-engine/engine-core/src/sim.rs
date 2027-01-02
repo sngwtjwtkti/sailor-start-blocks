@@ -18,7 +18,8 @@ impl Clock {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-pub struct Input { pub move_input: Vec2, pub dash_queued: bool, pub jump_queued: bool, pub sprint: bool, pub cam_yaw: f32, /// True when the jump button was let go: cuts a rising jump short (variable jump height).
+pub struct Input { pub move_input: Vec2, pub dash_queued: bool, pub jump_queued: bool, pub sprint: bool, /// Guard held up (fighting games).
+    pub guard: bool, pub cam_yaw: f32, /// True when the jump button was let go: cuts a rising jump short (variable jump height).
     pub jump_released: bool }
 
 pub struct DrawItem { pub mesh_id: u32, pub material_id: u32, pub model: glam::Mat4, pub color: [f32; 4], pub skin: Vec<glam::Mat4> }
@@ -49,6 +50,10 @@ pub struct Sim {
     /// Data-driven game (game.rs / gamerules.rs) and the button presses ("action", "action2") waiting for its rules.
     pub game: Option<Box<crate::gamerules::GameRuntime>>, pub pending_actions: Vec<String>,
     /// Haptic requests raised by game rules (`cue` with channel "haptic"); the platform layer drains them.
+    /// Everyone who can fight, the player included (combat.rs). `steer` moves the player's body this tick instead of the stick.
+    pub fighters: Vec<crate::combat::Fighter>, pub(crate) pending_cut: bool, pub(crate) pending_roll: bool, pub(crate) steer: Option<Vec3>,
+    /// Things on fire and how big the flames are.
+    pub fires: Vec<(EntityId, f32)>,
     pub haptic_cues: Vec<String>, /// Sounds asked for by name this tick (scripts and rules).
     pub sound_cues: Vec<String>,
     /// Arcade car when the project declares `player.vehicle`; parts that ride along with their parent (car body, monkey limbs).
@@ -108,7 +113,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), sound_cues: vec![], telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
+            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), fires: vec![], fighters: vec![], pending_cut: false, pending_roll: false, steer: None, sound_cues: vec![], telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -310,6 +315,7 @@ impl Sim {
         for ev in &new {
             match ev {
                 GameEvent::Shot { .. } => { self.telemetry.emit(t, Channel::Sound, "shot", "explosion"); }
+                GameEvent::Clash { .. } => { self.telemetry.emit(t, Channel::Sound, "clash", "clash"); } GameEvent::Struck { .. } => { self.telemetry.emit(t, Channel::Sound, "struck", "struck"); }
                 GameEvent::Splash { .. } => { self.telemetry.emit(t, Channel::Sound, "splash", "splash"); }
                 GameEvent::Jumped => { self.telemetry.emit(t, Channel::Motion, "jump", "squash_stretch"); self.telemetry.emit(t, Channel::Sound, "jump", "jump_sfx"); }
                 GameEvent::Dashed => { self.telemetry.emit(t, Channel::Motion, "dash", "stretch"); self.telemetry.emit(t, Channel::Sound, "dash", "dash_sfx"); }
@@ -404,7 +410,7 @@ impl Sim {
             if person { let (half, solid) = match col { Some(Collider::Aabb { half_extents }) => (half_extents, true), Some(Collider::Sphere { radius }) => (Vec3::splat(radius), true), None => (t.scale * 0.5, false) };
                 let mass = if self.car.is_some() && self.player == Some(e) { 1200.0 } else { 75.0 };
                 walkers.push((e, Walker { pos: t.position, vel: v.linear, half, mass, solid, grounded: false })); continue; }
-            if let (Some(body), Some(col)) = (body, col) { items.push(Item { e, pos: t.position, rot: t.rotation, vel: v.linear, ang: v.angular, col, body, loose }); }
+            if let (Some(body), Some(col)) = (body, col) { items.push(Item { e, pos: t.position, rot: if matches!(body, BodyType::Static) && self.offsets.get(e).is_some() { Quat::IDENTITY } else { t.rotation }, vel: v.linear, ang: v.angular, col, body, loose }); }
         }
         let mut p = self.phys.take().unwrap_or_default(); let mut w: Vec<Walker> = Vec::with_capacity(walkers.len()); let who: Vec<EntityId> = walkers.into_iter().map(|(e, k)| { w.push(k); e }).collect();
         if self.open.is_some() { p.terrain(self.ecs.transforms.get(self.player.unwrap_or(EntityId { index: u32::MAX, generation: 0 })).map_or(Vec3::ZERO, |t| t.position)); }
@@ -427,9 +433,11 @@ impl Sim {
     pub fn fall(&mut self, e: EntityId, from: Vec3, speed: f32) -> bool {
         if self.dolls.iter().any(|d| d.0 == e) { return true; } let Some(l) = self.actors.get(e) else { return false }; let (rot, at) = l.world_pose(); let actor = l.actor.clone(); let Some(c) = self.ecs.transforms.get(e).map(|t| t.position) else { return false };
         let away = c - from; let push = (Vec3::new(away.x, 0.0, away.z).normalize_or(Vec3::Z) + Vec3::Y * 0.35) * speed; let carry = self.ecs.velocities.get(e).map_or(Vec3::ZERO, |v| v.linear);
+        self.drop_gear(e, push * 0.35);
         let Some(d) = self.physics().go_limp(&actor, &rot, &at, carry, push, c + Vec3::Y * 0.35 - away.normalize_or_zero() * 0.2) else { return false };
         self.dolls.push((e, d, 0.0)); self.brains.remove(e); if self.player != Some(e) { self.ecs.colliders.remove(e); self.ecs.bodies.remove(e); } if let Some(v) = self.ecs.velocities.get_mut(e) { *v = Velocity::default(); } true
     }
+    pub(crate) fn keep_debris(&mut self, e: EntityId) { self.debris.push((e, -12.0)); }
     /// A blast reaches people already on the ground too.
     pub fn kick_fallen(&mut self, at: Vec3, radius: f32, speed: f32) { if let Some(p) = self.phys.as_mut() { for d in &self.dolls { p.kick(&d.1, at, radius, speed); } } }
     fn step_dolls(&mut self, dt: f32) {
@@ -463,7 +471,7 @@ impl Sim {
             if self.dolls.iter().any(|d| d.0 == e) { continue; }
             let Some(at) = self.ecs.transforms.get(e).map(|t| t.position) else { continue }; let me = self.player == Some(e);
             let air = me && !self.ecs.bodies.get(e).is_some_and(|b| b.grounded());
-            if let Some(l) = self.actors.get_mut(e) { if me && acted { l.play("strike"); } l.step(dt, at, air, &ground); }
+            if let Some(l) = self.actors.get_mut(e) { if me && acted && !l.armed { l.play("strike"); } l.step(dt, at, air, &ground); }
         }
     }
 
@@ -507,6 +515,7 @@ impl Sim {
             let k = (if b.grounded() { 14.0 } else { 7.0 } * dt).min(1.0); // half the steering authority in the air
             v.linear.x += (want.x - v.linear.x) * k;
             v.linear.z += (want.z - v.linear.z) * k;
+            if let Some(d) = self.steer.take() { v.linear.x = d.x; v.linear.z = d.z; }
             if let Some(d) = self.knock.take() { v.linear.x = d.x * 7.5; v.linear.z = d.z * 7.5; v.linear.y = 4.0; } // hit response: a shove away from the guard
             if inp.jump_released && v.linear.y > 0.0 { v.linear.y -= 30.0 * dt; } // let go early, jump short
             let lock = self.moves.lock;
@@ -644,7 +653,7 @@ impl Sim {
             let mut main = DrawItem { mesh_id: r.mesh_id, material_id: r.material_id, model, color: r.color,
                 skin: rig.map_or_else(Vec::new, |r| r.skin_matrices.clone()) };
             if let Some(id) = self.offsets.get(e).and_then(|(n, _)| crate::prop::mesh_of(n)) { main.mesh_id = id; main.material_id = 1; return Some(vec![main]); }
-            if let Some(l) = self.actors.get(e) { if let Some(id) = crate::actor::mesh_of(&l.actor.name) { main = DrawItem { mesh_id: id, material_id: 1, model: l.model, color: [crate::actor::layer_of(id) as f32, 1.0, 1.0, 1.0], skin: l.palette.clone() }; return Some(vec![main]); } }
+            if let Some(l) = self.actors.get(e) { if let Some(id) = crate::actor::mesh_of(&l.actor.name) { main = DrawItem { mesh_id: id, material_id: 1, model: l.model, color: [crate::actor::layer_of(id) as f32, 1.0, 1.0, 1.0], skin: l.palette.clone() }; return Some(std::iter::once(main).chain(l.gear_places().into_iter().filter_map(|(n, m)| Some(DrawItem { mesh_id: crate::prop::mesh_of(&n)?, material_id: 1, model: m, color: [1.0; 4], skin: vec![] }))).collect()); } }
             let glow = crate::sdfmodel::lights_of(r.mesh_id).map(|(id, c)| DrawItem { mesh_id: id, material_id: crate::material::GLOW_MATERIAL, model, color: [c[0], c[1], c[2], r.color[3]], skin: vec![] });
             Some(std::iter::once(main).chain(glow).collect::<Vec<_>>())
         }).flatten().chain(cloth).collect()
@@ -668,9 +677,13 @@ impl Sim {
                 out.push(L::point(m.transform_point3(Vec3::new(0.0, 1.3, 0.0)), Vec3::new(1.0, 0.35, 0.12), 5.0, 3.5));
             }
         }
+        let eye = self.player_pos(); let mut near: Vec<(f32, Vec3, f32, f32)> = self.fires.iter().filter_map(|(e, k)| { let p = self.fire_at(*e)?; Some((p.distance(eye), p, *k, e.index as f32 * 2.4)) }).filter(|x| x.0 < 45.0).collect(); near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, p, k, s) in near.into_iter().take(6).rev() { let f = 0.82 + 0.10 * (t * 11.0 + s).sin() + 0.08 * (t * 23.7 + s * 3.0).sin(); out.insert(0, L::point(p + Vec3::new((t * 7.0 + s).sin() * 0.04, 0.45 * k.sqrt(), (t * 9.1 + s).cos() * 0.04), Vec3::new(1.0, 0.50, 0.16), 95.0 * k * f, 6.0 + 5.0 * k.sqrt())); }
         for (at, r, age) in self.flashes.iter().rev().take(3) { let k = (-age * 7.0).exp(); out.insert(0, L::point(*at + Vec3::Y * 0.8, Vec3::new(1.0, 0.55, 0.18), 420.0 * k, r * 3.0)); }
         out.truncate(crate::lighting::MAX_LIGHTS); out
     }
+    /// Where the flames of a burning thing start: the top of it.
+    pub fn fire_at(&self, e: EntityId) -> Option<Vec3> { let t = self.ecs.transforms.get(e)?; let h = match self.offsets.get(e) { Some((n, _)) => crate::prop::load(n).map_or(0.3, |p| p.size().y * 0.5 * t.scale.y), None => t.scale.y * 0.5 }; Some(t.position + Vec3::Y * (h * 0.7)) }
     /// Direction the player's face points (models face -Z before rotation).
     pub fn player_forward(&self) -> Vec3 { self.player.and_then(|p| self.ecs.transforms.get(p)).map(|t| t.rotation * Vec3::NEG_Z).unwrap_or(Vec3::NEG_Z) }
     pub fn player_velocity(&self) -> Vec3 { self.player.and_then(|p| self.ecs.velocities.get(p)).map(|v| v.linear).unwrap_or(Vec3::ZERO) }

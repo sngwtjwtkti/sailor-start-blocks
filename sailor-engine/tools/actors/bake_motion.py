@@ -134,20 +134,22 @@ def gait(c, bv, body):
 
 def still(c, bv, body):
     fps = bv.fps; a, b = [int(x * fps) for x in c['range']]; fr = np.arange(max(a, 2), min(b, len(bv.root))); rot, pel, _ = retarget(bv, body, fr)
-    level_head(rot) if not c.get('jump') else None
-    f = rot['pelvis'].apply([0, 0, -1.0]).mean(0); rot, pel = yaw(rot, pel, -np.arctan2(-f[0], -f[2]))
+    level_head(rot) if not (c.get('jump') or c.get('roll')) else None
+    if c.get('roll'):                                                # the game carries the body: travel -> -Z, then taken out
+        d = pel[-1] - pel[0]; rot, pel = yaw(rot, pel, -np.arctan2(-d[0], -d[2])); pel[:, [0, 2]] -= np.linspace(pel[0], pel[-1], len(pel))[:, [0, 2]]
+    f = rot['pelvis'].apply([0, 0, -1.0]).mean(0); rot, pel = (rot, pel) if c.get('roll') else yaw(rot, pel, -np.arctan2(-f[0], -f[2]) + np.radians(c.get('turn', 0)))
     if c.get('center_head'):                                         # remove a subject's habitual head tilt, keep half of the living movement
         for b in ('neck_01', 'head'): m = rot[b].mean(); rot[b] = R.from_rotvec((rot[b] * m.inv()).as_rotvec() * 0.5)
     pel[:, [0, 2]] -= pel[:, [0, 2]].mean(0) if c.get('loop') else pel[0, [0, 2]]
-    n = int(len(fr) / fps * 30); src = np.arange(len(fr)) / fps; rot, pel = resample(rot, pel, src, np.arange(n) / 30.0)
+    q = c.get('rate', 1.0); n = int(len(fr) / fps * 30 / q); src = np.arange(len(fr)) / fps / q; rot, pel = resample(rot, pel, src, np.arange(n) / 30.0)
     if c.get('loop'):                                                # cross-fade the tail into the head
         m = min(24, n // 3); w = np.linspace(0, 1, m); w = w * w * (3 - 2 * w)
         for b in rot:
             q = rot[b].as_quat(); h, t = q[:m].copy(), q[n - m:]; h[(h * t).sum(1) < 0] *= -1; x = t * (1 - w[:, None]) + h * w[:, None]; q[:m] = x / np.linalg.norm(x, axis=1, keepdims=True); rot[b] = R.from_quat(q[:n - m])
         pel[:m] = pel[n - m:] * (1 - w[:, None]) + pel[:m] * w[:, None]; pel = pel[:n - m]
-    P, _ = body.fk(rot, pel); pel[:, 1] -= ground_of(P, body); P, _ = body.fk(rot, pel); con = contacts(P, body, 30, 0, 0)
+    P, _ = body.fk(rot, pel); pel[:, 1] -= ground_of(P, body); P, _ = body.fk(rot, pel); con = contacts(P, body, 30, 0, 0) * (0 if c.get('roll') else 1)
     for sd in 'lr': f = body.ix['foot_' + sd]; tg = P[:, f].copy(); tg[:, 1] = np.maximum(tg[:, 1], body.head[f, 1] - 0.004); leg_ik(body, rot, P, sd, tg)
-    return dict(name=c['name'], kind='jump' if c.get('jump') else 'still', speed=0.0, secs=len(pel) / 30.0, loop=bool(c.get('loop'))), rot, pel, con, 0
+    return dict(name=c['name'], kind='jump' if c.get('jump') else 'still', speed=0.0, secs=len(pel) / 30.0, loop=bool(c.get('loop')), **({'hit': round((c['hit'] - c['range'][0]) / q, 3)} if 'hit' in c else {})), rot, pel, con, 0
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('spec'); [ap.add_argument(x, required=True) for x in ('--bvh', '--actor', '--out')]; a = ap.parse_args()
