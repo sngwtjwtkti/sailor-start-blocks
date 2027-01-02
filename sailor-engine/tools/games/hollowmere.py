@@ -40,7 +40,7 @@ fn tick(dt) {
   if this.step == 0 && dist(me, pos(m)) < 2.7 {
     this.step = 1; set("asked", 1); untag(m, "goal"); tag(nearest("chest", me), "goal"); mood(m, -0.5, 0.6); say(m, "Bjorn. They came last night and took the winter chest. Follow the torches north, to the old tower. Bring it home.");
   }
-  if this.step == 1 && dist(me, vec(-34, 0, -80)) < 24 { this.step = 2; message("THE RAIDERS' CAMP", 3); sound("alert"); }
+  if this.step == 1 && dist(me, vec(-34, 0, -80)) < 24 { this.step = 2; message("F STRIKES, C GUARDS, G ROLLS", 5); sound("alert"); }
   if this.step == 3 && dist(me, pos(m)) < 2.9 {
     this.step = 4; mood(m, 1.0, 0.2); mood(f, 1.0, 0.2); say(m, "The chest! We will live to see the spring. Sit down by the fire, friend."); set("home", 1); win("HOLLOWMERE WILL SEE THE SPRING");
   }

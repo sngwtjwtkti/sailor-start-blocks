@@ -104,7 +104,8 @@ pub fn sky_radiance(dir: Vec3, sun_dir: Vec3) -> Vec3 { let c = crate::atmospher
 static MODELS: std::sync::Mutex<Vec<(Vec<Vertex>, Vec<u32>)>> = std::sync::Mutex::new(Vec::new());
 /// Registers the project's shape recipes; call before the renderer is created.
 pub fn set_models(m: Vec<(Vec<Vertex>, Vec<u32>)>) { *MODELS.lock().unwrap() = m; }
-struct Mesh { /// Has cut-out leaves: its shadow needs the picture's mask.
+struct Mesh { /// A person: shadows are drawn from the next simpler version.
+    person: bool, /// Has cut-out leaves: its shadow needs the picture's mask.
     cut: bool, vbuf: wgpu::Buffer, ibuf: wgpu::Buffer, subs: Vec<(std::ops::Range<u32>, Option<u32>)>, bound: crate::cull::Bound, lods: Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> }
 /// Coarser index sets for static, dense meshes (vertex clustering over the original vertex buffer); two levels, none for small or skinned meshes.
 fn build_lods(device: &wgpu::Device, v: &[Vertex], i: &[u32], subs: &[(std::ops::Range<u32>, Option<u32>)], bound: &crate::cull::Bound) -> Vec<(wgpu::Buffer, Vec<std::ops::Range<u32>>)> {
@@ -125,7 +126,7 @@ fn draw_runs<'a>(pass: &mut wgpu::RenderPass<'a>, meshes: &'a [Mesh], runs: &[Ve
         if per_lod.iter().all(|l| l.iter().all(|x| x.is_empty())) { continue; }
         pass.set_vertex_buffer(0, m.vbuf.slice(..));
         for (lod, per_sub) in per_lod.iter().enumerate() {
-            if per_sub.iter().all(|x| x.is_empty()) { continue; }
+            if per_sub.iter().all(|x| x.is_empty()) { continue; } let lod = if m.person && cut.is_some() { (lod + 1).min(m.lods.len()) } else { lod };
             if lod == 0 { pass.set_index_buffer(m.ibuf.slice(..), wgpu::IndexFormat::Uint32); for ((idx, _), inst) in m.subs.iter().zip(per_sub) { if !inst.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } } }
             else { let (ib, subs) = &m.lods[lod - 1]; pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32); for (idx, inst) in subs.iter().zip(per_sub) { if !inst.is_empty() && !idx.is_empty() { pass.draw_indexed(idx.clone(), 0, inst.clone()); } } }
         }
@@ -575,14 +576,14 @@ impl Scene {
         // Ids 20.. are the game's own shape recipes (sdfmodel::FIRST_MODEL_MESH), in name order; terrain tiles take the slots after them.
         for m in std::mem::take(&mut *MODELS.lock().unwrap()) { sources.push((m, None)); }
         let meshes = sources.into_iter().enumerate().map(|(k, ((v, i), subs))| { let subs = subs.unwrap_or_else(|| vec![(0..i.len() as u32, None)]); let bound = crate::cull::Bound::of(v.iter().map(|x| x.pos)); let lods = match crate::actor::lods_of(k as u32) { Some(l) => l.into_iter().map(|x| { let n = x.len() as u32; (device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("actor level"), contents: bytemuck::cast_slice(&x), usage: wgpu::BufferUsages::INDEX }), vec![0..n]) }).collect(), None if crate::roof::is_roof(k as u32) => vec![], None => build_lods(&device, &v, &i, &subs, &bound) }; Mesh {
-            cut: false, bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
+            person: crate::actor::is_actor_mesh(k as u32), cut: false, bound, lods, vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("verts"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
             ibuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
             subs,
         } }).collect::<Vec<Mesh>>();
         // Scanned props bring their own levels of detail and picture layers (prop.rs); their slots follow the game's own models.
         let mut meshes = meshes; for (p, layer) in crate::prop::meshes() {
             let ib = |i: &[u32]| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("prop indices"), contents: bytemuck::cast_slice(i), usage: wgpu::BufferUsages::INDEX });
-            meshes.push(Mesh { cut: p.cut, bound: crate::cull::Bound::of(p.vertices.iter().map(|x| x.pos)), lods: p.lods[1..].iter().map(|l| (ib(l), vec![0..l.len() as u32])).collect(),
+            meshes.push(Mesh { person: false, cut: p.cut, bound: crate::cull::Bound::of(p.vertices.iter().map(|x| x.pos)), lods: p.lods[1..].iter().map(|l| (ib(l), vec![0..l.len() as u32])).collect(),
                 vbuf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("prop"), contents: bytemuck::cast_slice(&p.vertices), usage: wgpu::BufferUsages::VERTEX }), ibuf: ib(&p.lods[0]), subs: vec![(0..p.lods[0].len() as u32, Some(crate::prop::MODE + layer))] }); }
         #[cfg(not(target_arch = "wasm32"))] if std::env::var_os("SAILOR_PROFILE").is_some() { eprintln!("PROFILE meshes ready after {:.2}s", t_start.elapsed().as_secs_f32()); }
         let (tile_req, tile_done) = spawn_tile_workers();
@@ -675,7 +676,7 @@ impl Scene {
     /// Uploads one finished tile (terrain, grass, plants) into GPU meshes, reusing freed slots.
     fn upload_tile(&mut self, b: BuiltTile) {
         let mut put = |this: &mut Self, v: &[Vertex], i: &[u32], label: &'static str| -> usize {
-            let mesh = Mesh { cut: false,
+            let mesh = Mesh { person: false, cut: false,
                 vbuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST }),
                 ibuf: this.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(i), usage: wgpu::BufferUsages::INDEX }),
                 subs: vec![(0..i.len() as u32, None)], bound: crate::cull::Bound::of(v.iter().map(|x| x.pos)), lods: vec![] };
@@ -831,14 +832,17 @@ impl Scene {
         } }
         // Each picture a lamp takes gets its own short list of things that it can see.
         let mut lraws: Vec<InstanceRaw> = vec![]; let mut lamp_runs: Vec<(usize, Vec<Vec<Vec<std::ops::Range<u32>>>>)> = vec![];
-        for slot in due { let Some((at, reach)) = self.lamp_slots[slot] else { continue }; for (f, m) in lamp_faces(at, lamp_near(reach), reach).into_iter().enumerate() {
-            let fr = crate::cull::Frustum::from_view_proj(&m); let mut gi = g; gi.light_proj = m.to_cols_array_2d(); self.queue.write_buffer(&self.lamp_globals[slot * 6 + f], 0, bytemuck::bytes_of(&gi));
-            let seen: Vec<bool> = items.iter().enumerate().map(|(k, d)| { let Some(Some(_)) = state.get(k) else { return false }; if is_translucent(d) || d.material_id == material::GLOW_MATERIAL { return false; } let b = self.meshes[d.mesh_id as usize].bound;
-                let wb = if d.skin.is_empty() { b.transformed(&d.model) } else { let mut b = b; b.centre = d.model.transform_point3(d.skin[0].transform_point3(b.centre)); b.radius = b.radius.max(1.3); b }; wb.radius < 60.0 && wb.centre.distance(at) < reach + wb.radius && fr.sphere_visible(&wb) }).collect();
-            let mut runs = vec![]; for (mi, mesh) in self.meshes.iter().enumerate() { let mut per_lod = vec![]; for lod in 0..=mesh.lods.len() { let mut per_sub = vec![]; for (_, layer) in &mesh.subs { let start = lraws.len() as u32;
+        let sphere = |k: usize| { let d = &items[k]; let b = self.meshes[d.mesh_id as usize].bound; if d.skin.is_empty() { b.transformed(&d.model) } else { let mut b = b; b.centre = d.model.transform_point3(d.skin[0].transform_point3(b.centre)); b.radius = b.radius.max(1.3); b } };
+        let list = |lraws: &mut Vec<InstanceRaw>, seen: &[bool]| { let mut runs = vec![]; for (mi, mesh) in self.meshes.iter().enumerate() { let mut per_lod = vec![]; for lod in 0..=mesh.lods.len() { let mut per_sub = vec![]; for (_, layer) in &mesh.subs { let start = lraws.len() as u32;
                 for k in of_mesh[mi].iter().copied().filter(|k| seen[*k] && state[*k] == Some(lod)) { let d = &items[k]; let mut params = [0.0; 4]; if let Some(l) = layer { params[3] = *l as f32; }
                     lraws.push(InstanceRaw { model: d.model.to_cols_array_2d(), normal: [[0.0; 4]; 3], color: d.color, params, skin_info: [bones_at[k], if !d.skin.is_empty() && dqs_enabled() { DQS_FLAG } else { 0 }] }); }
-                per_sub.push(start..lraws.len() as u32); } per_lod.push(per_sub); } runs.push(per_lod); }
+                per_sub.push(start..lraws.len() as u32); } per_lod.push(per_sub); } runs.push(per_lod); } runs };
+        // Each step of the sun's shadow draws only what can fall into it.
+        let sun_runs: Vec<_> = cascade_fr.iter().map(|f| { let seen: Vec<bool> = (0..items.len()).map(|k| state[k].is_some() && !is_translucent(&items[k]) && f.sphere_visible(&sphere(k))).collect(); list(&mut lraws, &seen) }).collect();
+        for slot in due { let Some((at, reach)) = self.lamp_slots[slot] else { continue }; for (f, m) in lamp_faces(at, lamp_near(reach), reach).into_iter().enumerate() {
+            let fr = crate::cull::Frustum::from_view_proj(&m); let mut gi = g; gi.light_proj = m.to_cols_array_2d(); self.queue.write_buffer(&self.lamp_globals[slot * 6 + f], 0, bytemuck::bytes_of(&gi));
+            let seen: Vec<bool> = items.iter().enumerate().map(|(k, d)| { let Some(Some(_)) = state.get(k) else { return false }; if is_translucent(d) || d.material_id == material::GLOW_MATERIAL { return false; } let wb = sphere(k); wb.radius < 60.0 && wb.centre.distance(at) < reach + wb.radius && fr.sphere_visible(&wb) }).collect();
+            let runs = list(&mut lraws, &seen);
             lamp_runs.push((slot * 6 + f, runs)); } }
         if lraws.len() > self.lamp_cap { self.lamp_cap = lraws.len().next_power_of_two(); self.lamp_inst = inst_buffer(&self.device, self.lamp_cap); } if !lraws.is_empty() { self.queue.write_buffer(&self.lamp_inst, 0, bytemuck::cast_slice(&lraws)); }
         if palette.len() > self.skin_cap {
@@ -872,9 +876,9 @@ impl Scene {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("shadow cascade"), color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &self.shadow[ci],
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }), stencil_ops: None }), ..Default::default() });
-            pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &shadow_bg, &[]); pass.set_vertex_buffer(1, self.inst.slice(..));
-            draw_runs(&mut pass, &self.meshes, &ranges, Some(false));
-            if self.meshes.iter().any(|m| m.cut) { pass.set_pipeline(&self.shadow_cut); pass.set_bind_group(1, &self.shadow_cut_bg, &[]); draw_runs(&mut pass, &self.meshes, &ranges, Some(true)); }
+            pass.set_pipeline(&self.shadow_pipeline); pass.set_bind_group(0, &shadow_bg, &[]); pass.set_vertex_buffer(1, self.lamp_inst.slice(..));
+            draw_runs(&mut pass, &self.meshes, &sun_runs[ci], Some(false));
+            if self.meshes.iter().any(|m| m.cut) { pass.set_pipeline(&self.shadow_cut); pass.set_bind_group(1, &self.shadow_cut_bg, &[]); draw_runs(&mut pass, &self.meshes, &sun_runs[ci], Some(true)); }
         }
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("HDR main"),

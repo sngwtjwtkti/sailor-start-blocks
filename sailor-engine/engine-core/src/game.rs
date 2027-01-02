@@ -119,7 +119,7 @@ impl World {
     /// (level places, path pieces as x0, z0, x1, z1, half width). Corners are rounded off, so a few points make a path that bends like a real one.
     pub fn land(&self) -> (Vec<[f32; 3]>, Vec<[f32; 5]>) {
         let mut pads = self.flat.clone(); for h in &self.houses { let r = h.rooms(); if r.is_empty() { continue; } let (a, b) = r.iter().fold((glam::Vec3::MAX, glam::Vec3::MIN), |m, x| (m.0.min(x.0), m.1.max(x.1))); pads.push([h.at[0], h.at[2], a.distance(b) * 0.5 + 1.5]); }
-        let mut v = vec![]; for p in &self.paths { let mut q = p.points.clone(); for _ in 0..2 { if q.len() < 3 || q.len() > 40 { break; } let mut o = vec![q[0]]; for w in q.windows(2) { let m = |t: f32| [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]; o.push(m(0.25)); o.push(m(0.75)); } o.push(*q.last().unwrap()); q = o; } for w in q.windows(2) { v.push([w[0][0], w[0][1], w[1][0], w[1][1], p.width * 0.5]); } } v.truncate(96); (pads, v)
+        let mut v = vec![]; for p in &self.paths { let mut q = p.points.clone(); for _ in 0..if p.points.len() > 6 { 1 } else { 2 } { if q.len() < 3 || q.len() > 40 { break; } let mut o = vec![q[0]]; for w in q.windows(2) { let m = |t: f32| [w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]; o.push(m(0.25)); o.push(m(0.75)); } o.push(*q.last().unwrap()); q = o; } for w in q.windows(2) { v.push([w[0][0], w[0][1], w[1][0], w[1][1], p.width * 0.5]); } while v.len() % 8 != 0 { let z = *v.last().unwrap(); v.push([z[2], z[3], z[2] + 0.01, z[3], z[4]]); } } v.truncate(96); (pads, v)
     }
 }
 
