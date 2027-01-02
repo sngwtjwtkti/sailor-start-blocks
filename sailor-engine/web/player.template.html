@@ -102,8 +102,15 @@ let parentGame=null; addEventListener("message",e=>{if(e.data&&typeof e.data.sai
       if(frames>30&&dt<0.1){seen++;if(dt>0.030)slow++;if(seen===60){if(slow>40&&share>0.5&&!/still/.test(location.hash)){share=Math.max(0.5,share*0.8);size();p.resize(cv.width,cv.height)}seen=slow=0}}
       try{p.frame(dt);frames++;if(/still/.test(location.hash)&&frames>=45){window.__still=1;return}if(frames===3||frames===40){try{const t=document.createElement("canvas");t.width=16;t.height=16;const x=t.getContext("2d");x.drawImage(cv,0,0,16,16);const d=x.getImageData(0,0,16,16).data;let r=0,g=0,b=0,a=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];a+=d[i+3]}window.__sailorReport("frame "+frames+" canvas avg rgba "+[r,g,b,a].map(v=>Math.round(v/256)).join(","))}catch(e){window.__sailorReport("probe fail "+e)}}}catch(e){window.__sailorReport("frame crashed: "+(e&&e.message||e));return}
       try{window.__hostPump();window.__shopUi()}catch(_){}
+      try{window.__sound&&window.__sound()}catch(e){window.__sailorReport("sound: "+e)}
       const o=p.outcome();if(o!=="playing"&&!ended){ended=true;$("et").textContent=o==="won"?"YOU WIN!":"YOU LOSE";$("end").style.display="flex"}if(o==="playing")ended=false;
       requestAnimationFrame(loop)};
+    // Sound: the engine makes the samples, the page plays them a fifth of a second ahead. Browsers only allow it after a first key or touch.
+    let ctx=null,due=0;const wake=()=>{try{if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:44100})}ctx.resume()}catch(_){}};for(const k of ["pointerdown","keydown","touchend"])addEventListener(k,wake,{passive:true});
+    document.addEventListener("visibilitychange",()=>{if(ctx)document.hidden?ctx.suspend():ctx.resume()});
+    const voices={ava:["f",1.05],mei:["f",1.15],nia:["f",0.95],leo:["m",1.1],victor:["m",0.9],kofi:["m",0.8],walt:["m",0.65]};
+    window.__sound=()=>{if(ctx&&ctx.state==="running"){if(due<ctx.currentTime+0.02)due=ctx.currentTime+0.06;let guard=0;while(due<ctx.currentTime+0.2&&guard++<8){const n=2048,d=p.sound(n),b=ctx.createBuffer(2,n,44100),l=b.getChannelData(0),r=b.getChannelData(1);for(let i=0;i<n;i++){l[i]=d[i*2];r[i]=d[i*2+1]}const s=ctx.createBufferSource();s.buffer=b;s.connect(ctx.destination);s.start(due);due+=n/44100}}
+      const m=p.spoken();if(m&&ctx&&window.speechSynthesis)for(const x of JSON.parse(m)){const u=new SpeechSynthesisUtterance(x.text),[g,pitch]=voices[x.who]||["m",1];const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith("en"));const want=g==="f"?/female|samantha|victoria|zira|jenny|aria|karen|moira|tessa|google us/i:/(^|[^e])male|daniel|alex|david|mark|guy|fred|george|james|google uk english male/i;u.voice=v.find(v=>want.test(v.name))||v[0]||null;u.pitch=pitch;u.rate=1;speechSynthesis.speak(u)}};
     requestAnimationFrame(loop);
     window.__sailor={p,outcome:()=>p.outcome()};
     parent.postMessage({sailorReady:true},"*");

@@ -315,5 +315,8 @@
  },
  "ui": {
   "look": "clean"
+ },
+ "sound": {
+  "music": "calm"
  }
 }

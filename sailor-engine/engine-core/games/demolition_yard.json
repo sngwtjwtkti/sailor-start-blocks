@@ -483,5 +483,8 @@
    "barrel"
   ],
   "give_up": 60
+ },
+ "sound": {
+  "music": "adventure"
  }
 }

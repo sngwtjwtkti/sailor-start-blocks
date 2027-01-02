@@ -12,7 +12,7 @@ pub fn report(s: &str) { js_report(s); }
 
 #[wasm_bindgen]
 pub struct Player {
-    renderer: renderer::Renderer, clock: sim::Clock, sim: sim::Sim, project: game::Project, plants: Vec<terrain::Plant>,
+    audio: sound::Audio, said: Vec<String>, heard: std::collections::HashMap<ecs::EntityId, String>, renderer: renderer::Renderer, clock: sim::Clock, sim: sim::Sim, project: game::Project, plants: Vec<terrain::Plant>,
     fx: gamefx::GameFx, fx_edge: gamefx::FxInput, follow: camera::FollowCamera, talk: dialogue::Dialogue, keys: HashSet<String>, dash_held: bool, stick: Option<(f32, f32)>, frames: u32,
 }
 
@@ -46,7 +46,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement, game_json: String, overri
     let renderer = renderer::Renderer::from_canvas(canvas).await.map_err(|e| JsValue::from_str(&e))?;
     let mut follow = camera::FollowCamera::new(glam::Vec3::ZERO);
     stage::frame(&project, &mut follow);
-    Ok(Player { renderer, clock: sim::Clock::new(), sim: s, project, plants, fx: gamefx::GameFx::new(), fx_edge: Default::default(), talk: Default::default(), follow, keys: HashSet::new(), dash_held: false, stick: None, frames: 0 })
+    Ok(Player { audio: sound::Audio::new(&project), said: vec![], heard: Default::default(), renderer, clock: sim::Clock::new(), sim: s, project, plants, fx: gamefx::GameFx::new(), fx_edge: Default::default(), talk: Default::default(), follow, keys: HashSet::new(), dash_held: false, stick: None, frames: 0 })
 }
 
 #[wasm_bindgen]
@@ -79,6 +79,14 @@ impl Player {
     pub fn shop_select(&mut self) { if let Some(g) = self.sim.game.as_mut() { g.shop_select(); } }
     pub fn host_take(&mut self) -> String { monetize::host_take(&mut self.sim) }
     pub fn host_apply(&mut self, json: &str) -> bool { monetize::host_apply(&mut self.sim, json) }
+    /// The next `n` stereo samples at 44100 Hz, interleaved. The page feeds them to the speakers.
+    pub fn sound(&mut self, n: u32) -> Vec<f32> { self.audio.render((n as usize).min(44_100)) }
+    /// New lines people started saying since the last call, as JSON [{"who":"walt","text":"..."}]: the page can speak them aloud.
+    pub fn spoken(&mut self) -> String {
+        let now: Vec<(ecs::EntityId, String, String)> = self.sim.ecs.entities().filter_map(|e| { let l = self.sim.actors.get(e)?; Some((e, l.actor.name.clone(), l.features.line.as_ref()?.text.clone())) }).collect();
+        for (e, who, text) in &now { if self.heard.get(e) != Some(text) { self.heard.insert(*e, text.clone()); self.said.push(format!("{{\"who\":{},\"text\":{}}}", serde_json::to_string(who).unwrap_or_default(), serde_json::to_string(text).unwrap_or_default())); } }
+        self.heard.retain(|e, _| now.iter().any(|n| n.0 == *e)); if self.said.is_empty() { String::new() } else { format!("[{}]", std::mem::take(&mut self.said).join(",")) }
+    }
     pub fn resize(&mut self, w: u32, h: u32) { self.renderer.resize(w, h); }
     /// "playing", "won" or "lost".
     pub fn outcome(&self) -> String {
@@ -102,7 +110,7 @@ impl Player {
         for _ in 0..self.clock.advance(dt) {
             self.sim.step();
             let fi = std::mem::take(&mut self.fx_edge);
-            self.fx.step(&mut self.sim, &mut self.renderer.scene.vfx, fi);
+            self.fx.step(&mut self.sim, &mut self.renderer.scene.vfx, fi); { let c = &self.renderer.camera; self.audio.tick(&self.sim, c.eye, c.target, sim::STEP as f32); }
         }
         let focus = self.sim.player_pos(); let vel = self.sim.player_velocity();
         if self.frames <= 3 || self.frames == 60 { report(&format!("sim f{} ticks {} player {:?} vel {:?} entities {}", self.frames, self.clock.ticks, focus, vel, self.sim.draw_list().len())); }

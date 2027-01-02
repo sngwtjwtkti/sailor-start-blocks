@@ -267,7 +267,7 @@ fn film(out: &str) {
     let (w, h) = arg("--size").and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))).unwrap_or((960, 540));
     let fps: u32 = arg("--fps").and_then(|v| v.parse().ok()).unwrap_or(30); let secs: f32 = arg("--seconds").and_then(|v| v.parse().ok()).unwrap_or(8.0); let skip: f32 = arg("--from").and_then(|v| v.parse().ok()).unwrap_or(0.0); let hud_on = !std::env::args().any(|a| a == "--nohud");
     let acts: Option<Vec<(f32, String)>> = arg("--acts").map(|v| v.split(';').filter_map(|x| { let (t, a) = x.trim().split_once(' ')?; Some((t.parse().ok()?, a.trim().to_string())) }).collect());
-    let mut talk = dialogue::Dialogue::default(); let mut follow = camera::FollowCamera::new(s.player_pos()); stage::frame(&p, &mut follow); let mut cam = camera::Camera::new(w as f32 / h as f32); let mut fx = gamefx::GameFx::new();
+    let mut ears = arg("--audio").map(|f| (f, sound::Audio::new(&p), Vec::<f32>::new())); let mut talk = dialogue::Dialogue::default(); let mut follow = camera::FollowCamera::new(s.player_pos()); stage::frame(&p, &mut follow); let mut cam = camera::Camera::new(w as f32 / h as f32); let mut fx = gamefx::GameFx::new();
     let mut off = renderer::Offscreen::new(w, h).unwrap_or_else(|e| fail(e)); let mut f = std::io::BufWriter::new(std::fs::File::create(out).unwrap_or_else(|e| fail(e.to_string())));
     let (mut dir, mut pace, mut bot) = (Vec2::ZERO, 1.0f32, gamerules::Bot::new(&p)); let mut next = 0usize; let shot: Option<Vec<f32>> = std::env::var("SAILOR_SHOT").ok().map(|v| v.split(',').filter_map(|p| p.trim().parse().ok()).collect::<Vec<f32>>()).filter(|n| n.len() == 4);
     let every = (60 / fps.max(1)).max(1); let mut heading = 0.0f32; let mut focus = s.player_pos(); let mut n = 0;
@@ -277,6 +277,7 @@ fn film(out: &str) {
                 s.input.cam_yaw = heading; s.input.move_input = dir * pace; }
             None => bot.drive(&mut s) }
         s.step(); fx.step(&mut s, off.vfx(), Default::default());
+        if let Some((_, a, out)) = &mut ears { a.tick(&s, cam.eye, cam.target, 1.0 / 60.0); let b = a.render(sound::RATE as usize / 60); if t >= skip { out.extend(b); } }
         focus = focus.lerp(s.player_pos(), 0.2);
         follow.drive(&s, 1.0 / 60.0);
         follow.update_moving(s.player_pos(), s.player_velocity(), 1.0 / 60.0, &mut cam); talk.update(&s, 1.0 / 60.0, &mut cam);
@@ -285,6 +286,7 @@ fn film(out: &str) {
             let mut items = s.draw_list(); items.extend(fx.items(&s)); items.extend(terrain::scenery(&plants, t)); let lights = s.lights(t); let hud = if hud_on { hud::HudState::from_sim(&s).seen(cam.view_proj()).layout(w, h) } else { vec![] };
             let px = off.frame(&cam, &items, &hud, t, &lights).unwrap_or_else(|e| fail(e)); f.write_all(&px).unwrap_or_else(|e| fail(e.to_string())); n += 1; }
     }
+    if let Some((f, _, out)) = &ears { std::fs::write(f, sound::wav(out)).unwrap_or_else(|e| eprintln!("{f}: {e}")); }
     println!("film: {n} frames {w}x{h} at {fps} fps on {}", off.adapter);
 }
 

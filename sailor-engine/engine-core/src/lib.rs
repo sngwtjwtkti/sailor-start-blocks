@@ -131,6 +131,7 @@ pub mod char_fit;
 pub mod hero_render;
 pub mod texpress;
 pub mod face;
+pub mod sound;
 pub mod ship;
 pub mod dialogue;
 pub mod fabrics;

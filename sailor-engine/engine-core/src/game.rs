@@ -58,6 +58,8 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub monetization: Option<crate::monetize::Monetization>,
     /// The landscape around the arena: biome, lighting mood, density and focal point. Absent = the default landscape.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub environment: Option<crate::environment::EnvSpec>,
+    /// Music (`calm`, `adventure` or `none`) and how loud wind, sea and birds are. Effects are always on.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub sound: Option<crate::sound::SoundSpec>,
     /// Shape recipes: named custom objects (buildings, robots, ice spires...) that templates can use with `model`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub models: BTreeMap<String, crate::sdfmodel::ModelSpec>,
     /// A style pack from the asset library (`street_realistic`, `toy_cartoon`...): dresses every library asset and sets the ground, light and air unless `environment` is given.

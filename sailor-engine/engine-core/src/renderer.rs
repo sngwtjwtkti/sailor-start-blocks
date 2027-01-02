@@ -326,6 +326,8 @@ static FOAM: std::sync::Mutex<Vec<[f32; 4]>> = std::sync::Mutex::new(Vec::new())
 /// At sea: the foam patches ships leave behind (x, z, radius, strength).
 pub fn set_foam(f: Vec<[f32; 4]>) { *FOAM.lock().unwrap() = f; }
 pub fn set_paved(r: Vec<[f32; 4]>) { *PAVED.lock().unwrap() = r; }
+/// True on roads, squares and floors the game laid.
+pub fn on_pavement(p: Vec3) -> bool { PAVED.lock().unwrap().iter().any(|r| (p.x - r[0]).abs() < r[2] + 0.1 && (p.z - r[1]).abs() < r[3] + 0.1) }
 /// The paved rectangles nearest the camera, and how many.
 fn paved_near(eye: Vec3) -> ([[f32; 4]; MAX_PAVED], usize) {
     if crate::terrain::is_sea() { let v = FOAM.lock().unwrap(); let mut o = [[0.0; 4]; MAX_PAVED]; let mut near: Vec<[f32; 4]> = v.iter().filter(|f| (f[0] - eye.x).hypot(f[1] - eye.z) < 400.0).copied().collect(); near.sort_by(|a, b| b[3].total_cmp(&a[3])); near.truncate(MAX_PAVED); for (a, b) in o.iter_mut().zip(&near) { *a = *b; } return (o, near.len()); }

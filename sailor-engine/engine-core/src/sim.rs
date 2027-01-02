@@ -49,7 +49,8 @@ pub struct Sim {
     /// Data-driven game (game.rs / gamerules.rs) and the button presses ("action", "action2") waiting for its rules.
     pub game: Option<Box<crate::gamerules::GameRuntime>>, pub pending_actions: Vec<String>,
     /// Haptic requests raised by game rules (`cue` with channel "haptic"); the platform layer drains them.
-    pub haptic_cues: Vec<String>,
+    pub haptic_cues: Vec<String>, /// Sounds asked for by name this tick (scripts and rules).
+    pub sound_cues: Vec<String>,
     /// Arcade car when the project declares `player.vehicle`; parts that ride along with their parent (car body, monkey limbs).
     pub car: Option<Car>, pub followers: Vec<Follow>, /// Things riding the waves, the hull the player steers, and the foam they leave.
     pub afloat: Storage<crate::ship::Afloat>, pub helm: Option<EntityId>, pub foam: Vec<crate::ship::Foam>,
@@ -107,7 +108,7 @@ impl Sim {
             streamer: Streamer::new(16.0, 2), score: 0, events: Vec::new(),
             health: MAX_HEALTH, stamina: MAX_STAMINA, stride: 0.0,
             tick: 0, tuning: Tuning::default(), jump: JumpAssist::default(), hitstop: Hitstop::default(), trauma: Trauma::default(),
-            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
+            afloat: Storage::default(), helm: None, foam: vec![], actors: Storage::default(), footsteps: SampleVariation::default(), sound_cues: vec![], telemetry: Telemetry::default(), script: None, knock: None, game: None, pending_actions: Vec::new(), haptic_cues: Vec::new(), car: None, followers: Vec::new(), phys: None, open: None, fence: None, offsets: Storage::default(), debris: Vec::new(), flashes: Vec::new(), dolls: Vec::new(), cloths: Vec::new() }
     }
 
     /// Draw one model part riding on `parent`. `base` is the height of the parent's centre above its feet.
@@ -341,7 +342,7 @@ impl Sim {
         self.tick += 1;
         // Keep only a short history: events used to pile up for the whole game, and every listener replayed all of them every tick.
         if self.events.len() > 512 { let n = self.events.len() - 128; self.events.drain(..n); }
-        self.tick_from = self.events.len();
+        self.tick_from = self.events.len(); self.sound_cues.clear();
         self.trauma.tick(dt, &self.tuning);
         if self.hitstop.freeze() { return; }
         let from = self.events.len(); self.tick_from = from; let acted = self.pending_actions.iter().any(|a| a == "action");

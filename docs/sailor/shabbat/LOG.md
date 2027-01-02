@@ -94,3 +94,11 @@ Status words: **solved** = a game in `games/` uses it and a frame shows it. **wo
 - **Bugs found by playing:** script-made things beyond about 40 m were asleep (shots hung in the air); ships slid sideways; scripts saw floating things at the wrong height; the camera could enter a hill in open worlds.
 - The idle capture swayed too much for a game: 62% calmer now.
 - Tests: 925 in the engine plus one in its own process for the sea (includes GPU and physics agreeing on the islands to under a millimetre).
+
+## Sound
+
+Every Sailor game was silent. `src/sound.rs` now makes all sound from scratch (no sample files, so nothing to license): footsteps that differ on paving, grass and in water, jumps and landings, impacts, cannon fire, explosions, splashes, coins, wind, waves, birds, gulls, and two kinds of music. Sounds come from the right side, get quieter and duller with distance, and arrive late when far away. Music is set per game (`"sound": {"music": "calm"}`); scripts play effects with `sound("name")`.
+
+Checked: four tests (left is left, far is late and dull, a hundred explosions never clip, every effect is clean), recordings of three games inspected as spectrograms, and a real Chrome run that fed the speakers 20 buffers. Nobody has listened to it yet: levels and taste still need a human ear.
+
+People's spoken lines are read out with the browser's own voices. That part has not been heard either.

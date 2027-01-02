@@ -316,7 +316,7 @@ impl GameRuntime {
             Cmd::Say(h, t, secs) => { let t = self.fmt(sim, &t); if let Some(l) = (if h == 0 { sim.player } else { self.resolve(h) }).and_then(|e| sim.actors.get_mut(e)) { l.features.say(&t, secs); } else { self.banner = Some((t, secs.unwrap_or(3.0))); } }
             Cmd::Mood(h, a, b) => if let Some(l) = (if h == 0 { sim.player } else { self.resolve(h) }).and_then(|e| sim.actors.get_mut(e)) { l.features.mood = [a.clamp(-1.0, 1.0), b.clamp(-1.0, 1.0)]; },
             Cmd::Play(h, n) => if let Some(l) = self.resolve(h).and_then(|e| sim.actors.get_mut(e)) { l.play(&n); }, Cmd::Color(h, c) => if let Some(r) = self.resolve(h).and_then(|e| sim.ecs.renderables.get_mut(e)) { r.color = [c[0], c[1], c[2], r.color[3]]; },
-            Cmd::Explode { at, radius, push, damage } => self.explode(sim, at, radius.clamp(0.1, 60.0), push.clamp(0.0, 100.0), damage), Cmd::Message(t, s) => { let t = self.fmt(sim, &t); self.banner = Some((t, s)); } Cmd::Emit(n) => self.queue.push_back(Ev::Named(n)), Cmd::Sound(n) => sim.telemetry.emit(sim.tick, Channel::Sound, "script", &n),
+            Cmd::Explode { at, radius, push, damage } => self.explode(sim, at, radius.clamp(0.1, 60.0), push.clamp(0.0, 100.0), damage), Cmd::Message(t, s) => { let t = self.fmt(sim, &t); self.banner = Some((t, s)); } Cmd::Emit(n) => self.queue.push_back(Ev::Named(n)), Cmd::Sound(n) => { sim.telemetry.emit(sim.tick, Channel::Sound, "script", &n); sim.sound_cues.push(n); }
             Cmd::Shake(a) => sim.trauma.add(a, &sim.tuning), Cmd::Hurt(a) => { sim.health = (sim.health - a.max(0.0)).max(0.0); sim.trauma.add(0.3, &sim.tuning); } Cmd::Heal(a) => sim.health = (sim.health + a.max(0.0)).min(MAX_HEALTH),
             Cmd::Teleport(p) => if let Some(t) = sim.player.and_then(|e| sim.ecs.transforms.get_mut(e)) { t.position = p; }, Cmd::PushPlayer(v) => if let Some(x) = sim.player.and_then(|e| sim.ecs.velocities.get_mut(e)) { x.linear += v; },
             Cmd::Win(m) => self.end(sim, Status::Won, &m), Cmd::Lose(m) => self.end(sim, Status::Lost, &m), Cmd::Goto(m, s) => self.goto(sim, &m, &s),
@@ -383,7 +383,7 @@ impl GameRuntime {
                 Action::PushPlayer { velocity } => { if let Some(p) = sim.player { if let Some(v) = sim.ecs.velocities.get_mut(p) { v.linear = v3(*velocity); } } }
                 Action::Shake { amount } => sim.trauma.add(*amount, &sim.tuning),
                 Action::Animate { trigger } => sim.anim_pending.push(trigger.clone()),
-                Action::Cue { channel, name } => if channel == "haptic" { sim.haptic_cues.push(name.clone()); } else if let Some(c) = Channel::parse(channel) { sim.telemetry.emit(sim.tick, c, name, name); },
+                Action::Cue { channel, name } => if channel == "haptic" { sim.haptic_cues.push(name.clone()); } else if channel == "sound" { sim.sound_cues.push(name.clone()); sim.telemetry.emit(sim.tick, Channel::Sound, "rule", name); } else if let Some(c) = Channel::parse(channel) { sim.telemetry.emit(sim.tick, c, name, name); },
                 Action::SetColor { target, color } => for id in self.targets(target, cx) { if let Some(r) = sim.ecs.renderables.get_mut(id) { r.color = *color; } },
                 Action::If { cond, then, otherwise } => { if self.cond(sim, cond) { self.run(sim, then, cx, depth + 1) } else { self.run(sim, otherwise, cx, depth + 1) } }
                 Action::Repeat { times, actions } => for _ in 0..*times { self.run(sim, actions, cx, depth + 1); },
