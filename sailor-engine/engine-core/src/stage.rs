@@ -16,7 +16,7 @@ pub fn set(p: &Project, class: scenedir::DeviceClass) -> Vec<Plant> {
     let mut plants = scenedir::for_project(p, class).unwrap_or_else(terrain::scatter); plants.extend(ground_cover(p, class)); plants
 }
 /// Points the follow camera the way the game asks, with the obstacles it must see around.
-pub fn frame(p: &Project, follow: &mut crate::camera::FollowCamera) { follow.configure(&perspective::resolve(&p.player.camera), perspective::occluders(p)); }
+pub fn frame(p: &Project, follow: &mut crate::camera::FollowCamera) { follow.configure(&perspective::resolve(&p.player.camera), perspective::occluders(p)); if let Some(d) = p.player.camera.pitch { follow.pitch = d.clamp(3.0, 80.0).to_radians(); } }
 
 /// Tufts, flowers, ferns and pebbles on the ground around the play area, in natural clumps. Purely visual; nothing grows where the game put something.
 fn ground_cover(p: &Project, class: scenedir::DeviceClass) -> Vec<Plant> {

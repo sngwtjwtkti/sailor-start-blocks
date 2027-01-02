@@ -198,6 +198,8 @@ pub struct CameraSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub at: Option<[f32; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub lock: Option<crate::perspective::LockAxis>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub occlusion: Option<crate::perspective::Occlusion>,
+    /// Degrees the camera looks down: 24 by default, 8 = low and dramatic, 60 = nearly a map.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub pitch: Option<f32>,
     /// Depth-of-field and camera-motion-blur strength, 0 (off, the default: a sharp image) to 1 (full). Blur is a choice, not a default.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub dof: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub motion_blur: Option<f32>,
@@ -553,6 +555,7 @@ impl Project {
         if let Some(d) = self.player.camera.distance { if !(3.0..=30.0).contains(&d) && !(self.world.sea.is_some() && (3.0..=90.0).contains(&d)) { v.push(Issue::err("player.camera.distance", "camera distance must be 3 to 30 metres")); } }
         for (path, x) in [("player.camera.dof", self.player.camera.dof), ("player.camera.motion_blur", self.player.camera.motion_blur)] { if let Some(x) = x { if !(0.0..=1.0).contains(&x) { v.push(Issue::err(path, "blur strength must be 0 to 1 (0 = sharp, the default)")); } } }
         if let Some(e) = &self.environment { for (path, msg) in e.issues() { v.push(Issue::err(path, msg)); } }
+        if let Some(f) = self.player.camera.pitch { if !(3.0..=80.0).contains(&f) { v.push(Issue::err("player.camera.pitch", "pitch must be 3 to 80 degrees")); } }
         if let Some(f) = self.player.camera.fov { if !(20.0..=110.0).contains(&f) { v.push(Issue::err("player.camera.fov", "fov must be 20 to 110 degrees")); } }
         if let Some(a) = self.player.camera.at { let [wx, wz] = self.world.half; if !a.iter().all(|x| x.is_finite()) || a[0].abs() > wx * 3.0 || a[2].abs() > wz * 3.0 || !(0.5..=80.0).contains(&a[1]) { v.push(Issue::err("player.camera.at", "camera position must be within 3x the arena and 0.5 to 80 m high")); } }
         if !(1.0..=20.0).contains(&self.player.speed) { v.push(Issue::err("player.speed", "speed must be between 1 and 20")); }
@@ -562,7 +565,9 @@ impl Project {
         }
         let owned_names: Vec<String> = self.monetization.iter().flat_map(|m| m.shop.iter().map(|i| format!("owned_{}", i.id))).collect();
         let vars: BTreeSet<&str> = self.vars.keys().map(String::as_str).chain(BUILTIN_VARS).chain(owned_names.iter().map(String::as_str)).collect();
-        let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).collect();
+        let script = self.script.as_ref().map(|s| s.text()).unwrap_or_default(); // a script can hand out tags of its own: tag(thing, "dark")
+        let given = script.split("tag(").skip(1).filter_map(|c| { let inside = c.split(')').next()?; let mut q = inside.split('"'); q.next()?; q.next() });
+        let tags: BTreeSet<&str> = self.templates.values().flat_map(|t| t.tags.iter().map(String::as_str)).chain(given).collect();
         let ad_ids: BTreeSet<&str> = self.monetization.iter().flat_map(|m| m.rewarded.iter().map(|r| r.id.as_str())).collect();
         let ctx = Ctx { ads: &ad_ids, monet: self.monetization.is_some(), strings: &self.strings, vars: &vars, tags: &tags, templates: &self.templates, machines: &self.machines, animation: &self.animation };
         for (name, m) in &self.models { for s in m.issues() { v.push(Issue::err(format!("models.{name}"), s)); } }
@@ -769,4 +774,20 @@ fn collect<'a>(list: &'a [Action], timers: &mut BTreeSet<&'a str>, events: &mut 
         Action::Repeat { actions, .. } => collect(actions, timers, events, ends, wins),
         _ => {}
     } }
+}
+
+#[cfg(test)]
+mod contract_tests {
+    const DOC: &str = include_str!("../SAILOR_PROJECT_CONTRACT.md");
+    /// The contract is what a model reads before it writes a game: its example has to load and be winnable, and every name it lists has to exist.
+    #[test] fn the_realistic_example_loads_and_the_bot_wins_it() {
+        let a = DOC.find("```json realistic-example").unwrap() + 25; let src = &DOC[a..a + DOC[a..].find("```").unwrap()]; let (p, w) = super::Project::from_json(src).unwrap_or_else(|e| panic!("{e:?}")); assert!(w.len() < 4, "{w:?}");
+        let r = crate::gamerules::playtest(&p, 90.0); assert_eq!(r.outcome, "won", "after {} s with {} health", r.seconds, r.health);
+    }
+    #[test] fn every_prop_actor_and_weapon_is_listed() { for n in crate::prop::BUILT_IN.iter().copied().chain(crate::combat::weapon_names()) { assert!(DOC.contains(n), "the contract does not mention the prop {n}"); } for n in crate::actor::BUILT_IN { assert!(DOC.contains(&n.to_uppercase()), "{n}"); } }
+    #[test] fn every_script_function_it_names_exists() {
+        let src = include_str!("gamescript.rs"); let part = &DOC[DOC.find("Read: `").unwrap()..DOC.find("`say` puts").unwrap()];
+        let names: Vec<&str> = part.split('(').filter_map(|c| c.rsplit(|ch: char| !(ch.is_ascii_lowercase() || ch == '_')).next()).filter(|n| n.len() > 1).collect(); assert!(names.len() > 50, "{}", names.len());
+        for n in names { assert!(src.contains(&format!("\"{n}\"")), "the contract names a function the engine does not have: {n}()"); }
+    }
 }

@@ -22,7 +22,7 @@ fn lin_depth(z: f32) -> f32 { return du.params.x * du.params.y / (du.params.y - 
         }
         case 1u: { // smoke: lit by sun and sky, darker toward the core
             size *= 1.0 + 3.2 * t;
-            let lit = g.sky.rgb * 0.55 + g.sun_color.rgb * 0.06; col = lit * mix(0.10, 0.75, smoothstep(0.0, 0.8, t));
+            let lit = pow(g.sky.rgb, vec3<f32>(2.2)) * 1.25 * 0.55 + g.sun_color.rgb * 0.06; col = lit * mix(0.10, 0.75, smoothstep(0.0, 0.8, t));
             alpha = 0.24 * (1.0 - t) * smoothstep(0.0, 0.12, t);
         }
         case 2u: { // spark: stretched along its screen-space velocity
@@ -31,10 +31,10 @@ fn lin_depth(z: f32) -> f32 { return du.params.x * du.params.y / (du.params.y - 
             col = mix(vec3<f32>(9.0, 5.5, 1.8), vec3<f32>(3.0, 0.7, 0.1), t); alpha = 1.0 - t * t;
         }
         case 4u: { // spray: bright droplets that spread as they fall
-            size *= 1.0 + 2.0 * t; col = g.sky.rgb * 0.55 + g.sun_color.rgb * 0.16; alpha = 0.42 * (1.0 - t) * smoothstep(0.0, 0.05, t);
+            size *= 1.0 + 2.0 * t; col = pow(g.sky.rgb, vec3<f32>(2.2)) * 1.25 * 0.55 + g.sun_color.rgb * 0.16; alpha = 0.42 * (1.0 - t) * smoothstep(0.0, 0.05, t);
         }
         default: { // dust
-            size *= 1.0 + 1.6 * t; col = g.sky.rgb * 0.5 + g.sun_color.rgb * 0.045 + vec3<f32>(0.05, 0.035, 0.02); alpha = 0.18 * (1.0 - t);
+            size *= 1.0 + 1.6 * t; col = pow(g.sky.rgb, vec3<f32>(2.2)) * 1.25 * 0.5 + g.sun_color.rgb * 0.045 + vec3<f32>(0.05, 0.035, 0.02); alpha = 0.18 * (1.0 - t);
         }
     }
     let world = p.pos + (ax * c.x + ay * c.y) * size;

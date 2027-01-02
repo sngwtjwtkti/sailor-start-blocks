@@ -24,6 +24,7 @@ impl GameFx {
         // A burning lamp has a soft glow around its flame after dark.
         if crate::environment::weather().3 > 0.3 { for (i, (e, k, _)) in sim.lamps.clone().into_iter().enumerate() { if (sim.tick + i as u64) % 3 != 0 { continue; } let Some(p) = sim.lamp_at(e) else { continue }; if p.distance(eye) < 50.0 { vfx.emit(Kind::Fire, p, Vec3::Y, 1.0, (0.0, 0.02), (0.05, 0.07), (0.20 * k.sqrt(), 0.26 * k.sqrt()), 1); } } }
         for e in sim.new_events().to_vec() { match e {
+            GameEvent::Footstep if crate::environment::weather().1 > 0.3 => vfx.emit(Kind::Spray, feet, Vec3::Y, 0.9, (0.6, 1.5), (0.15, 0.3), (0.010, 0.022), 9),
             GameEvent::Footstep => vfx.emit(Kind::Dust, feet, Vec3::Y, 0.8, (0.1, 0.35), (0.25, 0.5), (0.03, 0.07), 2),
             GameEvent::Jumped => vfx.dust_puff(feet, 0.8),
             GameEvent::Impact { at, speed } if speed > 3.5 => vfx.emit(Kind::Dust, Vec3::from(at) - Vec3::Y * 0.2, Vec3::Y, 1.0, (0.4, 1.6), (0.5, 1.1), (0.15, 0.35), (speed as u32).min(10)),

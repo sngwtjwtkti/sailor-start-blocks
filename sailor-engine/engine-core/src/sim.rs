@@ -680,7 +680,7 @@ impl Sim {
         }
         let eye = self.player_pos(); let mut near: Vec<(f32, Vec3, f32, f32)> = self.fires.iter().filter_map(|(e, k)| { let p = self.fire_at(*e)?; Some((p.distance(eye), p, *k, e.index as f32 * 2.4)) }).filter(|x| x.0 < 45.0).collect(); near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let dark = { let w = crate::environment::weather(); (0.30 + 0.70 * w.3 + 0.15 * w.2).min(1.0) }; let mut lit: Vec<(f32, Vec3, f32, Vec3)> = self.lamps.iter().filter_map(|(e, k, c)| { let p = self.lamp_at(*e)?; Some((p.distance(eye), p, *k, *c)) }).filter(|x| x.0 < 60.0).collect(); lit.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, p, k, c) in lit.into_iter().take(12).rev() { out.insert(0, L::point(p, c * c * 1.25, 58.0 * k * dark, 11.0 + 9.0 * k.sqrt())); }
+        for (_, p, k, c) in lit.into_iter().take(12).rev() { out.insert(0, L::point(p, c * c * 1.25, 40.0 * k * dark, 11.0 + 9.0 * k.sqrt())); }
         for (_, p, k, s) in near.into_iter().take(6).rev() { let f = 0.82 + 0.10 * (t * 11.0 + s).sin() + 0.08 * (t * 23.7 + s * 3.0).sin(); out.insert(0, L::point(p + Vec3::new((t * 7.0 + s).sin() * 0.04, 0.95 * k.sqrt(), (t * 9.1 + s).cos() * 0.04), Vec3::new(1.0, 0.50, 0.16), 34.0 * k * f, 7.0 + 5.0 * k.sqrt())); }
         for (at, r, age) in self.flashes.iter().rev().take(3) { let k = (-age * 7.0).exp(); out.insert(0, L::point(*at + Vec3::Y * 0.8, Vec3::new(1.0, 0.55, 0.18), 420.0 * k, r * 3.0)); }
         out.truncate(crate::lighting::MAX_LIGHTS); out

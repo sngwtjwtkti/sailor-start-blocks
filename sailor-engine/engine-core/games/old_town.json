@@ -19,7 +19,8 @@
   "speed": 5.2,
   "character": "ava",
   "camera": {
-   "distance": 5.0
+   "distance": 5.0,
+   "pitch": 13
   },
   "cape": {
    "kind": "cape",

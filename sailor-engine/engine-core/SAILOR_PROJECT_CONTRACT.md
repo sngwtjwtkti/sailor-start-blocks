@@ -30,7 +30,7 @@ Unknown fields are rejected (typos are errors, not silently ignored). Coordinate
 | `player` | `{start, speed, jump, health, show_vitals}` | `start` is a floor point; health 1..100 |
 | `vars` | `{name: number}` | your counters. Built in: `score`, `health`, `time` |
 | `templates` | `{name: Template}` | kinds of thing |
-| `objects` | `[{template, at, count, spacing}]` | initial placement (`count` copies spaced along +x) |
+| `objects` | `[{template, at, count, spacing, turn}]` | initial placement (`count` copies spaced along +x, `turn` in degrees) |
 | `spawners` | `[Spawner]` | things that appear over time |
 | `rules` | `[Rule]` | trigger → condition → actions |
 | `machines` | `{name: Machine}` | state machines |
@@ -141,3 +141,62 @@ Sell things and show ads inside a game. The engine never talks to a payment or a
 ## Environment (additive, optional)
 `environment` `{biome: forest|meadow|rocky|grove, mood: dawn|morning|noon|golden_hour|dusk|night, hour: 0..24 (wins over mood), density 0.2..2, seed, focal: [x, z]}`. Without it a game keeps the default landscape. With it the engine composes the land around the arena in three depth bands, keeps the view to `focal` open (default: straight ahead, down -Z), lays a line of rocks and bushes toward it and places a landmark there; it tries six variants and keeps the best by the art director's score. The judge fails games whose landscape fails clearance, open vista or scores under 45/100, and warns under 80. Only trees, bushes and rocks exist so far. Third-party assets must be listed in an asset manifest (`assetkit`): CC0, MIT, Apache-2.0 or Sailor-generated, or CC-BY with an attribution line; share-alike, non-commercial and unknown licences are rejected.
 
+## Realistic games: people, scanned things, physics, sea, weather, fighting, scripts
+
+Everything here is optional and plain games do not need it. **For anything meant to look real, use these instead of `shape`/`color` boxes**: a red box is never an enemy and a grey box is never a house.
+
+### People
+`character` on the player or on a template draws a dressed person who walks, runs, jumps, blinks, looks at whoever is near and falls for real when killed.
+Actors: AVA, MEI, NIA (women), LEO, VICTOR, KOFI, WALT (men; Walt is older), written in lower case. Give a template person `"shape":"box","size":[0.35,0.9,0.35]` and place it at y = 0.9. Comfortable speeds: walk 1.2, jog 2.7, run 4.2.
+`player.cape`: `{"kind":"cape","size":[0.62,1.0],"color":[r,g,b],"weight":1.2}`. `player.camera`: `distance`, `pitch` (degrees looking down; 24 default, 10 is cinematic).
+
+### Scanned things: `prop`
+`"prop":"oak"` draws and collides as the real object; its `at.y` is the ground under it. `scale` resizes it. `turn` on a placement turns it (0, 90, 180, 270 for walls).
+Props: oak, round_tree, jacaranda, quiver_tree, fir, pine, bush, low_bush, wild_bush, fern, grass_clump, weed, daisy, boulder, desert_boulder, mossy_rocks, rock, stump, fallen_trunk, oil_barrel, fuel_barrel, military_crate, crate, crate_slats, cardboard_box, plastic_crate, road_barrier, hydrant, trash_can, covered_car, tyre, bench, street_bench, picnic_table, plastic_chair, wood_table, wood_chair, planter, gas_tank, cement_bag, statue, horse_statue, fire_pit, utility_box, shutter, wood_barrels, street_lamp, treasure_chest, bucket, apartments, townhouse, cottage, warehouse, brick_block, ship, galleon, warship, pinnace, cliff, cliff_tall, sea_rock, reef, cannon, fort_tower, fort_wall, pier, lantern, estoc, saber, katana, mace, war_hammer, axe, kite_shield, bull_head.
+Surfaces for built boxes (`surface`): asphalt, paving, brick, plaster, tile, gravel, marble, planks, stone, concrete, wood, metal.
+
+### Physics
+`"physics":"dynamic"` things roll, stack and get thrown. `body`: `mass`, `grip`, `bounce`, `hold` (`{"kind":"rope","above":5}`), `breaks` (`{"pieces":22,"at_speed":4}` shatters when hit hard or killed). Actions `explode {pos, radius, push, damage}` and `push {target, velocity, away}`.
+
+### Cloth
+`cloth` on a template: `{"kind":"flag"|"curtain","size":[w,h],"color":[..],"stripe":[..],"weight":1}`. `at` is the top of the held edge. `curtain` also makes banners and awnings.
+
+### Worlds
+`world.open: true` with `half` up to 2000 gives hills, forests and a far horizon; y in placements is then height above the ground. `world.sea: 1` (with `open`; 0 = glassy, 1 = rough) makes an ocean with islands; `player.vehicle: {"kind":"ship","prop":"galleon","draft":2.6}` sails it and `floats` on a template makes it ride the waves.
+`environment`: `biome` (forest, meadow, rocky, grove), `mood` (dawn, morning, noon, golden_hour, dusk, night), `plants`, `air` (haze 0 to 4), `clouds` 0 to 1, `rain` 0 to 1. Rain darkens and wets every surface, makes puddles that mirror the scene, closes the sky and is heard. At night scanned buildings have lit windows.
+
+### Light and fire
+`lamp` (1 = street lamp, 0.3 = table lamp) lights the surroundings from near the top of the thing; `burns` (0.3 torch, 1 camp fire, 3 bonfire) adds flames, smoke and flickering light. The nearest twelve lamps and six fires are lit at once. Use them with `dusk` and `night`.
+
+### Fighting: `fight`
+`{"weapon":"estoc","shield":true,"damage":18,"skill":0.5}` on the player gives captured sword fighting: F cuts (three chain into a combo), C held is the guard (raised at the last moment it parries and the attacker reels), G rolls under a blow.
+Opponents need `character`, `health`, `fight` and a `chase` behaviour. They circle, take turns (two at most attack at once), guard, stagger, and drop their weapon when they fall. Weapons: estoc, saber, katana, mace, war_hammer, axe. Put their tag in `bot.fight`.
+
+### Sound
+Effects, footsteps and ambience are automatic. `sound: {"music":"none"|"calm"|"adventure","ambience":1}`. Play an effect with the `cue` action or `sound("name")`: cannon, explosion, splash, coin, win, lose, hit, whoosh, alert, chime.
+
+### Scripts: `script`
+Rhai code, a string or a list of lines, for what rules cannot say. Hooks: `start()`, `tick(dt)`, `on_event(name)`, `on_touch(tag, thing)`, `on_death(tag, pos)`. Keep state in `this.name`.
+Read: `player() player_velocity() facing() health() on_ground() time() get(var) things(tag) nearest(tag, pos) count(tag) pos(h) velocity(h) heading(h) health_of(h) alive(h) has_tag(h, tag) dist(a, b) rand(a, b) lerp(a, b, t) vec(x, y, z)`.
+Do: `set(var, n) make(template, pos) remove(h) damage(h, n) push(h, v) set_velocity(h, v) place(h, pos) walk_to(h, pos, speed) stop(h) play(h, clip) say(h, text) mood(h, smile, brow) color(h, r, g, b) tag(h, t) untag(h, t) light(h, power) burn(h, power) explode(pos, radius, push, damage) puff(pos, dir, size) splash(pos, size) message(text, seconds) sound(name) shake(a) hurt(n) heal(n) teleport(pos) push_player(v) emit(event) goto_state(machine, state) win(text) lose(text)`.
+`say` puts a speech bubble over the speaker, moves their lips and frames the two of them over the shoulder.
+
+### A whole game in this style
+```json realistic-example
+{
+  "sailor": 1, "name": "The Last Torch", "seed": 4, "world": { "half": [12, 12], "walls": false },
+  "environment": { "biome": "meadow", "mood": "dusk", "plants": false, "rain": 0.4 }, "sound": { "music": "adventure" },
+  "player": { "start": [0, 0, 6], "speed": 4.2, "character": "nia", "camera": { "distance": 5, "pitch": 14 }, "fight": { "weapon": "katana", "damage": 24 } },
+  "vars": { "fallen": 0 },
+  "templates": {
+    "yard": { "shape": "box", "size": [12, 0.1, 12], "surface": "paving", "physics": "static" },
+    "fire": { "prop": "fire_pit", "physics": "static", "burns": 1.2 },
+    "crate": { "prop": "crate", "physics": "dynamic", "scale": 1.5, "body": { "mass": 16 } },
+    "raider": { "shape": "box", "size": [0.35, 0.9, 0.35], "character": "victor", "health": 60, "tags": ["enemy"], "behavior": { "kind": "chase", "speed": 2.8, "sight": 40 }, "fight": { "weapon": "axe", "damage": 10, "skill": 0.3 } }
+  },
+  "objects": [ { "template": "yard", "at": [0, 0.05, 0] }, { "template": "fire", "at": [-5, 0.1, -3] }, { "template": "fire", "at": [5, 0.1, -3] }, { "template": "crate", "at": [7, 0.1, 4], "count": 2, "spacing": 1.4 }, { "template": "raider", "at": [-2, 1, -5] }, { "template": "raider", "at": [3, 1, -7] } ],
+  "script": [ "fn start() { message(\"HOLD THE YARD\", 2); }", "fn on_death(tag, pos) { if tag == \"enemy\" { set(\"fallen\", get(\"fallen\") + 1); } }" ],
+  "win_when": { "test": "var", "name": "fallen", "op": ">=", "value": 2 },
+  "hud": [ { "text": "RAIDERS {fallen}/2" } ], "bot": { "fight": ["enemy"], "give_up": 90 }
+}
+```

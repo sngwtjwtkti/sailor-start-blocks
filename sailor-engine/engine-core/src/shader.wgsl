@@ -593,7 +593,7 @@ fn surface(i: VOut, front: bool) -> SurfaceOutput {
     if (mode >= 200) { // scanned prop: its own photographed colour, relief, roughness and occlusion
         let code = i32(round(abs(i.tangent.w))); let at = mode - 200 + (code & 15) - 1; leaf = code >= 16; let t = textureSample(prop_map, material_sampler, i.uv, at); let s = textureSample(prop_surface, material_sampler, i.uv, at);
         if (leaf && cut_away(t.a, 0.42, i.clip.xy)) { discard; }
-        base = t.rgb * pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); roughness = clamp(s.b, 0.08, 1.0); metallic = select(t.a, 0.0, leaf); if (NIGHT > 0.0) { glass = smoothstep(0.35, 0.20, textureSampleBias(prop_surface, material_sampler, i.uv, at, 1.5).b) * smoothstep(0.34, 0.22, dot(t.rgb, vec3<f32>(0.333))); } orm = vec3<f32>(s.a, 1.0, 0.0);
+        base = t.rgb * pow(max(i.color.rgb, vec3<f32>(0.0)), vec3<f32>(2.2)); roughness = clamp(s.b, 0.08, 1.0); metallic = select(t.a, 0.0, leaf); if (NIGHT > 0.0) { glass = smoothstep(0.42, 0.17, textureSampleBias(prop_surface, material_sampler, i.uv, at, 1.5).b) * smoothstep(0.34, 0.22, dot(t.rgb, vec3<f32>(0.333))); } orm = vec3<f32>(s.a, 1.0, 0.0);
         var gn = normalize(i.normal); if (leaf && !front) { gn = -gn; }
         let tg = i.tangent.xyz - gn * dot(gn, i.tangent.xyz); let tl = length(tg); n = gn;
         if (tl > 1e-5) { let m = vec3<f32>(s.rg * 2.0 - 1.0, 0.0); let tz = sqrt(max(1.0 - dot(m.xy, m.xy), 0.05)); let tx = tg / tl; let ty = cross(gn, tx) * select(-1.0, 1.0, i.tangent.w >= 0.0); n = normalize(tx * m.x + ty * m.y + gn * tz); }

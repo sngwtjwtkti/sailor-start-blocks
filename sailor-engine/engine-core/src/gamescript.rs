@@ -85,6 +85,11 @@ impl Script {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn a_script_hands_out_tags_lights_lamps_and_can_ask_about_both() {
+        let g = serde_json::json!({ "sailor": 1, "name": "t", "player": { "start": [0, 0, 5] }, "templates": { "post": { "shape": "box", "tags": ["post"], "physics": "static" } }, "objects": [{ "template": "post", "at": [0, 1, 0], "count": 2, "spacing": 3 }], "vars": { "n": 0 },
+            "script": "fn start() { let l = things(\"post\"); tag(l[0], \"dark\"); light(l[0], 1.0); light(l[1], 2.0); light(l[1], 0); } fn tick(dt) { set(\"n\", count(\"dark\")); if has_tag(things(\"dark\")[0], \"dark\") && time() > 0.2 { win(\"ok\"); } }", "bot": { "seek": ["dark"] }, "win_when": { "test": "var", "name": "n", "op": ">", "value": 9 } });
+        let (mut s, _, _) = crate::gamerules::load(&g.to_string()).unwrap(); for _ in 0..40 { s.step(); } let r = s.game.as_ref().unwrap(); assert_eq!(r.script_error(), None); assert_eq!(s.lamps.len(), 1); assert_eq!(r.status, crate::gamerules::Status::Won);
+    }
     use crate::{game::Project, gamerules::{instantiate, load, Status}};
     use serde_json::{json, Value};
     fn game(script: Value, templates: Value, objects: Value) -> crate::sim::Sim { let g = json!({ "sailor": 1, "name": "t", "world": { "half": [20, 20] }, "player": { "start": [0, 0, 5] }, "vars": { "n": 0 }, "templates": templates, "objects": objects, "script": script }).to_string(); load(&g).unwrap_or_else(|e| panic!("{e:?}")).0 }

@@ -100,6 +100,17 @@ pub fn apply_time_of_day(env: &EnvSpec) {
 }
 
 #[cfg(test)]
+mod weather_tests {
+    use super::*;
+    fn rainy() -> EnvSpec { EnvSpec { mood: Some(Mood::Night), rain: 0.8, ..Default::default() } }
+    #[test] fn both_shaders_agree_where_the_puddles_are() { let cut = |s: &str| { let a = s.find("// --- Rain on the ground").unwrap(); let e = "// --- end of rain on the ground ---"; s[a..s.find(e).unwrap()].to_string() }; assert_eq!(cut(include_str!("shader.wgsl")), cut(include_str!("tonemap.wgsl"))); }
+    #[test] fn weather_reaches_both_shaders_and_they_stay_valid() {
+        // Written out by hand: the weather itself is one setting for the whole process, and other tests are drawing.
+        for s in [include_str!("shader.wgsl"), include_str!("tonemap.wgsl")] { let k = "const RAIN: f32 = 0.0; const WET: f32 = 0.0; const CLOUDY: f32 = 0.0; const NIGHT: f32 = 0.0;"; assert!(s.contains(k)); let t = s.replacen(k, "const RAIN: f32 = 0.8; const WET: f32 = 0.9; const CLOUDY: f32 = 1.0; const NIGHT: f32 = 1.0;", 1);
+            let m = naga::front::wgsl::parse_str(&t).expect("parses"); naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty()).validate(&m).expect("valid"); } }
+    #[test] fn rain_brings_wet_ground_and_clouds_and_only_real_numbers_are_accepted() { let e = rainy(); assert!(e.issues().is_empty()); assert_eq!(EnvSpec { rain: 1.5, clouds: -0.1, ..Default::default() }.issues().len(), 2); assert!(EnvSpec { rain: f32::NAN, ..Default::default() }.issues().len() == 1); }
+}
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
